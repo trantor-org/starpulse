@@ -5,6 +5,7 @@ The stream keeps the newest `KEEP` messages. A reader past them is refused (`att
 tasks table again.
 """
 
+import concurrent.futures
 import contextlib
 import json
 import logging
@@ -26,6 +27,9 @@ PREFIX = "changes."
 SUBJECTS = f"{PREFIX}>"
 _PUBLISH_S = 5.0
 _ATTACH_S = 10.0
+#: What a stopping process gives the server for the stream position, so the read ends within 50 ms: a full stop sends the
+#: server `SIGTERM` with the process, and it then takes calls it never answers.
+_STOPPING_S = 0.03
 T = TypeVar("T")
 
 
@@ -48,12 +52,16 @@ class BoardChanges:
         #: The connections a failed call has dropped, so an attachment that registers after one knows its own is gone.
         self._dropped = 0
         self._lock = threading.Lock()
+        #: Holds `_STOPPING_S` once `stopping` was called.
+        self._stopping: concurrent.futures.Future[float] = concurrent.futures.Future()
+        #: The position last read from the server, None before the first.
+        self._head: int | None = None
 
-    def _run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
+    def _run(self, operation: Callable[[Any], Awaitable[T]], *give_up: concurrent.futures.Future[float]) -> T:
         """`Publisher.run`, which tells every attachment open (a `None` on its queue) when a call failed: its page
         reattaches at its position, as nothing more reaches a subscription the dropped connection held."""
         try:
-            return self._link.run(operation)
+            return self._link.run(operation, *give_up)
         except Unavailable:
             with self._lock:
                 lost, self._open = self._open, []
@@ -86,9 +94,20 @@ class BoardChanges:
         self._sent += len(batch)
         return head
 
+    def stopping(self) -> None:
+        """The process is stopping: a stream position, one already being read too, now waits only `_STOPPING_S` for the
+        server. Called once."""
+        self._stopping.set_result(_STOPPING_S)
+
     def head(self) -> int:
-        """The position of the newest change, 0 while there is none."""
-        return self._run(lambda js: self._last(js))
+        """The position of the newest change, 0 while there is none. A stopping process the server does not answer gets
+        the position last read here: a reader from an older position misses no change."""
+        try:
+            self._head = self._run(lambda js: self._last(js), self._stopping)
+        except Unavailable:
+            if not self._stopping.done() or self._head is None:
+                raise
+        return self._head
 
     async def _last(self, js: Any) -> int:
         return (await js.stream_info(self._name)).state.last_seq

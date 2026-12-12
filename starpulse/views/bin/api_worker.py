@@ -297,7 +297,8 @@ def serve_page(
         outbox_metrics=outbox_metrics_of(log, ("api", *CHILDREN)),
         intake_metrics=Held(host.intake_metrics(config), SCRAPE_CACHE_S),
     )
-    snapshots = Snapshots(BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board))
+    changes = BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
+    snapshots = Snapshots(changes)
     gc.callbacks.append(PAUSES.callback)
     bound_full_collections()
     # a deploy reinstalls the venv under this process, so it serves a copy of the build it started with
@@ -307,13 +308,18 @@ def serve_page(
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served_tools.noted(log)))
+
+    def stopping() -> None:
+        changes.stopping()  # on a full stop the NATS server stops with this process: no read waits out its timeout
+        snapshots.announce("restarting", {"at": time.time()})
+
     try:
         httpd = PageServer(
             app,
             (args.host, args.port),
             listening,
             tls=config.tls,
-            stopping=lambda: snapshots.announce("restarting", {"at": time.time()}),
+            stopping=stopping,
             drain_s=DRAIN_S,
             serving=lambda: host.announce_ready(os.environ),
         )
