@@ -189,9 +189,13 @@ def _room_freed(actor: Callable[[], TaskActor | None]) -> Callable[[], None]:
     return freed
 
 
+def _no_session(task: str, **_: object) -> str:
+    raise StartFailedError(f"this config starts no session (start_sessions = false), so {task} was not started")
+
+
 def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
-    start = scheduler_starter(config.session_start_url, base, harness)
+    start = scheduler_starter(config.session_start_url, base, harness) if config.start_sessions else _no_session
     return lambda task: start(task, harness=selected())
 
 
@@ -207,6 +211,8 @@ def _resumer(
     on the task's profile, which the actor pins in place of a holder that is not running (a task in the operator's lanes
     stays there). No `by` marker: the board resumes it, no scheduler pick."""
     start = starter(config.session_start_url) or builtin_starter(base, harness)
+    if not config.start_sessions:
+        start = _no_session
 
     def resume(task: str, text: str | None = None) -> None:
         session = start(task, harness=selected(), verb="Resume", **({"text": text} if text else {}))
@@ -230,7 +236,7 @@ def _policy_session(
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
     replaces a dead holder; a pick names the `profile` of a verify session."""
-    start = scheduler_starter(config.session_start_url, base, harness)
+    start = scheduler_starter(config.session_start_url, base, harness) if config.start_sessions else _no_session
     dispatch = dispatcher(log, harness.local_id)
 
     def session_start(task: str, verb: str, holder: str, profile: str = "") -> None:
@@ -247,7 +253,7 @@ def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
     return HarnessHost(
         harness,
         Registry(directory(base, bridge.sessions_dir)),
-        harness.notifier(bridge.resume, lambda session, lines: None),
+        harness.notifier(bridge.resume if config.start_sessions else (), lambda session, lines: None),
         pause=harness.end_with(bridge.pause),
         unpause=harness.end_with(bridge.unpause),
         end=harness.end_with(bridge.end),

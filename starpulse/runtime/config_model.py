@@ -506,7 +506,14 @@ class ConfigFile(_Table):
         default=None,
         description=(
             "The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: "
-            "nothing can be started."
+            "the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404."
+        ),
+    )
+    start_sessions: bool = Field(
+        default=True,
+        description=(
+            "false: this server starts and resumes no session, through `session_start_url` or the built-in starter. "
+            "Set it on a copy of another server's store, whose held tasks it would otherwise resume."
         ),
     )
     alert_owner_prefix: Text | None = Field(

@@ -824,7 +824,8 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
-- `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: nothing can be started.
+- `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404.
+- `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`. Unset: no series.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.
 - `harnesses_file` (text): A file, relative to this one, that declares the tiers and per-harness models.
@@ -1183,7 +1184,9 @@ unlike one an operator opened (an operator's start has no `by`, and the page's `
 `tmux` and `claude` on `PATH`, so a board with no `[scheduler]` table and no `session_start_url` starts a task out of the
 box. The built-in starter starts only Claude: with another harness selected it refuses the start, naming
 `session_start_url`, and ignores `mode`. The built-in starter is tmux only and has no multiplexer setting: a board whose sessions run in another
-multiplexer (herdr) sets `session_start_url` to a service that starts them there.
+multiplexer (herdr) sets `session_start_url` to a service that starts them there. `start_sessions = false` turns off both, and the
+`[bridge] resume` command: the task actor's and the scheduler's starts and resumes are refused naming the key, and the
+Start route answers 404.
 
 When a run's task leaves the eligible lane and `in_progress`, the loop writes its outcome (the lane it went to), duration and
 peak on `/metrics`. When the harness session stops while the task is still in those lanes, the run is written as

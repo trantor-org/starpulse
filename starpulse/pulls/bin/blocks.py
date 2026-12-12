@@ -27,6 +27,7 @@ class PullsConfig(Protocol):
     awaits: tuple[str, ...]
     scheduler: object
     session_start_url: str | None
+    start_sessions: bool
 
 
 def pulls_fixed_blocks(config: PullsConfig) -> tuple:
@@ -49,4 +50,5 @@ def pulls_delivery_blocks(config: PullsConfig) -> tuple:
         config.awaits,
         config.scheduler,
         config.session_start_url,
+        config.start_sessions,
     )

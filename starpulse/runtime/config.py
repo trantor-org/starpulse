@@ -179,7 +179,7 @@ class Config:
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
     session_start_url: str | None = None
-    """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: nothing can be started."""
+    """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in tmux starter."""
     level: Level | None = None
     """The `[level]` flow graph above the Board; none when the config has no such table."""
     views: Mapping[str, str] = field(default_factory=task_graphql.shipped_views)
@@ -202,6 +202,8 @@ class Config:
     """The environment variable holding the bearer token `POST /intake/grafana` requires."""
     pull_requests: bool = _DEFAULTS.pull_requests
     """`serve` keeps the pull request store, current from the lifecycle events and webhook deliveries; false: no store is kept, so an instance beside another that reads the same repositories keeps no second copy."""
+    start_sessions: bool = _DEFAULTS.start_sessions
+    """Whether this server starts or resumes any session."""
     worker_memory: Mapping[str, MemoryLimit] = field(default_factory=lambda: dict(WORKER_MEMORY))
     """The memory limits `serve` holds each worker child to: past `soft_mb` it replaces the child (starts a new one, then stops the old), past `hard_mb` it kills and restarts it. Keyed by context, `pulls`, `scheduler`, `runs`, `history` and `search`."""
     tls: tuple[Path, Path] | None = None
@@ -539,6 +541,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         _level(file.level),
         producers=_producers(file.producers),
         views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
+        start_sessions=file.start_sessions,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),
