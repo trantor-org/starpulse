@@ -38,6 +38,7 @@ from starlette.staticfiles import StaticFiles
 from starpulse.board.model.seam import Board
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.stopping import STOPPING
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
 from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
@@ -374,7 +375,7 @@ class PageApp:
         )  # a stream's wait for its next frame is a thread the limit above counts
         self._streams = _Streams()
         self._scopes: set[CancelScope] = set()  # the wait for a frame of each stream open, so a stop can end it
-        self._ending = False
+        self._stopping = asyncio.Event()
         self._pending = (
             0  # requests the app has taken and not yet started answering; `end_streams` ends a stream among them
         )
@@ -516,11 +517,12 @@ class PageApp:
             await refused(scope, receive, send)
             return
         assert self._mcp is not None
+        scope[STOPPING] = self._stopping
         await self._mcp(scope, receive, send)
 
     async def end_streams(self) -> None:
         """End every open stream and refuse a new one: a stopping server has no stream to wait for."""
-        self._ending = True
+        self._stopping.set()
         for scope in list(self._scopes):
             scope.cancel()
 
@@ -535,7 +537,7 @@ class PageApp:
 
     async def pump(self, frames: Any) -> AsyncIterator[bytes]:
         """`frames` as they are made, each wait on a thread of its own: it ends with the stream or on a stop."""
-        while not self._ending:
+        while not self._stopping.is_set():
             with CancelScope() as waiting:
                 self._scopes.add(waiting)
                 try:
