@@ -4,8 +4,9 @@ consumers from `intake.github.>`, each as a durable consumer of its own.
 `verify` is the listener's `admit` (signature, event and repository allowlists); the consumers are the inbox consumers'
 handlers, one delivery at a time. The core owns what the queue did: a failed apply is delivered again after
 `retry.delay_s` and dead-lettered at `retry.attempts`, which is the old budget of ten attempts backing off to five
-minutes. A delivery waits no `SETTLE_S` window and merges with no burst, so each push reads its own paths, and a quota
-spent is an ordinary failed attempt, not a deferral.
+minutes; a pull request still unlinked is skipped sooner, at `unlinked_attempts`. A delivery waits no `SETTLE_S` window
+and merges with no burst, so each push reads its own paths, and a quota spent is an ordinary failed attempt, not a
+deferral.
 """
 
 import json
@@ -44,8 +45,8 @@ class _Failed(Exception):
 
 
 class _Settle:
-    """The queue `one` reports to, as the core's outcomes: done and skipped return, a failed attempt raises, and the last
-    attempt of a delivery whose pull request is not linked to a task is skipped, as the queue's `exhausted` says."""
+    """The queue `one` reports to, as the core's outcomes: done and skipped return, a failed attempt raises, and the
+    `last` wait of a delivery whose pull request is not linked to a task is skipped, as the queue's `exhausted` says."""
 
     def __init__(self, last: bool) -> None:
         self._last = last
@@ -101,6 +102,9 @@ class GitHubAdapter:
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
     retry = RetryPolicy(attempts=40, delay_s=30.0)
+    #: Attempts an unlinked pull request's delivery waits for its link before it is skipped. A link lands by the second, and
+    #: a longer wait holds the delivery unacked past the consumer lag alert.
+    unlinked_attempts = 8
 
     def __init__(
         self,
@@ -134,7 +138,7 @@ class GitHubAdapter:
         delivery = _delivery(event)
         if consumer == "events":
             entry = Entry(delivery, event.attempt, self._clock())
-            one(_Settle(event.attempt >= self.retry.attempts), self._ingest, self._links, entry, self._checks)
+            one(_Settle(event.attempt >= self.unlinked_attempts), self._ingest, self._links, entry, self._checks)
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
