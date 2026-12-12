@@ -62,6 +62,7 @@ from starpulse.actor.model.derivation import (
     FACTS,
     FAULT,
     FAULT_NEXT,
+    SPENT_NUDGE,
     TERMINAL,
     epoch,
 )
@@ -229,6 +230,8 @@ _MERGE_YIELD_S = 30.0
 CHECKPOINT = "pulls:task-actor"
 #: Bumped when a fact function reads something new or reads it differently: a checkpoint of another revision is unread.
 _FACTS_REVISION = 8
+#: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
+RUN_MAX_S = 4 * 3600.0
 #: Seconds between two saves of the checkpoint while the actor runs.
 #: Seconds after a task's derived facts change before the checkpoint is saved.
 _CHECKPOINT_DEBOUNCE_S = 10.0
@@ -306,6 +309,15 @@ def _run_ended(delivery: Mapping[str, Any]) -> bool:
     # a run links its pull request as it opens it: a link still missing after its `DELIVER_FINISHED` was refused or went unconfirmed
     trail = delivery.get("trail") or ()
     return bool(trail) and trail[-1]["event"] == "DELIVER_FINISHED"
+
+
+def _run_left(delivery: Mapping[str, Any], now: float) -> float:
+    """Seconds a queued delivery run may still be running, 0 when none is: it says so from `DELIVER_STARTED` to
+    `DELIVER_FINISHED`, through every gate before its pull request opens, and no run lasts past `RUN_MAX_S`, so a
+    finish that was never published holds nothing for good."""
+    marks = ("DELIVER_STARTED", "DELIVER_FINISHED")
+    last = next((step for step in reversed(delivery.get("trail") or ()) if step["event"] in marks), None)
+    return max(0.0, last["at"] + RUN_MAX_S - now) if last and last["event"] == "DELIVER_STARTED" else 0.0
 
 
 def _exit_links(machines: Mapping[str, Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
@@ -1870,11 +1882,13 @@ class TaskActor:
                 return self._fault(agent, f"fact {fact}", error)
             if held is None:
                 continue
+            idle = fact == "deps_unresolved" and derivation.idle_escalated(agent)
             if (
                 fact == "deps_unresolved"
                 and target
                 and self._feed.roles.outranks(agent["state"], target)
                 and derivation.question(agent)
+                and not idle
             ):
                 continue  # the lane outranks the one the dependency leads to and its question is pending: a park drops the question
             evidence, comment = held
@@ -1900,6 +1914,8 @@ class TaskActor:
                 continue
             self._tried[name] = sent
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
+            if idle:  # the wait replaces the actor's own question: a stored ask would send the task back after it
+                changes = {"needsAttention": "", "ask": None}
             if target == agent["state"]:  # a stay: a ready pull request is enqueued, any other fact holds the lane
                 if reserved:
                     self._unreserve(name)
@@ -2200,6 +2216,7 @@ class TaskActor:
                 return
             if awaited := self._awaits(agent, lenses=False):  # a lens in flight is `confirm`'s busy, not a hold
                 self._memory.keep(name, awaited=awaited)
+                self._arm_run_end(name)
                 return
             # a lens in flight means the holder has not settled: `confirm` holds it until the lens ends
             self._settling = "" if self._awaits(agent) else name
@@ -2921,8 +2938,8 @@ class TaskActor:
     def _park_on_incident(
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
     ) -> tuple[dict[str, str], bool]:
-        """Park on `owner` each Ready task, Waiting task and held working task `reach` selects that does not wait on it
-        yet: never the owner, a task it depends on directly or transitively, or, unless `failing`, a task a session that opened
+        """Park on `owner` each Ready task, Waiting task, held working task and idle-escalated one `reach` selects that does
+        not wait on it yet: never the owner, a task it depends on directly or transitively, or, unless `failing`, a task a session that opened
         the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
         Answers each parked task's holder, empty for one nobody holds, and whether a locked board left one unparked: its
         retry opens the incident again."""
@@ -2933,7 +2950,10 @@ class TaskActor:
         lanes = (self._feed.roles.ready, self._feed.roles.waiting, self._feed.roles.working)
         for agent in self._feed.open_tasks():
             name, waits = agent["id"], list(agent.get("dependencies", ()))
-            if name in exempt or owner in waits or agent["state"] not in lanes or not reach.selects(agent):
+            parkable = agent["state"] in lanes or (
+                agent["state"] == self._feed.roles.attention and derivation.idle_escalated(agent)
+            )
+            if name in exempt or owner in waits or not parkable or not reach.selects(agent):
                 continue
             holder = self._holder(name)
             if agent["state"] == self._feed.roles.working and not holder:
@@ -3292,6 +3312,8 @@ class TaskActor:
                 now = self._feed.task(name, lean=True)
                 if not now or now["state"] != self._feed.roles.working or asking or name in self._awake:
                     return
+                if derivation.unmet(self._port, now):
+                    return  # it waits on a dependency, whose finish is its next event
                 self._memory.keep(name, resumes=None)
                 stalled = self._stalled(name, "no phase event or new head followed")
                 if not self._own_prs(now) and self._branch_pull(name):
@@ -3326,7 +3348,7 @@ class TaskActor:
         """The stall a park after a spent nudge names: the nudge, when it was sent, and `since`, what never followed it."""
         at = self._memory.of(name).get("nudged")
         sent = f", sent {datetime.fromtimestamp(at, _FREEZE_ZONE):%Y-%m-%d %H:%M %Z}" if at else ""
-        return f"it settled idle again after its one nudge{sent}: {since}"
+        return f"{SPENT_NUDGE}{sent}: {since}"
 
     def _branch_pull(self, name: str) -> bool:
         """Whether a pull request, in any state, is headed by the branch `name` names."""
@@ -3457,6 +3479,8 @@ class TaskActor:
                 now = self._feed.task(name, lean=True)
                 if not now or asking or name in self._awake:  # parking itself, or woke since its confirm
                     return
+                if derivation.unmet(self._port, now):
+                    return  # it waits on a dependency, whose finish is its next event
                 self._memory.keep(name, resumes=None)
                 listing = "; ".join(f"#{number} {text}" for number, text in opened)
                 self._attend(
@@ -3585,6 +3609,17 @@ class TaskActor:
             else:
                 self._queue(name, lambda: self.holder_settled(name, wait_ended=True))
 
+    def _arm_run_end(self, name: str) -> None:
+        """Read `name`'s held settle again when its delivery run can no longer be running: a lost finish is no event."""
+        delivery = self._feed.delivery_phase
+        placed = self._feed.machine_task(delivery, name) if delivery else None
+        if placed and (left := _run_left(placed, self._wall())):
+            self._retry_after(left, self._end_run, name)
+
+    def _end_run(self, name: str) -> None:
+        with self._lock:
+            self._settle_awaited(name)
+
     def _progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
         pull request; the harness machine's session events are the settles themselves, and a `HOLDER_RESUME` is the
@@ -3604,7 +3639,8 @@ class TaskActor:
     def _awaits(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none
         does: its open pull request's checks still pending (a CI pass,
-        fail or merge), a pull request of its own the store holds no record of yet (the record landing), a task citing
+        fail or merge), a pull request of its own the store holds no record of yet (the record landing), a delivery run
+        not yet finished (its `DELIVER_FINISHED`), a task citing
         none whose deliver machine opened its pull request (the cite or the record landing) until the run's
         `DELIVER_FINISHED`, after which a missing link was refused and the holder is nudged to link it, or an unfinished
         placement in an awaited machine (`awaits`): a lens a link of the phase it is in runs, until its exit state (a
@@ -3623,7 +3659,8 @@ class TaskActor:
                 return {"event": event, **({"pr": int(found[2])} if found else {})}
         opening = self._feed.delivery_phase
         delivery = self._feed.machine_task(opening, name) if opening else None
-        if not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery):  # its cite lags
+        unlinked = not own and delivery and delivery["state"] in _DELIVERED and not _run_ended(delivery)  # cite lags
+        if unlinked or delivery and _run_left(delivery, self._wall()):
             return {"event": "deliver machine"}
         for machine in self._awaiting:
             placed = self._feed.machine_task(machine, name)

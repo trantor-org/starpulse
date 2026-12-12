@@ -202,6 +202,10 @@ class ReadMethods:
         """The ids of unarchived tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._read_model.citing(ref, any_case)
 
+    def citers(self, refs: Collection[str], done: str | None = None) -> list[str]:
+        """The ids of tasks with a `cites` link to any of `refs`, archived or not, less those in the `done` lane."""
+        return self._read_model.citers(refs, done)
+
     def cited(self, task_id: str) -> list[str]:
         """The pages of the pull requests the task has a `delivers` or `cites` link to, open or settled; none for a task the Board does not hold."""
         return [url for _, url in self._links(task_id)]

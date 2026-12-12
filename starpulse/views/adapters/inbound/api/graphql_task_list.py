@@ -87,7 +87,7 @@ _FILTER_READS = {
 
 
 #: The `TaskFilter` fields a subscription refuses, as no change carries what they narrow on.
-_UNFOLLOWED = ("archived", "doneWithinDays", "pull")
+_UNFOLLOWED = ("archived", "doneWithinDays", "pull", "cites")
 
 
 #: The `TaskFilter` fields that only narrow the board's live tasks, so SQL writes the cards of a read naming these.
@@ -141,6 +141,12 @@ class TaskFilter:
     pull: str | None = strawberry.field(
         default=None,
         description="The tasks with a `delivers` or `cites` link to this pull request (`owner/name#7`).",
+    )
+    cites: list[str] | None = strawberry.field(
+        default=None,
+        description="The tasks with a `cites` link to any of these refs, matched exactly "
+        "(`test:pytest:owner/name:tests/test_a.py`). With no `archived`, none archived; with no `status` or "
+        "`doneWithinDays` either, open ones only.",
     )
 
 
@@ -301,6 +307,11 @@ async def _tasks(
     if "pull" in narrowing:
         linked = await _worker(info, _linked, feed, narrowing["pull"])
         narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
+    if "cites" in narrowing:
+        done = feed.roles.done if narrowing.keys().isdisjoint({"archived", "status", "doneWithinDays"}) else None
+        linked = await _worker(info, feed.citers, narrowing["cites"], done)
+        narrowing["ids"] = [task for task in linked if task in narrowing.get("ids", linked)]
+        narrowing.setdefault("archived", False)
     days = narrowing.get("doneWithinDays")
     since = None if days is None else info.context["api"].clock() - days * _DAY
     if limit is not None and narrowing.keys() <= {"archived", "milestone", "label"} and narrowing.get("archived"):

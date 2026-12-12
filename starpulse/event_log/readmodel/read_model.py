@@ -237,6 +237,10 @@ class ReadModel:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._ids(queries.citing(ref, any_case))
 
+    def citers(self, refs: Collection[str], done: str | None = None) -> list[str]:
+        """The ids of Tasks with a `cites` link to any of `refs`, archived or not, less those in the `done` lane."""
+        return self._ids(queries.citers(refs, done))
+
     def cited(self) -> list[str]:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
         return self._ids(queries.cited())
