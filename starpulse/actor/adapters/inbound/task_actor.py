@@ -2611,8 +2611,10 @@ class TaskActor:
             if agent["state"] == roles.review and not rebind:
                 return f"{name} is in {roles.review}: only a resume is dispatched to it"
             holder = str((self._read(name) or {}).get("assignee") or "")
-            if holder and not same_session(holder, session) and self._session_gone(holder):
-                holder = ""  # an ended holder keeps the task until a session takes it: this one does
+            if holder and holder != session and self._session_gone(holder):
+                # an ended holder keeps the task until a session takes it: this one does, though `same_session` reads
+                # two sessions named for one task as one
+                holder = ""
             if holder and not same_session(holder, session):
                 logger.info(
                     "task actor: %s stays with %s, which a dispatch of %s did not displace", name, holder, session
