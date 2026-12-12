@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Connection, Engine, or_, select
+from sqlalchemy import Connection, Engine, select
 from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.harness import Harness, SessionId
@@ -45,10 +45,11 @@ def bind(
         if dispatch is not None
         else {}
     )
+    stored = task_uuid.of(task)
     insert = sqlite.insert(session_tasks).values(
         harness=Harness(harness).value,
         session=_SESSION.validate_python(session),
-        task=task,
+        task_id=stored,
         at=at,
         profile=profile or None,
         **newest,
@@ -56,7 +57,7 @@ def bind(
     with engine.begin() as db:
         db.execute(
             insert.on_conflict_do_update(
-                index_elements=["harness", "session"], set_=newest, where=session_tasks.c.task == task
+                index_elements=["harness", "session"], set_=newest, where=session_tasks.c.task_id == stored
             )
             if newest
             else insert.on_conflict_do_nothing()
@@ -67,7 +68,7 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
     """The task `session` of `harness` is bound to and when it was dispatched: no task when the board never dispatched
     it, and no time when its binding kept none."""
     row = db.execute(
-        select(session_tasks.c.task, session_tasks.c.at).where(
+        select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
             session_tasks.c.harness == harness, session_tasks.c.session == session
         )
     ).first()
@@ -75,7 +76,7 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
 
 
 def _of(task: str) -> Any:
-    return or_(session_tasks.c.task == task, session_tasks.c.task == task_uuid.of(task))
+    return session_tasks.c.task_id == task_uuid.of(task)
 
 
 def started(engine: Engine, task: str) -> bool:

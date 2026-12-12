@@ -18,7 +18,6 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
-    PrimaryKeyConstraint,
     String,
     Table,
     Text,
@@ -164,10 +163,19 @@ pull_requests = Table(
     Index("ix_pull_requests_state", "state", "repo"),
 )
 
+#: Each machine's events, a task's history until its task is deleted. `seq` is the order they were recorded in, which a
+#: reader orders by, never by the UUID `id`: a row takes the next one past the newest.
 machine_events = Table(
     "machine_events",
     metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
+    uuid_id(),
+    Column(
+        "seq",
+        Integer,
+        nullable=False,
+        unique=True,
+        default=text("(SELECT coalesce(max(seq), 0) + 1 FROM machine_events)"),
+    ),
     Column("event_id", String, nullable=False, unique=True),
     Column("run", String),
     Column("machine", String, nullable=False),
@@ -175,12 +183,12 @@ machine_events = Table(
     Column("actor", String),
     Column("occurred_at", Float, nullable=False),
     Column("sha", String),
-    Column("task_uuid", String),
+    Column("task_id", String),
     #: The state the event left the task in and the hash of the machine version active when it was recorded; null in a
     #: row recorded before they were kept, and `machine_version` null where the machine had no active version.
     Column("state", String),
     Column("machine_version", String),
-    Index("ix_machine_events_task_uuid", "task_uuid", "machine", "occurred_at"),
+    Index("ix_machine_events_task_id", "task_id", "machine", "occurred_at"),
     Index("ix_machine_events_run", "run", "machine", "occurred_at"),
     Index("ix_machine_events_machine", "machine", "occurred_at"),
 )
@@ -296,17 +304,18 @@ point_spend = Table(
     UniqueConstraint("task_id", "at", "model", "effort"),
 )
 
-#: The task the board dispatched each session to, by the session's own (transcript) id, a UUID, with the harness' enum
-#: name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the dispatch is published
-#: and kept at the first dispatch's `task` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
+#: The task (its UUID, `task_id`) the board dispatched each session to, by the session's own (transcript) id, a UUID, with
+#: the harness' enum name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the
+#: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
 #: when; null for a session no dispatch bound.
 session_tasks = Table(
     "session_tasks",
     metadata,
+    uuid_id(),
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
-    Column("task", String, nullable=False),
+    Column("task_id", String, nullable=False),
     Column("at", Float),  # the dispatch event's time; NULL for a binding written before it was kept
     Column(
         "profile", String
@@ -315,6 +324,6 @@ session_tasks = Table(
     Column("replaces", String),
     Column("rebind", Boolean),
     Column("dispatched_at", Float),
-    PrimaryKeyConstraint("harness", "session"),
-    Index("ix_session_tasks_task", "task", "dispatched_at"),
+    UniqueConstraint("harness", "session"),
+    Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),
 )

@@ -8,16 +8,14 @@ from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column,
 
 from starpulse.event_log.readmodel.tables import dependencies, machine_tasks, tasks
 from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
-from starpulse.event_log.tables import point_spend, stays
 
 #: Each written durable table that names a task.
 TABLES = (
     "machine_events",
+    "session_tasks",
     "stays",
     "point_spend",
 )
-#: Those whose column naming the task is `task_id`; the rest still call it `task_uuid`.
-_BY_ID = (stays.name, point_spend.name, machine_tasks.name)
 
 
 def of(key: str | None | ColumnElement) -> ColumnElement[str]:
@@ -62,9 +60,8 @@ def _renames() -> tuple[Executable, ...]:
     costs more than running them."""
     statements: list[Executable] = []
     for name in (*TABLES, machine_tasks.name):
-        held = "task_id" if name in _BY_ID else "task_uuid"
-        rows = table(name, column(held))
-        renamed = update(rows).where(rows.c[held] == bindparam("key")).values({held: bindparam("uuid")})
+        rows = table(name, column("task_id"))
+        renamed = update(rows).where(rows.c.task_id == bindparam("key")).values(task_id=bindparam("uuid"))
         statements.append(
             renamed.prefix_with("OR IGNORE", dialect="sqlite")
         )  # a row the UUID already holds keeps the key
