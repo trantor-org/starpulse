@@ -14,6 +14,7 @@ dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root)
 can never be Done. The Page API relays both on `/metrics`."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping
+from itertools import zip_longest
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
@@ -112,7 +113,7 @@ class BoardFlow:
         reviewed = [step["at"] for step in before if step["to"] == roles.review]
         stays = [
             (step["at"], after["at"] if after else done)
-            for step, after in zip(before, [*before[1:], None], strict=True)
+            for step, after in zip_longest(before, before[1:])
             if step["to"] == roles.working
         ]
         spans = {
