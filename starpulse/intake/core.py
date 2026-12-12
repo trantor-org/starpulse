@@ -74,6 +74,8 @@ def consume(
     """Enable `adapter`'s consumers on `intake` and run each on a thread until `stop`; raises `Unavailable` when the server does not answer.
     An `external` consumer (another process pulls it) is created with them, and no thread runs it."""
     external = getattr(adapter, "external", None)
+    if external and (shared := sorted(external.keys() & adapter.consumers.keys())):
+        raise ValueError(f"{adapter.name}: external consumers {shared} are also consumers of the adapter")
     intake.enable(adapter.name, {**adapter.consumers, **external} if external else adapter.consumers)
     threads = [
         threading.Thread(
