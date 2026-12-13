@@ -76,10 +76,12 @@ class SessionHarness(Protocol):
         since: Callable[[], float | None],
         task_of: Callable[[str], str | None],
         restart: Callable[[str, str], bool] | None,
+        listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
         """The `refresh` of a notifier: it calls `restart` (`end_with`'s kind of command) with the session's task to
-        restart a live session whose process started before `since()`, the time the MCP tool set last changed; None
-        when the harness cannot tell a process's start, or `restart` is None."""
+        restart a live session whose process started before `since()`, the time the MCP tool set last changed, unless
+        `listening` says the session was told of the change on its open listen stream; None when the harness cannot tell a
+        process's start, or `restart` is None."""
         ...
 
     def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:

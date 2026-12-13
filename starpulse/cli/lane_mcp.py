@@ -59,6 +59,7 @@ __all__ = [
     "caller_of",
     "command_tools",
     "lane_server",
+    "served_fingerprint",
     "served_lanes",
     "shared_server",
 ]
@@ -654,6 +655,14 @@ class Reads:
         return pending.result()
 
 
+def served_fingerprint(document: Mapping[str, Any], board: Mapping[str, LocalTool]) -> str:
+    """The digest of every tool the service can serve over the API `document`, whatever the caller, with `board`'s own."""
+    every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
+    # the checkout's own text (`deliver` names its pull request template) is no change to what is served
+    kept = {**command_tools(None, None), **board}
+    return fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())])
+
+
 def session_tools(
     base: str,
     caller: Caller,
@@ -691,10 +700,7 @@ def session_tools(
         document = agent_wire.get(server, "/api/openapi")[1] or {}
         if not document.get("paths"):
             return {}
-        every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
-        # the checkout's own text (`deliver` names its pull request template) is no change to what is served
-        kept = {**command_tools(None, None), **board}
-        served(fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())]))
+        served(served_fingerprint(document, board))
         return document
 
     def lane_api(lane: str | None) -> list[ApiTool]:

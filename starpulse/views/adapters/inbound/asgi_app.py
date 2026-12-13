@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import functools
 import hashlib
-import ipaddress
 import json
 import logging
 import math
@@ -37,6 +36,7 @@ from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
 from starpulse.board.model.seam import Board
+from starpulse.contracts import forwarded
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.stopping import STOPPING
@@ -531,7 +531,7 @@ class PageApp:
         request = Incoming(scope)
         source = client(request)
         refused: Reply | None = None
-        if not _on_this_host(source):
+        if not forwarded.loopback(source):
             named = source or "an unknown address"
             refused = PlainTextResponse(f"The MCP endpoint answers sessions on this host, not {named}", 403)
         elif request.method == "POST" and (
@@ -661,13 +661,6 @@ def _named(scope: MutableMapping[str, Any]) -> str:
         *(headers[name].decode("latin-1") for name in (b"mcp-method", b"mcp-name") if name in headers),
     ]
     return " ".join([scope["method"], *(ascii(part)[1:-1] for part in sent)])
-
-
-def _on_this_host(source: str) -> bool:
-    try:
-        return ipaddress.ip_address(source).is_loopback
-    except ValueError:
-        return False
 
 
 async def _plain_refusal(_: Incoming, refusal: Exception) -> Reply:

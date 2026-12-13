@@ -138,14 +138,14 @@ class _Child:
 
 @dataclass
 class _Beside:
-    """A replacement started beside `old`: its readiness pipe's read end and, for a standby child, its go pipe's write end."""
+    """A replacement started beside `old`: its readiness pipe's read end and its go pipe's write end."""
 
     name: str
     child: _Child
     old: Any  # None for a child `hold` ended: nothing to end once the replacement serves
     before: tuple[float, float, int]
     ready: int
-    go: int | None
+    go: int
     deadline: float
     tries: int = 0
 
@@ -172,6 +172,7 @@ class Supervisor:
         sample_every: float = 5.0,
         adopted: Mapping[str, Adopted] | None = None,
         keeps: Mapping[str, str] | None = None,
+        holds_through: Collection[str] = (),
         refuse: Callable[[str], None] | None = None,
         standby: Collection[str] = (),
         on_exit: Callable[[str, int | None], None] | None = None,
@@ -184,6 +185,7 @@ class Supervisor:
         self._adopted = dict(adopted or {})
         self._handed: set[str] = set()
         self._keeps: dict[str, str | None] = dict(keeps or {})
+        self._holds_through = frozenset(holds_through)
         self._children = {name: _Child(command) for name, command in commands.items()}
         self._spawn = spawn
         self._sockets = dict(sockets or {})
@@ -384,16 +386,17 @@ class Supervisor:
 
     def hold(self) -> None:
         """End every child and start none until `reload`, so nothing serves while a migrate renames or drops what these
-        children read; a connection made meanwhile waits in the backlog of the socket `serve` holds. Raises
-        `ReloadError` when `serve` is stopping."""
+        children read; a connection made meanwhile waits in the backlog of the socket `serve` holds. A child in
+        `holds_through` reads nothing a migrate moves and stays running. Raises `ReloadError` when `serve` is stopping."""
         with self._lock:
             if self._halt.is_set():
                 raise ReloadError("serve is stopping")
             self._paused = True
-            self._end([c.proc for c in self._children.values() if c.proc is not None])
-            for child in self._children.values():
+            held = [child for name, child in self._children.items() if name not in self._holds_through]
+            self._end([child.proc for child in held if child.proc is not None])
+            for child in held:
                 child.proc = None
-        logger.info("hold: stopped %d children until the next reload", len(self._children))
+        logger.info("hold: stopped %d children until the next reload", len(held))
 
     def reload(self) -> dict[str, Any]:
         """Replace every child together from the release now behind the launcher, but for a running one in `keeps`, and
@@ -455,22 +458,21 @@ class Supervisor:
     def _start_beside(self, name: str, child: _Child, old: Any) -> _Beside:
         """Start the new child beside `old`, with a readiness pipe that reports when it is about to serve.
 
-        A standby child (`standby`) is handed a go pipe too and prepares read-only until `serve` closes it, which it does
-        once `old` has ended: its writer and leases are never held beside the old one's."""
+        It is handed a go pipe too, which `serve` closes once `old` has ended. A standby child (`standby`) prepares read-only
+        until then, so its writer and leases are never held beside the old one's, and the Page API, whose old child still
+        answers the shared socket until then, tells the `mcp-listen` child of its tools only after it."""
         read_end, write_end = os.pipe()
-        go_read, go_write = os.pipe() if name in self._standby else (None, None)
+        go_read, go_write = os.pipe()
         before = (child.started, child.sampled, child.launches)
         try:
             self._launch(name, child, time.monotonic(), write_end, go_read)
         except BaseException:
             os.close(read_end)
-            if go_write is not None:
-                os.close(go_write)
+            os.close(go_write)
             raise
         finally:
             os.close(write_end)
-            if go_read is not None:
-                os.close(go_read)
+            os.close(go_read)
         return _Beside(name, child, old, before, read_end, go_write, time.monotonic() + self._warm)
 
     def _abandon(self, pending: _Beside) -> None:
@@ -486,8 +488,7 @@ class Supervisor:
     @staticmethod
     def _close(pending: _Beside) -> None:
         os.close(pending.ready)
-        if pending.go is not None:
-            os.close(pending.go)
+        os.close(pending.go)
 
     def _finish_beside(self, pending: list[_Beside]) -> None:
         """Wait until each replacement is about to serve (or `warm` seconds after it started, or its exit), ending its old

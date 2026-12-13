@@ -14,7 +14,7 @@ import sys
 from _thread import interrupt_main
 from pathlib import Path
 
-from starpulse.runtime import serve_events, wiring
+from starpulse.runtime import mcp_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover, rehearsing
 from starpulse.runtime.hold import (
     BOOT_ENV,
@@ -127,14 +127,19 @@ def main(argv: list[str] | None = None) -> None:
             if code is not None:  # a store the crash left unwritable must not hide it from a waiting deploy
                 serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
 
+    # what a reload leaves running while it is unchanged: a restart of the NATS server kept every replacement waiting on
+    # JetStream's restore, and a session never reopens the listen stream a replaced `mcp-listen` child drops
+    keeps = {CHILD: runs_on(commands[CHILD])}
+    if listen_port := config.bridge.mcp_listen_port:
+        commands[mcp_listen.CHILD] = child = mcp_listen.command(listen_port)
+        keeps[mcp_listen.CHILD] = mcp_listen.runs_on(child)
     supervisor = Supervisor(
         commands,
         sockets={"api": listening} if "api" in commands else {},
         held=held,
         standby={"contexts", "pulls"},
-        keeps={
-            CHILD: runs_on(commands[CHILD])
-        },  # a restart of it kept every replacement waiting on JetStream's restore
+        keeps=keeps,
+        holds_through={mcp_listen.CHILD},  # it reads no store, and a session never reopens a stream it drops
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
         control=None if rehearsing() else config.reload_port,  # a rehearsal must not take the live endpoint
         limits=config.worker_memory,

@@ -20,14 +20,13 @@ import socket
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 lazy from sqlalchemy.engine import make_url
-lazy from starpulse.cli.lane_mcp import mcp_app
 
 from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
@@ -66,7 +65,7 @@ from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.views.adapters.inbound import tracing
-from starpulse.views.adapters.inbound.api import graphql
+from starpulse.views.adapters.inbound.api import graphql, openapi
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
@@ -85,6 +84,8 @@ from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
+lazy from starpulse.cli import board_tools
+lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
 lazy from starpulse.event_log.event_log import EventLog, bound_wal
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
@@ -122,6 +123,20 @@ class Host:
     relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
+    #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.hold.go_event`)
+    predecessor_gone: Callable[[MutableMapping[str, str]], threading.Event | None] = lambda environ: None
+
+
+def _tell_listen_child(
+    gone: threading.Event | None, listen_port: int, base: str, served: Callable[[str], None]
+) -> None:
+    """Record the tools this child serves and tell `mcp-listen` of them, once no older child answers the shared socket:
+    a session told sooner could list the old tools again."""
+    if gone is not None:
+        gone.wait()
+    current = served_fingerprint(openapi.document(), board_tools.tools(base, os.environ))
+    served(current)
+    served_tools.tell(listen_port, current)
 
 
 def main(argv: list[str] | None, parser: argparse.ArgumentParser, *, host: Host) -> None:
@@ -315,7 +330,14 @@ def serve_page(
     # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served_tools.noted(log)))
+    served = served_tools.noted(log)
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served))
+    gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
+    if listen_port := config.bridge.mcp_listen_port:
+        base_url = f"http://127.0.0.1:{port}"
+        threading.Thread(
+            target=_tell_listen_child, args=(gone, listen_port, base_url, served), name="tools-told", daemon=True
+        ).start()
 
     def stopping() -> None:
         changes.stopping()  # on a full stop the NATS server stops with this process: no read waits out its timeout

@@ -298,8 +298,10 @@ def default_starters(
 
         harness = config.session_harness()
         wakes = Wakes(log, lane_of)
+
+        heard = served_tools.heard(config.bridge.mcp_listen_port, log)
         refresh = harness.refresh_with(
-            lambda: served_tools.since(log), held_by, harness.end_with(config.bridge.restart)
+            lambda: served_tools.since(log), held_by, harness.end_with(config.bridge.restart), heard
         )
         notifier = harness.notifier(config.bridge.resume if config.start_sessions else (), wakes, refresh)
         registry = Registry(directory(base, config.bridge.sessions_dir))

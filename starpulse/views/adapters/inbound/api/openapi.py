@@ -1,7 +1,9 @@
 """`GET /api/openapi`: the OpenAPI document of every route, served from the tracked `schemas/openapi.json` the release builds, never built on a request; `GET /swagger` draws it as a Swagger page."""
 
+import json
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
@@ -29,6 +31,11 @@ PAGE = f"""<!doctype html>
 </body>
 </html>
 """
+
+
+def document() -> dict[str, Any]:
+    """The document `GET /api/openapi` answers."""
+    return json.loads(_DOCUMENT.read_bytes())
 
 
 @cache

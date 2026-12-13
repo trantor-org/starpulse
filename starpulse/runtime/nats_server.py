@@ -106,6 +106,8 @@ class Bridge:
     restart: tuple[str, ...] = ()
     """The command run with a task's id to restart its live session when the MCP tools it listed at its start are no
     longer the ones the service serves; empty restarts none."""
+    mcp_listen_port: int | None = None
+    """The loopback port of the `mcp-listen` child that holds sessions' listen streams; None starts none."""
 
 
 def asset_name(system: str, machine: str) -> str:
