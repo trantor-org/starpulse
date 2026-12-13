@@ -123,7 +123,7 @@ lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "moves_of"]
+__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "SPENT_NUDGE", "TaskActor", "moves_of"]
 
 #: The actor every write of the task actor names.
 ACTOR = "starpulse/task-actor"

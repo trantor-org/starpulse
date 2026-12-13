@@ -23,6 +23,7 @@ internal and can change in any release.
   criterion the task lacks. Each exits 0 on success, 1 refused, 2 usage, 3 when the board cannot write tasks and, for
   every verb but `create`, 4 for an unknown task.
 - `starpulse import-history`, and the JSON Lines it reads: one `{event_id, task, lane, time}` object per line ([format](cli.md#importing-a-boards-history)).
+- The documented entry point `python -m starpulse`, the `starpulse` command line above.
 - The documented entry point `python -m starpulse.runtime.claude_code`, which receives Claude Code's OTLP log
   exports.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
@@ -115,7 +116,7 @@ is public for the names listed here:
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
 - `starpulse.views.application.queries.responses`: `spend_response(folds, task, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
-- `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
+- `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it, and `SPENT_NUDGE`, how the task actor's ask about a task its nudge did not move begins its blocker, for a board policy that matches it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
 - `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.
