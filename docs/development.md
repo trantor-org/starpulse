@@ -45,9 +45,6 @@ A budget test (leak, latency, soak) carries `@pytest.mark.nightly`: `addopts` de
 manual dispatch run it (`-m "not e2e"` in the `python` job of the `starpulse-nightly` pipeline). No plugin screens a test's
 time: `pytest --durations=20` lists the slowest locally, `pytest --memray` profiles one test's allocations, and
 `pytest-timeout` fails a test that is still running after 120 s.
-A budget on wall-clock or CPU time that fails beside the suite's workers also carries `@pytest.mark.alone`: the nightly
-and a dispatch run those tests after the suite, in a second session one at a time. The two sessions leave one
-JUnit report and one coverage file.
 The nightly's `python` job (and a manual dispatch) writes the run's JUnit report, `junit.xml` in the run directory, where
 each test's `time` is its setup, call and teardown together. `ci/memray_flagged.py JUNIT OUT_DIR` then reruns every test
 over 5 s, each under its own `pytest --memray`, as many at once as the suite has workers (slowest started first), and leaves in OUT_DIR (`memray/` in the nightly) one allocation report per test
@@ -137,18 +134,15 @@ add the segment there.
 [`bench/`](benchmarks.md) holds the instance event-log benchmark, the page-latency harness that times every
 request and page surface against the 50 ms budget, and a Locust load test that holds that budget under many viewers.
 
-[`design/`](../design/index.html) is the design mockup, a static page over a saved snapshot (`data.js`) and, behind
-`?view=kanban`, a saved Board (`board.js`) drawn by `kanban.js`; both hold synthetic tasks only, never a real board's titles; view it with
-`uv run python -m http.server 8781 --directory design`. [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demos: the page
+[`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
 is the normal multi-file build replaying a recording of a seeded server's reads, read-only
 ([`ci/demo_recording.py`](../ci/demo_recording.py) crawls the server and [`ci/replay.js`](../ci/replay.js) answers the page's `/api`
-reads from it, refusing a write), and the design mockup and element sheet are each one scrubbed file
-([`ci/design_demo.py`](../ci/design_demo.py)). The seeded server runs against the demo config [`ci/preview.toml`](../ci/preview.toml). That config draws a fictional workspace at a working team's scale: the native board over the machines in
+reads from it, refusing a write). The seeded server runs against the demo config [`ci/preview.toml`](../ci/preview.toml). That config draws a fictional workspace at a working team's scale: the native board over the machines in
 [`ci/.starpulse/machines/`](../ci/.starpulse/machines) is an eight-lane Board whose In Progress opens an in-progress machine of Build, Deliver and Review-fix phase machines, with
 the other lifecycle machines beside it, and five DAG domains, and [`ci/seeded_server.py`](../ci/seeded_server.py), the one seeder the screenshots and the latency gate share, fills it with
 synthetic tasks.
 
 After a push to `main` that changes the page (`starpulse/web/**`) or another preview input, the
-`starpulse-ui-preview` Woodpecker workflow runs `ci/ui_preview.py --main`, which republishes both demos under `main/` on the
+`starpulse-ui-preview` Woodpecker workflow runs `ci/ui_preview.py --main`, which republishes the demo under `main/` on the
 `gh-pages` branch GitHub Pages serves: the [live demo](https://trantor-org.github.io/starpulse/main/starpulse.html),
 with a screenshot of each starpulse view that the README shows. Pull requests get no published preview.

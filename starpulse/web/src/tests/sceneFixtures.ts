@@ -13,7 +13,7 @@ export const machine = (ids: string[], extra: Partial<Machine> = {}): Machine =>
   transitions: [],
   ...extra,
 });
-// The saved design snapshot's Board (the design mockup): ten states and their transitions, in declaration order.
+// The saved design snapshot's Board: ten states and their transitions, in declaration order.
 export const SAVED_STATES = ["new", "ready", "blocked", "waiting", "in_progress", "review", "needs_attention", "done", "completed", "archived"];
 export const SAVED_TRANSITIONS = `new>ready new>blocked new>waiting new>in_progress ready>in_progress ready>blocked ready>waiting ready>archived
   blocked>blocked blocked>ready blocked>in_progress blocked>archived waiting>ready waiting>in_progress waiting>archived in_progress>blocked

@@ -1390,8 +1390,13 @@ deploy event, `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.dep
 When a task enters Waiting, the actor reads each subject's latest event from the log (`latest`) and counts the subject
 heard only when that event was recorded at or after the park, so an event that raced the park releases at once and one
 from before it never does; an entry that sets `accept_met: true` accepts an event of any age. An alert subject's rule
-matches the published one whatever its case and punctuation, so a park spelled `disk-full` is released by the rule
-titled `Disk Full`; a uid that differs from its title by more than that names no published rule. A subject the log cannot answer is refused at the park, as is one whose alert, deploy component or job has never recorded an event: it may never release. A restart rebuilds the index from the records.
+matches the published one whatever its case and punctuation, so a wait spelled `disk-full` is released by the rule
+titled `Disk Full`; a uid that differs from its title by more than that names no published rule. With `[board] alert_rules`
+set, a park on an alert subject no declared rule publishes is refused and writes nothing, naming the published subject when
+one spells alike. The key names a Grafana alerting provisioning file (`groups[].rules[].title`), from beside the config; a
+named file that does not exist is refused at load, and unset accepts any rule name. A subject the log cannot answer is
+refused at the park, as is one whose alert, deploy component or job has never recorded an event: it may never release. A
+restart rebuilds the index from the records.
 
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A
 change to a pull request in the store, a lane write or a merged pin bump re-derives only the tasks it reaches. The

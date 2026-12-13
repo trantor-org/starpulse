@@ -16,6 +16,7 @@ from starpulse.board.model.seam import (
     TaskReader,
     requesting,
 )
+from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.results import Parked
@@ -199,7 +200,8 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
 
     A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>`: the three whose latest event the log answers, so a
     wait already met releases at once. A subject is refused until its alert, deploy or job has posted an event, as one that
-    reports nothing would hold the task for good. The task actor wakes a task on events only.
+    reports nothing would hold the task for good, and so is an alert subject no rule of `[board] alert_rules` publishes. The
+    task actor wakes a task on events only.
     """
     if not found or not all(each["kind"] == "event" and readable(each["subject"]) for each in found):
         shape = (
@@ -209,7 +211,12 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
             "`--until-task TASK-N`, and use `--operator` only for a question the operator must answer"
         )
         raise refusal(400, {"error": shape})
-    if silent := next(filter(None, (never_fires(feed.engine, each["subject"]) for each in found)), None):
+    refusals = (
+        (feed.alert_rules and unpublished(feed.alert_rules, each["subject"]))
+        or never_fires(feed.engine, each["subject"])
+        for each in found
+    )
+    if silent := next(filter(None, refusals), None):
         raise refusal(409, {"error": silent})
     if open_ := [name for name in current["dependencies"] if not feed.is_done(name)]:
         waits = f"{task} already waits on {', '.join(open_)}"

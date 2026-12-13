@@ -1,5 +1,5 @@
-// Where everything on a level sits, ported from the approved round-13 mockup
-// (the design mockup): the Board's states as galaxies with the
+// Where everything on a level sits, ported from the approved round-13 mockup:
+// the Board's states as galaxies with the
 // DAGs as step-graph glyphs beside them, a state's lifecycle system as planets
 // round its machine, one machine's states, the DAGs level, and a fold of DAGs over the Board path they write.
 import type { HPlace } from "./transit";

@@ -460,33 +460,22 @@ def start_delivery(
         log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow", catch_up=True)
         actor.start(stop)
         follow_holder_idle(
-            actor.holder_settled,
+            actor.harness_event,
             log,
             stop,
             actor.indexed,
             actor.working,
-            actor.holder_ended,
-            actor.holder_entered,
-            actor.lane_entered,
-            dispatched=actor.dispatched,
-            lease_ended=actor.session_ended,
             unstarted=actor.unstarted,
             closed=actor.closed,
-            covered=actor.answered_since,
             parked=actor.parked,
             parked_since=actor.parked_since,
-            moved_in=actor.entered_parked,
-            session=actor.session_moved,
             gone=actor.gone_holder,
             turn_ended=turn_ended(harness, feed),
-            roles=feed.roles,
-            queue=actor.queued,
             reviewing=actor.reviewing,
-            rebooted=actor.rebooted,
         )
         follow_waiting(actor.capacity_changed, log, stop)
         follow_room(actor.capacity_changed, log, stop)
-        follow_failed(actor.start_failed, log, stop)
+        follow_failed(actor.touch_failed_starts, log, stop)
         follow_limits(actor.limit_stopped, log, stop)
         follow_requested(actor.incidents_requested, log, stop)
         link_events.follow(actor.link_requested, log, stop)

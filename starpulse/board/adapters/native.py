@@ -117,6 +117,7 @@ _SETTINGS = {
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
     "types",  # retired: a task's type is the `TaskType` enum, the setting does nothing
     "default_profiles",
+    "alert_rules",  # read by the park, not the board: `[board] alert_rules`
     "entry",
     "warn_actors",
     "transcripts",

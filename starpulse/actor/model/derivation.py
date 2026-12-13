@@ -7,8 +7,8 @@ adapter alone touches the world (ADR Every Task State Re-Derives on One Trigger 
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from datetime import UTC, datetime
-from typing import Any, Protocol
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria as unresolved
@@ -54,6 +54,8 @@ RENDER_APPROVAL = "Operator approved the render:"
 TERMINAL = ("MERGED", "CLOSED")
 #: A Waiting task's service level expectation: seconds from entering Waiting, or past its latest `expect_by`.
 DAY_S = 86_400.0
+#: The zone the clock times of a comment name.
+PHOENIX = timezone(timedelta(hours=-7), "MST")
 SLE_DAYS, GRACE_DAYS = 7, 2
 
 Agent = dict[str, Any]
@@ -63,10 +65,65 @@ Held = tuple[Any, str] | None
 class Roles(Protocol):
     """The lanes of the board's machine a fact names by role."""
 
+    ready: str
+    waiting: str
     working: str
     review: str
     attention: str
+    done: str
     final: str | None
+
+
+SESSION_ENDED = "SESSION_ENDED"
+#: A session a dispatch replaced, or one ended in a lane that ends sessions: its lease ends, and no holder is lost.
+SESSION_REPLACED = "SESSION_REPLACED"
+SESSION_DISPATCHED = "SESSION_DISPATCHED"
+SESSION_SETTLED = "SESSION_SETTLED"
+#: The nudges a task's holder is owed at one progress: after it, an idle settle with no progress parks the task.
+ONE_NUDGE = 1
+
+
+class SessionEvent(NamedTuple):
+    """The newest harness event of a task's session: the session record the session facts read."""
+
+    event: str
+    session: str
+    at: float
+    rebind: bool = False
+    #: Which event of the task this is, so two events with the same time are two.
+    seq: int = 0
+    #: A settle the holder made while it waited on something of its own: the session works on, nothing is idle.
+    waiting: bool = False
+    #: When the host booted that ended the session, 0 for any other end: a boot's loss is no fault of the task's.
+    boot: float = 0.0
+
+
+class StartFailure(NamedTuple):
+    """A start, resume or nudge the actor could not make, or a dispatch that never started: the task is parked with what
+    happened and the question the operator answers."""
+
+    reason: str
+    what: str
+    ask: str = DEFAULT_ASK
+    options: tuple[str, ...] = DEFAULT_OPTIONS
+    board_fault: bool = False
+    visit: tuple[str, float] | None = None
+    #: A session could not start: the park's ask is kept, and the holder at work lifts it.
+    unstarted: bool = False
+
+
+class Dispatch(NamedTuple):
+    """What a dispatch of `session` does to its task: `move` a Ready or answered task In, `pin` the session on a task that
+    stays where it is (`rebind` when it is the same session under a new id), or `hold` a holder the task already has."""
+
+    session: str
+    kind: str
+    answered: bool
+    at: float
+
+
+def unstarted_why(session: str, bound: float) -> str:
+    return f"a dispatch of session {session} reported no start within {bound:.0f} s"
 
 
 class TaskFacts(Protocol):
@@ -110,6 +167,37 @@ class TaskFacts(Protocol):
     def sequence(self, agent: Agent) -> Sequence[str]: ...
     def waiting_on(self, agent: Agent) -> str | None: ...
     def heard(self, name: str) -> Sequence[str]: ...
+    def session(self, name: str) -> SessionEvent | None: ...
+    def holder(self, name: str) -> str: ...
+    def restarting(self, agent: Agent) -> bool: ...
+    def same(self, held: str, session: str) -> bool: ...
+    def gone(self, session: str) -> bool: ...
+    def start_bound(self) -> float: ...
+    def idle_hooked(self) -> bool: ...
+    def settle_answered(self, name: str) -> tuple[int, float]: ...
+    def forget_nudges(self, name: str) -> None: ...
+    def progress(self, agent: Agent) -> tuple[Any, ...]: ...
+    def lost_answered(self, name: str) -> int: ...
+    def hold_resume(self, name: str, awaited: dict[str, Any], unreachable: bool) -> None: ...
+    def awake(self, name: str) -> bool: ...
+    def awaiting(self, agent: Agent, lenses: bool = True) -> dict[str, Any] | None: ...
+    def hold_await(self, name: str, awaited: dict[str, Any]) -> None: ...
+    def busy(self, name: str) -> bool: ...
+    def left_lane(self, name: str) -> str: ...
+    def answer_spent(self, name: str, key: str) -> bool: ...
+    def answered_since(self, name: str, at: float) -> bool: ...
+    def ended_unproved(self, agent: Agent) -> bool | None: ...
+    def nudge_key(self, agent: Agent) -> tuple[Any, ...]: ...
+    def resumes(self, name: str, key: tuple[Any, ...]) -> int: ...
+    def wait_ended(self, name: str) -> bool: ...
+    def refusal(self, name: str) -> str: ...
+    def asking(self, name: str) -> bool: ...
+    def nudged_at(self, name: str) -> float | None: ...
+    def branch_pull(self, name: str) -> bool: ...
+    def fault_seen(self, agent: Agent) -> str: ...
+    def journal(self, name: str, text: str, warning: bool = False) -> None: ...
+    def start_failure(self, name: str) -> StartFailure | None: ...
+    def deploy_event(self) -> str: ...
 
     def unsettled(self) -> None: ...
     def note_hold(self, agent: Agent, reasons: tuple[str, ...], prefix: str = HELD) -> None: ...
@@ -946,6 +1034,323 @@ def stale(facts: TaskFacts, agent: Agent) -> dict[str, list[str]]:
     }
 
 
+def ended_session(facts: TaskFacts, agent: Agent) -> Held:
+    """The harness ended the session the task names as its holder: the evidence is the end's own time, so one end is
+    carried out once."""
+    seen = facts.session(agent["id"])
+    if seen is None or seen.event not in (SESSION_ENDED, SESSION_REPLACED):
+        return None
+    if not facts.same(facts.holder(agent["id"]), seen.session):
+        return None
+    return seen.at, ""
+
+
+def _holding(facts: TaskFacts, name: str, session: str) -> str:
+    holder = facts.holder(name)
+    # an ended holder keeps the task until a session takes it, `session` here, though `same` reads two sessions named
+    # for one task as one
+    return "" if holder and holder != session and facts.gone(holder) else holder
+
+
+def undispatched(facts: TaskFacts, agent: Agent, session: str, rebind: bool) -> str:
+    """Why a dispatch of `session` leaves it without the task, empty when the task is its to take."""
+    name, roles, state = agent["id"], facts.roles, agent["state"]
+    if state not in (roles.ready, roles.attention, roles.working, roles.review):
+        return f"{name}: the dispatch was not acted on: state {state}"
+    if state == roles.review and not rebind:
+        return f"{name} is in {roles.review}: only a resume is dispatched to it"
+    holder = _holding(facts, name, session)
+    if holder and not facts.same(holder, session):
+        return f"{name} is held by {holder}"
+    if state == roles.attention and not rebind and unstarted_why(session, facts.start_bound()) in question(agent):
+        key = answer_key(agent)
+        if key is None or facts.same(session, answer_session(agent)):  # the replay, which an answer ends
+            return f"{name} is parked for this session's unstarted dispatch until the operator answers, this its replay"
+    return ""
+
+
+def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
+    """The dispatch of a session the task's newest session event reports, None when the task is not its to take: a task
+    another live session holds keeps that holder, a Review task takes a rebind only, and the replay of the dispatch a
+    parked task waits on, which never started, changes nothing."""
+    name, roles = agent["id"], facts.roles
+    seen = facts.session(name)
+    if seen is None or seen.event != SESSION_DISPATCHED or not seen.session:
+        return None
+    session, state = seen.session, agent["state"]
+    if why := undispatched(facts, agent, session, seen.rebind):
+        holder = facts.holder(name) or "none"
+        return facts.journal(name, f"a dispatch of {session!r} to {name} was not acted on (holder {holder}): {why}")
+    holder = _holding(facts, name, session)
+    rebound = seen.rebind and state in (roles.attention, roles.review)  # its session runs on under a new id
+    answered = False
+    if state == roles.attention and not rebound:
+        key = answer_key(agent)
+        answered = key is not None and not facts.same(session, answer_session(agent))
+        if holder and key is None:
+            facts.journal(name, f"{name} stays parked on its unanswered ask, dispatched again to {session}")
+            return Dispatch(session, "hold", False, seen.at)  # an unanswered ask stays parked
+    moving = state != roles.working and not rebound
+    if holder and not moving:
+        return Dispatch(session, "hold", False, seen.at)  # a holder from before the link store: the dispatch adopts it
+    return Dispatch(session, "move" if moving else "rebind" if rebound else "pin", answered, seen.at)
+
+
+def session_dispatched(facts: TaskFacts, agent: Agent) -> Held:
+    """A session was dispatched to a Ready task, or to a Needs attention one the operator answered: it moves In, pinned."""
+    dispatch = dispatch_of(facts, agent)
+    if dispatch is None or dispatch.kind != "move":
+        return None
+    return (dispatch.session, dispatch.answered, dispatch.at), f"{DISPATCHED_NOTE} {dispatch.session} holds it."
+
+
+def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
+    """A session was dispatched to a task that keeps its lane: it is pinned as the holder, or the holder it has is kept."""
+    dispatch = dispatch_of(facts, agent)
+    if dispatch is None or dispatch.kind == "move":
+        return None
+    return (dispatch.session, dispatch.kind, dispatch.at), ""
+
+
+def park_reason(facts: TaskFacts, agent: Agent, failure: StartFailure) -> str:
+    """The `## Needs attention` text of a task parked for `failure`, which names a conflicting pull request first."""
+    conflicting = pr_conflicting(facts, agent)
+    why = f"{failure.reason}. {conflicting[1]} Rebase it on origin/main first" if conflicting else failure.reason
+    return attention_reason(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
+
+
+def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
+    """The failure of a start the task needed, while the visit to its lane it was recorded in lasts."""
+    failure = facts.start_failure(agent["id"])
+    if failure is None or failure.visit not in (None, (agent["state"], entered(agent))):
+        return None
+    return failure
+
+
+def failed_start(facts: TaskFacts, agent: Agent) -> Held:
+    """A start the task needed could not be made: it is parked in Needs attention with the reason and the question."""
+    failure = _failure(facts, agent)
+    return None if failure is None else (failure.reason, park_reason(facts, agent, failure))
+
+
+def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
+    """A start failed on the board's own fault and a deploy is declared that fixes it: the task waits on that deploy."""
+    failure = _failure(facts, agent)
+    if failure is None or not failure.board_fault or not facts.deploy_event():
+        return None
+    waits_on = ", ".join(unmet(facts, agent)) or "the next StarPulse deploy"
+    return failure.reason, f"{agent['id']} {failure.what}: {failure.reason}. It waits on {waits_on}."
+
+
+class Settle(NamedTuple):
+    """An idle settle of a holder: its event, the criteria still open, the key its nudge is counted at, and how many
+    nudges it has had at that key (none when an awaited event ended since)."""
+
+    seen: SessionEvent
+    opened: list[tuple[int, str]]
+    key: tuple[Any, ...]
+    count: int
+    wait_ended: bool
+
+
+def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
+    """The settle of a working task's holder that is idle (ADR The Task Actor Is the One Owner of an Idle Task Holder): its
+    session settled with no event awaited and no answer sent since, and no lifecycle rule takes the task. A settle an
+    awaited event holds is not idle, and the settle after the wait ended is counted afresh."""
+    name, roles, visit = agent["id"], facts.roles, entered(agent)
+    if agent["state"] == roles.working and facts.awake(name) and facts.wait_ended(name):
+        facts.forget_nudges(name)  # the wait it settled on ended with its holder at work: that holder settles anew
+        return None
+    seen = facts.session(name)
+    left = facts.left_lane(name)
+    # a task an answer or a move brought back from a parked lane has an idle holder, whatever it last said
+    returned = bool(left) and left in (roles.attention, roles.waiting, roles.done) and (seen is None or seen.at < visit)
+    idle = seen is not None and seen.event == SESSION_SETTLED and not seen.waiting
+    if not (idle or returned) or agent["state"] != roles.working or agent.get("frozen") or not facts.idle_hooked():
+        return None
+    if seen is None or returned:
+        seen = SessionEvent(SESSION_SETTLED, "", visit, seq=seen.seq if seen else 0)
+    elif seen.at < visit and left:
+        return None  # a settle of an earlier visit: the claim or send-back told the holder
+    if (seen.seq, seen.at) <= facts.settle_answered(name):
+        return None  # a settle is answered once: a later derivation of the task is no second settle
+    if facts.answered_since(name, seen.at) or facts.awake(name) or facts.busy(name):
+        return None
+    if returned:
+        key = answer_key(agent)
+        if key is not None and facts.answer_spent(name, key):
+            return None  # its claim told the holder, and a resume on top costs the answering session a turn
+    if awaited := facts.awaiting(agent, lenses=False):  # a lens in flight is the holder's busy, not a hold
+        facts.hold_await(name, awaited)
+        return None
+    opened = unresolved(agent.get("criteria", ()))
+    if (
+        agent.get("kind") == "decide"
+        and answer_key(agent) is not None
+        and not opened
+        and (agent.get("final_summary") or "").strip()
+    ):
+        return None  # the answer and the final summary end a decide task whose criteria are all met
+    if facts.ended_unproved(agent) is False:
+        return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
+    key = facts.nudge_key(agent)
+    wait_ended = facts.wait_ended(name)
+    return Settle(seen, opened, key, 0 if wait_ended else facts.resumes(name, key), wait_ended)
+
+
+class Lost(NamedTuple):
+    """The loss of a task's holder, still to be answered: how it is resumed (`key`, `count` its one try's tally), and the
+    failure that parks the task when it has been resumed and was lost again with no progress."""
+
+    seq: int
+    operators: bool
+    parked: bool
+    reentered: bool
+    owed: bool
+    unreachable: bool
+    key: tuple[Any, ...]
+    count: int
+    spent: StartFailure | None
+    boot: float
+
+
+def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
+    """The loss of the holder of a task In Progress, Needs attention or Review that has no live session and has not been
+    answered: the session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that
+    resumes nothing are no loss), or an owed start, a release or a nudge no session could take. A task in Needs attention
+    or Review, whose session the operator's answer or review-fix needs, is resumed once whatever work is left; a task In
+    Progress is resumed once while it has work, and parks on the next loss with no progress."""
+    name, roles, state = agent["id"], facts.roles, agent["state"]
+    parked = state == roles.attention
+    operators = parked or state == roles.review
+    if not (operators or state == roles.working) or agent.get("frozen") or not facts.idle_hooked():
+        return None
+    memory = facts.memory(name)
+    seen = facts.session(name)
+    fresh = seen is not None and seen.event == SESSION_ENDED and seen.seq > facts.lost_answered(name)
+    if not (fresh or memory.get("lost")):
+        return None
+    if facts.restarting(agent):
+        return None  # the restart's client resumes it, and takes one it never does as lost
+    if not fresh and memory.get("awaited") and facts.awake(name):
+        return None  # a held resume whose holder is at work again by the time its wait ends is dropped
+    boot = seen.boot if fresh and seen is not None else 0.0
+    rebooted = boot > float(memory.get("rebooted") or 0)
+    unreachable = bool(memory.get("unreachable"))
+    entered = bool(memory.get("entered"))
+    mark = memory.get("resumed")  # a lane's mark, "operator" or an older "review", binds that lane's resume only
+    resumed = bool(mark) and (operators or not isinstance(mark, str)) and not rebooted
+    owed = not operators and bool(memory.get("release_due"))
+    reentered = parked and entered
+    seq = seen.seq if seen is not None else 0
+    if parked and not reentered:  # the operator's answer needs a session: each end of one is a loss to resume
+        holder = facts.holder(name)
+        if holder and not facts.gone(holder):
+            return None  # an earlier session's end heard again: another holds the task
+    elif resumed and not owed and not reentered:
+        if unreachable and not operators:
+            facts.journal(name, f"{name} holder unreachable after its one resume", warning=True)
+            failure = StartFailure("its holder is unreachable after its one resume", "has no holder route")
+            return Lost(seq, operators, parked, reentered, owed, unreachable, (), 1, failure, boot)
+        return None  # its one resume is sent: an end heard before any session started since is the end it answered
+    items = agent.get("criteria", ())
+    opened = unresolved(items)
+    if not operators:
+        if not owed:  # a release owes its session whatever work is left
+            if not agent["prs"] and not opened and not unreachable:
+                return None
+            if agent["prs"] and facts.ended_unproved(agent) is False:
+                return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
+        if awaited := facts.awaiting(agent):
+            facts.hold_resume(name, awaited, unreachable)
+            return None
+    lane = roles.attention if parked else roles.review
+    progress = facts.progress(agent)
+    key = (lane, progress) if operators else (tuple(resolved(item) for item in items), progress) if opened else progress
+    count = 0 if rebooted else facts.resumes(name, key)
+    spent = None
+    if count >= ONE_NUDGE and not (reentered or parked):
+        if operators:
+            return None
+        spent = StartFailure("its session ended again after its one resume with no progress", "keeps ending")
+    return Lost(seq, operators, parked, reentered, owed, unreachable, key, count, spent, boot)
+
+
+def session_lost(facts: TaskFacts, agent: Agent) -> Held:
+    """The holder lost its session with its one resume unspent at this progress: it is resumed, once."""
+    lost = lost_of(facts, agent)
+    if lost is None or lost.spent is not None:
+        return None
+    return (lost.seq, lost.key, lost.unreachable, lost.reentered, lost.owed, lost.boot), ""
+
+
+def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
+    """The holder lost its session again after its one resume with no progress: the task is parked in Needs attention."""
+    lost = lost_of(facts, agent)
+    if lost is None or lost.spent is None:
+        return None
+    return (lost.seq, "spent"), park_reason(facts, agent, lost.spent)
+
+
+def session_open(facts: TaskFacts, agent: Agent) -> Held:
+    """The session of a task out of the working lane settled or ended: the start waiting for it is withdrawn and, in a lane
+    that ends sessions, the session is ended. An end in Needs attention or Review is the lost session's, which those lanes
+    resume."""
+    seen, roles = facts.session(agent["id"]), facts.roles
+    if seen is None or seen.event not in (SESSION_SETTLED, SESSION_ENDED) or agent["state"] == roles.working:
+        return None
+    if seen.event == SESSION_ENDED and agent["state"] in (roles.attention, roles.review):
+        return None
+    return seen.seq, ""
+
+
+def settled_idle(facts: TaskFacts, agent: Agent) -> Held:
+    """The holder settled idle and has had no nudge at this progress: it is nudged, once."""
+    settle = settle_of(facts, agent)
+    if settle is None or settle.count >= ONE_NUDGE:
+        return None
+    return (settle.seen.seq, settle.key, bool(settle.opened), settle.wait_ended, settle.seen.at), ""
+
+
+def stalled(facts: TaskFacts, name: str, since: str) -> str:
+    """The stall a park after a spent nudge names: the nudge, when it was sent, and `since`, what never followed it."""
+    at = facts.nudged_at(name)
+    sent = f", sent {datetime.fromtimestamp(at, PHOENIX):%Y-%m-%d %H:%M %Z}" if at else ""
+    return f"{SPENT_NUDGE}{sent}: {since}"
+
+
+def settled_idle_spent(facts: TaskFacts, agent: Agent) -> Held:
+    """The holder settled idle again after its one nudge with no progress: the task is parked in Needs attention naming the
+    nudge, when it was sent and that no progress followed."""
+    settle = settle_of(facts, agent)
+    name = agent["id"]
+    if settle is None or settle.count < ONE_NUDGE or facts.refusal(name) or facts.asking(name):
+        return None  # a refusal was told the holder: the task stays In Progress until a change repairs it
+    if unmet(facts, agent):
+        return None  # it waits on a dependency, whose finish is its next event
+    if settle.opened:
+        listing = "; ".join(f"#{number} {text}" for number, text in settle.opened)
+        failure = StartFailure(
+            stalled(facts, name, "no criterion checked or struck through, phase event or new head followed"),
+            "has open criteria",
+            f"Open: {listing}. Which will you resolve, strike through or rescope?",
+        )
+    elif not facts.own_prs(agent) and facts.branch_pull(name):
+        failure = StartFailure(
+            f"{stalled(facts, name, 'no phase event or new head followed')}; its branch has a pull request no delivers"
+            " link names, so none is its own",
+            "was nudged with no progress",
+            DELIVERS_LINK_ASK,
+            ("resume it to re-run deliver", "link the pull request by hand"),
+        )
+    else:
+        failure = StartFailure(
+            f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}",
+            "was nudged with no progress",
+        )
+    return (settle.seen.seq, settle.key, settle.seen.at), park_reason(facts, agent, failure)
+
+
 #: Each fact kind a lane's `waits` name, and the function that answers it.
 FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "pr_terminal": pr_terminal,
@@ -976,4 +1381,14 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "criteria_met": criteria_met,
     "owner_stale": owner_stale,
     "overdue": overdue,
+    "session_ended": ended_session,
+    "session_dispatched": session_dispatched,
+    "session_pinned": session_pinned,
+    "session_open": session_open,
+    "session_lost": session_lost,
+    "session_lost_spent": session_lost_spent,
+    "settled_idle": settled_idle,
+    "settled_idle_spent": settled_idle_spent,
+    "start_failed": failed_start,
+    "start_failed_board": failed_start_board,
 }

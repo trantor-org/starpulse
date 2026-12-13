@@ -171,6 +171,7 @@ def assemble(
         start_urls={instance.name: instance.start_url for instance in config.runs if instance.start_url},
         standing=board.standing,
         readable=board.readable,
+        alert_rules=config.alert_rules,
         activity=_holder_activity(config),
         default_profiles=config.board.get("default_profiles", {}),
         change_url=lambda ref: GitHubAdapter().link_url(ref),

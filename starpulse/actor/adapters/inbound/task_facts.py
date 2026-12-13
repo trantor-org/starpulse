@@ -5,10 +5,11 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.model.derivation import Roles, epoch
+from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
 from starpulse.board.model.seam import HELD, LaneRequest
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
+from starpulse.sessions.identity import same_session
 
 if TYPE_CHECKING:
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -160,6 +161,117 @@ class ActorFacts:
 
     def heard(self, name: str) -> Sequence[str]:
         return self._actor._heard.get(name, ())
+
+    def session(self, name: str) -> SessionEvent | None:
+        return self._actor._sessions.get(name)
+
+    def holder(self, name: str) -> str:
+        return str((self._actor._read(name) or {}).get("assignee") or "")
+
+    def restarting(self, agent: dict[str, Any]) -> bool:
+        """Whether a client is restarting the task's holder, whose loss is then dropped. A posted checkpoint with no stop
+        heard yet begins the restart here, bounded, as a client may never stop the session."""
+        actor, name = self._actor, agent["id"]
+        holder = self.holder(name)
+        unheard = holder and not actor._memory.has(name, "restarting")
+        if unheard and (checkpoint := actor._restart_checkpoint(name, agent)):
+            actor._restart_began(name, holder, checkpoint)
+        if not actor._memory.has(name, "restarting"):
+            return False
+        if seen := actor._sessions.get(name):
+            actor._lost_answered[name] = seen.seq  # the stop is answered: a later start leaves no loss behind
+        actor._memory.keep(name, lost=None, resume_held=None, unreachable=None, entered=None)
+        return True
+
+    def same(self, held: str, session: str) -> bool:
+        return same_session(held, session)
+
+    def gone(self, session: str) -> bool:
+        return bool(self._actor._session_gone(session))
+
+    def journal(self, name: str, text: str, warning: bool = False) -> None:
+        if self._actor._journaled.get(name) != text:
+            self._actor._journaled[name] = text
+            (logger.warning if warning else logger.info)("task actor: %s", text)
+
+    def progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
+        return self._actor._progress(agent)
+
+    def lost_answered(self, name: str) -> int:
+        return self._actor._lost_answered.get(name, 0)
+
+    def hold_resume(self, name: str, awaited: dict[str, Any], unreachable: bool) -> None:
+        logger.info("task actor: %s has no live session and its resume waits for an awaited event", name)
+        self._actor._memory.keep(
+            name, awaited=awaited, resume_held=True, lost=True, unreachable=True if unreachable else None
+        )
+        self._actor._arm_run_end(name)
+
+    def settle_answered(self, name: str) -> tuple[int, float]:
+        return self._actor._settle_answered.get(name, (0, 0.0))
+
+    def forget_nudges(self, name: str) -> None:
+        self._actor._memory.keep(name, resumes=None, restarted=None, restart=None, awaited=None)
+
+    def idle_hooked(self) -> bool:
+        return self._actor._idle is not None
+
+    def awake(self, name: str) -> bool:
+        return name in self._actor._awake
+
+    def awaiting(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
+        return self._actor._awaits(agent, lenses=lenses)
+
+    def hold_await(self, name: str, awaited: dict[str, Any]) -> None:
+        self._actor._memory.keep(name, awaited=awaited, resume_held=None, unreachable=None, busy=None)
+
+    def busy(self, name: str) -> bool:
+        return self._actor._memory.has(name, "busy")
+
+    def left_lane(self, name: str) -> str:
+        return str(self._actor._memory.of(name).get("left") or "")
+
+    def answer_spent(self, name: str, key: str) -> bool:
+        return self._actor._memory.of(name).get("spent_answer") == key
+
+    def answered_since(self, name: str, at: float) -> bool:
+        return self._actor.answered_since(name, at)
+
+    def ended_unproved(self, agent: dict[str, Any]) -> bool | None:
+        return self._actor._ended_unproved(agent)
+
+    def nudge_key(self, agent: dict[str, Any]) -> tuple[Any, ...]:
+        return self._actor._nudge_key(agent)
+
+    def resumes(self, name: str, key: tuple[Any, ...]) -> int:
+        return self._actor._memory.resumes(name, key)[1]
+
+    def wait_ended(self, name: str) -> bool:
+        return self._actor._memory.has(name, "awaited")
+
+    def refusal(self, name: str) -> str:
+        return self._actor._refused.get(name) or ""
+
+    def asking(self, name: str) -> bool:
+        return self._actor._asking(name)
+
+    def nudged_at(self, name: str) -> float | None:
+        return self._actor._memory.of(name).get("nudged")
+
+    def branch_pull(self, name: str) -> bool:
+        return self._actor._branch_pull(name)
+
+    def fault_seen(self, agent: dict[str, Any]) -> str:
+        return self._actor._fault_seen(agent["id"], agent)
+
+    def start_failure(self, name: str) -> StartFailure | None:
+        return self._actor._start_failures.get(name)
+
+    def deploy_event(self) -> str:
+        return self._actor._deployed
+
+    def start_bound(self) -> float:
+        return self._actor._start_bound()
 
     def unsettled(self) -> None:
         self._actor._unsettled = True
