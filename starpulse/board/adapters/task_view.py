@@ -3,7 +3,7 @@ dependency graph. A task is held nowhere else: no file of it is written (D2)."""
 
 import re
 import threading
-from collections.abc import Collection, Generator
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -105,6 +105,14 @@ class TaskView:
             stored = rows.load_at(db, key)[0]
         return None if stored is None else self._remembered(key, stored)
 
+    def place(self, task: str) -> Mapping[str, Any] | None:
+        """`task`'s archived flag, lane and milestone as stored now, found as `row` finds it, with none of the rest."""
+        engine = self._engine
+        if engine is None or (key := self._key(task)) is None:
+            return None
+        with engine.connect() as db:
+            return rows.place(db, key)
+
     @contextmanager
     def reading(self, tasks: Collection[str]) -> Generator[None]:
         """Within the block this thread's `row` answers each of `tasks` stored under that name from one read of them all,
@@ -114,6 +122,22 @@ class TaskView:
             yield
         finally:
             self._block.rows = {}
+
+    @contextmanager
+    def one_row(self, task: str) -> Generator[Row | None]:
+        """`task`'s row read now, which this thread's `row` then answers without reading the History again, until a write
+        `release`s it or the block ends."""
+        self.release()
+        row = self.row(task)
+        self._block.rows = {} if row is None else {task: row}
+        try:
+            yield row
+        finally:
+            self.release()
+
+    def release(self) -> None:
+        """Drop the rows this thread holds, so its next `row` reads the History: a write calls it."""
+        self._block.rows = {}
 
     def _rows_of(self, tasks: Collection[str]) -> dict[str, Row]:
         engine = self._engine

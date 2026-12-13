@@ -386,6 +386,9 @@ class Board:
     """Moves an open doc to another folder under the board's docs."""
     attach: Attacher
     """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log `start` would have been handed there: `attach(log, drawn=machines, search=index)`. Given the machines the page draws and the search index, a write saves its task's row, card fields and search entry in its own transaction."""
+    one_row: Callable[[str], AbstractContextManager[Mapping[str, Any] | None]] = lambda _: nullcontext()
+    """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's
+    `read` and `edit` of the task answer from it until the edit writes, and a write gives the feed the row to judge by."""
     reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext
     """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all; the default reads each on its own."""
     remember: TaskRememberer | None = None

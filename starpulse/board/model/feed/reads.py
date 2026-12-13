@@ -1,7 +1,7 @@
 """Feed reads: a task, its moves and the machine tasks the page shows."""
 
 import re
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -17,6 +17,7 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 class ReadMethods:
     _read_model: ReadModel
+    _rows: Any  # the thread's held rows (`threading.local`), set by the feed
 
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
         """The open Board task as the page draws it, or None when the Board holds no open task by that id, spelled as
@@ -67,6 +68,20 @@ class ReadMethods:
                 yield
             finally:
                 self._rows.held = None
+
+    @contextmanager
+    def given_rows(self, rows: Mapping[str, Mapping[str, Any]]) -> Generator[None]:
+        """Within the block this thread answers each task of `rows` from the row given, for a write that has read it
+        already; every other row is loaded once, as in `pinned_rows`, with no connection held, since the write takes its
+        own. `repin` drops them all."""
+        if getattr(self._rows, "held", None) is not None:
+            yield
+            return
+        self._rows.held = (None, dict(rows), {})
+        try:
+            yield
+        finally:
+            self._rows.held = None
 
     def repin(self) -> None:
         """Within `pinned_rows`, forget the rows held when the read model has moved since they were loaded."""
@@ -290,7 +305,7 @@ class ReadMethods:
         ]
 
     @contextmanager
-    def one_read(self) -> Iterator[None]:
+    def one_read(self) -> Generator[None]:
         """Within the block this thread's `scheduled_tasks` takes the list once, for a caller that asks for it a dozen
         times to compose one answer. The pinned list ends with the block."""
         if getattr(self._pinned, "tasks", None) is not None:

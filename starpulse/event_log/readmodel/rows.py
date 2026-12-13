@@ -75,6 +75,12 @@ _BY_ALIAS = (
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
 _HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 _SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
+#: Where a task stands: what a write's reopen check reads, without its criteria, comments or other columns.
+_PLACE = (
+    f'SELECT "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id") AS "state_key",'
+    f' (SELECT "key" FROM "{milestones.name}" WHERE "id" = "{tasks.name}"."milestone_id") AS "milestone"'
+    f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+)
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
 _INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
@@ -92,6 +98,11 @@ def head(db: Connection, task_id: str) -> tuple[str, int] | None:
     """The UUID and version of the row `task_id` names, as its key or its UUID, or None when no row is stored."""
     found = db.exec_driver_sql(_HEAD, {"id": task_id}).first()
     return None if found is None else (found[0], found[1])
+
+
+def place(db: Connection, task_id: str) -> Mapping[str, Any] | None:
+    """The `archived`, `state_key` and `milestone` of the row `task_id` names, or None when no row is stored."""
+    return db.exec_driver_sql(_PLACE, {"id": task_id}).mappings().first()
 
 
 def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:

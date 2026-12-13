@@ -1,8 +1,8 @@
 """The lane record of a board write, made in the transaction that appends the write's move to its Task's History.
 
 A feed sets the recorder around a write with `recording`; the History append that moves a task asks `recorder()` for
-the record of that move before it opens its transaction and runs it inside, so the move and its lane row land together
-or neither does. Outside `recording`, a write records no lane here, and the feed records it after the write.
+the record of that move inside its transaction, giving it the Task's type from the row it read there, so the move and
+its lane row land together or neither does. Outside `recording`, a write records no lane here, and the feed records it after the write.
 """
 
 from collections.abc import Callable, Iterator
@@ -12,8 +12,8 @@ from typing import Any
 
 #: The record of one move into the History append's open connection; True when it wrote a lane row.
 MoveRecord = Callable[[Any], bool]
-#: The record of `task`'s move to `lane` at `at`, prepared before the transaction opens.
-MoveRecorder = Callable[[str, str, float], MoveRecord]
+#: The record of `task`'s move to `lane` at `at`, of the Task type named; it reads nothing, as it is made under the write lock.
+MoveRecorder = Callable[[str, str, float, str], MoveRecord]
 
 _RECORDER: ContextVar[MoveRecorder | None] = ContextVar("lane_recorder", default=None)
 

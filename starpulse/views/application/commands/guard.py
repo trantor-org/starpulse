@@ -73,6 +73,7 @@ def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
     has not reached it; the wait ends at the replay, and a feed that is not replaying answers at once.
     """
     if (agent := feed.held(task, lean=lean)) is None and feed.wait_replayed(REPLAY_WAIT_S):
+        feed.repin()  # a miss a write holds is one the replay may have since placed
         agent = feed.held(task, lean=lean)
     return agent
 

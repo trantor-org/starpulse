@@ -1,7 +1,8 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from typing import Any, NamedTuple
 
 from pydantic import BaseModel
@@ -272,8 +273,7 @@ def _edited(
     request: TaskPatchRequest,
     task: str,
     feed: BoardFeed,
-    read: TaskReader,
-    edit: TaskEditor,
+    board: Board,
     *,
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
@@ -320,9 +320,9 @@ def _edited(
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
     write_steps.step("check")
-    with EDIT_LOCK:
+    with EDIT_LOCK, board.one_row(task):  # read afresh: what the stale check compares is what the edit writes over
         write_steps.step("edit_lock")
-        if (current := read(task)) is None:
+        if (current := board.read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
         if refused := _answer_refusal(task, changes.get(_ANSWER), current):
             raise refused
@@ -347,7 +347,7 @@ def _edited(
         if not todo and not comment.strip():
             return Edited(task=task, changed=[])
         write_steps.step("load")
-        written = record_written(feed, task, who, lambda: _edited_as(asked, edit, task, todo, comment, who.actor))
+        written = record_written(feed, task, who, lambda: _edited_as(asked, board.edit, task, todo, comment, who.actor))
     return _edit_reply(task, todo, written)
 
 
@@ -658,14 +658,22 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     return _REPLAYS.run(request.request_key, lambda: _patched(request, task, onto))
 
 
+@contextmanager
+def _read_once(task: str, onto: Onto) -> Generator[None]:  # the feed judges a write by the row the write reads
+    with onto.board.one_row(task) as row, onto.feed.given_rows({} if row is None else {task: row}):
+        yield
+
+
 def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
     if "frozen" in changes:
-        return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
+        with _read_once(task, onto):
+            return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
     if "landedBy" in changes:
-        return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
+        with _read_once(task, onto):
+            return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
     if "retired" in changes:
@@ -680,9 +688,11 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
             raise refusal(409, {"error": f"only a Done task reopens, into {lanes}: {task} does not"})
         return _restored(task, who, feed, board.restore)
     ((field, value), *others) = list(changes.items()) or [("", None)]
-    if not others and field in _WAITS and field not in request.base:
-        return park_task(task, _WAITS[field], value, comment, who, feed, board.read, board.edit)
-    return _edited(request, task, feed, board.read, board.edit, started=onto.started, entrypoint=onto.entrypoint)
+    with _read_once(task, onto):
+        if not others and field in _WAITS and field not in request.base:
+            wait = _WAITS[field]
+            return park_task(task, wait, value, comment, who, feed, board.read, board.edit, afresh=board.one_row)
+        return _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
 
 
 @with_request(

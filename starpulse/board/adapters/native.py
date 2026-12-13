@@ -546,6 +546,7 @@ def _update(
         landed = _land(
             shelf, str(row["id"]), was, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
         )
+        shelf.view.release()  # written or found moved: the next read is the History's
         if landed.ok:
             return Written(True, f"Updated task {task}", warnings=landed.warnings, version=version if audit else "")
         if landed is not _STALE:
@@ -1751,6 +1752,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "prime": lambda: _next_id(view, config.prefix, retired),
             "read": _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, docs_index, spelled, roles.done, archived=True),
+            "one_row": view.one_row,
             "reading": _reading(view, docs_index),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
@@ -1835,9 +1837,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
         def land(task: str, *rest: Any, **named: Any) -> Written:
             written = write(task, *rest, **named)
-            row = view.row(task) if written.ok else None
+            row = view.place(task) if written.ok else None
             if row and not row["archived"] and not made.roles.has("done", row["state_key"]):
-                reopen_milestone(str(row.get("milestone") or ""))  # an open task's milestone is never archived
+                reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
             return written
 
         return land
