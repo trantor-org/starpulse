@@ -123,12 +123,9 @@ class SessionLedger:
         except Exception:
             log.exception("fold of %s session %s failed", harness, session)
             return []
-        with self._events.engine.connect() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")
-            stays.spend(db, fold.taken)
-            if bound:
-                stays.compacted(db, bound, fold.compacted)
-            db.commit()
+        # one statement that commits itself: the write lock is never held while this thread waits for the GIL
+        with self._events.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+            stays.spend(db, fold.taken, [(bound, at) for at in fold.compacted] if bound else [])
         self._ledgers.put(key, encode(fold.held))
         compacted = {bound} if bound and fold.compacted else set()
         try:
