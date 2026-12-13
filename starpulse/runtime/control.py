@@ -12,6 +12,7 @@ import logging
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from http import HTTPStatus
@@ -19,8 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Protocol
 
-from starpulse.runtime.closure import ReloadError
-from starpulse.runtime.config import ConfigError, load
+from starpulse.runtime.hold import DEFAULT_RELOAD_PORT
+lazy from starpulse.runtime.closure import ReloadError
 
 logger = logging.getLogger(__name__)
 
@@ -110,11 +111,21 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     verb = "hold" if args.hold else "reload"
     try:
-        port = load(args.config).reload_port
-    except ConfigError as exc:
-        sys.stderr.write(f"starpulse reload: {exc}\n")
+        port = _reload_port(args.config)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"starpulse reload: {args.config}: {exc}\n")
         return FAILED
     return _post(port, verb)
+
+
+def _reload_port(path: Path | None) -> int:
+    # read alone: loading the whole config imports pydantic and SQLAlchemy, a second of a deploy's reload, and the
+    # replacement children load and check it whole anyway
+    raw = tomllib.loads(path.read_text()) if path else {}
+    port = raw.get("reload_port", DEFAULT_RELOAD_PORT)
+    if type(port) is not int or not 0 < port < 65536:
+        raise ValueError(f"reload_port {port!r} is not a port")
+    return port
 
 
 def _post(port: int, verb: str) -> int:

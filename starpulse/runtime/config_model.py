@@ -26,6 +26,7 @@ from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
+from starpulse.runtime.hold import DEFAULT_RELOAD_PORT
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
@@ -478,7 +479,7 @@ class ConfigFile(_Table):
         ),
     )
     reload_port: int = Field(
-        default=8768,
+        default=DEFAULT_RELOAD_PORT,
         ge=1,
         le=65535,
         description=(

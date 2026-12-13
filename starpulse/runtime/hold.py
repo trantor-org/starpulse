@@ -21,6 +21,10 @@ SUPERVISED_ENV = "STARPULSE_SUPERVISED"
 #: as `config.rehearsal` reshapes it.
 REHEARSE_ENV = "STARPULSE_REHEARSE"
 
+#: The loopback port `serve` answers `starpulse reload` on when the config names none (`reload_port`); here so the verb
+#: reads it without loading the config model.
+DEFAULT_RELOAD_PORT = 8768
+
 #: Freed pages stay resident on the free-threaded build until mimalloc's purge delay lapses; `0` returns them at once.
 PURGE_DELAY_ENV = "MIMALLOC_PURGE_DELAY"
 

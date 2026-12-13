@@ -174,7 +174,8 @@ The adapters publish each harness export to the server's OTel intake, and its `s
 `starpulse reload [--config starpulse.toml]` makes the `serve` started from that config pick up changed code and config
 without a restart of the whole server. It is not an agent verb: it reads no server and `help --agent` leaves it out.
 `serve` listens for `POST /reload` on the fixed loopback port the config's `reload_port` names (default 8768); `reload` reads
-the same config for that port, so pass the same `--config`. The call takes no token and nothing is written to disk. Give
+the same config for that port, so pass the same `--config`. It reads that key alone: the replacement children load and check
+the whole config. The call takes no token and nothing is written to disk. Give
 each config on one machine its own `reload_port`: a port another listener holds stops `serve` at start.
 
 `starpulse reload --hold` (`POST /hold`) ends every child and starts none until the next `reload`, for a migration that
