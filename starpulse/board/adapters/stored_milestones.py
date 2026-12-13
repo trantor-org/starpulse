@@ -5,13 +5,14 @@ the next, and a row another write moved first is refused, so no write is lost. A
 and before the board is attached to its event log it holds none.
 """
 
+import json
 import re
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, Engine, insert, or_, select, update
+from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.model.seam import (
@@ -241,12 +242,17 @@ def reopener(engine: Engines, restore_doc: DocRestorer) -> Callable[[str], None]
         wanted = name.strip().casefold()
         if not wanted or (bound := engine()) is None:
             return
+        listed = func.json_array(milestones.c.key, milestones.c.title, milestones.c.archived)
         with bound.connect() as db:
-            rows = list(db.execute(select(milestones)))
-        named = [row for row in rows if wanted in {row.key.casefold(), row.title.casefold()}]
-        if all(row.archived for row in named):
-            for row in named:
-                restore(row.key)
+            # an open milestone under this very key, every write's usual case, is read by its index, with no scan
+            if db.execute(select(milestones.c.archived).where(milestones.c.key == name.strip())).scalar() is False:
+                return
+            # one row for the whole table: each row returned can wait on the interpreter lock, and SQL folds only ASCII
+            held = json.loads(db.execute(select(func.json_group_array(listed))).scalar_one())
+        named = [(key, archived) for key, title, archived in held if wanted in {key.casefold(), title.casefold()}]
+        if all(archived for _, archived in named):
+            for key, _ in named:
+                restore(key)
 
     return reopen
 
