@@ -5,7 +5,6 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -18,7 +17,6 @@ from starpulse.event_log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.tables import BOARD_MACHINE
 from starpulse.event_log.wake import StopEvent
-from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
@@ -152,117 +150,74 @@ def _unended_dispatch(engine: Engine, task: str, until: float, since: float) -> 
     return {key: value for key, value in dispatch.items() if key != "at"}
 
 
+REPLACED = "SESSION_REPLACED"
+LANE_ENTERED = "LANE_ENTERED"
+HOST_BOOTED = "HOST_BOOTED"
+
+
 def follow_holder_idle(
-    settled: Callable[[str], None],
+    heard: Callable[..., None],
     log: EventLog,
     stop: StopEvent,
     ready: threading.Event,
     working: Callable[[], list[str]],
-    ended: Callable[[str], None] = lambda _task: None,
-    entered: Callable[[str], None] | None = None,
-    moved: Callable[[str, str], None] = lambda _task, _lane: None,
-    dispatched: Callable[[str, str, bool], None] = lambda _task, _session, _rebind: None,
-    lease_ended: Callable[[str, str], None] = lambda _task, _session: None,
     unstarted: Callable[[], list[str]] = list,
     closed: Callable[[], list[str]] = list,
-    covered: Callable[[str, float], bool] = lambda _task, _at: False,
     parked: Callable[[], list[str]] = list,
     parked_since: Callable[[], dict[str, float]] = dict,
-    moved_in: Callable[[], dict[str, float]] = dict,
-    session: Callable[[str, str, float], None] = lambda _task, _event, _at: None,
     gone: Callable[[str], str] = lambda _task: "",
     turn_ended: Callable[[str], bool] = lambda _task: False,
-    queue: Callable[[str, Callable[[], None]], None] = lambda _task, run: run(),
     reviewing: Callable[[], list[str]] = list,
-    rebooted: Callable[[str, float], None] = lambda _task, _boot: None,
     booted: Callable[[], float] = psutil.boot_time,
-    *,
-    roles: StateRoles,
 ) -> threading.Thread:
-    """Call `settled` with the task of each session that settles, and `entered` (`settled` when none) with each task
-    moved from a parked lane to In Progress, after this call, within the event's own latency; call `ended` with the task
-    of each session whose process ends, `lease_ended` first with that task and the session, `dispatched` with the task,
-    session and rebind flag of each dispatch, `session` with the task, event and time it happened of each harness event first, in the tail's order (and with each looked-up task's newest one), and `moved` with each task and the lane it entered. The mover may not be the holder, which settled when it
-    parked the task and settles no more, so the move is the only event that tells it. A task parked before this call
-    and moved after a server restart is seen when `parked` names it: the lane map starts with those tasks in a parked lane.
-    `parked` is read at this call, after the live tail takes its start, so a move made while the follower starts is read from the tail.
+    """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
+    event with the time it happened (`session`, `rebind` and `waiting` on a dispatch, an end and a settle that waits on a
+    background task of its own), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
+    `SESSION_REPLACED` first, and a task of `closed` whose session ended gets it in place of its end, since a closed lane's
+    idle session is not revived. The actor decides what each event means from the task and its session record; this
+    follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
+    only moves the session's bookkeeping.
 
-    Once `ready` is set (the actor has indexed its tasks) it also calls `settled` once with each task of `working`
-    whose newest harness event before this call, a `SESSION_STOPPED` aside, is a settle (`settled`) or an end (`lease_ended` with the session its entry names, then `ended`; a task of `closed` gets only `lease_ended`, since a closed lane's idle session is not revived):
-    its holder settled or died while the actor was down and was not started again since. So does a task of `working` whose
-    newest such event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's turn as ended: the
-    board dropped that settle (its store refused the append), so only the holder's transcript tells. The cost is one indexed lookup per working task, never a read of
-    the stream. A settle `covered` says a nudge or end sent since already answers (it came while that nudge was in flight, as a Stop hook's
-    second turn does) is not called. A task of `closed` (an open one in a lane that ends its idle session) gets the same `settled` call for any newest
-    event but an end or a covered one, the `CATCH_UP_ENDS` of them with the newest such event only, which ends its session once idle: the move that closed the lane may have come while the actor was down, or its end
-    been lost at a stop. It calls `dispatched` (`lease_ended` first for a dead holder it replaces) with each task of `working` or
-    `unstarted` whose newest such event is a dispatch, or, for an In Progress task (`working` but not `parked`), whose newest
-    dispatch no end of its session followed, even once that session started: the actor was down for it and may have pinned
-    no session since, and a re-pin of the session that holds the task changes nothing. So does a task `parked_since` names
-    (a Needs attention one, and when it entered) for a dispatch published since then: the one that carried its answer,
-    unheard if the actor was replaced. These calls come before any `settled`. A task of `moved_in` (In Progress, its last lane change from a parked lane, and when) whose newest such
-    event is older than the move is woken through `entered`, which a live tail never reads for a move made while the actor was down: its holder, not heard since, is woken once the actor is indexed, again at each start until it is. A task of
-    `working` whose newest such event is a session's own (no end or dispatch, and not none), and whose holder `gone` names (its process died
-    while the actor was down, so no exit watch saw it end), gets a `SESSION_ENDED` for that holder, logged, in place of
-    any settle: the live tail then ends its lease and its task as for any end. Nothing is called before `ready`, and the live tail's rows wait for it.
-
-    A task of `working` or `reviewing` that lost its session to the host boot `booted` names is told to `rebooted` first, with
-    that time: its newest event is older than the boot and its holder is gone, or it is an end heard within
-    `_SHUTDOWN_S` of the log's last entry before the boot, as the host went down.
-
-    Each call that settles, enters, dispatches or ends a holder goes through `queue` under its task, in the order above for
-    that task: a holder hook takes seconds, so one run on this thread holds every other task's behind it, and
-    `covered` is read when the settle runs, not when it is queued."""
+    Once `ready` is set (the actor has indexed its tasks) it calls `heard` first with what the log holds of the tasks the
+    actor was down for: each task of `working`, `unstarted`, `closed` or `reviewing` gets its newest harness event, a
+    `SESSION_STOPPED` aside, with the time it occurred, after the dispatch the actor may not have heard (the newest of an
+    In Progress task, whose session no end followed, or of a task `parked_since` names for one published since it entered).
+    A task of `working` whose newest event is neither a settle, an end nor a dispatch while `turn_ended` reads its holder's
+    turn as ended gets a settle: the board dropped that settle, so only the holder's transcript tells. A task of `closed`
+    with any newest event but an end gets a settle too, `CATCH_UP_ENDS` of them, the most recently active first: the move
+    that closed the lane may have come while the actor was down, and the reaper ends only a session once idle. A task of
+    `working` whose newest event is a session's own and whose holder `gone` names (its process died while the actor was
+    down, so no exit watch saw it end) gets a `SESSION_ENDED` for that holder, logged, which the live tail then delivers.
+    A task of `working` or `reviewing` that lost its session to the host boot `booted` names gets `HOST_BOOTED` first, with
+    that time: its newest event is older than the boot and its holder is gone, or it is an end heard within `_SHUTDOWN_S` of
+    the log's last entry before the boot, as the host went down. Nothing is called before `ready`."""
     from starpulse.event_log.follower_lag import HOLDER_IDLE, Behind
 
     started = time.time()  # the lookup stops here; the live tail reads what follows
-    # a machine with no such lane has no move into work from a parked one for the follower to hear
-    attention = roles.attention or ""
-    working_lane = roles.working
-    parked_lanes = {lane for lane in (attention, roles.waiting, roles.done) if lane}
     tail = log.read("holder-idle", [MACHINE_STREAM, LANE_STREAM], live=True)
-    try:  # after the tail's start, so a move between the two is read from the tail, not lost
-        lanes = dict.fromkeys(parked(), attention) if attention else {}
-    except Exception as exc:  # the store is unreachable: `follow` reads the parked tasks once it is back
-        logger.warning("holder idle: cannot read the parked tasks at the start: %s", exc)
-        lanes = {}
     behind = Behind(log, HOLDER_IDLE)
 
-    def settle(task: str, at: float) -> None:
-        if not covered(task, at):
-            settled(task)
-
-    def enter(task: str) -> None:
-        queue(task, partial(entered or settled, task))
-
-    def dispatch(task: str, data: dict[str, Any]) -> None:
+    def dispatch(task: str, data: dict[str, Any], at: float) -> None:
         if replaces := str(data.get("replaces") or ""):
-            queue(task, partial(lease_ended, task, replaces))
-        queue(task, partial(dispatched, task, str(data.get("session") or ""), bool(data.get("rebind"))))
-
-    def end(task: str, holder: str, revive: bool = True) -> None:
-        queue(task, partial(lease_ended, task, holder))
-        if revive:
-            queue(task, partial(ended, task))
+            heard(task, REPLACED, at, session=replaces)
+        heard(task, DISPATCHED, at, session=str(data.get("session") or ""), rebind=bool(data.get("rebind")))
 
     def handle(entry: Entry) -> None:
         behind.handled(entry.at)
         if entry.stream == LANE_STREAM:
-            task, lane = entry.fields.get("task", ""), entry.fields.get("lane", "")
-            if lane == working_lane and lanes.get(task) in parked_lanes:
-                enter(task)
-            lanes[task] = lane
-            moved(task, lane)
+            heard(entry.fields.get("task", ""), LANE_ENTERED, entry.at, lane=entry.fields.get("lane", ""))
             return
-        if task := _task_of(entry, entry.fields.get("event")):
-            session(task, entry.fields["event"], float(entry.fields.get("time") or entry.at))
-        if task := _task_of(entry, SETTLED):
-            if not _waiting(entry.fields.get("data")):
-                queue(task, partial(settle, task, entry.at))
-        elif task := _task_of(entry, DISPATCHED):
-            dispatch(task, entry.fields.get("data") or {})
-        elif task := _task_of(entry, ENDED):
-            end(task, _session_of(entry))
+        event = entry.fields.get("event")
+        if not (task := _task_of(entry, event)):
+            return
+        at = float(entry.fields.get("time") or entry.at)
+        data = entry.fields.get("data") or {}
+        if event == DISPATCHED:
+            dispatch(task, data, at)
+        elif event == ENDED:
+            heard(task, ENDED, at, session=_session_of(entry))
+        else:
+            heard(task, event, at, waiting=event == SETTLED and _waiting(data))
 
     def run() -> None:
         behind.since(started)  # trailing from the call until the lookup below is done
@@ -273,22 +228,18 @@ def follow_holder_idle(
             return
 
         def follow() -> None:
-            # a failed pass raises, and `run_on_wake` reads again before any settle is called
+            # a failed pass raises, and `run_on_wake` reads again before any event is called
             tasks, shut, ready_tasks, held = working(), closed(), unstarted(), parked()
-            for task in held if attention else ():
-                lanes.setdefault(task, attention)
             delivered = reviewing()  # no settle is judged in Review: only a holder that ended or is gone
             every = [*tasks, *shut, *ready_tasks, *delivered]
             found = _newest_many(log.engine, every, started)
             newest = {task: found.get(task) or ("", {}, 0.0) for task in every}
-            for task, (event, _data, at) in newest.items():
-                session(task, event, at)  # a session at work before this call reads awake until its next harness event
             # pinned before any settle, so the settle is judged against the holder the dispatch named
             in_progress = set(tasks) - set(held)  # a Ready task may be one released with its session alive: no pin
             # a parked task has handled each dispatch before it entered its lane, so only a later one can be unheard
             since = parked_since()
             replaced: dict[str, str] = {}  # the holder each dispatch below ends: `gone` may still name it
-            for task, (event, newest_data, _at) in newest.items():
+            for task, (event, newest_data, at) in newest.items():
                 if event == DISPATCHED:
                     data: dict[str, str] | None = newest_data
                 elif event != ENDED and (task in in_progress or task in since):
@@ -297,7 +248,7 @@ def follow_holder_idle(
                     data = None
                 if data is not None:
                     replaced[task] = str(data.get("replaces") or "")
-                    dispatch(task, data)
+                    dispatch(task, data, at or started)
             holders = {
                 task: holder
                 for task in [*tasks, *delivered]
@@ -311,42 +262,26 @@ def follow_holder_idle(
                 event, _data, at = newest[task]
                 down = event == ENDED and last is not None and at >= last - _SHUTDOWN_S
                 if at < boot and (task in holders or down):
-                    queue(task, partial(rebooted, task, boot))
+                    heard(task, HOST_BOOTED, boot)
             # a settle the store failed to append leaves a mid-turn newest event, or none, and only the holder's transcript tells
             lost = {
                 task
                 for task in tasks
                 if newest[task][0] not in (SETTLED, ENDED, DISPATCHED) and task not in holders and turn_ended(task)
             }
-            # a task moved from a parked lane while no follower read the move (a restart) wakes its holder like a live move does
-            woken = {
-                task
-                for task, at in moved_in().items()
-                if task in newest
-                and newest[task][0] not in (ENDED, DISPATCHED)
-                and newest[task][2] < at
-                and task not in holders
-            }
-            for task in woken:
-                enter(task)
-            for task in [
-                task
-                for task in tasks
-                if task not in woken
-                and (
-                    (newest[task][0] == SETTLED and not _waiting(newest[task][1]) and task not in holders)
-                    or task in lost
-                )
-            ]:
-                event, _data, at = newest[task]
-                if task in lost:  # its newest event, mid-turn, reads it awake: the dropped settle is told in its place
-                    session(task, SETTLED, started)
-                queue(task, partial(settle, task, at) if event == SETTLED else partial(settled, task))
+            for task in tasks:
+                event, data, at = newest[task]
+                if event == SETTLED and task not in holders:
+                    heard(task, SETTLED, at, waiting=_waiting(data))
+                elif task in lost:
+                    heard(task, SETTLED, started)
+                elif event and event not in (ENDED, DISPATCHED):
+                    heard(
+                        task, event, at
+                    )  # a session at work before this call reads awake until its next harness event
             # newest first: a settle no end followed long ago (its pane already gone) must not take a just-closed task's slot
-            # a settle an end already answered is skipped: the reaper kept that session busy, and its next settle ends it
             ending = sorted(
-                (task for task in shut if newest[task][0] not in ("", ENDED) and not covered(task, newest[task][2])),
-                key=lambda task: -newest[task][2],
+                (task for task in shut if newest[task][0] not in ("", ENDED)), key=lambda task: -newest[task][2]
             )
             if len(ending) > CATCH_UP_ENDS:
                 logger.warning(
@@ -355,11 +290,22 @@ def follow_holder_idle(
                     CATCH_UP_ENDS,
                 )
             for task in ending[:CATCH_UP_ENDS]:
-                queue(
-                    task, partial(settled, task)
+                heard(
+                    task, SETTLED, started
                 )  # the reaper ends only an idle session, so a turn running now is left alone
-            for task in [task for task in [*tasks, *delivered, *shut] if newest[task][0] == ENDED]:
-                end(task, str(newest[task][1].get("session") or ""), revive=task not in shut)
+            for task in [*shut, *ready_tasks, *delivered]:  # the rest only read awake or not, none is judged
+                event, _data, at = newest[task]
+                if (
+                    event
+                    and event not in (ENDED, DISPATCHED)
+                    and task not in tasks
+                    and task not in ending[:CATCH_UP_ENDS]
+                ):
+                    heard(task, event, at, record=False)
+            for task in [*tasks, *delivered, *shut]:
+                event, data, at = newest[task]
+                if event == ENDED:
+                    heard(task, REPLACED if task in shut else ENDED, at, session=str(data.get("session") or ""))
             for task, holder in holders.items():  # the event id keeps a pass run again from ending it twice
                 once = f"gone-at-start:{task}:{holder}:{started}"
                 data = {"session": holder}
@@ -369,7 +315,11 @@ def follow_holder_idle(
                     )
                     is None
                 ):
-                    logger.warning("holder idle: cannot end %s, the gone holder of %s, at the start", holder, task)
+                    logger.warning(
+                        "holder idle: cannot end %s, the gone holder of %s, at the start: its process is gone",
+                        holder,
+                        task,
+                    )
                     continue
                 logger.info("holder idle: ended %s, the holder of %s, at the start: its process is gone", holder, task)
             behind.at_head()

@@ -1,5 +1,5 @@
-// The canvas side of the page, ported from the approved round-13 mockup
-// (the design mockup): it takes the Board and the runs instances from the
+// The canvas side of the page, ported from the approved round-13 mockup:
+// it takes the Board and the runs instances from the
 // server's event stream (every machine's tasks and the runs instances' workflows), merges them into one sky,
 // lays the current level out with scene.ts, plays each move once as the
 // mockup's replay did, and owns the level stack, the view, the tooltip and the

@@ -672,6 +672,8 @@ class ConfigFile(_Table):
             for key in ("owner_source", "repo", "gitmodules", "branches"):
                 if not isinstance(actor.get(key, ""), str):
                     raise ValueError(f"{key} must be text")
+        if not isinstance(board.get("alert_rules", ""), str):
+            raise ValueError("alert_rules must be text")
         return board
 
     @model_validator(mode="after")

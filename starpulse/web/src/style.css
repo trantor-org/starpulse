@@ -792,7 +792,7 @@ body.dragging, body.dragging * { user-select: none; }
 #kbm .ask .startbtn:disabled { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { #kb .card.claiming::after { animation: none; } }
 
-/* The Admin view, from the approved mockup (the design mockup): this browser's settings in a main-area view, with its entry at the
+/* The Admin view, from the approved mockup: this browser's settings in a main-area view, with its entry at the
    navigator's foot. Like the Kanban it hides the canvas and the floating panels and keeps the navigator and rail. */
 #nav .views.admin-sec { margin: auto -18px 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--slate) 8%, transparent); }
 #nav .admin-glyph { border: 0; border-radius: 0; fill: none; stroke: currentColor; stroke-width: 1.3; }

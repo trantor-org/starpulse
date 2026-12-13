@@ -231,6 +231,8 @@ class Config:
     """`[board.actor] branches`, the glob a task's pushed branches match in `repo`, `{id}` its lower-case id (`claude/{id}-*`): the forge reports those holding commits not on the default branch as the task's unfinished work; none: it reports none."""
     gitmodules: Path | None = None
     """`[board.actor] gitmodules`, the parent's `.gitmodules` from beside the config: with `repo`, the actor answers the unfinished work of a task citing pull requests from its Modified Files and the store; none, or no `repo`: it reads only the forge's pushed branches (`branches`)."""
+    alert_rules: Path | None = None
+    """`[board] alert_rules`, the Grafana alerting file from beside the config: a park on an alert subject none of its rules publishes is refused; none: any rule is accepted."""
     owner_source: str = ""
     """The `source` prefix of the tasks the actor closes once the board repository's main passes its required checks and no open task waits on them (`[board.actor]` `owner_source`); none: it closes none."""
     sequences: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -394,6 +396,14 @@ def _refusal(exc: ValidationError) -> ConfigError:
     return ConfigError(f"{where}: {text}" if where else text, unknown)
 
 
+def _alert_rules(file: ConfigFile, path: Path | None) -> Path | None:
+    """`[board] alert_rules`, refused when it names no file: else a moved file would fail every alert park."""
+    found = _beside(path, file.board.get("alert_rules"))
+    if found and not found.is_file():
+        raise ConfigError(f"board: alert_rules {found} does not exist")
+    return found
+
+
 def _harnesses(file: ConfigFile, path: Path | None) -> Harnesses | None:
     if path and file.harnesses_file:
         if not (found := path.resolve().parent / file.harnesses_file).is_file():
@@ -553,6 +563,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),
         gitmodules=_beside(path, file.board.get("actor", {}).get("gitmodules")),
+        alert_rules=_alert_rules(file, path),
         branches=file.board.get("actor", {}).get("branches"),
         owner_source=file.board.get("actor", {}).get("owner_source", ""),
         sequences=_sequences(file.sequences),

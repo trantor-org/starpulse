@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Executor
 from functools import cached_property
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.commit_keys import CommitKeys
@@ -81,7 +82,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     Backlog.md's default statuses alone), and `cues` the board adapter's workflow cues. `domains`
     is the config's, each workflow as `<instance>/<workflow>`. `source` names what the Board is read from, for the
     page to show until the board adapter has read it. `commit` is each runs instance's `[runs.commit]` keys, by instance
-    name: they say which run parameters carry a merge's commit or a task, so the Ledger pairs a run with it for certain. `change_url` turns a task link's reference into the page of its pull request. `start_urls` is each instance's runner start page, by instance name: each of its jobs carries it.
+    name: they say which run parameters carry a merge's commit or a task, so the Ledger pairs a run with it for certain. `change_url` turns a task link's reference into the page of its pull request. `start_urls` is each instance's runner start page, by instance name: each of its jobs carries it. `alert_rules` is `[board] alert_rules`.
     """
 
     def __init__(
@@ -103,6 +104,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         default_profiles: Cells | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
         change_url: Callable[[str], str | None] = lambda _: None,
+        alert_rules: Path | None = None,
         phase_machine: str | None = None,
         delivery_phase: str | None = None,
     ) -> None:
@@ -152,6 +154,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._activity = activity
         #: The page of the change a stored link's reference names (None: no forge owns it), which a task's `prs` carry.
         self._change_url = change_url
+        #: The file declaring the alert rules a park may wait on (`[board] alert_rules`); None: any rule.
+        self.alert_rules = alert_rules
         self._commit = commit or {}
         self._start_urls = start_urls or {}
         self._ties = self._tied_to_events(cues)
