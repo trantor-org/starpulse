@@ -16,7 +16,7 @@ from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state, with_missing
 
-__all__ = ["FACTS", "Handler", "Kept", "forced_push", "unkept"]
+__all__ = ["FACTS", "Handler", "Kept", "forced_push", "pushed_branch", "unkept"]
 
 #: The contexts required of a pull request by its `(repository, base, head branch)`: the ones the pull reads keep for
 #: the base (`PullReads.required`) and the head branch's own, empty when none is kept.
@@ -165,12 +165,17 @@ def _forced(sha: str, at: float) -> Edit:
     return edit
 
 
+def pushed_branch(store: PullStore, delivery: Delivery, payload: Mapping[str, Any]) -> list[Record]:
+    """The open records headed by the branch the push `payload` wrote."""
+    branch = str(payload.get("ref")).removeprefix("refs/heads/")
+    return [pull for pull in store.find(delivery.repository, state="OPEN") if pull["headRefName"] == branch]
+
+
 def forced_push(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
     """Add the force push `payload` of a pull request's head branch to its CI trail."""
-    branch = str(payload["ref"]).removeprefix("refs/heads/")
     pushed = payload["repository"].get("pushed_at")
     at = float(pushed) if isinstance(pushed, int | float) else now
-    headed = [pull for pull in store.find(delivery.repository, state="OPEN") if pull["headRefName"] == branch]
+    headed = pushed_branch(store, delivery, payload)
     return _write(store, headed, _forced(payload["after"], at), now)
 
 

@@ -2,7 +2,7 @@
 the actor's memory, and commands its effects, through the actor this adapter wraps."""
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model.derivation import Roles
@@ -38,6 +38,12 @@ class ActorFacts:
 
     def record(self, url: str) -> dict[str, Any] | None:
         return self._actor._record(url)
+
+    def citers(self, repo: str, number: int) -> Collection[str]:
+        return self._actor._feed.citers((f"change:github:{repo}:{number}",))
+
+    def delivered(self, name: str) -> Sequence[str]:
+        return (self._actor._feed.held(name, lean=True) or {}).get("delivered", ())
 
     def own_prs(self, agent: dict[str, Any]) -> list[str]:
         return self._actor._own_prs(agent)
