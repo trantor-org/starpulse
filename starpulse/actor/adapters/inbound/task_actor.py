@@ -632,6 +632,9 @@ class TaskActor:
         self._answer_start = answer_start
         self._answered = answered
         self._branches_read: set[str] = set()
+        #: The tasks the board does not hold that an unlinked pull request's branch names: its pull requests are read
+        #: again only once that task's record changes, as a task created after its pull request does.
+        self._branches_unheld: set[str] = set()
         #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
         self._titles_linked: set[str] = set()
         self._alive = alive
@@ -1391,6 +1394,9 @@ class TaskActor:
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
                 return
+            if name in self._branches_unheld:
+                self._branches_unheld.discard(name)
+                self._link_branches()  # the record lands the link, which derives the task
             regated = self._watch(name, agent)
             repaired = name in self._lint_held and self._lint_held[name] != _lint_record(agent)
             if repaired:
@@ -1731,8 +1737,11 @@ class TaskActor:
             if url in self._branches_read or url in self._by_pr:
                 continue
             name = keys.for_branch(record.get("headRefName"))
+            if name in self._branches_unheld:
+                continue
             if name is not None and not self._feed.is_open(name):
-                continue  # the task may be created after its pull request: read it again
+                self._branches_unheld.add(name)  # the task may be created after its pull request
+                continue
             self._branches_read.add(url)
             if name is not None and not self._feed.is_done(name):  # a finished task's branch is a reused one
                 self._link(name, url)
@@ -3447,10 +3456,11 @@ class TaskActor:
         return f"{shipped} and no pull request has its branch, so nothing shipped"
 
     def _asking(self, name: str) -> bool:
-        """Whether the holder's own park is in flight: the task's pending request is an ask whose move the derivation has
-        yet to make, carrying the holder's question."""
+        """Whether the holder's own park or close is in flight: the task's pending request is an ask, carrying the
+        holder's question, or a landed-elsewhere close, neither yet answered by a move or a comment. A nudge park would
+        drop either: Needs attention waits on neither."""
         agent = self._feed.task(name, lean=True)
-        return agent is not None and getattr(self._request(agent), "kind", "") == "ask"
+        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "landed")
 
     def _request(self, agent: dict[str, Any]) -> LaneRequest | None:
         """The request the task's History holds for the actor to carry out, None when it holds none or cannot be read."""
@@ -3564,7 +3574,7 @@ class TaskActor:
                 count = 0
             if count >= _ONE_TRY:
                 now = self._feed.task(name, lean=True)
-                if not now or asking or name in self._awake:  # parking itself, or woke since its confirm
+                if not now or asking or name in self._awake:  # parking or closing itself, or woke since its confirm
                     return
                 if derivation.unmet(self._port, now):
                     return  # it waits on a dependency, whose finish is its next event
@@ -3581,7 +3591,10 @@ class TaskActor:
 
     def _nudge_failed(self, name: str, error: Exception) -> None:
         """A holder no session can reach is resumed once, as `holder_ended` resumes one, which parks the task only when no
-        session can start; any other failure parks it with the reason; a task no longer In Progress needs neither."""
+        session can start; any other failure parks it with the reason; a task no longer In Progress needs neither, and
+        one whose own park or close is in flight (`_asking`) is left for its answer."""
+        if self._asking(name):
+            return
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working:

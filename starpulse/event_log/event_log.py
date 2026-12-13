@@ -570,12 +570,26 @@ class EventLog:
         """Keep `state` under `name`, replacing what was there, and raise its version. Raises on a database error."""
         self._upsert_state(name, state, state)
 
-    def put_state_entry(self, name: str, entry: str, value: Any, *, union: tuple[str, ...] = ()) -> None:
+    def put_state_entry(
+        self,
+        name: str,
+        entry: str,
+        value: Any,
+        *,
+        union: tuple[str, ...] = (),
+        renew: tuple[str, ...] | None = None,
+    ) -> None:
         """Keep `value` under `entry` of the object kept under `name`, leaving its other entries as they are, in one
         statement so workers in separate processes never drop each other's entries. `union` names the lists of `value` that
-        also keep the items the kept entry's list holds. Raises on a database error."""
+        also keep the items the kept entry's list holds. With `renew`, an entry already kept stays as it is but for those
+        fields and the `union` ones. Raises on a database error."""
         path = f'$."{entry}"'
-        merged = func.json_set(worker_state.c.state, path, func.json(json.dumps(value)))
+        written = func.json(json.dumps(value))
+        if renew is not None:
+            written = func.json(func.coalesce(func.json_extract(worker_state.c.state, path), json.dumps(value)))
+        merged = func.json_set(worker_state.c.state, path, written)
+        for field in renew or ():
+            merged = func.json_set(merged, f"{path}.{field}", func.json(json.dumps(value[field])))
         for field in union:
             held = func.json_each(worker_state.c.state, f"{path}.{field}").table_valued("value")
             added = func.json_each(json.dumps(value.get(field, []))).table_valued("value")

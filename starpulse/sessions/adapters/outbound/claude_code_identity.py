@@ -66,6 +66,9 @@ class ClaudeCodeIdentity:
             return frozenset({bridge[1]})
         return self._from_record(session) | self._from_transcripts(session) | {session, session.lower()}
 
+    def own_ids(self, session: str) -> frozenset[str]:
+        return frozenset(each for each in self.aliases(session) if not _TASK_NAME.fullmatch(each))
+
     def live(self, session: str) -> bool:
         """Whether a running Claude Code process is registered for `session`, by any id it declares."""
         return live_session(self._sessions, self.resolve(session))
