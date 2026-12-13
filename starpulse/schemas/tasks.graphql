@@ -1557,7 +1557,7 @@ type Task {
   record: JSON!
 
   """
-  The task was archived: its record is read from the archive, off the board's lanes.
+  The task holds the final Archived state, off the board's lanes. A Done task that was archived keeps Done, so it is not archived here.
   """
   archived: Boolean!
 
@@ -1604,7 +1604,7 @@ input TaskFilter {
   status: [String!] = null
 
   """
-  True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open
+  True: the archived tasks only, newest first, a Done task that was archived included. False: the board's tasks less the archived ones. Null: the board's open
   tasks and the Done ones it still draws, and archived tasks too when `ids` or `doneWithinDays` names them.
   """
   archived: Boolean = null

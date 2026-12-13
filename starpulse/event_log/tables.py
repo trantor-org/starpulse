@@ -180,25 +180,6 @@ worker_state = Table(
     Column("updated_at", Float, nullable=False),
 )
 
-#: The native board's retired tasks: a finished task's file taken off the board, so its reads and numbering scan fewer
-#: files, kept whole by its front matter `id` (`task`) under its file `name`, to be restored as that file. `retired_at`
-#: is the epoch second it was retired or imported and `milestone_id` the `id` of the front matter's milestone, null for a task
-#: with none. Event-log pruning never touches it.
-retired_tasks = Table(
-    "retired_tasks",
-    metadata,
-    #: Stored as `id` and `key`; a result row is keyed by the stored name, so a read of the task key by name labels it.
-    Column("id", String, key="uuid", primary_key=True),
-    Column("key", String, key="task", nullable=False),
-    Column("name", String, nullable=False),
-    Column("text", Text, nullable=False),
-    Column("retired_at", Float, nullable=False),
-    Column("milestone_id", String),
-    Index("ux_retired_tasks_task", "task", unique=True),
-    Index("ix_retired_tasks_retired_at", "retired_at"),  # the change poll's count and max read this alone
-    Index("ix_retired_tasks_milestone", "milestone_id", "task"),  # a milestone's tasks, by id
-)
-
 #: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
 #: one and never read again once `state` is MERGED or CLOSED (a MERGED row without `merge_sha` is read until it has one). `checks` is the required-check rollup (pass, failing,
 #: pending, none), `required` each required check as {name, result}, `updated_at` GitHub's own ISO 8601 UTC text

@@ -239,8 +239,8 @@ TaskRestorer = Callable[[str], Written]
 #: Return a Done task, completed or not, to the working State with `reason` as its comment, as `actor`: `(task, reason, /,
 #: actor)`. A task that is not Done is refused.
 TaskReopener = Callable[..., Written]
-#: Take a finished task's file off the board into its retired tasks, kept whole. A Done task, or an archived one in any
-#: state, is retired; an open or unknown task, or one whose number is already retired with other text, is refused.
+#: Settle a finished task: a Done task is archived, keeping Done, and an archived one stays archived; an open or unknown
+#: task is refused.
 TaskRetirer = Callable[[str], Written]
 #: Move a Done task out of the lanes into the board's completed tasks; one that is not Done, is already completed or has
 #: no file is refused. A completed task is still read and edited.
@@ -360,7 +360,7 @@ class Board:
     reopen: TaskReopener
     """Returns a Done task to the working State, its file back in the board's tasks."""
     retire: TaskRetirer
-    """Takes a finished task off the board into its retired tasks."""
+    """Settles a finished task: a Done one is archived, keeping Done."""
     create: TaskCreator
     """Creates a task in the first lane when the page asks for a new one."""
     milestones: MilestoneLister

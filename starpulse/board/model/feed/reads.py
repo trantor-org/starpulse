@@ -107,7 +107,7 @@ class ReadMethods:
         candidates = (task_id, self._aliases.get(task_id))
         rows = {key: (load or self._row)(key) for key in candidates if key}
         held = [key for key, row in rows.items() if row is not None]
-        live = [key for key in held if not rows[key]["archived"]]
+        live = [key for key in held if rows[key]["archived_at"] is None]
         key = next(iter(live or held), task_id)
         if (row := rows.get(key)) is not None and str(row["id"]) != key:
             key = str(row["id"])  # a UUID or alias the read model resolved: draw it under the task's own key
@@ -134,7 +134,9 @@ class ReadMethods:
         self, task_id: str, lean: bool = False, row: Mapping[str, Any] | None = None, settled_done: bool = False
     ) -> dict | None:
         row = row or self._read_model.task(task_id)
-        if row is None or (row["archived"] and not (settled_done and self._roles.has("done", row["state_key"]))):
+        if row is None or (
+            row["archived_at"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
+        ):
             return None
         ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
         moves = self._read_model_moves(row)
@@ -152,7 +154,7 @@ class ReadMethods:
             for alias in summary["aliases"]:
                 self.alias(alias, summary["id"])
             task_id, settled = summary["id"], None
-            if summary["archived"]:
+            if summary["archived_at"] is not None:
                 settled = self.settled(task_id).get(task_id)
                 known = task_id in self._gone  # a task the page already lacks, edited with nothing settled to draw
                 self._gone.add(task_id)
@@ -160,7 +162,7 @@ class ReadMethods:
                     continue
             else:
                 self._gone.discard(task_id)
-            agent = None if summary["archived"] else self._read_model_agent(task_id)
+            agent = None if summary["archived_at"] is not None else self._read_model_agent(task_id)
             if agent and agent["state"] == self._roles.done:
                 agent = done_dot(agent)
             elif agent:
@@ -181,7 +183,7 @@ class ReadMethods:
 
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
         key, row = self._found(task_id, self._read_model.stub)
-        lacked = row is None or (row["archived"] and not self._roles.has("done", row["state_key"]))
+        lacked = row is None or row["archived"]
         return key, None if lacked else row
 
     def moves_of(self, task_id: str) -> dict[str, dict]:
@@ -263,7 +265,12 @@ class ReadMethods:
         its holder's `session_activity` state differs from the one the page was last sent, so a turn's start or end is
         drawn. The row alone decides that, so a turn that changes nothing builds no task."""
         row = self._found(task_id)[1]
-        if row is None or row["archived"] or not self._roles.has("working", row["state_key"]) or not row["assignee"]:
+        if (
+            row is None
+            or row["archived_at"] is not None
+            or not self._roles.has("working", row["state_key"])
+            or not row["assignee"]
+        ):
             return
         if self._turned.get(str(row["id"])) == self._activity(row["assignee"]).get("state"):
             return
@@ -331,9 +338,9 @@ class ReadMethods:
         return row is not None and self._roles.has("done", row["state_key"])
 
     def is_archived(self, task_id: str) -> bool:
-        """Whether the Board holds the task as archived: its file left the lanes by archive, so it never reaches Done."""
+        """Whether the Board holds the task as archived, a Done one included: it left the lanes by archive."""
         row = self._found(task_id)[1]
-        return row is not None and bool(row["archived"])
+        return row is not None and row["archived_at"] is not None
 
     def locate(self, token: str) -> tuple[str, bool, bool, float | None]:
         """The key the task a key, UUID or alias names answers to now, then what `placement` gives, from one lookup of its row."""

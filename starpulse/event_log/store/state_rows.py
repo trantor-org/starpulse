@@ -108,6 +108,7 @@ class StateTable(NamedTuple):
     roles: Mapping[str, str | None]
     names: Mapping[str, str]
     keys: Mapping[str, str]
+    labels: Mapping[str, str] = {}
 
 
 class StateIndex:
@@ -144,6 +145,13 @@ class StateIndex:
         """The role the state of `state_id` declares, or None."""
         return self._held().roles.get(state_id or "")
 
+    def final_label(self) -> str | None:
+        """The label of the machine's final state, which an archived Task holds; None when it declares none."""
+        table = self._held()
+        return next(
+            (table.labels.get(key, key) for key, id_ in table.ids.items() if table.roles.get(id_) == "final"), None
+        )
+
 
 def _table(db: Connection, machine: str) -> StateTable:
     rows = rows_of(db, machine)
@@ -153,8 +161,11 @@ def _table(db: Connection, machine: str) -> StateTable:
         .join(machine_active, machine_active.c.machine_version_id == machine_versions.c.id)
         .where(machine_active.c.machine == machine)
     ).scalar()
-    names = spelled_names((document or {}).get("states", {}))
-    return StateTable(ids, {row.id: row.role for row in rows}, names, {row.id: row.key for row in rows})
+    declared = (document or {}).get("states", {})
+    labels = {key: (body or {}).get("label", key) for key, body in declared.items()}
+    return StateTable(
+        ids, {row.id: row.role for row in rows}, spelled_names(declared), {row.id: row.key for row in rows}, labels
+    )
 
 
 def state_index(db: Connection, machine: str) -> StateIndex:

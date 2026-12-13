@@ -95,10 +95,10 @@ def placed_events(
                     {"from": held["state"], "to": task.lane, "state_key": roles.keyed(task.lane)},
                 )
             )
-        if held["archived"] and task.settled != "archived":
+        if held["archived_at"] is not None and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])
-    if task.settled == "archived" and not (held and held["archived"]):
+    if task.settled == "archived" and not (held and held["archived_at"] is not None):
         events.append(("Archived", {}))
     return events
 
@@ -117,7 +117,7 @@ def _criteria(task: BoardTask, held: list[dict[str, Any]]) -> list[tuple[str, di
 
 def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, Any]:
     """The Board machine as a definition document: the drawn states with the role, label and retired names `roles` gives
-    each, and each drawn event with its moves."""
+    each, and each drawn event with its moves. A board that draws no final state gets `archived`, which an archive enters."""
     retired: dict[str, list[str]] = {}
     for alias, key in roles.aliases.items():
         retired.setdefault(key, []).append(alias)
@@ -132,6 +132,8 @@ def _board_document(drawn: Mapping[str, Any], roles: StateRoles) -> dict[str, An
         if key in retired:
             body["aliases"] = retired[key]
         states[key] = body
+    if not any(body.get("final") for body in states.values()):  # an archived task holds a final state
+        states.setdefault("archived", {"final": True, "label": "Archived"})
     events: dict[str, list[dict[str, str]]] = {}
     for move in drawn["transitions"]:
         events.setdefault(move["event"], []).append({"from": move["source"], "to": move["target"]})
@@ -264,7 +266,7 @@ class Placed:
         """Take `task_id` off the board, as a task whose file is gone leaves it."""
         with self._appending:
             held = self.events.row(KIND, task_id)
-            if held and not held["archived"]:
+            if held and held["archived_at"] is None:
                 self.events.append(KIND, task_id, held["version"], [_new("Archived", {})])
         self.fold()
 

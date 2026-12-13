@@ -434,7 +434,8 @@ class GraphTask(_Api):
         description="Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches an archived task too.",
     )
     archived: bool = Field(
-        ..., description="The task was archived: its record is read from the archive, off the board's lanes."
+        ...,
+        description="The task holds the final Archived state, off the board's lanes. A Done task that was archived keeps Done, so it is not archived here.",
     )
     finishedDependencies: list[ID] = Field(
         ...,

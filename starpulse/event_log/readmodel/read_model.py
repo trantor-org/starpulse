@@ -30,7 +30,8 @@ from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
-    "SELECT key AS id, id AS uuid, archived, state, updated_at, "
+    "SELECT key AS id, id AS uuid, state, updated_at, archived_at, "
+    f"{rows.ARCHIVED_SQL} AS archived, "
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
 )
 

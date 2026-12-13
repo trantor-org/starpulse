@@ -120,7 +120,7 @@ class TaskFilter:
     )
     archived: bool | None = strawberry.field(
         default=None,
-        description="True: the archived tasks only, newest first. False: the board's tasks less the archived ones. Null: the board's open\n"
+        description="True: the archived tasks only, newest first, a Done task that was archived included. False: the board's tasks less the archived ones. Null: the board's open\n"
         "tasks and the Done ones it still draws, and archived tasks too when `ids` or `doneWithinDays` names them.",
     )
     q: str | None = strawberry.field(

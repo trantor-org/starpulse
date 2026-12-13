@@ -28,6 +28,10 @@ _ID = f'"{tasks.name}"."id"'
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
 #: model holds, empty when the Task names none; its dependencies as the JSON list of their keys.
+#: Whether the Task holds a final state, which is all that says it is archived: an archived Done Task keeps Done.
+ARCHIVED_SQL = (
+    f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'final\')'
+)
 _COLUMNS = (
     f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
@@ -36,6 +40,7 @@ _COLUMNS = (
         f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key"'
         for column in ("state", "previous")
     )
+    + f', {ARCHIVED_SQL} AS "archived"'
 )
 _TASK = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
@@ -77,13 +82,13 @@ _HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" =
 _SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
 #: Where a task stands: what a write's reopen check reads, without its criteria, comments or other columns.
 _PLACE = (
-    f'SELECT "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id") AS "state_key",'
+    f'SELECT {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id") AS "state_key",'
     f' (SELECT "key" FROM "{milestones.name}" WHERE "id" = "{tasks.name}"."milestone_id") AS "milestone"'
     f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 )
 #: Whether a Task takes a comment: its key, row, archived flag and lane, without the rest of the row.
 _STANDING = (
-    f'SELECT "key", "id", "version", "archived", (SELECT "key" FROM "{machine_states.name}"'
+    f'SELECT "key", "id", "version", {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}"'
     f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 )
 #: A comment moves only when its Task last changed and the position its row is folded to.
@@ -195,6 +200,7 @@ def _row(found: Mapping[str, Any], items: Iterable[Mapping[str, Any]], notes: It
     return {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "dependencies": fixed_sql.loads(found["dependencies"]),
+        "archived": bool(found["archived"]),
         "criteria": [
             {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_id"}
             for item in items
@@ -229,7 +235,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         {
             key: value
             for key, value in row.items()
-            if key not in ("criteria", "comments", "dependencies", "milestone", "state_key", "previous_key")
+            if key not in ("criteria", "comments", "dependencies", "milestone", "state_key", "previous_key", "archived")
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items

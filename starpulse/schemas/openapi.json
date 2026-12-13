@@ -9343,7 +9343,7 @@
             "type": "object"
           },
           "archived": {
-            "description": "The task was archived: its record is read from the archive, off the board's lanes.",
+            "description": "The task holds the final Archived state, off the board's lanes. A Done task that was archived keeps Done, so it is not archived here.",
             "type": "boolean"
           },
           "finishedDependencies": {
