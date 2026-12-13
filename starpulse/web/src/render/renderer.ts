@@ -751,13 +751,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
   /** A task's run, or why there is none yet. */
   function runFor(s: Subject): Run | "loading" | "unavailable" {
-    if (s.kind === "task" && level().kind === "state") {
-      const flow = scene!.pivot?.name, rows = flow ? hist.machine(s.id, flow) : "unavailable";
+    // a state with no lifecycle machine (a small sun) has only the Board's history
+    if (s.kind === "task" && level().kind === "state" && !scene!.sun) {
+      const flow = scene!.pivot!.name, rows = hist.machine(s.id, flow);
       // the lane change that brought it here starts the run, so a task with no moves on this level still holds the body it orbits
       const lane = hist.lane(s.id), last = typeof lane === "string" ? undefined : lane.at(-1);
       const host = scene!.tasks.find((t) => t.id === s.id && !t.gone)?.host;
       const entry = last && host ? { at: last.at, from: last.from ?? "new", to: host.name } : undefined;
-      return typeof rows === "string" ? rows : hostRun(scene!.hostTrail!(s.id), T, { flow: flow!, path: rows.path }, entry);
+      return typeof rows === "string" ? rows : hostRun(scene!.hostTrail!(s.id), T, { flow, path: rows.path }, entry);
     }
     if (s.kind === "task") {
       const rows = hist.lane(s.id);
@@ -822,7 +823,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const slot = panel.querySelector<HTMLElement>("#trace-slot");
     if (!slot || !pin || !S) return;
     const run = runFor(pin);
-    slot.innerHTML = typeof run === "string" ? `<div class="k" style="margin-top:12px">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>` : traceTable(run, level().kind === "state" ? planetName : pin.kind === "task" ? stateName : (id) => id, prefs().clock);
+    slot.innerHTML = typeof run === "string" ? `<div class="k" style="margin-top:12px">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>` : traceTable(run, level().kind === "state" && !scene!.sun ? planetName : pin.kind === "task" ? stateName : (id) => id, prefs().clock);
   }
   const writerLine = (w: Writer & { event?: string }) => `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;
   const pagerTip = (pager: Pager) =>
