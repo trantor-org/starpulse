@@ -45,7 +45,8 @@ A move, edit or reopen out of Done returns a completed task to its lane, and a r
 task whose status already left Done, which the board would otherwise hold as archived.
 A task's state alone says it is archived: an archive moves a task that is not Done to the Board machine's final state, keeping the lane it left
 as `previous`, and a restore returns it there. A Done task that is archived keeps state Done; `archived_at` records the archive
-of both. A retire archives a finished Done task and leaves an archived one as it is, so the history store holds no copy of its text: the task's row stays in `tasks`.
+of both. A Board with no final State leaves an archived task in its lane: a task not Done with an archive time is archived
+there, and a restore returns it from that lane. A retire archives a finished Done task and leaves an archived one as it is, so the history store holds no copy of its text: the task's row stays in `tasks`.
 A new task numbers past every task the store holds, and a restore returns an archived task to the board without replacing one there.
 An import keeps a file a client held the same way, accepting the same text again and refusing other text under a
 kept number or a task still on the board.

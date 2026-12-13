@@ -113,7 +113,7 @@ def main(argv: list[str]) -> int:
     try:
         port = _reload_port(args.config)
     except (OSError, ValueError) as exc:
-        sys.stderr.write(f"starpulse reload: {args.config}: {exc}\n")
+        sys.stderr.write(f"starpulse reload: {args.config or 'starpulse.toml'}: {exc}\n")
         return FAILED
     return _post(port, verb)
 
@@ -121,6 +121,8 @@ def main(argv: list[str]) -> int:
 def _reload_port(path: Path | None) -> int:
     # read alone: loading the whole config imports pydantic and SQLAlchemy, a second of a deploy's reload, and the
     # replacement children load and check it whole anyway
+    if path is None and Path("starpulse.toml").is_file():  # the file `serve` finds with no --config (`config.discover`)
+        path = Path("starpulse.toml")
     raw = tomllib.loads(path.read_text()) if path else {}
     port = raw.get("reload_port", DEFAULT_RELOAD_PORT)
     if type(port) is not int or not 0 < port < 65536:

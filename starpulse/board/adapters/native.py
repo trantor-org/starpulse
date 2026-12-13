@@ -1318,7 +1318,9 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Tas
             return Written(False, f"{task} has no History")
         if not row["archived"]:
             return Written(False, f"{task} is already on the board")
-        held = str(row["previous"] or "")
+        # a Board with no final State leaves an archived task in its lane; one that draws it moved the task there
+        stayed = row["state_key"] != shelf.final and row["state_key"] in shelf.spelled
+        held = str(row["state" if stayed else "previous"] or "")
         if (lane := landing(held)) is None:
             return lacked(task, held)
         landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])

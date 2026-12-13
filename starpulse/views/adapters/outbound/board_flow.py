@@ -140,7 +140,11 @@ def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> d
     dependency cycle) left out."""
     open_ids = {card["id"] for card in cards}
     needs = {card["id"]: [dep for dep in card["dependencies"] if dep in open_ids] for card in cards}
-    depths: dict[str, int | None] = {}
+    # a card no root reaches is dropped before the walk, which would otherwise try every path through its cycle
+    rooted = {task for task, deps in needs.items() if not deps}
+    while more := {task for task, deps in needs.items() if task not in rooted and rooted.intersection(deps)}:
+        rooted |= more
+    depths: dict[str, int | None] = dict.fromkeys(needs.keys() - rooted)
     walking: set[str] = set()
 
     def depth(task: str) -> tuple[int | None, set[str]]:

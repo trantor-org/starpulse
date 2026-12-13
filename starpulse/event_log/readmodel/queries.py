@@ -70,10 +70,23 @@ def _in_done(done: str, table: Any = tasks) -> ColumnElement[bool]:
 #: The key of the state a Task's `state_id` names and of its `previous_id`, null for a lane the machine lacks.
 STATE_KEY, PREVIOUS_KEY = _key_of(tasks.c.state_id, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
 
-#: Whether the Task holds a final state, which is all that says it is archived: an archived Done Task keeps Done.
-ARCHIVED = exists(
-    select(machine_states.c.id).where(machine_states.c.id == tasks.c.state_id, machine_states.c.role == "final")
-).label("archived")
+
+def _holds(role: str) -> ColumnElement[bool]:
+    return exists(
+        select(machine_states.c.id).where(machine_states.c.id == tasks.c.state_id, machine_states.c.role == role)
+    )
+
+
+_BOARD_DRAWS_FINAL = exists(
+    select(machine_states.c.id)
+    .join(machines, machines.c.id == machine_states.c.machine_id)
+    .where(machines.c.name == TASK_MACHINE, machine_states.c.role == "final")
+)
+#: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
+#: archive time and is not Done.
+ARCHIVED = or_(_holds("final"), and_(tasks.c.archived_at.is_not(None), ~_holds("done"), ~_BOARD_DRAWS_FINAL)).label(
+    "archived"
+)
 
 SUMMARY = (
     ID,

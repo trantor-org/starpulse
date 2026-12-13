@@ -17,7 +17,7 @@ from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import dependency_keys
 from starpulse.event_log.readmodel.tables import comments, criteria, dependencies, tasks
-from starpulse.event_log.store.board_tables import machine_states
+from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
 
@@ -28,9 +28,13 @@ _ID = f'"{tasks.name}"."id"'
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
 #: model holds, empty when the Task names none; its dependencies as the JSON list of their keys.
-#: Whether the Task holds a final state, which is all that says it is archived: an archived Done Task keeps Done.
+_HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'{{}}\')'
+#: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
+#: archive time and is not Done.
 ARCHIVED_SQL = (
-    f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'final\')'
+    f'({_HOLDS.format("final")} OR ("{tasks.name}"."archived_at" IS NOT NULL AND NOT {_HOLDS.format("done")}'
+    f' AND NOT EXISTS (SELECT 1 FROM "{machine_states.name}" AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id"'
+    f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = 'final')))"
 )
 _COLUMNS = (
     f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
