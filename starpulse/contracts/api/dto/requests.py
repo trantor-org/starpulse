@@ -338,6 +338,21 @@ class PolicyListRequest(_Request):
     on: bool | SkipJsonSchema[None] = None
 
 
+class SchedulerStreamRequest(_Request):
+    """The query of the event stream of `GET /api/scheduler`: the stream position to follow from."""
+
+    from_: Annotated[int, Field(ge=0, alias="from")]
+
+
+class OccurrenceListRequest(_Request):
+    """The query of `GET /api/occurrences`: `event`'s ledger, newest first, at most `limit` rows after the first
+    `offset`. The event stream reads `event` alone."""
+
+    event: str
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1, le=100)] = 50
+
+
 class CreateMachineOp(_Request):
     """A batch op doing what `POST /api/machines` does with `body`."""
 

@@ -30,6 +30,15 @@ class Roles(_Api):
     )
 
 
+class BoardRead(_Api):
+    """What `GET /api/board` answers: the prefix of the board's task keys and which State plays which part."""
+
+    taskPrefix: str = Field(
+        ..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
+    )
+    roles: Roles
+
+
 class Snapshot(_Api):
     graphs: list[str] = Field(description="Every lifecycle machine the server draws, and `runs`.")
     domains: list[Domain] | None = Field(default=None, description="The DAG domains.")

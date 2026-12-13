@@ -52,6 +52,7 @@ from strawberry.schema.config import StrawberryConfig
 
 from starpulse.contracts import task_graphql
 from starpulse.contracts.api.declared import BODIES, Op
+from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.graphql import (
     GraphqlBadRequest,
     GraphqlGone,
@@ -323,10 +324,15 @@ async def _follow(
     streams = seams(request).streams
     if name == "health":
         return await on_worker(request, lambda: streams.health(request, render))
-    if name == "occurrences":
-        return await on_worker(request, lambda: streams.ledger_changes(request, args["event"], render))
-    follow = {"jobs": streams.job_changes, "scheduler": streams.scheduler_changes}.get(name, streams.task_changes)
-    return await on_worker(request, lambda: follow(request, args["from"], render))
+    try:
+        if name == "occurrences":
+            return await on_worker(request, lambda: streams.ledger_changes(request, args["event"], render))
+        follow = {"jobs": streams.job_changes, "scheduler": streams.scheduler_changes}.get(name, streams.task_changes)
+        return await on_worker(request, lambda: follow(request, args["from"], render))
+    except Refusal as gone:  # the 404 or 410 of a stream it cannot open, in GraphQL's own error shape
+        code = getattr(gone.model, "code", None)
+        error = {"message": gone.model.error, **({"extensions": {"code": code}} if code else {})}
+        return answer(request, encode("graphql", {"errors": [error]}), gone.status)
 
 
 def _kept(feed: Any, change: dict, narrowing: Mapping[str, Any]) -> dict:

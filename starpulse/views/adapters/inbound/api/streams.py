@@ -1,6 +1,7 @@
 """The event streams as Starlette endpoints over frame generators. `/graphql` routes them."""
 
 import contextlib
+import functools
 import logging
 import queue
 import time
@@ -10,11 +11,11 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
+from starpulse.contracts.api.dto.errors import Gone, Refusal, refusal
 from starpulse.event_log.stream import Unavailable
-from starpulse.views.adapters.inbound.api.answering import PLACE, answer
-from starpulse.views.adapters.inbound.api.table import Stream
+from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker
+from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
 from starpulse.views.application.queries.responses import _error
-from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only: `snapshots` and the feed are built by the caller
     from starpulse.board.model.board_feed import BoardFeed
@@ -53,6 +54,18 @@ _PING_S = 15.0
 EVENT_HEADERS = {"content-type": "text/event-stream", "cache-control": "no-store"}
 
 
+def or_events(read: Endpoint, events: Callable[[Request], Response]) -> Endpoint:
+    """`read`, except that a GET whose `Accept` names `text/event-stream` is answered by the stream `events` opens."""
+
+    @functools.wraps(read)
+    async def endpoint(request: Request) -> Response:
+        if request.method == "GET" and "text/event-stream" in request.headers.get("accept", ""):
+            return await on_worker(request, lambda: events(request))
+        return await read(request)
+
+    return endpoint
+
+
 class Events(StreamingResponse):
     """An open stream's response: the frames the page reads, until it leaves or the server ends the stream."""
 
@@ -81,8 +94,8 @@ def _frame(name: str, data: str) -> bytes:
 
 class Streams:
     """The streams the page holds open: the task, job and scheduler changes, the server's health and one Ledger's rows. Each
-    handler answers a `Request` with the `Events` to write, or a `Response` where it refuses to open one; it takes its
-    place among the streams open from the request's `Place`."""
+    handler answers a `Request` with the `Events` to write, raises the `Refusal` of one it cannot open, or answers a
+    503 while none is free; it takes its place among the streams open from the request's `Place`."""
 
     def __init__(
         self,
@@ -99,8 +112,8 @@ class Streams:
         self._clock = clock
 
     def task_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
-        """The task changes after stream `position`, each as a `next` event of `render`'s text; a 410 whose error code is
-        `REREAD` when the stream no longer holds the changes after `position`."""
+        """The task changes after stream `position`, each as a `next` event of `render`'s text; a 410 `Refusal` whose
+        code is `REREAD` when the stream no longer holds the changes after `position`."""
         return self._changes(
             request, position, "the task list", lambda name, data: self._task_change(render, name, data)
         )
@@ -167,11 +180,10 @@ class Streams:
     def _changes(
         self, request: Request, position: int, what: str, frames: Callable[[str, dict], Iterator[bytes]]
     ) -> Response:
-        def open_stream() -> Stream | Response:
+        def open_stream() -> Stream:
             if (attached := self._snapshots.watch_from(position)) is None:
                 message = f"stream position {position} is no longer held: read {what} again"
-                gone = {"errors": [{"message": message, "extensions": {"code": "REREAD"}}]}
-                return answer(request, encode("graphql", gone), 410)
+                raise Refusal(410, Gone(error=message, code="REREAD"))
             missed, changes = attached
             return Stream(self._deltas(missed, changes, frames), lambda: self._snapshots.unsubscribe(changes))
 
@@ -179,25 +191,28 @@ class Streams:
 
     def ledger_changes(self, request: Request, event: str, render: Callable[[dict], str]) -> Response:
         """`event`'s newest rows as the first `next` event (`head`), then one for each change to those rows, each of
-        `render`'s text; a 404 when no workflow is tied to `event`. A page reads this while it has the Ledger open."""
+        `render`'s text; a 404 `Refusal` when no workflow is tied to `event`. A page reads this while it has the Ledger
+        open."""
 
-        def open_stream() -> Stream | Response:
+        def open_stream() -> Stream:
             if (watched := self._feed.watch_ledger(event)) is None:
-                return answer(request, encode("graphql", {"errors": [{"message": f"no ledger for {event}"}]}), 404)
+                raise refusal(404, {"error": f"no ledger for {event}"})
             page, changes = watched
             return Stream(self._ledger_frames(render, page, changes), lambda: self._feed.unwatch_ledger(changes))
 
         return self._admitted(request, open_stream)
 
-    def _admitted(self, request: Request, open_stream: Callable[[], Stream | Response]) -> Response:
+    def _admitted(self, request: Request, open_stream: Callable[[], Stream]) -> Response:
         if not request.scope[PLACE].take():
             return answer(request, _error("too many open streams; retry shortly"), 503, retry_after=_STREAM_RETRY_S)
         try:
             stream = open_stream()
         except Unattachable, Unavailable:
             request.scope[PLACE].give()
-            return answer(request, _error("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S)
-        return Events(request, stream) if isinstance(stream, Stream) else stream
+            return answer(
+                request, _error("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S
+            )
+        return Events(request, stream)
 
     def _deltas(
         self, missed: Sequence, changes: queue.Queue, frames: Callable[[str, dict], Iterator[bytes]]
@@ -256,9 +271,7 @@ class Streams:
         if name == "scheduler":
             yield _frame("next", render(scheduler_change(data)))
 
-    def _ledger_frames(
-        self, render: Callable[[dict], str], page: dict, changes: queue.Queue
-    ) -> Generator[bytes]:
+    def _ledger_frames(self, render: Callable[[dict], str], page: dict, changes: queue.Queue) -> Generator[bytes]:
         yield _frame("next", render({"head": True, **page}))
         while True:
             try:

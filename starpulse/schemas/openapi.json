@@ -11,6 +11,27 @@
     }
   ],
   "paths": {
+    "/api/board": {
+      "get": {
+        "tags": [
+          "board"
+        ],
+        "summary": "The board's task prefix and state roles",
+        "operationId": "get_api_board",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardRead"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/doctor": {
       "get": {
         "tags": [
@@ -41,11 +62,16 @@
         "operationId": "get_api_health",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The readiness report; with `Accept: text/event-stream`: a `next` event holding a `Health` on connect, then one each time the components, build or restarting change",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReadyReport"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -253,6 +279,124 @@
             }
           }
         }
+      }
+    },
+    "/api/occurrences": {
+      "get": {
+        "tags": [
+          "occurrences"
+        ],
+        "summary": "A page of an event's ledger, newest first",
+        "operationId": "get_api_occurrences",
+        "responses": {
+          "200": {
+            "description": "The page as JSON; with `Accept: text/event-stream`: one `next` event holding an `OccurrenceChange`, the newest page first (`head`), then each change to its rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OccurrencePage"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "event",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/scheduler": {
+      "get": {
+        "tags": [
+          "scheduler"
+        ],
+        "summary": "The scheduler's status at a stream position",
+        "operationId": "get_api_scheduler",
+        "responses": {
+          "200": {
+            "description": "The status as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a `SchedulerChange` for each status published after that position",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulerRead"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The `from` position is no longer held: read the status again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gone"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/tasks/{id}/start": {
@@ -5929,6 +6073,24 @@
         "title": "BoardPoint",
         "type": "object"
       },
+      "BoardRead": {
+        "description": "What `GET /api/board` answers: the prefix of the board's task keys and which State plays which part.",
+        "properties": {
+          "taskPrefix": {
+            "description": "The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it.",
+            "type": "string"
+          },
+          "roles": {
+            "$ref": "#/components/schemas/Roles"
+          }
+        },
+        "required": [
+          "taskPrefix",
+          "roles"
+        ],
+        "title": "BoardRead",
+        "type": "object"
+      },
       "BoardRoute": {
         "properties": {
           "source": {
@@ -8229,6 +8391,47 @@
         "title": "FrozenRequest",
         "type": "object"
       },
+      "Gone": {
+        "description": "A 410: the stream position the client resumes from is no longer held, so it reads the collection again.",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "code": {
+            "const": "REREAD",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ],
+        "title": "Gone",
+        "type": "object"
+      },
       "GraphBoard": {
         "description": "What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.",
         "properties": {
@@ -9706,6 +9909,65 @@
           }
         },
         "title": "HarnessesRequest",
+        "type": "object"
+      },
+      "Health": {
+        "description": "What a page reads of the server: whether it can serve the board, which build it runs, whether it announced a restart.",
+        "properties": {
+          "components": {
+            "description": "Each readiness component, as `GET /api/health` reports it.",
+            "items": {
+              "$ref": "#/components/schemas/HealthComponent"
+            },
+            "type": "array"
+          },
+          "build": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The build id the server runs, or null when it names none."
+          },
+          "restarting": {
+            "description": "True once the server announced it is restarting: the stream ends soon after.",
+            "type": "boolean"
+          },
+          "at": {
+            "description": "The server's clock, in epoch seconds, when this event was made.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "components",
+          "restarting",
+          "at"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "HealthComponent": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "ready",
+          "detail"
+        ],
+        "title": "HealthComponent",
         "type": "object"
       },
       "HeldNext": {
@@ -11546,6 +11808,50 @@
           "pinned"
         ],
         "title": "Occurrence",
+        "type": "object"
+      },
+      "OccurrenceChange": {
+        "description": "One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed.",
+        "properties": {
+          "head": {
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Occurrence"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "mergeStrip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeStrip"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The merge ledger's strip, sent whole with each change; null on any other event."
+          },
+          "mergePins": {
+            "description": "The merge ledger's pins, sent whole with each change; empty on any other event.",
+            "items": {
+              "$ref": "#/components/schemas/Occurrence"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "head",
+          "rows",
+          "more",
+          "mergePins"
+        ],
+        "title": "OccurrenceChange",
         "type": "object"
       },
       "OccurrencePage": {
@@ -17672,6 +17978,18 @@
     {
       "name": "machines",
       "description": "The declared lifecycle machines"
+    },
+    {
+      "name": "occurrences",
+      "description": "The ledger's occurrences of an event"
+    },
+    {
+      "name": "board",
+      "description": "The board's task prefix and state roles"
+    },
+    {
+      "name": "scheduler",
+      "description": "The scheduler's status"
     },
     {
       "name": "harnesses",
