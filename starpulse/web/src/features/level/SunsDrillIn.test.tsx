@@ -8,7 +8,7 @@ import sheet from "../../style.css?raw";
 import { SunsDrillIn, type DrillTask } from "./SunsDrillIn";
 
 const roles = { working: "In Progress" } as Roles;
-const task = (id: string, lane: string) => ({ id, title: `Title ${id}`, lane, profile: "@agent-standard-high" }) as DrillTask;
+const task = (id: string, lane: string) => ({ id, title: `Title ${id}`, lane, model: "standard" }) as DrillTask;
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {

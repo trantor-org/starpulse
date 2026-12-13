@@ -12,7 +12,7 @@ from typing import Any
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, CHECKED, settled, split_profile
 from starpulse.event_log.store import StoredEvent
-from starpulse.event_log.store.event_store import MIGRATED, MIGRATION, UUID
+from starpulse.event_log.store.event_store import MIGRATION, UUID
 from starpulse.event_log.store.state_rows import StateIndex
 
 Row = dict[str, Any]
@@ -75,6 +75,9 @@ def _blank(event: StoredEvent) -> Row:
     row |= copy.deepcopy(IDENTITY_FIELDS)
     row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
+        "plan_revisions": 0,
+        "pins": [],
+        "lane_request": None,
         "state_id": None,
         "previous_id": None,
         "state_key": None,
@@ -176,7 +179,23 @@ def _comment(row: Row, event: StoredEvent) -> None:
 
 
 def _claimed(row: Row, event: StoredEvent) -> None:
-    row.update(assignee=event.payload["assignee"], released=None)
+    assignee = event.payload["assignee"]
+    row.update(assignee=assignee, released=None)
+    if all(pin["session"] != assignee for pin in row["pins"]):
+        row["pins"] = [*row["pins"], {"session": assignee, "pinned_at": event.at}]
+
+
+def _plan_revised(row: Row, event: StoredEvent) -> None:
+    row["plan_revisions"] += 1
+
+
+def _lane_requested(row: Row, event: StoredEvent) -> None:
+    row["lane_request"] = {**event.payload, "version": event.version, "at": event.at}
+
+
+def _lane_request_settled(row: Row, event: StoredEvent) -> None:
+    if row["lane_request"] and row["lane_request"]["version"] == event.payload["request"]:
+        row["lane_request"] = None
 
 
 #: The actor of a release the task actor makes: an idle holder's claim, ended in place so a session is started on the task.
@@ -229,16 +248,15 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "Claimed": _claimed,
     "Released": _released,
     "ClaimRefused": _nothing,
-    "PlanRevised": _nothing,
-    "LaneRequested": _nothing,
-    "LaneRequestSettled": _nothing,
+    "PlanRevised": _plan_revised,
+    "LaneRequested": _lane_requested,
+    "LaneRequestSettled": _lane_request_settled,
     "TaskFrozen": _frozen,
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
     "Remapped": _remapped,
     "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
     "Rehydrated": lambda row, event: row.update(archived=False, archived_at=None),
-    MIGRATED: _nothing,
 }
 
 
@@ -251,31 +269,13 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
 
     Not `strict`, a Task field this release does not hold is passed over rather than refused, so a worker a reload is
     replacing serves the History its replacement's release writes. A fold whose row the read model persists stays strict:
-    a row persisted without the field would never fold it again.
-
-    On a row a skipped legacy event left legacy, an Event naming history that event held is passed over, so one such
-    Event cannot stall a fold; a row with no legacy Event refuses it. A strict fold refuses a Task field this
-    release does not hold on a legacy row too, so a batch rolls back rather than persisting a row that dropped it."""
+    a row persisted without the field would never fold it again."""
     rule = _RULES.get(event.type)
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
     lane, held, was = row["state"], row["state_id"], row["previous"]
-    row["legacy"] = "" if event.type == MIGRATED else event.legacy or row["legacy"]
-    if not event.legacy:
-        applied = _known(event, strict=strict)
-        if row["legacy"]:  # a skipped legacy event may have held what this one refers to
-            trial = copy.deepcopy(row)
-            try:
-                rule(trial, applied)
-            except UnheldField:
-                raise
-            except BrokenHistory:
-                pass
-            else:
-                row.update(trial)
-        else:
-            rule(row, applied)
+    rule(row, _known(event, strict=strict))
     if states is not None and row["state"] != lane:
         key = event.payload.get("state_key")
         row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
@@ -298,37 +298,27 @@ def lists_comments(event: StoredEvent) -> bool:
     """Whether `event` sets the Task's whole comment list, replacing the comments it held, rather than adding one."""
     rule, payload = _RULES.get(event.type), event.payload
     listed = payload if rule is _created else payload.get("changes", {}) if rule is _edited else {}
-    return not event.legacy and "comments" in listed
+    return "comments" in listed
 
 
 def fold_into(
     batch: Iterable[StoredEvent],
     held: dict[str, tuple[Row | None, int]],
     load: Callable[[str], tuple[Row | None, int]],
-    keys: Mapping[str, str] = {},
     states: StateIndex | None = None,
 ) -> set[str]:
-    """Fold each Event onto its Task's row in `held`, loading a row it lacks; the streams an Event folded in set the
-    whole comment list of, whose comments replace the stored ones. A row
-    remembers the position it last folded (`seq`): an Event at or before it was folded already, so a second reader
-    from a stale checkpoint adds nothing.
-
-    A migrated stream's `TaskKeyed` Event follows its History, so a refold names a new row by the key in `keys`
-    from its first Event: the board finds the Task by its key at every point of the refold, not only past that Event.
-    A stream whose History stamps its UUID late saved its earlier rows under the key alone, so a row the UUID misses
-    is loaded by that key."""
+    """Fold each Event onto its Task's row in `held`, loading a row it lacks; the Tasks an Event folded in set the whole
+    comment list of, whose comments replace the stored ones. A row remembers the position it last folded (`seq`): an
+    Event at or before it was folded already, so folding it again adds nothing."""
     listed: set[str] = set()
     for event in batch:
         task = event.subject_id
         if task not in held:
-            found = load(task)
-            held[task] = load(keys[task]) if found[0] is None and task in keys else found
+            held[task] = load(task)
         row, seq = held[task]
         if event.position <= seq:
             continue
         folded = apply(row, event, states=states)
-        if row is None and task in keys:
-            folded["id"] = keys[task]
         held[task] = (folded, event.position)
         if lists_comments(event):
             listed.add(task)
@@ -349,7 +339,7 @@ class _Replayed(Row):
 
 
 def replay(events: Iterable[StoredEvent], *, strict: bool = True, states: StateIndex | None = None) -> Row:
-    """The row a Task's whole History folds into; empty for no Events. `strict` and `states` as `apply` takes them."""
+    """The row some Events fold into; empty for no Events. `strict` and `states` as `apply` takes them."""
     row: Row | None = None
     for event in events:
         row = apply(row, event, strict=strict, states=states)

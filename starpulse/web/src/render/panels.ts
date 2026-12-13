@@ -30,7 +30,7 @@ export function taskPanel(o: RawTask, sky: Sky, stateName: (id: string) => strin
   const deps = (o.dependencies ?? []).map((id) => onBoard(id, id));
   const prs = (o.prs ?? []).map((url) => link(url, `#${/(\d+)\/?$/.exec(url)?.[1] ?? url}`));
   return `<span class="x">✕</span><div class="k">task · click another dot or empty space to close</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>
-    <table><tr><td>Status</td><td>${esc(stateName(o.state))}</td></tr><tr><td>Profile</td><td>${esc(o.model)}</td></tr>
+    <table><tr><td>Status</td><td>${esc(stateName(o.state))}</td></tr><tr><td>Model</td><td>${esc(o.model)}</td></tr><tr><td>Effort</td><td>${esc(o.effort ?? "")}</td></tr>
     <tr><td>Labels</td><td>${(o.labels ?? []).map((l) => `<span class="chip">${esc(l)}</span>`).join("")}</td></tr>
     <tr><td>Depends on</td><td>${deps.join(", ") || "none"}</td></tr><tr><td>Pull request</td><td>${prs.join(", ") || "none"}</td></tr>
     <tr><td>Machines</td><td>${machines.join("<br>") || "none"}</td></tr></table>

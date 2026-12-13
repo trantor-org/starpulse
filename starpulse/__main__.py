@@ -35,7 +35,6 @@ COMMANDS: dict[str, Callable[[list[str]], int | None]] = {
     "migrate": _lazy("starpulse.runtime.store_migrate"),
     "prune": _lazy("starpulse.runtime.prune"),
     "revisions": _lazy("starpulse.runtime.store_revisions"),
-    "replay": _lazy("starpulse.runtime.store_replay"),
     "rehearse": _lazy("starpulse.runtime.rehearse"),
     "import-history": _lazy("starpulse.runtime.history_import"),
     "import-board": _lazy("starpulse.runtime.board_import"),

@@ -31,8 +31,8 @@ live, with tasks, workflow runs and agent sessions moving through it.
 - **Machines as data.** Lifecycles, guards and writer permissions are declared in YAML and validated with
   the `machine_validate` tool; a Kanban board is one machine, its states rendered as lanes.
 - **Enforced writes.** One write path for the MCP tools, the API and the page; a forbidden transition is refused, not drawn.
-- **Event-sourced state.** Append-only streams with optimistic concurrency and schema
-  upcasters, in a single portable SQLite database.
+- **Versioned state.** A task's row is its record and a write swaps the row's version, so a racing write is refused;
+  machine moves are append-only events, in a single portable SQLite database.
 - **Agent-native CLI.** Every verb prints JSON with documented exit codes; `starpulse help --agent` emits the full verb
   manifest for an agent's context.
 - **Pluggable sources.** Adapters for workflow schedulers and agent harnesses, plus a CloudEvents
@@ -47,7 +47,7 @@ Most issue trackers treat a status as a label: anyone, or any agent, can drag a 
 - **Moves are enforced, not just drawn.** States, transitions and which writers may make each move live in YAML. `[[board.guards]]` rules add record-level conditions, for example "Done needs a pull request in references". A forbidden move is refused the same way from the CLI, the HTTP API and the web page, with a reason and the skill that satisfies it.
 - **A scheduler that dispatches work to agents.** The built-in scheduler admits Ready tasks into agent sessions, with admission limits and quiet hours, so agents pull work from the board instead of waiting to be assigned.
 - **Paused work says why.** A paused task sits in Waiting when it is blocked on something specific, or in Needs attention when a person has to act, with the reason recorded on the task.
-- **Every change is an event.** State lives in append-only, event-sourced streams with optimistic concurrency, in one portable SQLite database. Prometheus `/metrics`, OTLP agent telemetry and flow and session analytics sit on top of that record.
+- **Every move is an event.** A task's row holds its state and its version, so a stale write is refused, and a machine's moves are append-only events, in one portable SQLite database. Prometheus `/metrics`, OTLP agent telemetry and flow and session analytics sit on top of that record.
 - **One model for agents, code and workflows.** A task board, a delivery pipeline, a skill's steps and a pull request's CI are all machines. Agents, workflow schedulers such as Temporal or GitHub Actions, and plain code move them through the same enforced write path.
 - **Yours to run.** [Install it from a GitHub Release](#installation) and run `starpulse serve`. There is no hosted service and no per-seat pricing; `serve` supervises its own workers, and your board is files and a database you own.
 

@@ -3,7 +3,7 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, type Post, type Reply } from "./move";
 import {
-  StartStore, canDrag, choose, defaultPick, dropAsks, fetchHarnesses, placeClaims, postStart, profileOf, profilesOf, runsOn, startable,
+  StartStore, canDrag, choose, defaultPick, dropAsks, fetchHarnesses, placeClaims, postStart, runsOn, startable,
   type Harnesses, type PostStart, type StartReply,
 } from "./start";
 
@@ -62,26 +62,26 @@ describe("the start question", () => {
   it.each(["drop", "modal", "play"] as const)("opens from a %s on the task with its pick", (via) => {
     const { starts } = stores();
 
-    starts.ask(task("TASK-D1", "ready", "@agent-deep-medium"), via, LIFECYCLE_ROLES);
+    starts.ask({ ...task("TASK-D1", "ready"), model: "deep", effort: "medium" }, via, LIFECYCLE_ROLES);
 
     expect(starts.get().asking).toMatchObject({ task: { id: "TASK-D1" }, via, pick: { harness: "claude-code", tier: "deep", effort: "medium" } });
   });
 
-  it("opens on the task's profile when a session holds it", () => {
+  it("opens on the task's model and effort when a session holds it", () => {
     const { starts } = stores();
 
-    starts.ask({ ...task("TASK-D1", "ready", "https://claude.ai/code/session_x"), profile: "@agent-deep-medium" }, "play", LIFECYCLE_ROLES);
+    starts.ask({ ...task("TASK-D1", "ready", "https://claude.ai/code/session_x"), model: "deep", effort: "medium" }, "play", LIFECYCLE_ROLES);
 
     expect(starts.get().asking).toMatchObject({ pick: { harness: "claude-code", tier: "deep", effort: "medium" } });
   });
 
-  it("key 1 starts a session on the picked profile and key 2 moves the task without one", async () => {
+  it("key 1 starts a session on the picked model and effort and key 2 moves the task without one", async () => {
     const { starts, post, moves, writer } = stores();
     starts.ask(task("TASK-D1", "ready"), "play", LIFECYCLE_ROLES);
     starts.pick({ tier: "deep" });
 
     expect(starts.key("1")).toBe(true);
-    expect(post).toHaveBeenCalledWith("TASK-D1", "@agent-deep-high", "claude-code");
+    expect(post).toHaveBeenCalledWith("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" });
     expect(starts.get().asking).toBeNull();
 
     starts.ask(task("TASK-D2", "waiting"), "drop", LIFECYCLE_ROLES);
@@ -148,16 +148,20 @@ describe("the start question", () => {
 });
 
 describe("the pick", () => {
-  it("defaults to the task's assignee, or @agent-standard-high", () => {
-    expect(defaultPick("@agent-deep-medium", HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "medium" });
-    expect(defaultPick("", HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
-    expect(defaultPick("@someone", HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
+  it("defaults to the task's model and effort, or standard at high", () => {
+    expect(defaultPick({ model: "deep", effort: "medium" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "medium" });
+    expect(defaultPick({}, HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
+    expect(defaultPick({ model: "fast", effort: "" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "standard", effort: "high" });
+  });
+
+  it("keeps the task's model when its effort is unset or not offered, restoring high", () => {
+    expect(defaultPick({ model: "deep" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
+    expect(defaultPick({ model: "deep", effort: "max" }, HARNESSES)).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
   });
 
   it("drops the effort for a tier that takes none and restores one for a tier that does", () => {
     const fast = choose({ harness: "claude-code", tier: "standard", effort: "medium" }, HARNESSES, { tier: "fast" });
     expect(fast).toEqual({ harness: "claude-code", tier: "fast", effort: "" });
-    expect(profileOf(fast)).toBe("@agent-fast");
     expect(choose(fast, HARNESSES, { tier: "deep" })).toEqual({ harness: "claude-code", tier: "deep", effort: "high" });
   });
 
@@ -214,13 +218,13 @@ describe("a started card", () => {
 });
 
 describe("the requests", () => {
-  it("POSTs the profile and harness to the task's start and reads the session and when the start began", async () => {
+  it("POSTs the model, effort and harness to the task's start and reads the session and when the start began", async () => {
     const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", url: SESSION, at: 1000 }))));
 
-    expect(await postStart("TASK-D1", "@agent-deep-high", "claude-code", fetcher)).toEqual({ ok: true, url: SESSION, at: 1000 });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, url: SESSION, at: 1000 });
     expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-D1/start", {
       method: "POST",
-      body: JSON.stringify({ profile: "@agent-deep-high", harness: "claude-code" }),
+      body: JSON.stringify({ model: "deep", effort: "high", harness: "claude-code" }),
     });
   });
 
@@ -228,8 +232,8 @@ describe("the requests", () => {
     const refused = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ error: "tmux failed" }), { status: 502 })));
     const down = vi.fn<typeof fetch>(() => Promise.reject(new Error("offline")));
 
-    expect(await postStart("TASK-D1", "@a", "claude-code", refused)).toEqual({ ok: false, reason: "tmux failed" });
-    expect(await postStart("TASK-D1", "@a", "claude-code", down)).toEqual({ ok: false, reason: "the start did not reach the server" });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, refused)).toEqual({ ok: false, reason: "tmux failed" });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, down)).toEqual({ ok: false, reason: "the start did not reach the server" });
   });
 
   it("reads the harnesses, and none when the server cannot say", async () => {
@@ -238,15 +242,5 @@ describe("the requests", () => {
 
     expect(await fetchHarnesses(served)).toEqual(HARNESSES);
     expect(await fetchHarnesses(down)).toEqual({ tiers: [], harnesses: [] });
-  });
-});
-
-describe("profilesOf", () => {
-  it("lists each configured agent profile once, tier by tier, across harnesses", () => {
-    expect(profilesOf(HARNESSES)).toEqual(["@agent-fast", "@agent-standard-medium", "@agent-standard-high", "@agent-deep-medium", "@agent-deep-high"]);
-  });
-
-  it("lists none until the server names the harnesses", () => {
-    expect(profilesOf({ tiers: [], harnesses: [] })).toEqual([]);
   });
 });

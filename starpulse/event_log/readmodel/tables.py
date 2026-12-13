@@ -53,6 +53,7 @@ tasks = Table(
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     Column("assignee", String, nullable=False),
+    #: Frozen: nothing writes it, for the release before it; a later release drops it.
     Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
     Column("previous", String, nullable=False, server_default=""),
@@ -86,6 +87,13 @@ tasks = Table(
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
     Column("members", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),
+    #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
+    Column("plan_revisions", Integer, nullable=False, server_default="0"),
+    #: The session each claim pinned to the Task, once, at its first pin, oldest first: `[{session, pinned_at}]`.
+    Column("pins", JSON, nullable=False, server_default="[]"),
+    #: The lane request the task actor has yet to answer (`{kind, by, reason, lane, version, at}`, `version` the row version
+    #: that made it), null once it is settled or a newer one replaces it.
+    Column("lane_request", JSON, nullable=True),
     Column("archived", Boolean, nullable=False),
     Column("description", Text, nullable=False),
     Column("plan", Text, nullable=False),

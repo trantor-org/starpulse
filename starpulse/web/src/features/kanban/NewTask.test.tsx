@@ -4,7 +4,7 @@ import { NewTaskAction, NewTaskForm, type NewTaskFormProps } from "./NewTask";
 import { EMPTY_DRAFT } from "./newTaskModel";
 
 const draw = (over: Partial<NewTaskFormProps> = {}) => renderToStaticMarkup(
-  <NewTaskForm draft={EMPTY_DRAFT} busy={false} refused={null} lane="To Do" assignees={["@agent-fast-low"]} milestones={["m-1"]}
+  <NewTaskForm draft={EMPTY_DRAFT} busy={false} refused={null} lane="To Do" assignees={["alice"]} milestones={["m-1"]}
     change={() => {}} cancel={() => {}} submit={() => {}} {...over} />,
 );
 
@@ -14,7 +14,7 @@ describe("the New task form", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-label="New task"');
-    for (const field of ["Title", "Assignee", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
+    for (const field of ["Title", "Assignee", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
       expect(html).toContain(`aria-label="${field}"`);
     }
     expect(html).toContain("Lands in To Do");
@@ -22,10 +22,18 @@ describe("the New task form", () => {
     expect(html).not.toContain('role="alert"');
   });
 
+  it("offers each model and effort as its own select, unset leaving the board's default", () => {
+    const html = draw();
+    const options = (label: string) => [...html.split(`aria-label="${label}"`)[1].split("</select>")[0].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+
+    expect(options("Model")).toEqual(["", "standard", "deep"]);
+    expect(options("Effort")).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
+  });
+
   it("suggests the board's assignees and milestones", () => {
     const html = draw();
 
-    expect(html).toContain('<option value="@agent-fast-low">');
+    expect(html).toContain('<option value="alice">');
     expect(html).toContain('<option value="m-1">');
   });
 

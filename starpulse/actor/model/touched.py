@@ -13,6 +13,7 @@ class Trigger(StrEnum):
     ON_SUBSTATE_CHANGE = "on-substate-change"
     ON_WEBHOOK = "on-webhook"
     ON_ALERT = "on-alert"
+    ON_POLICY_REVISED = "on-policy-revised"
 
 
 @dataclass(frozen=True, slots=True)

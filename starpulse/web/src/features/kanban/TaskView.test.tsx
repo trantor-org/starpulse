@@ -376,15 +376,15 @@ describe("the task view's right rail", () => {
   it("draws the details as a read table, and when the task was created", () => {
     const html = rows(draw({ task: { ...task, created: 400 } }), "Details");
 
-    for (const text of ["profile", "@agent-standard-high", "tier", "bug", "labels", "milestone", "m-89", "created", "10m ago"]) expect(html, text).toContain(text);
+    for (const text of ["model", "standard", "effort", "high", "tier", "bug", "labels", "milestone", "m-89", "created", "10m ago"]) expect(html, text).toContain(text);
     expect(html).toContain('<span class="chip">needs-review</span>');
     expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(/created<\/td><td><span class="k">—<\/span>/);
   });
 
-  it("edits kind, size, area, mode, tier, profile and milestone in Details, and leaves Dependencies read-only", () => {
+  it("edits kind, size, area, mode, tier, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
     const html = draw({ initialEditing: "details", tasks: many });
 
-    expect(rows(html, "Details")).toMatch(/data-field="tier"[\s\S]*data-field="profile"[\s\S]*data-field="milestone"/);
+    expect(rows(html, "Details")).toMatch(/data-field="tier"[\s\S]*data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/);
     expect(rows(html, "Dependencies")).not.toContain("data-field");
     expect(rows(html, "Dependencies")).toContain('<span class="id">TASK-1</span>');
   });

@@ -1771,7 +1771,7 @@ export interface components {
              */
             effort?: string | null;
             /**
-             * @description `@agent-<model>-<effort>`, the one string the two make for a reader that parses it; null with no model.
+             * @description The one string `model` and `effort` make, for a reader that parses it; null with no model.
              * @default null
              */
             profile?: string | null;
@@ -3137,7 +3137,7 @@ export interface components {
              */
             effort?: string;
             /**
-             * @description `@agent-<model>-<effort>`, the one string the two make; null when none, absent off the Board.
+             * @description The one string `model` and `effort` make, for a reader that parses it; null when none, absent off the Board.
              * @default null
              */
             profile?: string | null;
@@ -3862,6 +3862,11 @@ export interface components {
             created: number | null;
             title: string;
             model: string;
+            /**
+             * @description The effort it settled with; empty when it had none.
+             * @default
+             */
+            effort?: string;
             /**
              * @description The milestone it settled in; empty when it had none.
              * @default
@@ -4661,10 +4666,13 @@ export interface components {
         };
         /**
          * TaskStartRequest
-         * @description `POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`.
+         * @description `POST /api/tasks/{id}/start`: start a session for the task on `model` and `effort`; `harness` defaults to `claude-code`.
          */
         TaskStartRequest: {
-            profile: string;
+            /** @enum {string} */
+            model: "standard" | "deep";
+            /** @default null */
+            effort?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** @default null */
             harness?: components["schemas"]["Harness"] | null;
             /** @default null */

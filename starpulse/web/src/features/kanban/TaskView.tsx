@@ -25,7 +25,6 @@ export interface TaskViewProps {
   lane: string;
   /** The page's clock in epoch seconds, for the time in the lane and the ages in the rail. */
   now: number;
-  profiles: string[];
   milestones: string[];
   refusal: ReactNode;
   startNote: ReactNode;
@@ -294,7 +293,7 @@ function MoveMenu({ items, disabled, move }: { items: { to: string; text: string
 }
 
 const fromSnapshot = (task: KanbanTask): TaskRecord => ({
-  title: task.title, profile: task.profile ?? "", priority: "", tier: "", labels: task.labels, milestone: task.milestone,
+  title: task.title, model: (task.model || null) as TaskRecord["model"], effort: (task.effort || null) as TaskRecord["effort"], priority: "", tier: "", labels: task.labels, milestone: task.milestone,
   dependencies: task.dependencies, description: "", plan: "", notes: "",
   acceptanceCriteria: task.acceptanceCriteria ?? [], definitionOfDone: task.definitionOfDone ?? [],
 });
@@ -653,7 +652,7 @@ export function TaskView(p: TaskViewProps) {
               const labelFp = { ...fp("labels", "details"), bad: false };
               // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
               const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
-              const pick = (name: "kind" | "size" | "mode") => (
+              const pick = (name: "kind" | "size" | "mode" | "model" | "effort") => (
                 <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
                   options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
                   onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
@@ -666,7 +665,8 @@ export function TaskView(p: TaskViewProps) {
                   {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
                   {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
                   {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
-                  {row("profile", live ? <Select {...fp("profile", "details")} label="Profile" value={draft.profile} options={[["", "unassigned"], ...(draft.profile && !p.profiles.includes(draft.profile) ? [...p.profiles, draft.profile] : p.profiles).map((v): [string, string] => [v, v])]} onChange={(value) => change("profile", value)} /> : draft.profile || "—")}
+                  {row("model", live ? pick("model") : draft.model || "—")}
+                  {row("effort", live ? pick("effort") : draft.effort || "—")}
                   {!live && draft.type && row("type", draft.type)}
                   {row("labels", live ? <>
                     <div className={fieldClass("fv chips", true, Boolean(note))}>

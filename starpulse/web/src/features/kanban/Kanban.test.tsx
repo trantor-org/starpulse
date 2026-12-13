@@ -10,18 +10,19 @@ import { TaskView } from "./TaskView";
 import { sessionNickname } from "./nickname";
 
 const task: KanbanTask = {
-  id: "PROJ-1", title: "A title long enough to need two lines in a comfortable card", lane: "in_progress", milestone: "m-1", labels: ["feature", "needs-review"], assignee: "@agent-standard-high",
+  id: "PROJ-1", title: "A title long enough to need two lines in a comfortable card", lane: "in_progress", milestone: "m-1", labels: ["feature", "needs-review"], assignee: "@alice", model: "deep", effort: "high",
   dependencies: [], openDeps: 2, prs: [], pauseReason: "", live: { machine: "in-progress", state: "red_proven", at: 100 }, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
 };
 const draw = (compact: boolean) => renderToStaticMarkup(<Card task={task} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={compact} />);
 
 describe("a Kanban card's density", () => {
-  it("keeps the footer of dependencies and profile, and no labels, when comfortable", () => {
+  it("keeps the footer of dependencies, model and effort, and assignee, and no labels, when comfortable", () => {
     const html = draw(false);
 
     expect(html).toContain('class="foot"');
     expect(html).not.toContain("needs-review");
-    expect(html).toContain("standard-high");
+    expect(html).toContain("deep · high");
+    expect(html).toContain("alice");
     expect(html).not.toContain("compact");
   });
 
@@ -327,7 +328,7 @@ describe("a Waiting stack in the task modal", () => {
     const wait = (id: string, ...dependencies: string[]): KanbanTask => ({ ...task, id, lane: "waiting", dependencies, openDeps: dependencies.length, live: null });
     const stack = stacksOf([wait("T-1"), wait("T-2", "T-1")])[0];
     const html = renderToStaticMarkup(
-      <TaskView task={{ ...task, lane: "waiting" }} tasks={[]} roles={LIFECYCLE_ROLES} record={null} lane="" now={0} open={() => {}} profiles={[]} milestones={[]} refusal={null} startNote={null}
+      <TaskView task={{ ...task, lane: "waiting" }} tasks={[]} roles={LIFECYCLE_ROLES} record={null} lane="" now={0} open={() => {}} milestones={[]} refusal={null} startNote={null}
         saving={false} claiming={false} close={() => {}} hide={() => {}} constellation={() => {}} move={() => {}} start={() => {}}
         stack={<StackList stack={stack} id="T-2" open={() => {}} />} />,
     );

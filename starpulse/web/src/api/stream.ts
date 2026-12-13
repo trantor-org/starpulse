@@ -74,6 +74,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   /** Asked by the Kanban's view alone, as `description` is by the Star Map's. */
   pauseReason?: string;
   model: string | null;
+  effort: string | null;
   milestone: { key: string } | null;
   dependencies: { task: { key: string } | null; criterion: number | null }[];
   prs: GqlPull[];
@@ -84,7 +85,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   phase: string | null;
   substate: string | null;
 };
-type GqlSettled = Omit<Settled, "model"> & { id: string; model: string | null };
+type GqlSettled = Omit<Settled, "model" | "effort"> & { id: string; model: string | null; effort: string | null };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
 interface GqlChange {
   id: string;
@@ -111,11 +112,11 @@ const pullOf = (p: GqlPull): Pull => ({
 const dependencyOf = ({ task, criterion }: GqlTask["dependencies"][number]) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
-const taskOf = ({ model, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
-  ...t, stored: { phase, substate }, profile: model, model: model ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
+const taskOf = ({ model, effort, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
+  ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
   previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
 });
-const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", state: s.state, title: s.title });
+const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
 
 /** The milestone a settled task counts toward in `milestone_done`: the one it completed in (settled in the `final` State), if any. */
 const completedIn = (final: string | null | undefined, entry: Settled | null | undefined) => (final && entry?.state === final && entry.milestone ? entry.milestone : null);

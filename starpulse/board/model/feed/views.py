@@ -262,10 +262,11 @@ def read_model_detail(
 
 
 class ViewMethods:
-    _read_model: ReadModel  # `BoardFeed` sets all four
+    _read_model: ReadModel  # `BoardFeed` sets all five
     _clock: Callable[[], float]
     _drawn: Mapping[str, dict]
     _delivery_phase: str | None
+    row_revision: int
 
     def archived_cards(
         self,
@@ -602,6 +603,8 @@ class ViewMethods:
     def _publish(self, kind: str, data: dict) -> None:
         with self._lock:
             self.revised.set()
+            if kind in ("task", "move"):
+                self.row_revision += 1
             if self._replaying() and not FEED_EVENT_RESEND.get(kind, False):
                 return  # a replayed delta is history: the snapshot once the stream is read carries its result
             if kind == "task":

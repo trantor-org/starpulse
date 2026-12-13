@@ -21,9 +21,9 @@ const draw = (canStart = true, harnesses = HARNESSES) => {
 };
 
 describe("the start question", () => {
-  it("lays every pick on one label column, Runs and Assignee included", () => {
+  it("lays every pick on one label column, Runs and the saved change included", () => {
     const labels = [...draw().querySelectorAll(".opt .row > .lb")].map((e) => e.textContent);
-    expect(labels).toEqual(["Tier", "Effort", "Runs", "Assignee"]);
+    expect(labels).toEqual(["Model", "Effort", "Runs", "Task"]);
   });
 
   it("puts its three answers on one footer row: Cancel, then Work it manually, then Start session, each with its key", () => {

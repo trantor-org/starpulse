@@ -17,7 +17,7 @@ const task: KanbanTask = {
   entered: 0, created: null, workableSince: null, machines: [],
 };
 const record: TaskRecord = {
-  title: "title TASK-1", profile: "", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "",
+  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "",
   acceptanceCriteria: [], definitionOfDone: [], session: "",
 };
 const hud = { cards: [task], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;

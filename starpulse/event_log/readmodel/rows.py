@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import cache
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, delete, func, insert, select, update
+from sqlalchemy import Connection, Integer, bindparam, cast, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
@@ -73,6 +73,9 @@ _BY_ALIAS = (
     "AND lower(alias.value) IN (SELECT lower(value) FROM json_each(:keys))"
 )
 _MILESTONES = select(milestones.c.key, milestones.c.id).where(milestones.c.key.in_(bindparam("keys", expanding=True)))
+_HEAD = f'SELECT "id", "version" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+_SWAP = f'UPDATE "{tasks.name}" SET "version" = :version WHERE "id" = :uuid AND "version" = :expected'
+_NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
 _INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
 _INSERT_DEPENDENCIES = insert(dependencies)
@@ -83,6 +86,44 @@ _UNSAVED = ("seq", *STORED)
 def load(db: Connection, task_id: str) -> Row | None:
     """The Task's row, or None when it has none."""
     return load_at(db, task_id)[0]
+
+
+def head(db: Connection, task_id: str) -> tuple[str, int] | None:
+    """The UUID and version of the row `task_id` names, as its key or its UUID, or None when no row is stored."""
+    found = db.exec_driver_sql(_HEAD, {"id": task_id}).first()
+    return None if found is None else (found[0], found[1])
+
+
+def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:
+    """The lane request the Task's row holds, `{kind, by, reason, lane?, version, at}`, or None."""
+    return db.execute(select(tasks.c.lane_request).where(or_(tasks.c.id == task_id, tasks.c.uuid == task_id))).scalar()
+
+
+def highest_number(db: Connection, prefix: str) -> int:
+    """The highest N of a `<prefix>-N` any Task is keyed by, in any case, 0 when none."""
+    low = f"{prefix.lower()}-"
+    cut = len(low) + 1
+    suffix = func.substr(tasks.c.id, cut)
+    named = (func.lower(tasks.c.id) >= low, func.lower(tasks.c.id) < f"{low[:-1]}.", suffix.op("NOT GLOB")("*[^0-9]*"))
+    found = select(func.max(cast(suffix, Integer))).where(*named, suffix != "")
+    return int(db.execute(found).scalar() or 0)
+
+
+def facts(db: Connection, ids: Collection[str], *names: str) -> dict[str, dict[str, Any]]:
+    """The columns `names` of each Task `ids` name by key, by that key: a read of a few fields of many, with none of
+    their criteria or comments."""
+    found = db.execute(select(tasks.c.id, *(tasks.c[name] for name in names)).where(tasks.c.id.in_(list(ids))))
+    return {task: dict(zip(names, values, strict=True)) for task, *values in found}
+
+
+def swap_version(db: Connection, uuid: str, expected: int, version: int) -> bool:
+    """Move the row stored under `uuid` from version `expected` to `version`; false when it holds another version."""
+    return db.exec_driver_sql(_SWAP, {"version": version, "uuid": uuid, "expected": expected}).rowcount == 1
+
+
+def newest_seq(db: Connection) -> int:
+    """The `seq` of the row written last, 0 for a store with no row: the position the next write's first Event follows."""
+    return db.execute(_NEWEST_SEQ).scalar_one()
 
 
 def load_any_case(db: Connection, task_id: str) -> Row | None:

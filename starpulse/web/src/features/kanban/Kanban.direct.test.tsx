@@ -91,7 +91,7 @@ describe("a Kanban opened on a direct task link", () => {
     expect(drawn.includes("card")).toBe(true);
   });
 
-  const record = { title: "An older task", status: "Done", profile: "", priority: "", labels: [], milestone: "m-1", dependencies: [], description: "", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [] };
+  const record = { title: "An older task", status: "Done", priority: "", labels: [], milestone: "m-1", dependencies: [], description: "", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [] };
   const answering = async (answer: object | null) => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: answer && { record: answer } } }) })));
     mount("?view=kanban&task=TASK-9");

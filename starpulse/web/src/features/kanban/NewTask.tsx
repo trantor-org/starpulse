@@ -2,7 +2,7 @@
 // the card lands in the board's starting lane.
 import { useState } from "react";
 import { EMPTY_DRAFT, createOutcome, newTaskKey, postCreate, refusedField, type NewTaskDraft } from "./newTaskModel";
-import { LEVELS, PRIORITIES } from "./taskViewModel";
+import { FIELD_VALUES, LEVELS, PRIORITIES } from "./taskViewModel";
 
 type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;
 
@@ -64,6 +64,13 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
           {refused && <div className="editrefusal" role="alert"><b>Not created.</b> {refused}</div>}
           <table><tbody>
             <tr><td>assignee</td><td><input className="fv" list="nt-assignees" value={draft.assignee} aria-label="Assignee" placeholder="unassigned" disabled={busy} onChange={set("assignee")} /></td></tr>
+            {(["model", "effort"] as const).map((field) => (
+              <tr key={field}><td>{field}</td><td>
+                <select className="fv" value={draft[field]} aria-label={field === "model" ? "Model" : "Effort"} disabled={busy} onChange={set(field)}>
+                  {["", ...FIELD_VALUES[field]].map((v) => <option key={v} value={v}>{v || "—"}</option>)}
+                </select>
+              </td></tr>
+            ))}
             <tr><td>priority</td><td>
               <select className="fv" value={draft.priority} aria-label="Priority" disabled={busy} onChange={set("priority")}>
                 {[["", "—"], ...PRIORITIES.map((v) => [v, v])].map(([v, t]) => <option key={v} value={v}>{t}</option>)}

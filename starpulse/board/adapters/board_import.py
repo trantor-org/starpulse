@@ -1,12 +1,12 @@
 """One verified import of a board (D11): each Task becomes `TaskImported` followed by its recorded lane history as
-imported `Transitioned` Events, recorded runs become observed run Events, and replaying every Task is checked against
-its record.
+imported `Transitioned` Events, and every Task's row is checked against its
+record.
 
 A lane history that ends elsewhere than the record, or that a Task lacks, is a gap the old writes left: the Task is
 imported as the record shows it and listed in the report's `gaps`."""
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
@@ -17,15 +17,12 @@ from starpulse.board.model.seam import OPERATOR
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.task_events import StartCriteria
-from starpulse.event_log.readmodel.fold import BrokenHistory, replay
 from starpulse.event_log.store import EventStore, NewEvent
 
 __all__ = ["Report", "import_board"]
 
 #: A lane change as `HistoryStore.lane_entries` lists it: `(event_id, task, lane, at)`.
 Lane = tuple[str, str, str, float]
-#: A recorded run entry: its event id and its `runs:events` fields.
-Run = tuple[str, dict[str, Any]]
 
 
 class _Record(TypedDict, total=False):
@@ -95,23 +92,19 @@ def _refusal(record: Record) -> str | None:
 
 @dataclass
 class Report:
-    """What the import did and whether every Task replays to its record; `broken` lists a Task whose History cannot replay,
-    `refused` a Task whose record holds a field no task has or one of the wrong type, with why, imported not at all."""
+    """What the import did and whether every Task replays to its record; `refused` a Task whose record holds a field no task has or one of the wrong type, with why, imported not at all."""
 
     tasks: int = 0
     imported: int = 0
     equal: int = 0
     differing: dict[str, list[str]] = field(default_factory=dict)
     gaps: list[str] = field(default_factory=list)
-    broken: list[str] = field(default_factory=list)
     reconciled: list[str] = field(default_factory=list)
-    runs: int = 0
-    runs_imported: int = 0
     refused: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
-        return not (self.differing or self.broken or self.refused)
+        return not (self.differing or self.refused)
 
 
 def _spelling(name: object) -> str:
@@ -130,7 +123,7 @@ def _reconcile(store: EventStore, task: str, record: Record, report: Report) -> 
     drifted = {name: wanted[name] for name in _differing(store, task, record)}
     if drifted:
         edit = _new("FieldsEdited", {"changes": drifted, "imported": True})
-        store.append(KIND, task, len(store.read(KIND, task)), [edit])
+        store.append(KIND, task, store.head(KIND, task), [edit])
         report.reconciled.append(task)
 
 
@@ -164,7 +157,7 @@ def _import_task(store: EventStore, task: str, record: Record, lanes: list[Lane]
 
 def _differing(store: EventStore, task: str, record: Record) -> list[str]:
     """The Task fields whose replay differs from `record`."""
-    row = replay(store.read(KIND, task))
+    row = store.row(KIND, task) or {}
     return [name for name, value in seed(record, 0.0).items() if row.get(name) != value]
 
 
@@ -193,12 +186,8 @@ def import_board(
     store: EventStore,
     records: Mapping[str, Record],
     lanes: Iterable[Lane],
-    runs: Iterable[Run],
-    record_run: Callable[[str, dict[str, Any]], bool],
 ) -> Report:
-    """Import `records` with their `lanes` and the recorded `runs` into `store`, once each, and verify every Task.
-
-    `record_run(event_id, fields)` appends one run entry and says whether it was new; the caller owns the runs context."""
+    """Import `records` with their `lanes` into `store`, once each, and verify every Task."""
     by_task: dict[str, list[Lane]] = defaultdict(list)
     for lane in lanes:
         by_task[lane[1]].append(lane)
@@ -208,17 +197,10 @@ def import_board(
             report.refused[task] = refusal
     for task in dependencies_first({task: record for task, record in records.items() if task not in report.refused}):
         record = records[task]
-        try:
-            _import_task(store, task, record, by_task.get(task, []), report)
-            differing = _differing(store, task, record)
-        except BrokenHistory:
-            report.broken.append(task)
-            continue
+        _import_task(store, task, record, by_task.get(task, []), report)
+        differing = _differing(store, task, record)
         if differing:
             report.differing[task] = differing
         else:
             report.equal += 1
-    for event_id, fields in runs:
-        report.runs += 1
-        report.runs_imported += record_run(event_id, fields)
     return report

@@ -195,14 +195,14 @@ describe("machines entered from the top, each a level of its own", () => {
 
 describe("the tooltip on each state indicator the Star Map draws", () => {
   it("names a task dot's tier: deep, standard, or other for a person or fast", () => {
-    expect(taskTraits("@agent-deep-high", false)).toBe(" · deep agent");
-    expect(taskTraits("@agent-standard-medium", false)).toBe(" · standard agent");
-    expect(taskTraits("@agent-fast", false)).toBe(" · other");
+    expect(taskTraits("deep", false)).toBe(" · deep agent");
+    expect(taskTraits("standard", false)).toBe(" · standard agent");
+    expect(taskTraits("fast", false)).toBe(" · other");
     expect(taskTraits(undefined, false)).toBe(" · other");
   });
 
   it("says a task dot has activity now only while it has", () => {
-    expect(taskTraits("@agent-deep-high", true)).toBe(" · deep agent · activity now");
+    expect(taskTraits("deep", true)).toBe(" · deep agent · activity now");
   });
 
   it("names a machine as a lifecycle machine, or as mapped from its third party", () => {

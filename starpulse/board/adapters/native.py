@@ -29,7 +29,7 @@ import yaml
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_docs, stored_milestones
+from starpulse.board.adapters import item_uuid, native_docs, policy_store, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
@@ -78,10 +78,11 @@ from starpulse.contracts.classification import ALLOWED, TaskType, profile_of, sp
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
-from starpulse.event_log.migration_steps import RETIRED
+from starpulse.event_log.readmodel import rows as task_rows
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
-from starpulse.event_log.store import StaleVersion, stream_of
+from starpulse.event_log.start_criteria_block import RETIRED
+from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -1373,7 +1374,7 @@ class _Retired:
                 milestone = (
                     db.execute(select(milestones.c.id).where(milestones.c.key == named)).scalar() if named else None
                 )
-                stream = str(front.get("uuid") or "") or stream_of(db, "task", task)
+                stream = str(front.get("uuid") or "") or (task_rows.head(db, task) or (task,))[0]
                 db.execute(
                     insert(retired_tasks).values(
                         uuid=stream, task=task, name=name, text=text, retired_at=time.time(), milestone_id=milestone
@@ -1707,11 +1708,15 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         states = document.get("states", {})
     retired = _Retired()
     view = TaskView()
-    # A board with no governing policy runs no rule code: no guard.
-    guards = guards_of(rows) if rows is not None else []
     matrix = settings.get("default_profiles", {})
+
+    def load(held: Policy | None) -> tuple[rules.Rule, ...]:
+        return rules.load(guards_of(held) if held is not None else [])
+
+    started = load(rows)
+    governing = rules.Governing(lambda: started)
     guard = Guard(
-        rules.load(guards),
+        governing,
         _state_from(view),
         pull_of=_pull_of(retired),
         linked=_linked(retired),
@@ -1788,6 +1793,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         retired.engine = log.engine  # the retired tasks live in the view's history store
         docs_index.engine = log.engine
         history.attach(log.engine, drawn=drawn)
+        governing.held = policy_store.current(log, started, load)  # a policy write governs with no reload
         view.attach(log.engine)
         prime()  # the first id read searches every retired text: no create waits on it
         if settings.get("complete_done"):
@@ -1859,17 +1865,16 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         "retire": history.recorded(made.retire),
         "create": history.recorded(made.create),
     }
-    final = Board(
-        **{
-            **vars(made),
-            "start": start,
-            "attach": attach,
-            "standing": _standing(replace(guard, key_of=made.roles.key_of), view),
-            "readable": guard.readable,
-            **recorded,
-        }
-    )
-    return final
+
+    parts: dict[str, Any] = {
+        **vars(made),
+        "start": start,
+        "attach": attach,
+        "standing": _standing(replace(guard, key_of=made.roles.key_of), view),
+        "readable": guard.readable,
+        **recorded,
+    }
+    return Board(**parts)
 
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
@@ -1883,10 +1888,10 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
     """The board rules' verdict on moving the task `task` to each of `lanes` as its History stands now: a lane with no
     refusing rule maps to None, and a task with no History to no lane.
 
-    A task is read once and each lane judged once while it stands (its History row), the verdicts shared by every reader
-    thread: judging the rules costs tens of milliseconds, the read and parse under one."""
+    A task is read once and each lane judged once while it stands (its History row) under the same rules, the verdicts
+    shared by every reader thread: judging the rules costs tens of milliseconds, the read and parse under one."""
 
-    versions: dict[str, tuple[str, dict, str, dict[str, dict[str, Any] | None]]] = {}
+    versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None]]] = {}
     judging = threading.Lock()
 
     def standing(task: str, lanes: Collection[str]) -> dict[str, dict[str, Any] | None]:
@@ -1894,7 +1899,8 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
             return {}
         with judging:
             held = versions.get(row["id"])
-            content = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
+            fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
+            content = (tuple(guard.rules), fields)
             if held is None or held[0] != content:
                 record = _record_from(row, {})
                 held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {})

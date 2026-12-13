@@ -3,6 +3,8 @@
 
 from collections.abc import Callable, Iterator, Mapping
 
+from starpulse.board.model import rules
+from starpulse.board.model.bindings import guards_of, policy_of
 from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.policy_definition import (
     Binding,
@@ -92,13 +94,29 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
     return found
 
 
+def _loaded(bindings: list[Binding]) -> None:
+    """422 for the first write rule the board cannot load from the policy as stored, which would stop its next start."""
+    for binding in bindings:
+        if binding.refuse is None:
+            continue
+        if binding.condition is None:
+            raise refusal(422, {"error": f"binding {binding.name}: a refuse binding needs a condition"})
+        held = policy_of([binding.model_dump(mode="json", by_alias=True, exclude_unset=True)])
+        try:
+            rules.load(guards_of(held))
+        except ValueError as error:
+            raise refusal(422, {"error": f"binding {binding.name}: {error}"}) from error
+
+
 def bound(request: PolicyDocument, known: Documents, machines: MachineStore | None = None) -> list[StateRef]:
     """The state ids the bindings of `request` name among the machines `known` draws beside the GitHub bridge's; 422
-    for a binding listed twice or naming a machine, event or state key they lack. What `put_policy` checks before it
-    stores, so a caller holding the declared machine files can check a policy with no server."""
+    for a binding listed twice, naming a machine, event or state key they lack, or holding a write rule the board cannot
+    load. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
+    with no server."""
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
         raise refusal(422, {"error": f"binding {twice} is listed twice"})
+    _loaded(request.bindings)
     return _resolved(request.bindings, {**_GITHUB, **known}, machines)
 
 
@@ -110,8 +128,8 @@ def put_policy(
     registry: PolicyRegistry | None,
 ) -> Policy:
     """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
-    storing nothing, for a body naming another policy or one binding twice, or a binding naming a machine, event or
-    state key that does not exist."""
+    storing nothing, for a body naming another policy or one binding twice, a binding naming a machine, event or state
+    key that does not exist, or a write rule the board cannot load."""
     registry = _held(registry)
     if request.name != name:
         raise refusal(422, {"error": f"the body names {request.name}, the path {name}"})

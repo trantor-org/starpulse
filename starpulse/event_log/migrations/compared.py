@@ -1,6 +1,7 @@
 """What autogenerate and the drift test compare a store at head against: every declared metadata, and the objects the
 chain and the metadata disagree on left out."""
 
+from starpulse.event_log.readmodel import read_model  # noqa: F401 - declares the read model's tables
 from starpulse.event_log.store import metadata as store_metadata
 from starpulse.event_log.tables import metadata
 

@@ -1,38 +1,13 @@
-"""The event store's tables. Only this package imports them (the `store-table-private` import contract), so every
-write to a stream goes through `EventStore`."""
+"""The machine registry's tables. Only this package imports them (the `store-table-private` import contract)."""
 
 from typing import get_args
 
-from sqlalchemy import JSON, Column, Float, ForeignKey, Index, Integer, MetaData, String, Table, UniqueConstraint, text
+from sqlalchemy import JSON, Column, Float, ForeignKey, MetaData, String, Table, UniqueConstraint
 
 from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
-from starpulse.event_log.tables import one_of, uuid_id
+from starpulse.event_log.tables import one_of, stream_events, uuid_id  # noqa: F401  (revision 0074 imports it from here)
 
 metadata = MetaData()
-
-#: One row per Event, in the order appended. Nothing prunes it; only revision 0085 rewrote `subject_id`, to the UUID.
-stream_events = Table(
-    "stream_events",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("subject_kind", String, nullable=False),
-    Column("subject_id", String, nullable=False),
-    Column("version", Integer, nullable=False),
-    Column("type", String, nullable=False),
-    Column("schema_version", Integer, nullable=False),
-    Column("at", Float, nullable=False),
-    Column("actor", String, nullable=False),
-    Column("writer", String, nullable=False),
-    Column("definition_hash", String),
-    Column("causation_id", String),
-    Column("correlation_id", String),
-    Column("payload", JSON, nullable=False),
-    UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
-    #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
-    Index("ix_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
-    sqlite_autoincrement=True,
-)
 
 #: Every compiled definition ever activated, kept by the hash of the whole compiled definition so an Event is read
 #: under the version that wrote it. Nothing prunes or rewrites it.
@@ -110,9 +85,6 @@ policy_states = Table(
     one_of("policy_states", "end", get_args(PolicyEnd)),
     UniqueConstraint("policy_id", "binding", "end", name="uq_policy_states_end"),
 )
-
-#: The newest Task Event id, as a statement for `EventLog.run_on_wake`'s `signal`.
-NEWEST_EVENT = f"SELECT max(id) FROM {stream_events.name}"
 
 
 #: The machine that moves Tasks, as the store keys it: the declared `name` of the Board's definition, never its file stem.

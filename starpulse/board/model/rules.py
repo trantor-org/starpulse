@@ -17,7 +17,7 @@ of a lane move (`to`, `from`) an actor in `warned_actors` breaks are returned in
 
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from functools import lru_cache
@@ -28,7 +28,17 @@ from starpulse.board.model.entry import Cells, keyed
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
 
-__all__ = ["Record", "Rule", "Verdict", "evaluate", "load", "readable_verdict", "refusal", "standing_refusal"]
+__all__ = [
+    "Governing",
+    "Record",
+    "Rule",
+    "Verdict",
+    "evaluate",
+    "load",
+    "readable_verdict",
+    "refusal",
+    "standing_refusal",
+]
 
 
 @dataclass(frozen=True)
@@ -775,11 +785,15 @@ def load(declared: object) -> tuple[Rule, ...]:
             )
         if "while" in on and not isinstance(on["while"], bool):
             raise ValueError(f"{where}: `on.while` must be true or false")
+        try:
+            require = _primitive(spec.get("require"), f"{where}.require")
+        except (AttributeError, KeyError, OverflowError, RecursionError, TypeError) as error:  # an unreadable parameter
+            raise ValueError(f"{where}.require: {error!r}") from error
         rules.append(
             Rule(
                 to=_states(on["to"], f"{where}.on.to") if "to" in on else frozenset(),
                 origin=_states(on["from"], f"{where}.on.from") if "from" in on else frozenset(),
-                require=_primitive(spec.get("require"), f"{where}.require"),
+                require=require,
                 reason=reason.strip(),
                 skill=str(spec.get("skill", "")),
                 always=bool(on.get("write")),
@@ -789,6 +803,22 @@ def load(declared: object) -> tuple[Rule, ...]:
             )
         )
     return tuple(rules)
+
+
+class Governing(Sequence[Rule]):
+    """The board's rules as they govern now: each reading asks `held`, which a board replaces once it has an event log."""
+
+    def __init__(self, held: Callable[[], tuple[Rule, ...]]) -> None:
+        self.held = held
+
+    def __getitem__(self, index: Any) -> Any:
+        return self.held()[index]
+
+    def __len__(self) -> int:
+        return len(self.held())
+
+    def __iter__(self) -> Iterator[Rule]:
+        return iter(self.held())  # one judgement's rules, whole, though a policy is written as they are read
 
 
 class Verdict(NamedTuple):
@@ -801,7 +831,7 @@ class Verdict(NamedTuple):
 
 
 def evaluate(
-    rules: tuple[Rule, ...],
+    rules: Sequence[Rule],
     before: Record | None,
     after: Record,
     actor: str,
@@ -824,7 +854,7 @@ def _split_broken(broken: list[Rule], actor: str, warned_actors: frozenset[str])
     return Verdict(next(iter(refusing), None), warned, tuple(refusing[1:]))
 
 
-def refusal(rules: tuple[Rule, ...], before: Record | None, after: Record, actor: str) -> Rule | None:
+def refusal(rules: Sequence[Rule], before: Record | None, after: Record, actor: str) -> Rule | None:
     """The first rule the write by `actor` from `before` (None for a create) to `after` breaks, or None for none.
 
     Not new: `apps/commands`' review-fix gate test calls it through the installed starpulse pin, which has no `evaluate`
@@ -833,7 +863,7 @@ def refusal(rules: tuple[Rule, ...], before: Record | None, after: Record, actor
 
 
 def standing_verdict(
-    rules: tuple[Rule, ...],
+    rules: Sequence[Rule],
     front: Mapping[str, Any],
     body: str,
     lane: str,
@@ -873,7 +903,7 @@ def standing_verdict(
 
 
 def standing_refusal(
-    rules: tuple[Rule, ...],
+    rules: Sequence[Rule],
     front: Mapping[str, Any],
     body: str,
     lane: str,
@@ -885,7 +915,7 @@ def standing_refusal(
     return standing_verdict(rules, front, body, lane, actor, enter, key_of=key_of).refused
 
 
-def readable_verdict(rules: tuple[Rule, ...], front: Mapping[str, Any], body: str) -> str:
+def readable_verdict(rules: Sequence[Rule], front: Mapping[str, Any], body: str) -> str:
     """What the first `readable` rule finds broken in the description of `body`, or "" when each reads well.
 
     It judges the description, not a write, so no actor exempts it and a state a rule names does not narrow it."""

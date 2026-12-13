@@ -17,6 +17,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
+from starpulse.contracts.classification import profile_of
 from starpulse.contracts.harness import Harness
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
@@ -246,10 +247,10 @@ def start_task(
     live: Live | None = None,
     dispatch: Dispatcher | None = None,
 ) -> Started:
-    """`POST /api/tasks/{id}/start`: start a session for `task` on the profile and harness the request names, and pin it
+    """`POST /api/tasks/{id}/start`: start a session for `task` on the model, effort and harness the request names, and pin it
     as the task's holder.
 
-    A changed profile is saved through the guarded writer first, and the start names it too, since the service reads
+    A changed model or effort is saved through the guarded writer first, and the start names it too, since the service reads
     the task from a board feed that can still show the old profile. `harness` selects which configured harness opens
     the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
@@ -262,7 +263,7 @@ def start_task(
     start reused its session. A pin the event log did not append, or one for a task still Waiting, which the task actor
     ignores, is a 502 naming the running session.
     """
-    profile = request.profile
+    profile = profile_of(request.model, request.effort) or ""  # a start always names a model
     harness = Harness.CLAUDE_CODE if request.harness is None else request.harness
     mode = "interactive" if request.mode is None else request.mode
     # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.

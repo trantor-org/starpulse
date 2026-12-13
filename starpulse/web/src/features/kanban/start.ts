@@ -1,8 +1,9 @@
-// Starting a session from the Kanban view: the question a move to In progress asks, the profile it picks, and the card that waits
+// Starting a session from the Kanban view: the question a move to In progress asks, the model and effort it picks, and the card that waits
 // in In progress for its agent's claim. The session-start service opens the session; the server pins it as the holder and the task actor moves the task.
 import { apiFetch } from "../../api/apiFetch";
 import type { Roles } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
+import { FIELD_VALUES } from "./taskViewModel";
 import type { MoveStore } from "./move";
 
 /** A harness `GET /api/harnesses` names: its tiers' models and efforts, and whether it can run a session (and why not). */
@@ -25,7 +26,7 @@ export interface Pick {
 }
 /** The server's answer to a start: the session and when the start began (epoch seconds, the server's clock), or why it failed. */
 export type StartReply = { ok: true; url: string; at: number } | { ok: false; reason: string };
-export type PostStart = (task: string, assignee: string, harness: string) => Promise<StartReply>;
+export type PostStart = (task: string, pick: Pick) => Promise<StartReply>;
 
 /** Where the question was asked from: a dropped card, the task modal's Start session button, or the card's ▶. */
 export type Via = "drop" | "modal" | "play";
@@ -57,7 +58,6 @@ export interface StartState {
 }
 
 const DEFAULT = { tier: "standard", effort: "high" };
-const PROFILE = /^@agent-([a-z]+)(?:-([a-z]+))?$/;
 
 /** A task in a State a session starts from (the machine's startable States). */
 export const startLane = (task: KanbanTask, roles: Roles) => !!roles.startable?.includes(task.lane);
@@ -78,25 +78,16 @@ export function choose(pick: Pick, h: Harnesses, change: Partial<Pick>): Pick {
   return { ...next, effort: efforts.includes(DEFAULT.effort) ? DEFAULT.effort : efforts[efforts.length - 1] };
 }
 
-/** The question's starting pick: the task's profile when it names a tier the harness has, else `@agent-standard-high`. */
-export function defaultPick(assignee: string, h: Harnesses): Pick {
-  const harness = (h.harnesses.find((x) => x.sessions) ?? h.harnesses[0])?.name ?? "";
-  const [, tier, effort = ""] = PROFILE.exec(assignee) ?? [];
-  const tiers = harnessOf(harness, h)?.tiers ?? {};
-  if (tier && tiers[tier] && (tiers[tier].efforts.length ? tiers[tier].efforts.includes(effort) : !effort)) return { harness, tier, effort };
-  return choose({ harness, ...DEFAULT }, h, {});
+/** The harness tiers a task can be assigned: the board's models. */
+export const modelsOf = (harness: Harness, h: Harnesses) =>
+  h.tiers.filter((t) => t in harness.tiers && (FIELD_VALUES.model as string[]).includes(t));
+
+/** The question's starting pick: the task's model when the harness offers it, else standard; its effort when that model takes it, else high. */
+export function defaultPick({ model: tier = "", effort = "" }: { model?: string; effort?: string }, h: Harnesses): Pick {
+  const offered = h.harnesses.find((x) => x.sessions) ?? h.harnesses[0];
+  const harness = offered?.name ?? "";
+  return choose(offered && modelsOf(offered, h).includes(tier) ? { harness, tier, effort } : { harness, ...DEFAULT }, h, {});
 }
-
-/** The assignee a pick saves: `@agent-<tier>-<effort>`, or `@agent-<tier>` for a tier with no effort. */
-export const profileOf = (pick: Pick) => `@agent-${pick.tier}${pick.effort ? `-${pick.effort}` : ""}`;
-
-/** Every configured agent profile, once, in tier order: the set `starpulse task profile` accepts. */
-export const profilesOf = (h: Harnesses): string[] => {
-  const picks = h.harnesses.flatMap((harness) => h.tiers.flatMap((tier) => (
-    tier in harness.tiers ? (harness.tiers[tier].efforts.length ? harness.tiers[tier].efforts : [""]).map((effort) => profileOf({ harness: harness.name, tier, effort })) : []
-  )));
-  return [...new Set(picks)];
-};
 
 /** The model a pick runs: its effort's model id when the tier names one, else the tier's model. */
 const modelOf = (pick: Pick, h: Harnesses): string => {
@@ -150,7 +141,7 @@ export class StartStore {
   /** Ask how `task` starts; nothing for a task no session can start or one already waiting for its claim. */
   ask(task: KanbanTask, via: Via, roles: Roles) {
     if (!roles.working || !startable(task, roles) || this.state.claiming[task.id]) return;
-    this.set({ asking: { task, via, pick: defaultPick(task.profile ?? task.assignee, this.state.harnesses), working: roles.working } });
+    this.set({ asking: { task, via, pick: defaultPick(task, this.state.harnesses), working: roles.working } });
   }
 
   pick(change: Partial<Pick>) {
@@ -195,7 +186,7 @@ export class StartStore {
     if (!asking) return;
     const { id, lane: from } = asking.task;
     this.set({ asking: null, failed: without(this.state.failed, id), claiming: { ...this.state.claiming, [id]: { from, phase: "starting", url: "", at: null } } });
-    const reply = await this.post(id, profileOf(asking.pick), asking.pick.harness);
+    const reply = await this.post(id, asking.pick);
     if (!this.state.claiming[id]) return; // the stream already reported the claim
     if (!reply.ok) {
       this.set({ claiming: without(this.state.claiming, id), failed: { ...this.state.failed, [id]: { from, reason: reply.reason } } });
@@ -220,16 +211,15 @@ export class StartStore {
   }
 }
 
-/** POST the start to the server, which saves a changed profile and asks the session-start service for the session. */
+/** POST the start to the server, which saves a changed model and effort and asks the session-start service for the session. */
 export async function postStart(
   task: string,
-  profile: string,
-  harness: string,
+  { tier, effort, harness }: Pick,
   fetcher: typeof apiFetch = apiFetch,
 ): Promise<StartReply> {
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, { method: "POST", body: JSON.stringify({ profile, harness }) });
+    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}/start`, { method: "POST", body: JSON.stringify({ model: tier, effort: effort || undefined, harness }) });
   } catch {
     return { ok: false, reason: "the start did not reach the server" };
   }

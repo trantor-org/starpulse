@@ -410,11 +410,14 @@ GET /api/policies/{name}
                    One policy; 404 for a name no policy has, a deleted one included
 PUT /api/policies/{name}
                    Write a policy whole, `{name, on, bindings}`, creating or replacing it; `on` false switches it off.
-                   It governs at once, with no `base` and no guard, and every version is kept by its hash; nothing runs a
+                   It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
+                   with no reload (watches are read at start). Every version is kept by its hash; nothing runs a
                    binding yet. A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
                    and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
-                   apart from its path, or a binding name listed twice; a `task_change` field is not checked.
+                   apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
+                   `condition`, or one whose pattern or parameters it cannot read. A `task_change` field is not checked.
+                   A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/policies/{name}
                    Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
@@ -465,35 +468,28 @@ its views work, with nothing scraping it. Anything older than 30 days lives only
 
 ## Event store
 
-`starpulse/event_log/store` keeps one append-only stream per subject, `(subject_kind, subject_id)`, in
-`stream_events` (migration 0027). A row is a typed envelope (`event_id`, `version`, `type`, `schema_version`,
-`at`, `actor`, `writer`, `definition_hash`, `causation_id`, `correlation_id`) and a JSON `payload`.
+`starpulse/event_log/store` writes a task's Events onto its row. It keeps no stream: a task's row in `tasks` is its
+only record, and the `stream_events` table is dead (the table registry classes it `dead`), left for a later release to
+drop. The `EventStore` name stays because the board still speaks in Events.
 
-- `EventStore.append(kind, id, expected_version, events)` is the one write path. It compares `expected_version` with the
-  stream's head and raises `StaleVersion` on a mismatch; the unique `(kind, id, version)` constraint turns a racing
-  writer's collision into the same error. The events of one append commit together or not at all.
-- An append to a `task` stream first validates each payload, strictly, against its type's model in
-  `starpulse/contracts/task_events.py` and raises `InvalidPayload` naming the field, appending nothing; a type with no
-  model is refused the same way. Every writer (the board's verbs, import, migrations) passes this check.
-  `TaskHistory` turns the refusal into a failed board write.
-- `Upcasters` upgrade an old `schema_version` while a stream is read; the stored row is never rewritten. A new Event is
-  stamped with the newest version the registered steps reach. A step that raises `CannotUpcast` leaves the Event as
-  stored and marks it legacy (`StoredEvent.legacy` holds the reason). A legacy stream takes no append: `append` raises
-  `LegacyStream` naming the stream, and the board's `TaskHistory` turns that into `Refused`. A batch that carries a
-  `Migrated` Event is the one write a legacy stream takes, and the fold clears `tasks.legacy` on it.
-- `event_log/migration_steps.py` holds the migration steps a field slice registers with `@step(name)`. `migrate(store,
-  tasks)` runs each step once per task, appends the step's Events and a `Migrated {step}` marker in one append, skips a
-  step whose marker the stream holds (so a second run appends nothing), and reports the tasks still legacy by id. A
-  step appends Events and never changes a stored row. Its Events, written by `migration`, leave a Task's `updated_at`,
-  so a migration never reads as the Task entering its lane. `starpulse migrate` runs every step over the unarchived
-  Tasks after its fold and folds what they append. `kind-size-mode-fields` edits each open Task to hold the `kind`, `size` and `mode`
-  (`starpulse/contracts/classification.py`) its `kind-*`, `size-*` and `mode-*` labels name, when exactly one label
-  names an allowed value and the field is unset. A `FieldsEdited` from before a field replaced its `meta` key folds that key into the field
-  (`event_log/readmodel/fold.py`); the stored Event is unchanged. A retired task reads legacy through `board_query` (`legacy` is
-  `RETIRED`), since it is kept as file text.
+- `EventStore.append("task", id, expected_version, events)` is the one write path. It folds the Events onto the row
+  (`fold_appended`) and swaps `tasks.version` from `expected_version` to the last Event's version in the same
+  transaction, so a write that read an older row raises `StaleVersion` and nothing is written. A new task takes its
+  UUID and a `TaskKeyed` Event before its `TaskCreated`, in memory only, so a created row is at version 2. A kind
+  other than `task` is refused: a milestone swaps `milestones.version` in `stored_milestones`, a task link is its row
+  in `task_links`, and a run appends nothing.
+- An append first validates each payload, strictly, against its type's model in `starpulse/contracts/task_events.py`
+  and raises `InvalidPayload` naming the field, appending nothing; a type with no model is refused the same way. Every
+  writer (the board's verbs, import, migrations) passes this check. `TaskHistory` turns the refusal into a failed board
+  write.
+- What a reader took from a task's stream is a column of its row: `plan_revisions` (the count of `PlanRevised`),
+  `pins` (the session each `Claimed` pinned, once, at its first claim) and `lane_request` (the `LaneRequested` the task
+  actor has yet to settle, with its version and time). Revision `b7e1d3a95c20` filled them, and `milestones.version`,
+  from the stream the release before wrote.
+- `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
+  row's `seq`, the global, increasing position of the last Event folded onto it.
+- A store that still holds a task stream under a key with no UUID is refused by revision 0074; no migration converts one.
 - Event-log pruning never touches these tables.
-- `StoredEvent.position` is the event's global, increasing row id; `read_after(subject_kind, position, limit)` pages events
-  past a position in that order.
 
 ## Machine registry
 
@@ -502,7 +498,7 @@ activated in `machine_versions`, keyed by the hash of the whole compiled definit
 included), and one active hash per machine in `machine_active`. Nothing prunes or rewrites either table.
 
 - `MachineRegistry.append(...)` is `EventStore.append` for a command: it checks each State an Event names against the
-  active `board` version and stamps the Event's `definition_hash`, so a replay reads each Event under the version that
+  active `board` version and stamps the Event's `definition_hash`, so each Event names the version that
   wrote it. It checks State existence only, not the legal From-To move.
 - A change that drops or renames a State holding live Tasks is accepted only with a top-level `migrations` map in the
   machine file (`migrations: {doing: in_progress}`). `activate` then appends a `Remapped` Event to each affected Task and
@@ -529,13 +525,12 @@ the same for the governing policy as one JSON document.
 
 ## Task read model
 
-`starpulse/event_log/readmodel` folds the `task` streams into tables that answer reads by index, so no read loads every
+`starpulse/event_log/readmodel` folds each task's Events onto tables that answer reads by index, so no read loads every
 Task. No process follows the log: each Task Event is folded onto its row in the transaction that appends it (`EventStore.append`
 folds through `fold_appended`; `TaskHistory` writes its own rows through `RowWriter` and opts out with `fold=False`), and each machine
 event is placed on its `machine_tasks` row by the writer `write_history_with_events` installs. The task rows (`tasks`, `task_criteria`,
 `task_comments`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
-folds them again, and only a migration changes them. `starpulse replay` rebuilds named Tasks (`store_replay._rebuilt`): it folds each from
-its whole History and replaces that Task's row alone; a replay and the appends' folds give the same rows.
+folds them again, and only a migration changes them. Nothing rebuilds a row, and `starpulse replay` is gone: a row is the record.
 
 - `tasks` (migration 0029) has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; a fold skips an event at or before it, so a

@@ -187,7 +187,7 @@ describe("the cards drawn from a snapshot", () => {
     dags: [],
     flows: [
       { name: "board", machine, agents: [
-        agent("PROJ-1", "in_progress", { assignee: "@alice", milestone: "m-12", labels: ["size-8"], dependencies: ["PROJ-2", "PROJ-3", "PROJ-4"], prs: ["https://github.com/o/r/pull/7"] }),
+        agent("PROJ-1", "in_progress", { model: "deep", effort: "low", assignee: "@alice", milestone: "m-12", labels: ["size-8"], dependencies: ["PROJ-2", "PROJ-3", "PROJ-4"], prs: ["https://github.com/o/r/pull/7"] }),
         agent("PROJ-2", "review"), agent("PROJ-3", "done"),
       ] },
       { name: "in-progress", machine, agents: [agent("PROJ-1", "pr_opened", { task: "PROJ-1", active: 500 })] },
@@ -230,11 +230,11 @@ describe("the cards drawn from a snapshot", () => {
     expect(slimmed.definitionOfDone).toBeUndefined();
   });
 
-  it("carry the milestone, profile, labels, pull requests and the machine that last placed the task", () => {
+  it("carry the milestone, model, effort, labels, pull requests and the machine that last placed the task", () => {
     const [t] = kanbanTasks(merge(snapshot())).filter((x) => x.id === "PROJ-1");
 
     expect(t).toMatchObject({
-      lane: "in_progress", milestone: "m-12", assignee: "@alice", labels: ["size-8"], prs: [pull(7, "pass", 2)],
+      lane: "in_progress", milestone: "m-12", model: "deep", effort: "low", assignee: "@alice", labels: ["size-8"], prs: [pull(7, "pass", 2)],
       live: { machine: "in-progress", state: "pr_opened", at: 500 },
     });
   });
@@ -367,12 +367,12 @@ describe("the cards drawn from a snapshot", () => {
   it("refreshes every card field the full record carries immediately after a successful save", () => {
     const before = kanbanTasks(merge(snapshot())).find((t) => t.id === "PROJ-1")!;
     const record: TaskRecord = {
-      title: "Saved title", profile: "@bob", priority: "Low", labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"],
+      title: "Saved title", model: "deep", effort: "low", priority: "Low", labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"],
       description: "Saved description", plan: "plan", notes: "notes", acceptanceCriteria: [], definitionOfDone: [],
     };
 
     expect(applyTaskRecord(before, record)).toMatchObject({
-      title: "Saved title", profile: "@bob", assignee: before.assignee, labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"],
+      title: "Saved title", model: "deep", effort: "low", assignee: before.assignee, labels: ["saved"], milestone: "m-99", dependencies: ["PROJ-8"],
     });
   });
 });
@@ -745,7 +745,7 @@ describe("prReadState", () => {
 });
 
 describe("a Done task the snapshot leaves out", () => {
-  const record = { title: "An older task", status: "Done", profile: "@a", priority: "", labels: ["l"], milestone: "m-1", dependencies: ["TASK-1"], description: "d", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [], references: ["https://github.com/o/r/pull/7", "https://example.com/doc"] };
+  const record = { title: "An older task", status: "Done", model: "deep" as const, effort: "low" as const, priority: "", labels: ["l"], milestone: "m-1", dependencies: ["TASK-1"], description: "d", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [], references: ["https://github.com/o/r/pull/7", "https://example.com/doc"] };
 
   it("is drawn from its record in the Done lane with no move to offer", () => {
     const task = offBoardTask("TASK-9", record, LIFECYCLE_ROLES);

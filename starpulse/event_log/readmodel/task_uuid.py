@@ -7,7 +7,6 @@ from functools import cache
 from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column, delete, func, select, table, update
 
 from starpulse.event_log.readmodel.tables import dependencies, machine_tasks, tasks
-from starpulse.event_log.store import keyed_sql, stream_keyed, streams_keyed
 
 #: Each written durable table that names a task.
 TABLES = (
@@ -17,20 +16,18 @@ TABLES = (
 
 
 def of(key: str | None | ColumnElement) -> ColumnElement[str]:
-    """The UUID `key` names, as a value for an insert or a filter: the one the read model gives it, else the one its
-    stream's `TaskKeyed` Event carries before the read model folds it, else the key itself, which is the name of a stream
-    stored under its key and of a task no stream holds; null for a null key."""
+    """The UUID `key` names, as a value for an insert or a filter: the one its row holds, else the key itself, which is
+    the name of a task stored under its key and of a task no row holds; null for a null key."""
     folded = select(tasks.c.uuid).where(tasks.c.id == key).scalar_subquery()
-    return func.coalesce(folded, stream_keyed(key), key)
+    return func.coalesce(folded, key)
 
 
 def tokens(db: Connection, keys: Collection[str]) -> dict[str, list[str]]:
     """The keys of `keys` under the UUID `of` gives each, for a reader to ask many tasks of a table in one query."""
     named = dict(db.execute(select(tasks.c.id, tasks.c.uuid).where(tasks.c.id.in_(keys))).all())
-    streams = streams_keyed(db, [key for key in keys if key not in named])
     grouped: dict[str, list[str]] = {}
     for key in keys:
-        grouped.setdefault(named.get(key) or streams.get(key) or key, []).append(key)
+        grouped.setdefault(named.get(key) or key, []).append(key)
     return grouped
 
 
@@ -44,7 +41,7 @@ def key_of(uuid: ColumnElement) -> ColumnElement[str]:
 def stored_sql(key: str) -> str:
     """The SQL of the name `tokens` groups the key the SQL `key` names under, to resolve a key inside a read of many."""
     uuid = f"SELECT {tasks.name}.id FROM {tasks.name} WHERE {tasks.name}.key = {key}"  # `tasks` stores its key as `key` and its UUID as `id`
-    return f"coalesce(({uuid}), ({keyed_sql(key)}), {key})"
+    return f"coalesce(({uuid}), {key})"
 
 
 @cache

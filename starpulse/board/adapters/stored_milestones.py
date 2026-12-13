@@ -1,12 +1,14 @@
-"""Milestones as stored records: each a row of `milestones` written with its event on the `milestone` stream.
+"""Milestones as stored records: each a row of `milestones`, written by compare-and-swap on its `version`.
 
-A create appends `milestone-created` with every field, an edit `milestone-edited` with the fields it changed, an archive
-`milestone-archived` and a restore `milestone-restored`, each in the transaction that writes the row, so the row is the
-stream's fold. A milestone with no row does not exist, and before the board is attached to its event log it holds none.
+A create inserts the row at version 1; an edit, an archive and a restore each move the row from the version they read to
+the next, and a row another write moved first is refused, so no write is lost. A milestone with no row does not exist,
+and before the board is attached to its event log it holds none.
 """
 
 import re
 import threading
+import time
+import uuid
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -25,13 +27,10 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.doc_links import upcast
-from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
 from starpulse.event_log.tables import documents, milestones
 
-__all__ = ["KIND", "archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
+__all__ = ["archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
 
-KIND = "milestone"
-WRITER = "board-api"
 _TEXTS = ("outcome", "retro")
 _LISTS = ("adrs",)
 _FIELDS = ("title", "outcome", "description", "retro", "adrs")
@@ -86,13 +85,6 @@ def _value(field: str, value: Any) -> Any:
     if not isinstance(value, str):
         raise ValueError(f"{field} must be text")
     return value.strip()
-
-
-def _append(db: Connection, milestone: str, kind: str, payload: Mapping[str, Any]) -> StoredEvent:
-    events = EventStore(db.engine)
-    return events.append(
-        KIND, milestone, events.head_in(db, KIND, milestone), [NewEvent(kind, payload, WRITER, WRITER)], connection=db
-    )[0]
 
 
 def lister(engine: Engines) -> MilestoneLister:
@@ -150,7 +142,6 @@ def creator(engine: Engines) -> MilestoneCreator:
                 "adrs": [],
                 **given,
             }
-            written = _append(db, milestone, "milestone-created", fields)
             stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
             db.execute(
                 insert(milestones).values(
@@ -158,8 +149,9 @@ def creator(engine: Engines) -> MilestoneCreator:
                     key=milestone,
                     **stored_fields,
                     archived=False,
-                    at=written.at,
-                    event_id=written.event_id,
+                    version=1,
+                    at=time.time(),
+                    event_id=uuid.uuid4().hex,
                 )
             )
         return Written(True, milestone)
@@ -168,7 +160,7 @@ def creator(engine: Engines) -> MilestoneCreator:
 
 
 def editor(engine: Engines) -> MilestoneEditor:
-    """A board writer that applies every change to a stored milestone in one event, or refuses the whole edit."""
+    """A board writer that applies every change to a stored milestone in one write, or refuses the whole edit."""
 
     def edit(milestone: str, changes: Mapping[str, Any], /) -> Written:
         if (found := _stored(engine, milestone)) is None:
@@ -183,14 +175,15 @@ def editor(engine: Engines) -> MilestoneEditor:
             fields = {field: _value(field, value) for field, value in changes.items()}
         except ValueError as refusal:
             return Written(False, f"{milestone}: {refusal}")
-        _write(bound, milestone, "milestone-edited", fields, fields)
+        if not _write(bound, row, fields):
+            return _moved(milestone)
         return Written(True, f"Updated milestone {milestone}")
 
     return edit
 
 
 def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> MilestoneArchiver:
-    """A board writer that archives a stored milestone with its `milestone-archived` event once every task in it is done.
+    """A board writer that archives a stored milestone once every task in it is done.
 
     `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: a
     milestone holding one, or whose tasks cannot be read, is refused and stays open.
@@ -210,14 +203,15 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
                 False,
                 f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done",
             )
-        _write(bound, milestone, "milestone-archived", {}, {"archived": True})
+        if not _write(bound, row, {"archived": True}):
+            return _moved(milestone)
         return Written(True, f"Archived milestone {milestone}")
 
     return archive
 
 
 def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
-    """A board writer that returns an archived stored milestone to the open ones with its `milestone-restored` event.
+    """A board writer that returns an archived stored milestone to the open ones.
 
     Each spec the milestone names comes back with it, a spec already open left as it is.
     """
@@ -229,7 +223,8 @@ def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
         milestone = row.key
         if not row.archived:
             return Written(False, f"{milestone} is already open")
-        _write(bound, milestone, "milestone-restored", {}, {"archived": False})
+        if not _write(bound, row, {"archived": False}):
+            return _moved(milestone)
         with bound.connect() as db:
             specs = _specs(db, row.id)
         for spec in specs:
@@ -263,19 +258,24 @@ def _missing(milestone: str) -> Written:
 
 
 def _stored(engine: Engines, milestone: str) -> tuple[Engine, Any] | None:
-    """The attached engine and the row `milestone` names by key or UUID, else None: a write keys its event and its row
-    update on the row's key."""
+    """The attached engine and the row `milestone` names by key or UUID, else None: a write swaps the row by its version."""
     if (bound := engine()) is None:
         return None
     with bound.connect() as db:
         return None if (row := _row(db, milestone)) is None else (bound, row)
 
 
-def _write(bound: Engine, milestone: str, kind: str, payload: Mapping[str, Any], values: Mapping[str, Any]) -> None:
+def _moved(milestone: str) -> Written:
+    return Written(False, f"{milestone}: it changed while it was written, so send the change again", transient=True)
+
+
+def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
+    """Save `values` on `row`'s milestone and move it from the version `row` was read at to the next; false when another
+    write moved it first."""
     with bound.begin() as db:
-        written = _append(db, milestone, kind, payload)
-        db.execute(
+        swapped = db.execute(
             update(milestones)
-            .where(milestones.c.key == milestone)
-            .values(**values, at=written.at, event_id=written.event_id)
+            .where(milestones.c.id == row.id, milestones.c.version == row.version)
+            .values(**values, version=row.version + 1, at=time.time(), event_id=uuid.uuid4().hex)
         )
+    return swapped.rowcount == 1

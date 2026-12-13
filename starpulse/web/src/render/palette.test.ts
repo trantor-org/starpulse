@@ -36,7 +36,7 @@ describe("the Star Map palette", () => {
     expect([DAG_COLOR.failed, DAG_COLOR.not_started, LEDGER_PALETTE.overdue]).toEqual([t.fail, t.track, t.fail]);
     expect([BOARD_COLOR.ready, BOARD_COLOR.archived, RAMP[0], RAMP[RAMP.length - 1]]).toEqual([t.ready, t.faint, t.slate, t.ok]);
     expect(BOARD_COLOR.in_progress).toBe(MACHINE);
-    expect([tierColor("@agent-deep-high"), tierColor("@agent-standard-high"), tierColor("")]).toEqual([t["agent-text"], t.waits, t["run-text"]]);
+    expect([tierColor("deep"), tierColor("standard"), tierColor("")]).toEqual([t["agent-text"], t.waits, t["run-text"]]);
   });
 
   it("draws a badge's backdrop and number from the theme's neutrals", () => {

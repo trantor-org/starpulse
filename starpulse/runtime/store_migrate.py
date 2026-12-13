@@ -26,11 +26,7 @@ lazy from starpulse.bridge.intake import Intake
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked
 lazy from starpulse.event_log.migrate import settled as at_head
-lazy from starpulse.event_log.migration_steps import migrate as run_steps
-lazy from starpulse.event_log.migration_steps import pending as unfolded
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.event_log.store import EventStore
 lazy from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 lazy from starpulse.pulls.adapters.inbound.github_intake import consumer_types, external_types
 lazy from starpulse.runtime import buckets
@@ -103,7 +99,6 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         base=base,
         state_dir=config.scheduler.state_dir,
         board_name=config.bridge.board,
-        fold=True,
         cutover=lambda engine: _cut_over(engine, config, base),
     )
     print(json.dumps({"store": shown}))
@@ -127,12 +122,10 @@ def _take_back(url: str, to: str) -> None:
 
 
 def settled(url: str) -> bool:
-    """Whether `maintain` has nothing to change: the store is at the chain's head and no open task lacks a migration step,
-    which a migrate killed after its schema committed and before its refold finished leaves. It writes nothing, and reads
-    no task of a store behind the head, which may hold none of the tables."""
+    """Whether `maintain` has nothing to change: the store is at the chain's head. It writes nothing."""
     engine = store_engine(url)
     try:
-        return at_head(engine) and not unfolded(EventStore(engine), ReadModel(engine).unarchived_uuids())
+        return at_head(engine)
     finally:
         engine.dispose()
 
@@ -143,7 +136,6 @@ def maintain(
     base: Path | None = None,
     state_dir: str | None = None,
     board_name: str | None = None,
-    fold: bool = False,
     cutover: Callable[[Engine], None] | None = None,
 ) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
@@ -154,10 +146,7 @@ def maintain(
     tables the migration then drops.
 
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
-    With `fold` (the `starpulse migrate` run) it runs the migration steps over the open Tasks (and gives an archived
-    `kind-decide` Task its kind), each Event folding onto its row as it is appended, with no stamp: a step an open Task's History
-    records is not run again, so a run killed part-way is finished by the next. It never rebuilds a row: a table's shape changes by
-    a migration, and `starpulse replay` repairs a named Task.
+    It never rebuilds a row: a table's shape changes by a migration.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
@@ -166,13 +155,6 @@ def maintain(
             cutover(engine)
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
-        if fold:
-            report = run_steps(EventStore(engine), ReadModel(engine).unarchived_uuids())
-            logger.info(
-                "migrate: the steps appended %d events; %d open tasks stay legacy", report.appended, len(report.legacy)
-            )
-            if report.legacy:
-                logger.warning("migrate: open tasks left legacy: %s", ", ".join(report.legacy))
         if base is not None:
             import_files(log, base, base / (state_dir or ""))
     finally:

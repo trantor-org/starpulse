@@ -86,8 +86,8 @@ describe("the In Progress card's footer chip", () => {
   it("draws a held card with only its holder", () => {
     mount(lane);
 
-    expect(chip("TASK-1")).toBe("a");
-    expect(chip("TASK-4")).toBe("b");
+    expect(chip("TASK-1")).toBe("agent-a");
+    expect(chip("TASK-4")).toBe("agent-b");
   });
 
   it("draws an unheld card, in the working lane or outside it, as unassigned", () => {

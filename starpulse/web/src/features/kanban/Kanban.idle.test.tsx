@@ -76,9 +76,9 @@ describe("a working card's footer holder", () => {
 
   it("draws a held card with only its holder, however long it has been held", () => {
     shown(working("@agent-a"));
-    expect(chip().textContent).toBe("a");
+    expect(chip().textContent).toBe("agent-a");
 
     act(() => void vi.advanceTimersByTime(30 * MIN * 1000));
-    expect(chip().textContent).toBe("a");
+    expect(chip().textContent).toBe("agent-a");
   });
 });

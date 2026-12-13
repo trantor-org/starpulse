@@ -7,7 +7,7 @@ export const SIM_PERIOD = 4;
 export function mocked(snap: Snapshot): Snapshot {
   const q = typeof location === "undefined" ? null : new URLSearchParams(location.search);
   if (q?.get("mock") !== "1") return snap;
-  const now = snap.now ?? Date.now() / 1000, models = ["@agent-deep-high", "@agent-standard-high", "@agent-standard-medium"];
+  const now = snap.now ?? Date.now() / 1000, models = ["deep", "standard", "standard"];
   const spots: [string, string][] = [["build", "worktree_ready"], ["build", "red_proven"], ["deliver", "lint_green"], ["deliver", "ci_green"], ["review_fix", "start"], ["build", "green"], ["deliver", "pushed"], ["build", "criteria_checked"]];
   const extra = Array.from({ length: Number(q.get("extra") ?? 0) }, (_, i) => ({ id: `SIM-${i + 1}`, spot: spots[i % spots.length], model: models[i % models.length] }));
   // the two tasks the mock walks: the Board's first two In Progress tasks

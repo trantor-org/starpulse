@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
-from sqlalchemy import Connection, Engine, delete, insert, select
+from sqlalchemy import Connection, delete, insert, select
 
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
@@ -161,12 +161,3 @@ def state_index(db: Connection, machine: str) -> StateIndex:
     """The `StateIndex` of `machine`'s active version, read on `db` when first asked."""
     return StateIndex(lambda: _table(db, machine))
 
-
-def engine_index(engine: Engine, machine: str) -> StateIndex:
-    """The `StateIndex` of `machine`'s active version, read on a connection of `engine` when first asked."""
-
-    def load() -> StateTable:
-        with engine.connect() as db:
-            return _table(db, machine)
-
-    return StateIndex(load)

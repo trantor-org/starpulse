@@ -152,6 +152,6 @@ export const pathLedger = (snap: Source, events: string[]) => events.map((e) => 
 /** A machine's name on its tooltip: a lifecycle machine, or the third party it is mapped from. */
 export const machineKicker = (source?: string): string => (source ? `machine mapped from ${source}` : "lifecycle machine");
 
-/** What a task dot's colour and glow say on its tooltip: the tier its profile names (`@agent-<tier>-<effort>`), and whether it has activity now. */
+/** What a task dot's colour and glow say on its tooltip: its model class, and whether it has activity now. */
 export const taskTraits = (model: string | undefined, live: boolean): string =>
-  ` · ${model?.startsWith("@agent-deep") ? "deep agent" : model?.startsWith("@agent-standard") ? "standard agent" : "other"}${live ? " · activity now" : ""}`;
+  ` · ${model === "deep" ? "deep agent" : model === "standard" ? "standard agent" : "other"}${live ? " · activity now" : ""}`;

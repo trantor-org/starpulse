@@ -18,7 +18,7 @@ export interface Visit {
 
 export interface Job {
   id: string;
-  tier: "deep" | "standard" | "fast";
+  tier: "deep" | "standard";
   title: string;
   spec: string;
   /** build, qa, deliver, review_fix, parked or done. */

@@ -10,7 +10,7 @@ log (`write_machine`), and a board adapter that reads a stream may record each l
 """
 
 import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import Any
 
@@ -37,9 +37,8 @@ from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.readmodel import fold, task_uuid
+from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_requests
@@ -487,27 +486,24 @@ class HistoryStore:
         return stored_stays(self.engine, tasks)
 
     def creation(self, task: str) -> dict | None:
-        """`{at, by}` of the task's `TaskCreated` Event, `by` the session its `created_by` names, else the Event's
-        actor; None for a task whose History holds none, as an imported one."""
-        if (event := EventStore(self.engine).first("task", task, "TaskCreated")) is None:
+        """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""
+        if (made := self._facts([task], "created_at", "created_by").get(task)) is None:
             return None
-        session = fold.apply(None, event, strict=False)["created_by"]
-        return {"at": event.at, "by": session or event.actor}
+        return {"at": made["created_at"], "by": made["created_by"] or ""}
 
     def plan_revisions(self, task: str) -> int:
-        """How many `PlanRevised` Events the task's History holds: plans rewritten after work began."""
-        return EventStore(self.engine).count("task", task, "PlanRevised")
+        """How many times the task's plan was rewritten after work began."""
+        return self._facts([task], "plan_revisions").get(task, {}).get("plan_revisions", 0)
 
     def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
-        """Each task's `{session, pinned_at}` for each session a `Claimed` Event pinned to it, once, at its first pin,
-        oldest first."""
-        found: dict[str, list[dict]] = {}
-        for task, claimed in EventStore(self.engine).read_type("task", list(tasks), "Claimed").items():
-            pins: dict[str, float] = {}
-            for event in claimed:
-                pins.setdefault(event.payload["assignee"], event.at)
-            found[task] = [{"session": session, "pinned_at": at} for session, at in pins.items()]
-        return found
+        """Each task's `{session, pinned_at}` for each session a claim pinned to it, once, at its first pin, oldest first."""
+        asked = list(tasks)
+        found = self._facts(asked, "pins")
+        return {task: [dict(pin) for pin in found.get(task, {}).get("pins", [])] for task in asked}
+
+    def _facts(self, tasks: Sequence[str], *names: str) -> dict[str, dict]:
+        with self.engine.connect() as db:
+            return rows.facts(db, tasks, *names)
 
     def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
         """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their

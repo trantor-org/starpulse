@@ -17,6 +17,7 @@ class Settled(_Api):
     created: float | None
     title: str
     model: str
+    effort: str = Field(default="", description="The effort it settled with; empty when it had none.")
     milestone: str = Field(default="", description="The milestone it settled in; empty when it had none.")
     labels: list[str] = Field(default_factory=list, description="The labels it settled with.")
 

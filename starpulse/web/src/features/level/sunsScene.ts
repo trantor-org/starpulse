@@ -33,7 +33,6 @@ const PHASE_OF: Record<string, string> = { build: "build", qa: "qa", deliver: "d
 const VERDICT: Record<string, string> = {
   LENS_PASSED: "PASS", LENS_CHANGED: "CHANGES", LENS_UPHELD: "CHANGES", LENS_DISPUTED: "CHANGES", LENS_TIMED_OUT: "CHANGES",
 };
-const TIER_OF = /@agent-(deep|standard|fast)-/;
 
 interface Visit {
   phase: string;
@@ -51,7 +50,7 @@ const lensOf = (state: string) => state.replace(/_dirty$/, "");
  * transition puts it in that phase. Each return to Build starts a round, and the step is the current phase
  * machine's state. With no events the task is at Build's first step, round 1.
  */
-export function jobOf(id: string, title: string, profile: string | undefined, events: MachineEvent[], nowSec: number): Job {
+export function jobOf(id: string, title: string, model: string | undefined, events: MachineEvent[], nowSec: number): Job {
   const visits: Visit[] = [], state: Record<string, string> = {};
   const enter = (phase: string, at: number) => {
     const last = visits.at(-1);
@@ -83,7 +82,7 @@ export function jobOf(id: string, title: string, profile: string | undefined, ev
   const pending = (l: string) => ({ state: "pending", step: l === cur.reviewing ? 1 : 0 });
   const lenses = cur.phase !== "qa" ? {} : Object.fromEntries(LENSES.map((l) => [l, cur.lenses[l] ? { state: cur.lenses[l], step: 3 } : pending(l)]));
   return {
-    id, title, tier: (profile?.match(TIER_OF)?.[1] as Job["tier"] | undefined) ?? "standard", spec: "—",
+    id, title, tier: model === "deep" ? "deep" : "standard", spec: "—",
     phase: cur.phase, step: Math.max(0, steps?.indexOf(state[cur.phase]) ?? 0), round: cur.round, limit: 3, attended: false,
     mins: trail.at(-1)!.mins, lenses, plan: {}, trail, exit: cur.phase === "parked" || cur.phase === "done" ? state["in-progress"] : undefined,
   };

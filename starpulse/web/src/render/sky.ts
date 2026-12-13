@@ -86,10 +86,10 @@ export interface Sky {
 
 const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [] }, agents: [] };
 
-/** A machine's task with what the Board knows of it (title, profile, labels, dependencies, pull requests, description) laid over the machine's own place for it. */
+/** A machine's task with what the Board knows of it (title, model, labels, dependencies, pull requests, description) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
   const b = board.get(a.task ?? a.id);
-  return b ? { ...a, title: b.title, model: b.model || a.model, labels: b.labels, dependencies: b.dependencies, prs: b.prs, runs: b.runs, description: b.description } : a;
+  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, prs: b.prs, runs: b.runs, description: b.description } : a;
 };
 
 /**
@@ -122,14 +122,14 @@ export const daily = (s: { initial: boolean; final: boolean; role?: string | nul
 
 /** The tasks created since `since` on each starting state, and those settled since then on the terminal state each settled in. */
 function arrivals(board: FlowSnapshot, settled: Record<string, Settled>, since: number): Record<string, RawTask[]> {
-  const out: Record<string, RawTask[]> = {}, dot = (id: string, title: string, model: string, state: string): RawTask => ({ id, title, model, state, today: true });
+  const out: Record<string, RawTask[]> = {}, dot = (id: string, { title, model, effort }: { title: string; model: string; effort?: string }, state: string): RawTask => ({ id, title, model, effort, state, today: true });
   const settledDots = Object.entries(settled);
   for (const s of board.machine.states.filter(daily)) {
     const list = s.initial
-      ? [...board.agents.filter((a) => (a.created ?? -Infinity) >= since).map((a) => dot(a.id, a.title, a.model, s.id)),
-          ...settledDots.filter(([, e]) => (e.created ?? -Infinity) >= since).map(([id, e]) => dot(id, e.title, e.model, s.id))]
-      : [...board.agents.filter((a) => a.state === s.id && (a.entered ?? -Infinity) >= since).map((a) => dot(a.id, a.title, a.model, s.id)),
-          ...settledDots.filter(([, e]) => e.state === s.id && (e.at ?? -Infinity) >= since).map(([id, e]) => dot(id, e.title, e.model, s.id))];
+      ? [...board.agents.filter((a) => (a.created ?? -Infinity) >= since).map((a) => dot(a.id, a, s.id)),
+          ...settledDots.filter(([, e]) => (e.created ?? -Infinity) >= since).map(([id, e]) => dot(id, e, s.id))]
+      : [...board.agents.filter((a) => a.state === s.id && (a.entered ?? -Infinity) >= since).map((a) => dot(a.id, a, s.id)),
+          ...settledDots.filter(([, e]) => e.state === s.id && (e.at ?? -Infinity) >= since).map(([id, e]) => dot(id, e, s.id))];
     if (list.length) out[s.id] = list;
   }
   return out;

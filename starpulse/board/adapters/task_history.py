@@ -1,8 +1,8 @@
-"""The native board's writes as Events: each write appends what it changes to the Task's History (D2) before it renders the file.
+"""The native board's writes as Events: each write folds what it changes onto the Task's row (D2).
 
-A write reads its base from the History, appends the Events that take it to the file the write would render, with a
-compare-and-swap at the head it read, and only then writes the file. An append that fails or loses the swap fails the
-write and writes no file; a Task with no History refuses every write."""
+A write reads its base from the row, folds the Events that take it to the state the write would render onto it, with a
+compare-and-swap on the row's version it read. A write that fails or loses the swap writes nothing; a Task with no row
+refuses every write."""
 
 import json
 import time
@@ -23,9 +23,9 @@ from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
-from starpulse.event_log.readmodel.fold import Row, replay
+from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
-from starpulse.event_log.store import EventStore, InvalidPayload, LegacyStream, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
 
 WRITER = "native-board"
 KIND = "task"
@@ -370,11 +370,11 @@ class TaskHistory:
                         left.add(task)
                         continue
                     new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
-                    written = store.append(KIND, task, head, [new], connection=db, legacy=row["legacy"], fold=False)
+                    written = store.append(KIND, task, head, [new], connection=db, fold=False)
                     appended += written
                     held[written[0].subject_id] = (row, seq)
                 self._writer.write_memories(db, appended, held)
-        except OSError, SQLAlchemyError, InvalidPayload, LegacyStream:
+        except OSError, SQLAlchemyError, InvalidPayload, StaleVersion:
             return set(memories)
         return left
 
@@ -391,26 +391,30 @@ class TaskHistory:
 
     def backfilled(self, task: str, record: Record) -> bool:
         """Append a `FieldsEdited` of each creation answer `record` holds and `task`'s History lacks; whether it did."""
-        store = self._store
-        head = store.head(KIND, task) if store else 0
-        if store is None or not head:
+        row = self._row(task)
+        if row is None:
             return False
-        held = replay(store.read(KIND, task), strict=False)
         if not (
-            changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not held[IDENTITY[key]]}
+            changes := {IDENTITY[key]: record[key] for key in ANSWERS if record.get(key) and not row[IDENTITY[key]]}
         ):
             return False
-        self._saved(task, head, [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
+        self._saved(task, row["version"], [self._new("FieldsEdited", {"changes": changes}, OPERATOR)])
         return True
 
     def settle(self, task: str, archived: bool) -> bool:
         """Append an `Archived`, or a `Rehydrated`, to `task`'s History when it replays the other way; whether it did."""
-        store = self._store
-        head = store.head(KIND, task) if store else 0
-        if store is None or not head or replay(store.read(KIND, task), strict=False)["archived"] == archived:
+        row = self._row(task)
+        if row is None or row["archived"] == archived:
             return False
-        self._saved(task, head, [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
+        self._saved(task, row["version"], [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
         return True
+
+    def _row(self, task: str) -> Row | None:
+        """The row `task` names, or None when it has none or the History is not attached."""
+        if self._engine is None:
+            return None
+        with self._engine.connect() as db:
+            return rows.load_at(db, task, with_comments=False)[0]
 
     def _saved(self, task: str, head: int, events: list[NewEvent]) -> None:
         """Append `events` to `task`'s History over `head` and save its row, and card fields with them."""
@@ -435,9 +439,7 @@ class TaskHistory:
         `head` the History has moved past raises `StaleVersion`.
 
         The row, its criteria and card fields are saved in the transaction that appends, from the row read
-        and the Events appended, so a read finds them at once. A row behind the History
-        is replayed instead and left as it is. The row lists its comments only
-        when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
+        and the Events appended, so a read finds them at once. The row lists its comments only when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
         a move it fails to record is refused."""
         store, engine = self._store, self._engine
         if store is None or engine is None:
@@ -456,7 +458,7 @@ class TaskHistory:
                     held = store.head_in(db, KIND, task)
                     if head is not None and held != head:
                         raise StaleVersion(f"{task} moved from {head} to {held}")
-                    row, seq, legacy, write = None, 0, "", True
+                    row, seq = None, 0
                     if created is not None:
                         if held:
                             raise Refused(f"{task} already has a History")
@@ -465,16 +467,8 @@ class TaskHistory:
                         raise Refused(f"{task} has no History, so it takes no write")
                     else:
                         row, seq = rows.load_at(db, task, with_comments=comments)
-                        if row is not None and row["version"] == held:
-                            legacy = row["legacy"]
-                            batch = events(row, lambda: store.count_in(db, KIND, task, "PlanRevised"))
-                        else:
-                            row, stored = None, store.read_in(db, KIND, task)
-                            batch = events(
-                                replay(stored, strict=False),
-                                lambda: sum(1 for event in stored if event.type == "PlanRevised"),
-                            )
-                            legacy, write = None, False
+                        assert row is not None
+                        batch = events(row, lambda: row["plan_revisions"])
                     if not batch:
                         return
                     moved = next((str(payload["to"]) for kind, payload in batch if kind == "Transitioned"), None)
@@ -483,16 +477,13 @@ class TaskHistory:
                     else:
                         new = [self._new(kind, payload, actor) for kind, payload in batch]
                         at, record = (prepared[1], prepared[2]) if prepared else (time.time(), None)
-                        appended = store.append(KIND, task, held, new, at=at, connection=db, legacy=legacy, fold=False)
-                        if write:
-                            self._writer.write(db, appended, row, seq)
+                        appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False)
+                        self._writer.write(db, appended, row, seq)
                         if record is not None:
                             record(db)  # the move and its lane row land together, or neither does
                         return
                 at = time.time()
                 prepared = (lane, at, recorder(task, lane, at))
-        except LegacyStream as error:
-            raise Refused(str(error)) from error
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 

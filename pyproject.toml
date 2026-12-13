@@ -142,10 +142,10 @@ forbidden_modules = ["starpulse.contracts.api"]
 
 [[tool.importlinter.contracts]]
 id = "store-table-private"
-name = "Only the store package imports the event store's tables"
+name = "Only the store package imports the machine registry's tables"
 type = "forbidden"
-# A stream is appended through `EventStore` alone: its compare-and-swap and envelope are what make the
-# stream trustworthy, so a module that imports the table could write around them.
+# A machine version is activated through `MachineRegistry` alone: its checks are what make the active version
+# trustworthy, so a module that imports the tables could write around them.
 # The wildcards list every sibling of the store, tests included; a root source would contain the table
 # and be skipped, and the store package itself contains it, so it may import it.
 source_modules = ["starpulse.*", "starpulse.event_log.*"]
