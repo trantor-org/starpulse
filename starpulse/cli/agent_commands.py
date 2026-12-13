@@ -157,6 +157,11 @@ def run(
         return {**report, "output": _tail(written)}
 
 
+def may_call_again(directory: Path, name: str) -> bool:
+    """Whether the project lets the step `name` be called again while its work runs: it maps a `pending` exit."""
+    return name in _tool_project(directory, name).pending
+
+
 def pr_template(directory: Path) -> Path | None:
     """The pull request template `directory` keeps, if any."""
     return next((directory / rel for rel in PR_TEMPLATES if (directory / rel).is_file()), None)

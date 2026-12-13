@@ -8,6 +8,7 @@ first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that h
 from sqlalchemy import Engine, func, select
 
 from starpulse.bridge.subjects import token
+from starpulse.event_log.incident_scope import wait_key
 from starpulse.event_log.tables import machine_events
 
 #: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
@@ -23,13 +24,21 @@ def readable(subject: str) -> bool:
 
 
 def _stored_run(engine: Engine, entity: str, run: str) -> str:
-    """The run `entity` recorded whose subject token is `run`, newest first; the events store the name untokenized."""
+    """The run `entity` recorded that a subject spells `run`, newest first; the events store the name untokenized."""
     c = machine_events.c
     newest = (
         select(c.run).where(c.machine == entity, c.run.is_not(None)).group_by(c.run).order_by(func.max(c.seq).desc())
     )
     with engine.connect() as db:
-        return next((name for name in db.execute(newest).scalars() if token(name) == run), run)
+        sought = wait_key(f"starpulse._.{entity}.{run}._")
+        return next(
+            (
+                name
+                for name in db.execute(newest).scalars()
+                if wait_key(f"starpulse._.{entity}.{token(name)}._") == sought
+            ),
+            run,
+        )
 
 
 def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, float] | None:

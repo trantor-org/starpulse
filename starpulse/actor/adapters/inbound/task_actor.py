@@ -96,7 +96,15 @@ from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
+from starpulse.event_log.incident_scope import (
+    INCIDENT_LABEL,
+    Reach,
+    chosen,
+    dependency_closure,
+    holds,
+    token,
+    wait_key,
+)
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent
@@ -1273,7 +1281,7 @@ class TaskActor:
         if commits:
             self._commits[name] = commits
         for subject in gate:
-            self._until.setdefault(subject, set()).add(name)
+            self._until.setdefault(wait_key(subject), set()).add(name)
         if heard:
             self._heard[name] = heard
         return True
@@ -1286,10 +1294,10 @@ class TaskActor:
         return self._latest is not None and self._latest(subject, since)
 
     def _unwatch(self, name: str) -> None:
-        for subject in self._gates.pop(name, ()):
-            self._until[subject].discard(name)
-            if not self._until[subject]:
-                del self._until[subject]
+        for key in {wait_key(subject) for subject in self._gates.pop(name, ())}:
+            self._until[key].discard(name)
+            if not self._until[key]:
+                del self._until[key]
         self._heard.pop(name, None)
         self._heard_at.pop(name, None)
         self._commits.pop(name, None)
@@ -1299,16 +1307,22 @@ class TaskActor:
         """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
 
         A task parked for a commit is released only by an event whose `sha` build contains that commit."""
+        key = wait_key(subject)
         with self._lock:
-            names = sorted(
-                name
-                for name in self._until.get(subject, ())
-                if (commit := self._commits.get(name, {}).get(subject)) is None
-                or self._contains(sha, self._merge_of(commit))
-            )
+            matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
+            for name in self._until.get(key, ()):
+                commits = self._commits.get(name, {})
+                if waited := {
+                    own
+                    for own in self._gates[name]
+                    if wait_key(own) == key
+                    and ((commit := commits.get(own)) is None or self._contains(sha, self._merge_of(commit)))
+                }:
+                    matched[name] = waited
+            names = sorted(matched)
             logger.info("task actor: event %s matched Waiting tasks %s", subject, names or "none")
             for name in names:
-                self._heard.setdefault(name, set()).add(subject)
+                self._heard.setdefault(name, set()).update(matched[name])
                 self._heard_at.setdefault(name, self._wall())
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
 
@@ -3715,10 +3729,14 @@ class TaskActor:
         waiting = self._feed.roles.waiting
         if board_fault and self._deployed and waiting is not None:
             event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
+            # one release gate: a dependency that still holds the task gates the park by itself, and one that no longer
+            # does (done, early or a green owner) is dropped, or it would release the task at once into the same fault
+            open_ = derivation.unmet(self._port, agent) if agent else ()
+            gate = {"startCriteria": []} if open_ else {"startCriteria": [event], "dependencies": []}
             written = self._apply(
                 name,
-                {"status": waiting, "startCriteria": [event]},
-                f"{name} {what}: {why}. It waits on the next StarPulse deploy.",
+                {"status": waiting, **gate},
+                f"{name} {what}: {why}. It waits on {', '.join(open_) or 'the next StarPulse deploy'}.",
                 again=again,
             )
             if written.ok or written.transient:

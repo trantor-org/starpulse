@@ -16,16 +16,19 @@ from starpulse.event_log import events, session_tasks
 from starpulse.event_log.events import STREAM as MACHINE_STREAM
 from starpulse.event_log.lane_events import STREAM as LANE_STREAM
 from starpulse.event_log.readmodel.read_model import ReadModel
+from starpulse.event_log.tables import BOARD_MACHINE
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 if TYPE_CHECKING:
+    from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import Entry, EventLog
 
 HARNESS_MACHINE = "harness"
 SETTLED = "SESSION_SETTLED"
 ENDED = "SESSION_ENDED"
 DISPATCHED = "SESSION_DISPATCHED"
+FEEDBACK = "FEEDBACK"
 STOPPED = "SESSION_STOPPED"  # a turn's end, which trails a settle and says nothing of whether the session is idle
 logger = logging.getLogger(__name__)
 #: The most closed-lane tasks one catch-up pass settles: each settle's end hook returns at once, so a day with many
@@ -47,6 +50,16 @@ def _task_of(entry: Entry, event: str) -> str | None:
 def _session_of(entry: Entry, key: str = "session") -> str:
     """The session a dispatch or an end names under `key` in its data, else empty."""
     return str((entry.fields.get("data") or {}).get(key) or "")
+
+
+def teller(log: EventLog, feed: BoardFeed) -> Callable[[str, str], None]:
+    """What wakes the session holding a task with a reason, on the task's `feedback` topic."""
+
+    def tell(task: str, reason: str) -> None:
+        machine = feed.phase_machine or BOARD_MACHINE
+        events.publish(machine, FEEDBACK, actor="starpulse", task=task, data={"reason": reason}, log=log)
+
+    return tell
 
 
 def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., bool]:

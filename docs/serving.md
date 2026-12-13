@@ -295,6 +295,10 @@ start still reads the latest move. With no table every move is delivered. A depl
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
 
+A dependency edit that parks held work reaches its holder another way. When `PATCH /api/tasks/{id}` makes a working-lane
+task wait on an unfinished task, and the writer is not the session holding it, the Page API publishes `FEEDBACK` on the
+task, telling a running holder to stop work and end its turn. The holder's own park or edit publishes nothing.
+
 A resumed process has a new socket and token: it registers again by running `board_subscribe` for any subject.
 
 ### What the page shows when the server restarts
@@ -1369,7 +1373,9 @@ deploy event, `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.dep
 `criteria_met` event on the first event, of any of the task's subjects, that the bridge publishes for a machine event.
 When a task enters Waiting, the actor reads each subject's latest event from the log (`latest`) and counts the subject
 heard only when that event was recorded at or after the park, so an event that raced the park releases at once and one
-from before it never does; an entry that sets `accept_met: true` accepts an event of any age. A subject the log cannot answer is refused at the park. A restart rebuilds the index from the records.
+from before it never does; an entry that sets `accept_met: true` accepts an event of any age. An alert subject's rule
+matches the published one whatever its case and punctuation, so a park spelled `disk-full` is released by the rule
+titled `Disk Full`; a uid that differs from its title by more than that names no published rule. A subject the log cannot answer is refused at the park. A restart rebuilds the index from the records.
 
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A
 change to a pull request in the store, a lane write or a merged pin bump re-derives only the tasks it reaches. The

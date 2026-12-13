@@ -60,11 +60,13 @@ from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
+    RELEASED_ASSIGNEE,
     REPLAY_WAIT_S,
     Who,
     batched,
     held_task,
     holder_refusal,
+    is_holder,
     not_held,
     record_written,
     taken,
@@ -643,6 +645,8 @@ class Onto(NamedTuple):
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
+    tell: Callable[[str, str], None] | None = None
+    """Wakes a task's holder with a reason; None tells nobody."""
 
 
 def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
@@ -707,10 +711,36 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return added
     ((field, value), *others) = list(changes.items()) or [("", None)]
     with _read_once(task, onto):
+        # read before the write: the dependencies it adds are those the task did not wait on
+        held = held_task(feed, task, lean=True) if "dependencies" in changes else None
         if not others and field in _WAITS and field not in request.base:
             wait = _WAITS[field]
-            return park_task(task, wait, value, comment, who, feed, board.read, board.edit, afresh=board.one_row)
-        return _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
+            written = park_task(task, wait, value, comment, who, feed, board.read, board.edit, afresh=board.one_row)
+        else:
+            written = _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
+    if held is not None:
+        _tell_parked(held, task, changes["dependencies"], who, onto)
+    return written
+
+
+def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto) -> None:
+    """Tell the running holder of the In Progress `agent` to stop when another writer made its task wait: the task actor
+    moves it to Waiting, and no move of its reaches the session. A holder that added the wait knows of it, and a wake
+    would resume one that no longer runs."""
+    holder = agent.get("assignee") or ""
+    if onto.tell is None or onto.live is None or agent["state"] != onto.feed.roles.working:
+        return
+    if holder in ("", RELEASED_ASSIGNEE) or is_holder(agent, who) or not onto.live(holder):
+        return
+    before = {name.partition("#")[0].casefold() for name in agent["dependencies"]}
+    added = [
+        name
+        for name in dict.fromkeys(each.partition("#")[0] for each in names)
+        if name.casefold() not in before and not (onto.feed.is_done(name) or onto.feed.is_archived(name))
+    ]
+    if added:
+        # the instruction leads, as a wake line cuts a long value
+        onto.tell(task, f"Stop work and end your turn: {task} is parked, now waiting on {', '.join(added)}")
 
 
 @with_request(

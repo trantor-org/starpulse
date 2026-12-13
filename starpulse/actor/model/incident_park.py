@@ -7,9 +7,10 @@ from typing import Any
 
 def changes(dependencies: Sequence[str], kinds: Mapping[str, Any], sources: Mapping[str, str]) -> dict[str, Any]:
     """The edit that parks a task, waiting on `dependencies` of the marked `kinds`, on each owner `sources` names with
-    its incident's source. Release reads `dependencies` alone, so a marked park is released as any other."""
+    its incident's source. Release reads `dependencies` alone, so a marked park is released as any other. The owner
+    replaces any event the task waited on: a task holds one release gate."""
     marks = {owner: {"kind": "incident", "source": source} for owner, source in sources.items()}
-    return {"dependencies": [*dependencies, *sources], "dependencyKinds": {**kinds, **marks}}
+    return {"dependencies": [*dependencies, *sources], "dependencyKinds": {**kinds, **marks}, "startCriteria": []}
 
 
 def with_parked(incident: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]:
