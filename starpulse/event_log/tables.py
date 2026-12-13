@@ -75,17 +75,6 @@ event_outbox = Table(
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
 )
 
-#: Dead: each reader resumes from its JetStream consumer. It was how far each reader of the log got and, for a reader that
-#: rebuilt state, the snapshot it rebuilt from.
-checkpoints = Table(
-    "checkpoints",
-    metadata,
-    Column("name", String, primary_key=True),
-    Column("position", Integer, nullable=False),
-    Column("state", JSON(none_as_null=True), nullable=True),
-    Column("saved_at", Float, nullable=False),
-)
-
 #: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration
 #: that made the table seeds the row, and a write names the columns it changes. `enabled_at` is the epoch second the
 #: switch last changed; a null cap or limit leaves `starpulse.toml`'s in force.

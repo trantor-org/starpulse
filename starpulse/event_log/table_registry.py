@@ -11,7 +11,6 @@ from collections.abc import Iterable
 KINDS = ("durable", "derived", "ephemeral", "dead")
 CLASSES: dict[str, str] = {
     "adapter_config": "durable",
-    "checkpoints": "dead",
     "documents": "durable",
     "event_outbox": "ephemeral",
     "harness_config": "durable",
@@ -52,18 +51,9 @@ UNREAD_VIEWS = frozenset(
     }
 )
 
-#: The `worker_state` names and `checkpoints` names declared unread, by table: a migration may delete
-#: their rows, and no other's, once the release before it names none of them in a module that reads the table. A term ending `*` is a
-#: prefix.
+#: The `worker_state` names declared unread, by table: a migration may delete their rows, and no other's, once the
+#: release before it names none of them in a module that reads the table. A term ending `*` is a prefix.
 UNREAD_KEYS = {
-    "checkpoints": frozenset(
-        {
-            "derived-stamp:*",
-            "read-model:machine-tasks",
-            "read-model:search-comments",
-            "read-model:tasks",
-        }
-    ),
     "worker_state": frozenset(
         {
             "pulls.cursor",
