@@ -8,7 +8,7 @@ import yaml
 from starpulse.yaml_load import load_yaml
 
 _SECTION = re.compile(r"^## Start Criteria\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
-_FENCE = re.compile(r"```ya?ml\s*\n(.*?)```", re.DOTALL)
+_FENCE = re.compile(r"```ya?ml\s*\n(.*?)^[ \t]*```[ \t\r]*$", re.DOTALL | re.MULTILINE)
 
 RETIRED = "retired: kept as file text, never as Events"
 

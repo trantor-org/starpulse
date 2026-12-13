@@ -24,7 +24,7 @@ from starpulse.event_log.event_log import use_pool_role
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
-lazy from starpulse.runtime import event_relay
+lazy from starpulse.runtime import event_relay, serve_events
 lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
 lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV
@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None) -> None:
             readiness=_readiness,
             buckets=buckets.both,
             relay=event_relay.start,
+            serve_ready=serve_events.announce_ready,
             intake_metrics=intake_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,

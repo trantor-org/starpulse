@@ -14,13 +14,14 @@ import sys
 from _thread import interrupt_main
 from pathlib import Path
 
-from starpulse.runtime import wiring
+from starpulse.runtime import serve_events, wiring
 from starpulse.runtime.config import Config, rehearsing
 from starpulse.runtime.hold import (
     BOOT_ENV,
     CLAUDE_CODE_FD_ENV,
     GITHUB_FD_ENV,
     LISTEN_FD_ENV,
+    RESTARTED_ENV,
     adopted_from_env,
     boot_token,
 )
@@ -89,6 +90,7 @@ def main(argv: list[str] | None = None) -> None:
     # that child checks, and drops the stamps of the contexts the old image started unless it keeps the contexts child,
     # whose stamps are still true
     os.environ[BOOT_ENV] = boot_token(os.environ, adopted)
+    os.environ[RESTARTED_ENV] = serve_events.restarted(os.environ, adopted)
     if adopted and "contexts" not in adopted:
         forget_old_starts(config, args)
     wiring.prepare(parser, args, config)
@@ -119,6 +121,8 @@ def main(argv: list[str] | None = None) -> None:
     def record(worker: str, code: int | None) -> None:
         store = database_url(config.database_url, args.config.parent if args.config else Path.cwd())
         record_exit(store, os.environ[BOOT_ENV], worker, code)
+        if code is not None:
+            serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
 
     supervisor = Supervisor(
         commands,

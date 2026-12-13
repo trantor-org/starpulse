@@ -38,6 +38,7 @@ from starpulse.runtime.hold import (
     GO_FD_ENV,
     LISTEN_FD_ENV,
     READY_FD_ENV,
+    RESTARTED_ENV,
     Adopted,
     supervised_env,
 )
@@ -404,6 +405,7 @@ class Supervisor:
                 raise ReloadError("serve is stopping")
             self._paused = False
             self._nudge()  # a reload that fails must find `_run` watching again
+            os.environ[RESTARTED_ENV] = str(time.time())  # the replacements' `serve` events time the restart from here
             self._replace_all()
             self._handed.update(self._children)
             self._halt.set()  # only once every replacement held: `_run` ends on it, and a failed reload must leave it running
