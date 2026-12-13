@@ -13,9 +13,10 @@ context imports `runtime`. Every worker writes a machine event's history in the 
 """
 
 import argparse
+import gc
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -93,11 +94,16 @@ def main(argv: list[str] | None = None) -> None:
 
     write_history_with_events(args.config)
     if args.context == "api":
+        gc.disable()  # what a boot allocates lives on, so collecting while it does only costs 0.5 s of a reload
         from starpulse.cli import doctor
         from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
+
+        def serving(environ: MutableMapping[str, str]) -> None:
+            gc.enable()
+            announce_ready(environ)
 
         sched.shorten_slice()  # before the page-server and request-worker threads start, which inherit it
         host = api_worker.Host(
@@ -107,7 +113,7 @@ def main(argv: list[str] | None = None) -> None:
             inherited_socket=listen.inherited_socket,
             listen=listen.listen,
             announce=wiring.announce,
-            announce_ready=announce_ready,
+            announce_ready=serving,
             assemble=assemble,
             documents=documents,
             history_store=history_store,
@@ -121,7 +127,14 @@ def main(argv: list[str] | None = None) -> None:
             static=wiring.STATIC,
             listen_fd_env=LISTEN_FD_ENV,
         )
-        return api_worker.main(argv, parser, host=host)
+        try:
+            api_worker.main(argv, parser, host=host)
+        finally:
+            gc.enable()  # a page that stopped before it served
+        # A reload waits for this process to exit, and interpreter shutdown would first collect its whole served heap (1.4
+        # to 2.1 s): everything is closed by now, so freeze it out of that collection.
+        gc.freeze()
+        return
     from starpulse.runtime.config import discover, load
     from starpulse.runtime.hold import BOOT_ENV, hold
 

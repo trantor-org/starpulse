@@ -8,7 +8,8 @@ limit it is killed and restarted. The run adapters a `[[runs]]` instance configu
 
 `starpulse reload` (`starpulse.runtime.control`) calls `Supervisor.reload`: it replaces every child together from the
 installed code and re-executes `serve`, as the ADR "StarPulse Supervises Its Own Context Workers" decides, reading and
-hashing no code to choose which.
+hashing no code to choose which. A child in `keeps` (the NATS server) stays running: the next image replaces it only
+when the stamp of what it was started on differs from its own release's.
 """
 
 import logging
@@ -36,6 +37,7 @@ from starpulse.runtime.control import Control
 from starpulse.runtime.hold import (
     ADOPT_ENV,
     GO_FD_ENV,
+    KEPT_ENV,
     LISTEN_FD_ENV,
     READY_FD_ENV,
     RESTARTED_ENV,
@@ -169,6 +171,7 @@ class Supervisor:
         memory: Callable[[int], int] | None = memory_reader(),
         sample_every: float = 5.0,
         adopted: Mapping[str, Adopted] | None = None,
+        keeps: Mapping[str, str] | None = None,
         refuse: Callable[[str], None] | None = None,
         standby: Collection[str] = (),
         on_exit: Callable[[str, int | None], None] | None = None,
@@ -180,6 +183,7 @@ class Supervisor:
         self._paused = False  # by `hold`, until the next `reload`
         self._adopted = dict(adopted or {})
         self._handed: set[str] = set()
+        self._keeps = dict(keeps or {})
         self._children = {name: _Child(command) for name, command in commands.items()}
         self._spawn = spawn
         self._sockets = dict(sockets or {})
@@ -311,6 +315,9 @@ class Supervisor:
             child = self._children.get(name)
             if child is None:
                 proc.terminate()
+            elif proc.stamp not in (None, self._keeps.get(name)):  # the reload kept what this release no longer names
+                logger.info("worker %s runs on what this release no longer names; replacing it", name)
+                self._end([proc])
             else:
                 child.proc, child.started, child.sampled = proc, now, now
         if self._adopted:  # a re-exec: the previous image may have recorded a crash of any child and never cleared it
@@ -389,8 +396,8 @@ class Supervisor:
         logger.info("hold: stopped %d children until the next reload", len(self._children))
 
     def reload(self) -> dict[str, Any]:
-        """Replace every child together from the release now behind the launcher and report "re-executed", with the
-        `seconds` it took: the caller sends that report, then calls `reexec`, and the next image adopts every
+        """Replace every child together from the release now behind the launcher, but for a running one in `keeps`, and
+        report "re-executed", with the `seconds` it took: the caller sends that report, then calls `reexec`, and the next image adopts every
         replacement, which stays running across the exec, so no child starts cold and no context's ready stamp is
         dropped.
 
@@ -406,19 +413,20 @@ class Supervisor:
             self._paused = False
             self._nudge()  # a reload that fails must find `_run` watching again
             os.environ[RESTARTED_ENV] = str(time.time())  # the replacements' `serve` events time the restart from here
-            self._replace_all()
+            kept = {n for n, c in self._children.items() if n in self._keeps and c.proc and c.proc.poll() is None}
+            self._replace_all(kept)
             self._handed.update(self._children)
             self._halt.set()  # only once every replacement held: `_run` ends on it, and a failed reload must leave it running
         seconds = round(time.monotonic() - started, 1)
-        logger.info("reload: replaced %d children in %.1fs", len(self._children), seconds)
+        logger.info("reload: replaced %d children in %.1fs", len(self._children) - len(kept), seconds)
         return {
             "supervisor": "re-executed",
             "reads": "launcher",
             "seconds": seconds,
-            "children": dict.fromkeys(self._children, "replaced"),
+            "children": {name: "kept" if name in kept else "replaced" for name in self._children},
         }
 
-    def _replace_all(self) -> None:
+    def _replace_all(self, kept: Collection[str] = ()) -> None:
         beside: list[_Beside] = []
         try:
             for name, child in self._children.items():
@@ -426,7 +434,7 @@ class Supervisor:
                 if self._beside(name) and (child.proc is None or child.proc.poll() is None):  # None: held
                     beside.append(self._start_beside(name, child, child.proc))
             for name, child in self._children.items():
-                if not any(pending.child is child for pending in beside):
+                if name not in kept and not any(pending.child is child for pending in beside):
                     if child.proc is not None:
                         self._end([child.proc])
                     self._launch(name, child, time.monotonic())
@@ -574,15 +582,18 @@ class Supervisor:
                 listening.set_inheritable(True)
                 os.environ[env_name] = str(listening.fileno())
         handed.extend(sorted(self._handed))
-        parts = []
+        parts, stamps = [], []
         for name in handed:
             proc = self._children[name].proc
             fd = None if proc is None or proc.poll() is not None else _stdin_fd(proc)
             if fd is not None:
                 os.set_inheritable(fd, True)
                 parts.append(f"{name}={proc.pid}:{fd}")
+                if name in self._keeps:
+                    stamps.append(f"{proc.pid}={self._keeps[name]}")
         if parts:
             os.environ[ADOPT_ENV] = ",".join(parts)
+            os.environ[KEPT_ENV] = ",".join(stamps)
         self._execute()
 
     def _end(self, running: list[Any]) -> None:
