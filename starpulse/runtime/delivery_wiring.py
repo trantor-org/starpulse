@@ -254,7 +254,7 @@ def _policy_session(
     config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
-    replaces a dead holder; a pick names the `model` and `effort` of a verify session."""
+    replaces a dead holder."""
     start = (
         scheduler_starter(config.session_start_url, base, harness, config.harnesses)
         if config.start_sessions
@@ -262,9 +262,8 @@ def _policy_session(
     )
     dispatch = dispatcher(log, harness.local_id)
 
-    def session_start(task: str, verb: str, holder: str, model: str = "", effort: str = "") -> None:
-        named = {name: value for name, value in (("model", model), ("effort", effort)) if value}
-        session = start(task, harness=selected(), verb=verb, **named)
+    def session_start(task: str, verb: str, holder: str) -> None:
+        session = start(task, harness=selected(), verb=verb)
         if not dispatch(task, session, holder, False):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 

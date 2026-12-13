@@ -88,7 +88,6 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     maintain(
         url,
         base=base,
-        state_dir=config.scheduler.state_dir,
         board_name=config.bridge.board,
     )
     print(json.dumps({"store": shown}))
@@ -124,14 +123,13 @@ def maintain(
     url: str,
     *,
     base: Path | None = None,
-    state_dir: str | None = None,
     board_name: str | None = None,
 ) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
 
     With `board_name` (the config's `[bridge] board`) a Task stream with no UUID takes the v5 of it and its key; a store holding one is refused without it.
 
-    With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
+    With a `base` (the config's directory) it also imports the operator files found there.
     It never rebuilds a row: a table's shape changes by a migration.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
@@ -139,19 +137,19 @@ def maintain(
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if base is not None:
-            import_files(log, base, base / (state_dir or ""))
+            import_files(log, base)
     finally:
         engine.dispose()
 
 
-def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
+def import_files(log: EventLog, base: Path) -> None:
     """Move the files that held operator state before it lived in the store into it, each once, then retire them.
 
     A setting a store already holds wins over its file; the file is retired either way, so an old one cannot come back
     after a reset.
     """
 
-    _import_toggle(log, state_dir / toggle.TOGGLE_FILE)
+    _import_toggle(log, base / toggle.TOGGLE_FILE)
 
 
 def _import_toggle(log: EventLog, file: Path) -> None:

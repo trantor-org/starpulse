@@ -1,9 +1,8 @@
 """The `[scheduler]` config block: the policy the scheduler loop runs under, every key optional.
 
-With no block the scheduler has everything it needs: the board's initial lane is the eligible lane, the built-in
-tier weights price a task by its tier, an unsized task counts as `unsized_points`, and the four capacity
-dimensions have the limits below. `lane`, `review_lane`, `unsized_points`, `state_dir`, `[scheduler.tier_weights]`,
-`[scheduler.priority_matrix]` and `[scheduler.limits]` each override one default; a key left out keeps its default.
+With no block the scheduler has everything it needs: the board's initial lane is the eligible lane and the four
+capacity dimensions have the limits below. `lane`, `review_lane` and `[scheduler.limits]` each override one default; a
+key left out keeps its default.
 """
 
 from collections.abc import Callable, Mapping
@@ -25,19 +24,7 @@ _MATRIX = {f"{i}/{u}": float((a + 1) * (b + 1)) for a, i in enumerate(LEVELS) fo
     "default": 4.0
 }
 
-_KEYS = {
-    "lane",
-    "review_lane",
-    "unsized_points",
-    "state_dir",
-    "tier_weights",
-    "priority_matrix",
-    "limits",
-    "session_limits",
-    "verify_lane",
-    "verify_model",
-    "verify_effort",
-}
+_KEYS = {"lane", "review_lane", "limits"}
 
 
 #: The actor of the scheduler's own moves: a board machine may name it as a writer on any server, as the scheduler is built in.
@@ -63,23 +50,8 @@ class Scheduler:
     """The lane whose tasks are eligible; none: the board's initial lane."""
     review_lane: str | None = None
     """The lane whose tasks' points are the review load; none: the board's lane that waits on a pull request."""
-    unsized_points: int = 3
-    """The points a task with no `size` field counts as."""
-    state_dir: str | None = None
-    """Where the file the switch was kept in before the store are imported from, relative to the config's directory; none: beside the config."""
-    tier_weights: Mapping[str, float] = field(default_factory=partial(dict, standard=2, deep=4))
-    """What a point costs on each agent tier: a task's demand starts from its points times its tier's weight."""
-    priority_matrix: Mapping[str, float] = field(default_factory=partial(dict, _MATRIX))
-    """The Priority weight of each `<impact>/<urgency>` cell, and `default` for a Task with no Impact or Urgency."""
     limits: Mapping[str, float] = field(default_factory=partial(dict, cpu=80, memory=80, sessions=2, review=20))
     """Each dimension's limit: CPU and memory in percent, sessions as a count, review in points."""
-    session_limits: Mapping[str, float] = field(default_factory=dict)
-    """Per-harness session caps; a harness left out uses `limits["sessions"]`."""
-    verify_lane: str | None = None
-    """The lane whose tasks get a `Verify TASK-N` session on `verify_model` at `verify_effort`, admitted once the eligible lane has none; none: no verify lane."""
-    verify_model: str | None = None
-    verify_effort: str | None = None
-    """The effort of every verify session; `verify_model` alone is set together with `verify_lane`."""
 
     def with_overrides(
         self,
@@ -126,17 +98,17 @@ class Scheduler:
     def priority_of(self, task: Mapping[str, Any]) -> tuple[str, float]:
         """The task's Priority cell (`default` without both Impact and Urgency) and the weight the matrix gives it."""
         cell = f"{task.get('impact')}/{task.get('urgency')}"
-        cell = cell if cell in self.priority_matrix else "default"
-        return cell, float(self.priority_matrix[cell])
+        cell = cell if cell in _MATRIX else "default"
+        return cell, _MATRIX[cell]
 
-    def configured_session_limit(self, harness: str) -> float:
-        """The `starpulse.toml` session cap for `harness`: its own when set, else the shared `sessions` limit."""
-        return float(self.session_limits.get(harness, self.limits["sessions"]))
+    def configured_session_limit(self) -> float:
+        """The `starpulse.toml` session cap, the same for every harness."""
+        return float(self.limits["sessions"])
 
     def session_limit(self, harness: str) -> float:
         """The session cap for `harness`: the Admin override when one is set, else the configured limit."""
         override = self.override_of(harness)
-        return float(override) if override is not None else self.configured_session_limit(harness)
+        return float(override) if override is not None else self.configured_session_limit()
 
     def session_cap(self, harness: str) -> dict[str, Any]:
         """The cap `harness` runs under, where it comes from and what the config would give it, as the status serves it."""
@@ -145,7 +117,7 @@ class Scheduler:
             "harness": harness,
             "limit": self.session_limit(harness),
             "source": "starpulse.toml" if override is None else "admin",
-            "configLimit": self.configured_session_limit(harness),
+            "configLimit": self.configured_session_limit(),
         }
 
 
@@ -178,12 +150,12 @@ def _number(value: object, key: str) -> float:
     return value
 
 
-def _table(raw: object, key: str, known: Mapping[str, float] | None) -> dict[str, float]:
-    """The numbers of `[scheduler.<key>]`; with `known`, a name outside it is refused."""
+def _limits(raw: object, known: Mapping[str, float]) -> dict[str, float]:
+    """The numbers of `[scheduler.limits]`; a dimension outside `known` is refused."""
     if not isinstance(raw, dict):
-        raise SchedulerError(f"scheduler {key} must be an [scheduler.{key}] table")
-    if known is not None and (unknown := sorted(raw.keys() - known.keys())):
-        raise SchedulerError(f"scheduler {key}: unknown {', '.join(unknown)}; known: {', '.join(known)}")
+        raise SchedulerError("scheduler limits must be an [scheduler.limits] table")
+    if unknown := sorted(raw.keys() - known.keys()):
+        raise SchedulerError(f"scheduler limits: unknown {', '.join(unknown)}; known: {', '.join(known)}")
     return {name: _number(value, name) for name, value in raw.items()}
 
 
@@ -195,37 +167,5 @@ def parse_scheduler(raw: object) -> Scheduler:
         raise SchedulerError(f"unknown scheduler key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
     defaults = Scheduler()
     lane, review_lane = _lane(raw.get("lane"), "lane"), _lane(raw.get("review_lane"), "review_lane")
-    unsized = raw.get("unsized_points", defaults.unsized_points)
-    if isinstance(unsized, bool) or not isinstance(unsized, int) or unsized < 1:
-        raise SchedulerError("scheduler unsized_points must be a whole number of 1 or more")
-    state_dir = raw.get("state_dir")
-    if state_dir is not None and not (isinstance(state_dir, str) and state_dir):
-        raise SchedulerError("scheduler state_dir must be a directory path")
-    weights = _table(raw.get("tier_weights", {}), "tier_weights", None)
-    matrix = _table(raw.get("priority_matrix", {}), "priority_matrix", defaults.priority_matrix)
-    limits = _table(raw.get("limits", {}), "limits", defaults.limits)
-    session_limits = _table(raw.get("session_limits", {}), "session_limits", None)
-    verify_lane, verify_model, verify_effort = (raw.get(f"verify_{key}") for key in ("lane", "model", "effort"))
-    if (verify_lane is None) != (verify_model is None):
-        missing = "verify_model" if verify_model is None else "verify_lane"
-        raise SchedulerError(f"scheduler {missing} must be set with its verify_lane or verify_model pair")
-    _lane(verify_lane, "verify_lane")
-    # the verify lane is exempt from the incident hold, so ordinary admission must be another lane, known at load
-    if verify_lane is not None and lane in (None, verify_lane):
-        raise SchedulerError("scheduler verify_lane needs a scheduler lane that differs from it")
-    for key, value in (("verify_model", verify_model), ("verify_effort", verify_effort)):
-        if value is not None and not (isinstance(value, str) and value):
-            raise SchedulerError(f"scheduler {key} must name what a verify session starts on")
-    return Scheduler(
-        lane,
-        review_lane,
-        unsized,
-        state_dir,
-        {**defaults.tier_weights, **weights},
-        {**defaults.priority_matrix, **matrix},
-        {**defaults.limits, **limits},
-        session_limits,
-        verify_lane,
-        verify_model,
-        verify_effort,
-    )
+    limits = _limits(raw.get("limits", {}), defaults.limits)
+    return Scheduler(lane, review_lane, {**defaults.limits, **limits})

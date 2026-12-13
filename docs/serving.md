@@ -39,14 +39,14 @@ startup line and the board's instance name (`starpulse-<port>`) name the socket'
 
 The page is a FastAPI app (`PageApp`) serving every route of the table as one flat route (`FastRoute`), with no Starlette mount, served by Hypercorn on one socket, on its own thread. The plain port
 answers HTTP/1.1, and HTTP/2 to a client that opens with the HTTP/2 preface (prior knowledge, `curl
---http2-prior-knowledge`); a TLS port negotiates `h2` or `http/1.1` through ALPN, and also serves HTTP/3 on a QUIC (UDP) socket bound to the same
-address and port number (the `aioquic` package, Hypercorn's `h3` extra). Every response over TCP carries `alt-svc: h3=":<port>"; ma=3600`,
-so a client moves to HTTP/3 on its next request; a cleartext port has no HTTP/3, since QUIC requires TLS.
-Without `aioquic` (the free-threaded build installs none) a TLS port serves `h2` and `http/1.1` only, with no QUIC socket and no `alt-svc`.
+--http2-prior-knowledge`); a TLS port negotiates `h2` or `http/1.1` through ALPN. HTTP/3 comes from a proxy in front, such as Caddy.
+
+Release note: without a proxy in front there is no HTTP/3 (a TLS port sends no `alt-svc`), and `starpulse doctor` has no
+`h3` check.
 
 TLS is on when `starpulse.toml` sets both `tls_cert` and `tls_key`, paths relative to the config file's directory. Setting one without the other, or naming a
-file that is not there, stops `serve` at start with the reason. With neither, the port is cleartext and sends no `alt-svc`. A change to either key, or to the bytes of either file (a renewed
-certificate written in place), replaces the Page API child on `starpulse reload` beside the old one on the same socket, with no `serve` restart and no dropped connection; a renewal hook runs `starpulse reload`. A reload that cannot read either file changes nothing and fails naming it. A client's certificate trust is its own, so `curl --cacert <cert>` or a browser that trusts the certificate reaches the HTTPS and HTTP/3 port.
+file that is not there, stops `serve` at start with the reason. With neither, the port is cleartext. A change to either key, or to the bytes of either file (a renewed
+certificate written in place), replaces the Page API child on `starpulse reload` beside the old one on the same socket, with no `serve` restart and no dropped connection; a renewal hook runs `starpulse reload`. A reload that cannot read either file changes nothing and fails naming it. A client's certificate trust is its own, so `curl --cacert <cert>` or a browser that trusts the certificate reaches the HTTPS port.
 
 The handlers are blocking, so each request runs on a pooled worker thread (`REQUEST_THREADS`, 128, the listen backlog)
 and a crowd of pages queues for a worker rather than starting a thread each, until every worker is busy: the admission
@@ -683,11 +683,8 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # hard_mb = 3072   # the default
 
 
-# The board: `type` is `native`, the only board; a config cannot name an outside module.
-# The rest of the table is that board's settings.
-# With no [board] table the view draws its own Markdown board, `type = "native"`:
+# The board's settings. With no [board] table the view draws its own Markdown board.
 [board]
-type = "native"
 # path = ".starpulse/board"  # the board's directory, relative to this file; created empty when absent
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
@@ -758,7 +755,6 @@ actors = ["ci"]
 [[repos]]
 name = "skills"
 path = "skills"
-applied_by = "pin-bump"
 
 # [release]
 # settle = "pin-bump"  # or "release", with `repo = "owner/name"`
@@ -768,58 +764,11 @@ applied_by = "pin-bump"
 # [scheduler]
 # lane = "to_do"          # the lane whose tasks are eligible; unset: the board's initial lane
 # review_lane = "qa"     # the lane whose tasks' points are the review load; unset: the board's lane that waits on a pull request
-# unsized_points = 3      # the points a task with no `size-N` label counts as, a whole number of 1 or more
-# state_dir = "state"     # where `starpulse migrate` imports the older switch file from, relative to this file; unset: beside it
-# [scheduler.tier_weights]  # what a point costs on each agent tier; a tier left out keeps its weight
-# fast = 1
-# standard = 2
-# deep = 4
-# [scheduler.priority_matrix]  # the Priority weight of an <impact>/<urgency> cell (low, medium or high each); a cell left out keeps its weight
-# "high/high" = 9
-# default = 4               # a task with no Impact or Urgency ranks with this weight
 # [scheduler.limits]        # each dimension's limit; a dimension left out keeps its limit
 # cpu = 80       # host CPU, percent
 # memory = 80    # host memory, percent
-# sessions = 2   # default harness sessions in flight (used when a harness has no session_limits row)
+# sessions = 2   # sessions in flight on each harness; Admin can override one harness's cap
 # review = 20    # points of tasks in the review lane
-# [scheduler.session_limits]  # optional per-harness session caps; a harness left out uses limits.sessions
-# claude = 3
-# cursor = 2
-# verify_lane = "verifying"       # optional verify lane: its tasks take a `Verify TASK-N` session once the eligible lane has none to admit; set with verify_model and a `lane` that differs from it
-# verify_model = "standard"       # the model every verify session starts on
-# verify_effort = "medium"        # its effort; leave it out for a model with none
-
-# Optional: what harness telemetry is read against (see Fold what each session did and Group recurring work in
-# docs/sources.md). Every key is optional; with no table nothing is declared, and no path is an area.
-# [analytics]
-# roots = ["/srv/repo", "/srv/repo/.claude/worktrees/*"]  # absolute checkouts a path is cut to an area under; `*` is one component
-# size_bands = { 1 = [50, 14], 5 = [170, 47] }          # each size -> [p90 steps, p90 active minutes]; no verb reads it now; a config that sets it still loads
-# injected_openings = ["<task-notification"]               # a prompt opening with one is labelled `injected`, any other `human`
-# [analytics.session_origins]                              # per origin name, the first-prompt prefixes that open a session it names
-# "start service" = ["Start TASK-"]                        # a session whose first prompt matches none is `operator`; the row reports it as `origin`
-# [analytics.labeller]                                     # names a human prompt's intent at ingest; with none, no prompt is labelled
-# url = "http://127.0.0.1:8006/v1/systemone"               # a typed-decision endpoint, sent the prompt's text; only its label is kept
-# model = "intent"                                         # the checkpoint it asks
-# instructions = "Classify this message an operator sent an AI coding agent."
-# timeout = 2.0                                            # seconds it may take; slower, unreachable or no answer leaves the label empty
-# [analytics.labeller.criteria]                            # each label and its definition; an answer that is none of them is `unsure`
-# correction = "The agent did something wrong or must stop or undo it."
-# approval = "Proceed, yes, continue, or an answer to a question the agent asked."
-# operator_tools = ["AskUserQuestion", "ExitPlanMode"]    # tools whose result is the operator's answer: the silence before one is their wait
-# claims = ['\.venv/bin/backlog-task\s+start\s+(TASK-\d+)']        # group 1 is the task a command or `Skill` args claims
-# completion_skill = "completing-tasks"                    # with `completion_call`, marks a session's task complete
-# eval_attribute = "my.eval"                               # the OTLP attribute that stamps an eval run's purpose; none: no run is an eval
-# phases = ["starting-tasks", "completing-tasks"]            # lifecycle skills in order; a session's `role` is the furthest it loaded
-# ladder = ["haiku-low", "haiku-high", "sonnet-high"]      # `<family>-<effort>` profiles, cheapest first; a move up is a raise
-# default_repo = "owner/name"                              # no verb reads it now; a config that sets it still loads
-# completion_call = '\.venv/bin/deliver\b'                 # a shell command run after that skill loaded
-
-# Optional: map the steps a shipped skill names to this project's own command lines (see `command run` in docs/cli.md).
-# Each name maps to an argv, run with no shell. Placeholders: {task}, {worktree}, {NAME} (from --arg NAME=VALUE), and the
-# whole element {args} (the arguments after `--`); write a literal brace as `{{` or `}}`. `starpulse config check` refuses a malformed entry.
-# [project.commands]
-# deliver = ["./bin/ship", "{task}"]
-# test = ["make", "test", "{args}"]
 ```
 
 ### Adapters
@@ -864,13 +813,20 @@ by [Scheduler](#scheduler); `[level]` by the flow graph it draws. Every other se
 models in `starpulse/runtime/config_model.py`, which the loader takes its keys and defaults from: edit a description there, run
 `python -m starpulse.runtime.config_reference`, and commit the result. CI fails when this section differs from the models.
 
+Release note: these keys are deprecated. A config that sets one still loads, logs a warning and ignores the value, and
+release 0.7.0 removes them: `mode`, `[[repos]] applied_by`, `[board] type`, and `[scheduler]` `verify_lane`,
+`verify_model`, `verify_effort`, `unsized_points`, `tier_weights`, `priority_matrix`, `session_limits` and `state_dir`.
+The verify admission pass is gone, so no session starts from a verify lane. Points (3 for an unsized task), tier weights
+(standard 2, deep 4) and the Priority matrix are fixed at their former defaults; every harness takes `limits.sessions`
+unless Admin sets its cap; the older switch file is read beside the config. `starpulse config check` no longer lists
+`mode` or the removed scheduler settings.
+
 <!-- config-reference:begin (generated by `python -m starpulse.runtime.config_reference`; edit the Field descriptions in starpulse/runtime/config_model.py) -->
 
 #### Top level
 
 - `database_url` (text): The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
-- `mode` (`"ic"`, default `"ic"`): `ic`, the one value: one person on one machine.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
 - `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `github` or `claude_code` adapter or the `[bridge]` listener on the same host and port is refused at load.
 - `reload_port` (whole number, 1 or more, default `8768`): The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same config. Give each config on one machine its own; a port another listener holds stops `serve` at start.
@@ -892,7 +848,7 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
-- `board` (table): The board: `type` is `native` (the only board, no outside module), and the rest of the table is that board's settings, shown in the Board examples above. With no `[board]` table the view draws its own Markdown board, `type = "native"`.
+- `board` (table): The native board's settings, shown in the Board examples above. With no `[board]` table the view draws its own Markdown board.
 - `level` (table): The flow graph drawn above the Board (`starpulse.flow_metrics.model.level`).
 - `scheduler` (table): The scheduler's policy; every key is optional (see Scheduler).
 - `analytics` (table): What harness telemetry is read against (see docs/sources.md).
@@ -952,7 +908,6 @@ models in `starpulse/runtime/config_model.py`, which the loader takes its keys a
 
 - `name` (text, required): The repository as its pull request links spell it.
 - `path` (text, required): Where the parent holds the repository as a submodule: relative, inside the parent.
-- `applied_by` (`"pin-bump"`, required): How its merges are applied; only `pin-bump`.
 
 #### [runs.commit]
 
@@ -1006,8 +961,8 @@ client-chosen name. One operation's slow traces are `{ span.graphql.operation.na
 
 The scheduler is a switch, a capacity reading, an admission rule and a loop that acts on the rule. The switch is persisted in
 the `enabled` column of the history store's `scheduler_settings` row, so it survives a restart, and it starts off. A missing row,
-an unreadable store or a malformed value reads as off. `[scheduler] state_dir` (relative to the config file) is where `starpulse migrate` looks for the older
-state files. The toggle file of that older name (`TOGGLE_FILE` in `scheduler/model/toggle.py`) beside the config or in `state_dir` is imported once by `starpulse migrate`, keeping its modification
+an unreadable store or a malformed value reads as off. The older switch file (`TOGGLE_FILE` in
+`scheduler/model/toggle.py`) beside the config is imported once by `starpulse migrate`, keeping its modification
 time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`.
 
 `GET /api/admin` answers any address with every setting the Admin view governs, in the shape of the approved mock's Admin
@@ -1053,7 +1008,7 @@ scheduler setting publishes one. `status` holds:
   "inFlight": [{"task": "TASK-1", "title": "First", "model": "standard", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
   "pauses": [{"harness": "claude-code", "until": 1788344400.0, "reason": "usage limit"}],
-  "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}, {"harness": "cursor", "use": 0.0, "limit": 2.0}],
+  "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}],
   "needsOperator": [{"task": "TASK-3", "title": "Choose the store"}],
   "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}, {"name": "start-limit", "use": 48, "limit": 48, "count": 3}],
   "gateHistory": [{"at": 1788307200.5, "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}]
@@ -1064,12 +1019,12 @@ scheduler setting publishes one. `status` holds:
 `quietHours` is the daily window in which the loop admits nothing, or `null` for none (see Quiet hours below).
 `dimensions` lists `cpu`, `memory`, `sessions` and `review` in that order, each as its use against its limit; the
 `sessions` meter follows the selected harness's cap: an Admin override if one is saved (see Session cap below), else
-`[scheduler.session_limits]`, else `limits.sessions`.
+`limits.sessions`.
 `sessionCap` names that cap as `{"harness", "limit", "source", "configLimit"}`: `source` is `admin` for an override or
 `starpulse.toml`, and `configLimit` is what the config sets.
 `capacityLimits` names the `cpu` and `memory` limits the same way, each as `{"limit", "source", "configLimit"}`: `source` is
 `admin` for an override (see Capacity limits below) or `starpulse.toml`, and the `cpu` and `memory` dimensions follow `limit`.
-`sessionsByHarness` names every harness's in-flight count against its own cap. A started session counts while its task
+`sessionsByHarness` names each harness in use, and the selected one, with its in-flight count against its own cap. A started session counts while its task
 is In Progress or it has shown an event inside half an hour of its start; one at a prompt that never claimed its task
 frees its slot. A credit or usage pause for one
 harness lands in `pauses` and blocks admission for that harness only.
@@ -1077,7 +1032,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 
 - `cpu` and `memory` are the host's busy share over the last 60 seconds and its used share, in percent, read with psutil. With a dispatch loop each is the use `blockedBy` judges, the sampled value plus the demand of a start the sampler does not count yet.
 - `sessions` counts the tasks with an active harness session; with a dispatch loop it counts the selected harness's `inFlight` sessions that are active, so a session stopped between a reply and its next tool result frees its slot.
-- `review` sums the `size-N` labels of the tasks in `review_lane`; a task without one counts `unsized_points`.
+- `review` sums the `size-N` labels of the tasks in `review_lane`; a task without one counts 3.
 
 `inFlight`, `next`, `pauses` and `needsOperator` come from the dispatch loop, so a server that runs none leaves them out.
 
@@ -1176,7 +1131,7 @@ a pure function of the open tasks, the sampler's readings, the `[scheduler]` pol
   `standard`, then `decide` (kind `decide`); a `blocker` task goes before every tier. Within a tier they go by the
   heaviest Priority weight, then the most open tasks waiting on them directly, then the deepest critical path (the task
   itself plus the longest chain of open tasks waiting on it), the lowest id breaking a tie. The weight is the
-  `[scheduler.priority_matrix]` cell of the task's `<impact>/<urgency>` (`high/low`), 1 to 9 by default as the product
+  Priority matrix cell of the task's `<impact>/<urgency>` (`high/low`), 1 to 9 as the product
   of the two levels' places (low 1, medium 2, high 3); a task missing either field ranks under `default`, 4.
 - **Log.** Each decision logs one line:
   `StarPulse scheduler: <task> admitted|refused (<dimension> full|no agent profile) enforced_rank=<n>`.
@@ -1365,8 +1320,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   covers the task. An answer the holder's own session recorded, or one citing it as `<harness>:<session>#<turn>`, wakes nobody.
 - `owner_stale`: the task's `source` starts with `[board.actor] owner_source`, no open task lists it in `dependencies`, and `repo`'s `main` passes every required check (`MainGreen`: the head commit's required checks roll up to passed; a pass is cached per commit, any other read is retried after 60 seconds, and a failed read reads as not green). A red or pending `main` closes nothing, because the check logs do not say which failure signature `main` still hits. A Ready state maps it to `CLOSE`, and the closing note names the green commit.
 - `criteria_met`: an event the task is parked on arrived (below) and no dependency is open.
-- `overdue`: a Waiting task is past its service level expectation: seven days from the lane's `entered` time, or
-  two days past the latest `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).
+- `overdue`: a Waiting task is past its service level expectation, which the lane's state declares as
+  `sle: {days, grace_days}` (default 7 and 2): `days` from the lane's `entered` time, or `grace_days` past the latest
+  `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).
   A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
   lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
   `## Needs attention` section to the age, the SLE and the gate, then `Blocker:`, `Options:` and the question the operator answers. The gate names the open

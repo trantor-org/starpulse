@@ -5,9 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, record, task } from "../../tests/taskViewFixtures";
 
-const render = vi.fn(async (id: string) => ({ svg: `<svg data-id="${id}"></svg>` }));
-vi.mock("mermaid", () => ({ default: { initialize: vi.fn(), render } }));
-
 const bodies: Record<string, string> = {
   "doc-993": "# Task dialog redesign\n\n## Decisions\n\nD9 opens **docs** via `Md`.\n\n```mermaid\nflowchart LR\n  A --> B\n```",
   "doc-12": "## Notes\n\nPlain notes.",
@@ -33,7 +30,6 @@ describe("the task view's Docs", () => {
   afterEach(() => {
     for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove(); }
     vi.unstubAllGlobals();
-    render.mockClear();
   });
   const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>(".tvrail .doc")];
   const press = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); }); };
@@ -65,7 +61,7 @@ describe("the task view's Docs", () => {
     ]);
   });
 
-  it("opens a spec in the dialog with its mermaid fence drawn, and Back to task restores the task", async () => {
+  it("opens a spec in the dialog with its mermaid fence as a code block, and Back to task restores the task", async () => {
     const host = await mount();
     await press(rows(host)[1]!);
 
@@ -75,8 +71,9 @@ describe("the task view's Docs", () => {
     expect(host.querySelector(".tvleft")?.textContent).not.toContain("# Task dialog redesign"); // the title bar already names it
     expect(host.querySelector(".tvleft strong")?.textContent).toBe("docs");
     expect(host.querySelector(".tvleft code")?.textContent).toBe("Md");
-    expect(host.querySelector(".tvleft .mmd svg")).not.toBeNull();
-    expect(render).toHaveBeenCalledWith(expect.stringMatching(/^mmd-/), "flowchart LR\n  A --> B");
+    expect(host.querySelector(".tvleft figure.fence .lang")?.textContent).toBe("mermaid");
+    expect(host.querySelector(".tvleft figure.fence pre")?.textContent).toContain("flowchart LR\n  A --> B");
+    expect(host.querySelector(".tvleft svg")).toBeNull();
     expect(rows(host)[1]!.getAttribute("aria-current")).toBe("true");
 
     await press(host.querySelector(".docbar button")!);
@@ -84,14 +81,13 @@ describe("the task view's Docs", () => {
     expect(host.querySelector(".tvleft")?.textContent).toContain("Description");
   });
 
-  it("reads the milestone's own description, and loads no mermaid for a doc without a diagram", async () => {
+  it("reads the milestone's own description, and a linked doc's own body", async () => {
     const host = await mount();
     await press(rows(host)[0]!);
     expect(host.querySelector(".tvleft h4")?.textContent).toBe("Goal");
     await press(host.querySelector(".docbar button")!);
     await press(rows(host)[2]!);
     expect(host.querySelector(".tvleft h4")?.textContent).toBe("Notes");
-    expect(render).not.toHaveBeenCalled();
   });
 
   it("shows no Docs row for a task with no milestone and no linked doc", async () => {

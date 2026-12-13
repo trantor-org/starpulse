@@ -17,6 +17,7 @@ The optional `[level]` table configures the flow graph drawn above the Board (`s
 
 import importlib
 import json
+import logging
 import os
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -61,6 +62,7 @@ from starpulse.sessions.ports.harness import SessionHarness
 
 _DEFAULTS = ConfigFile()
 _KEYS = set(ConfigFile.model_fields)
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "Config",
@@ -139,7 +141,7 @@ def _domains(
 
 
 def _repos(tables: list[RepoFile]) -> tuple[Repo, ...]:
-    return tuple(Repo(table.name, table.path, table.applied_by) for table in tables)
+    return tuple(Repo(table.name, table.path) for table in tables)
 
 
 def _producers(tables: list[ProducerFile]) -> tuple[Producer, ...]:
@@ -168,8 +170,6 @@ def _worker_memory(file: ConfigFile) -> dict[str, MemoryLimit]:
 
 @dataclass(frozen=True)
 class Config:
-    mode: str
-    """`ic`, the one value: one person on one machine."""
     runs: tuple[RunsInstance, ...] = ()
     harnesses: Harnesses | None = None
     """The tiers and per-harness models `harnesses_file` declares; none when the config names no file."""
@@ -208,7 +208,7 @@ class Config:
     worker_memory: Mapping[str, MemoryLimit] = field(default_factory=lambda: dict(WORKER_MEMORY))
     """The memory limits `serve` holds each worker child to: past `soft_mb` it replaces the child (starts a new one, then stops the old), past `hard_mb` it kills and restarts it. Keyed by context, `pulls`, `scheduler`, `runs`, `history` and `search`."""
     tls: tuple[Path, Path] | None = None
-    """The certificate and key `tls_cert` and `tls_key` name: `serve` answers TLS, and HTTP/3 beside it; none is cleartext."""
+    """The certificate and key `tls_cert` and `tls_key` name: `serve` answers TLS; none is cleartext."""
     host: str = _DEFAULTS.host
     """The address `serve` and `worker api` listen on when no `--host` is given."""
     port: int = _DEFAULTS.port
@@ -446,18 +446,50 @@ def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> Non
                 )
 
 
-def _board(table: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    """The board's type, always `native`, and its table without `[board.actor]`; any other type is a `ConfigError`."""
+def _board(table: dict[str, Any]) -> dict[str, Any]:
+    """The `[board]` table without `[board.actor]`."""
     board = {key: value for key, value in table.items() if key != "actor"}
     if declared := [spelled for key, spelled in _RETIRED_POLICY.items() if key in board]:
         raise ConfigError(
             f"board: {', '.join(declared)} no longer read: board policy lives in the policy DB "
             "(`PUT /api/policies/<name>` writes it)"
         )
-    kind = board.get("type", DEFAULT_TYPE)
-    if kind != DEFAULT_TYPE:
-        raise ConfigError(f"board type {kind!r} is not native")
-    return kind, board
+    return board
+
+
+#: The release that removes the deprecated keys; until then a config that sets one loads.
+_REMOVED_IN = "0.7.0"
+_DEPRECATED_SCHEDULER = (
+    "verify_lane",
+    "verify_model",
+    "verify_effort",
+    "unsized_points",
+    "tier_weights",
+    "priority_matrix",
+    "session_limits",
+    "state_dir",
+)
+
+
+def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
+    """`raw` without the deprecated keys, warning for each one it set; a table of the wrong shape is left to be refused."""
+
+    def drop(table: Any, where: str, *keys: str) -> Any:
+        if not isinstance(table, dict):
+            return table
+        for key in keys:
+            if key in table:
+                logger.warning("%s%s is deprecated and ignored; release %s removes it", where, key, _REMOVED_IN)
+        return {name: value for name, value in table.items() if name not in keys}
+
+    kept = drop(raw, "", "mode")
+    if "board" in kept:
+        kept["board"] = drop(kept["board"], "[board].", "type")
+    if "scheduler" in kept:
+        kept["scheduler"] = drop(kept["scheduler"], "[scheduler].", *_DEPRECATED_SCHEDULER)
+    if isinstance(kept.get("repos"), list):
+        kept["repos"] = [drop(table, "[[repos]].", "applied_by") for table in kept["repos"]]
+    return kept
 
 
 #: The keys that reach a service beyond the store or answer on a network address: a rehearsal drops each.
@@ -533,24 +565,22 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         if key.startswith("event_log_"):
             raise ConfigError(f"{key} removed: no events table is kept to prune or archive", [key])
     try:
-        file = ConfigFile.model_validate(raw)
+        file = ConfigFile.model_validate(_without_deprecated(raw))
     except ValidationError as exc:
         raise _refusal(exc) from exc
     if file.harness not in ADAPTERS:
         raise ConfigError(f"harness {file.harness} is not an adapter: use one of {', '.join(ADAPTERS)}", ["harness"])
-    kind, board = _board(file.board)
+    board = _board(file.board)
     harnesses = _harnesses(file, path)
     _default_profiles(board, harnesses)
     rows = _adapters(file, path) if adapters else {}
     config = Config(
-        file.mode,
         tuple(_instance(table) for table in file.runs),
         harnesses,
-        kind,
-        board,
-        file.database_url,
-        file.session_start_url,
-        _level(file.level),
+        board=board,
+        database_url=file.database_url,
+        session_start_url=file.session_start_url,
+        level=_level(file.level),
         producers=_producers(file.producers),
         views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
         start_sessions=file.start_sessions,

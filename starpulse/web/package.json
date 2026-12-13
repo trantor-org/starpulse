@@ -17,7 +17,6 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "dompurify": "3.5.0",
     "marked": "18.3.0",
-    "mermaid": "^12.2.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "unique-names-generator": "4.7.1"

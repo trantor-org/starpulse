@@ -208,7 +208,7 @@ class Loop:
     def sessions_by_harness(self) -> dict[str, dict[str, float]]:
         """Each harness's in-flight count against its session cap, for the capacity strip's hint."""
         use = self._sessions_used()
-        names = set(use) | set(self._policy.session_limits) | {self.selected_harness()}
+        names = set(use) | {self.selected_harness()}
         return {name: {"use": use.get(name, 0.0), "limit": self._policy.session_limit(name)} for name in sorted(names)}
 
     def _sessions_used(self) -> dict[str, float]:
@@ -239,7 +239,7 @@ class Loop:
         if state == self._working:
             run.claimed = True
             return True
-        if state not in self._lanes() or run.claimed:
+        if state != self._lane or run.claimed:
             return False
         seen = self._feed.machine_task(HARNESS.name, task)
         if run.handed and not (seen and seen["active"] > run.started_at):
@@ -250,7 +250,7 @@ class Loop:
         """Whether a run's task sits in a lane the loop admits from and its session has made no move inside `STALE_S`: the
         session ended without a Stop, so the run is no longer in flight and the task is Ready work again."""
         agent = agents.get(task)
-        return agent is not None and agent["state"] in self._lanes() and not self._at_work(task, run, agents, now)
+        return agent is not None and agent["state"] == self._lane and not self._at_work(task, run, agents, now)
 
     def _held_outside(self) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
@@ -328,21 +328,16 @@ class Loop:
 
     def _leaves(self, agent: Mapping[str, Any] | None) -> bool:
         """Whether a running task's change takes it out of the eligible lanes and In Progress, which frees its slot."""
-        return agent is None or agent["state"] not in (*self._lanes(), self._working)
+        return agent is None or agent["state"] not in (self._lane, self._working)
 
     def _capacity_event(self) -> bool:
         """A pressure crossing, a session ending or a run's own change: the one kind of event that retries a capacity refusal."""
         self._blocked = False
         return True
 
-    def _lanes(self) -> tuple[str, ...]:
-        """The lanes a session admits a task from: the eligible lane, then the verify lane when one is configured."""
-        verify = self._policy.verify_lane
-        return (self._lane, verify) if verify else (self._lane,)
-
     def _may_enter(self, agent: Mapping[str, Any]) -> bool:
-        """Whether the task is in an admitted lane, or In Progress with the `regression` label a verify miss sets."""
-        if agent["state"] in self._lanes():
+        """Whether the task is in the eligible lane, or In Progress with the `regression` label a verify miss sets."""
+        if agent["state"] == self._lane:
             return True
         return agent["state"] == self._working and REGRESSION in agent.get("labels", ())
 
@@ -603,7 +598,7 @@ class Loop:
             phase = self._feed.machine_task(machine, task) if machine else None
             if phase and phase["state"] == PARKED_PHASE:  # a parked phase waits whatever lane the board still holds
                 state = self._feed.roles.waiting
-            if state not in (*self._lanes(), self._working):
+            if state not in (self._lane, self._working):
                 self._close(task, run, state or "closed", now)
                 continue
             if self._gone(task, run, agents, now):
@@ -662,10 +657,10 @@ class Loop:
         return out
 
     def _decide(
-        self, readings: list[Reading], skipped: set[str], log: bool = True, lane: str | None = None
+        self, readings: list[Reading], skipped: set[str], log: bool = True
     ) -> tuple[list[dict[str, Any]], list[Decision]]:
         """The open tasks with the running, `skipped` and merged ones unworkable, and `decide`'s verdict on them over
-        `readings`, for `lane` (the eligible lane by default)."""
+        `readings`, for the eligible lane."""
         now = self._clock()
         cooling = {task for task in self._starts if self._cooling(task, now)}
         held = set(self._running) | skipped | cooling | self._held | self._resident()
@@ -674,11 +669,11 @@ class Loop:
         tasks = [self._candidate(agent, held, live) for agent in self._feed.scheduled_tasks()]
         decisions = decide(
             tasks,
-            lane or self._lane,
+            self._lane,
             readings,
             self._policy,
             log=log,
-            refusals_logged=self._refusals_logged if lane is None else None,
+            refusals_logged=self._refusals_logged,
             incidents=self._feed.open_incidents(),
         )
         if log:
@@ -838,13 +833,7 @@ class Loop:
         while readings := self.readings():
             tasks, decisions = self._decide(readings, skipped)
             last = (readings, decisions)
-            prompt: dict[str, Any] = {}
-            if (picked := next((d for d in decisions if d.admitted), None)) is None and self._policy.verify_lane:
-                # the eligible lane has nothing admissible: a task awaiting verification takes the room, on the verify model
-                tasks, decisions = self._decide(readings, skipped, lane=self._policy.verify_lane)
-                picked = next((d for d in decisions if d.admitted), None)
-                prompt = {"verb": "Verify", "model": self._policy.verify_model, "effort": self._policy.verify_effort}
-            if picked is None:
+            if (picked := next((d for d in decisions if d.admitted), None)) is None:
                 break
             agent = next(a for a in tasks if a["id"] == picked.task)
             harness = self.selected_harness()
@@ -852,7 +841,7 @@ class Loop:
             self._starts[picked.task] = now
             self._remember()
             try:
-                session = self._start(picked.task, harness=harness, **prompt)
+                session = self._start(picked.task, harness=harness)
             except StartFailedError as exc:
                 # an answered failure left nothing running; an unanswered one may still be launching, and a held task
                 # cools too, since its next session would only be stopped again
@@ -880,7 +869,7 @@ class Loop:
         self._running[picked.task] = _Run(
             session,
             tier_of(agent),
-            points(agent, self._policy.unsized_points),
+            points(agent),
             now,
             picked.demand,
             self._use(),
@@ -915,7 +904,7 @@ class Loop:
         return _Run(
             "",
             tier_of(agent),
-            points(agent, self._policy.unsized_points),
+            points(agent),
             now,
             demand(agent, self._policy),
             self._use(),
@@ -930,7 +919,7 @@ class Loop:
             agent = agents.get(task)
             if agent is None:
                 continue
-            if agent["state"] == self._working or (agent["state"] in self._lanes() and self._cooling(task, now)):
+            if agent["state"] == self._working or (agent["state"] == self._lane and self._cooling(task, now)):
                 kept.add(task)
         released = self._held - kept
         if not released:

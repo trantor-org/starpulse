@@ -35,8 +35,8 @@ def builtin_starter(
 
     A missing `tmux` or the adapter's binary, or a tmux that exits non-zero, raises `StartFailedError` naming the cause. It starts
     only the configured harness: another `harness` raises `StartFailedError` naming `session_start_url`, the seam that dispatches one.
-    `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`, or
-    `Verify` for the verify lane). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
+    `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`,
+    `Resume`, or a policy's). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
     does not offer passes neither.
     """
 

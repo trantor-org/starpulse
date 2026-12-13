@@ -3194,11 +3194,7 @@ class TaskActor:
 
     def _picked_in(self, name: str, lane: str) -> bool:
         row = None if self._log is None else start_requests.waiting(self._log).get(name)
-        return (
-            row is not None
-            and row["verb"] == _PICK
-            and lane == (self._review if row["prompt"] == "Verify" else self._feed.roles.ready)
-        )
+        return row is not None and row["verb"] == _PICK and lane == self._feed.roles.ready
 
     def _stop_unpicked(self, name: str) -> None:
         """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
@@ -3390,7 +3386,7 @@ class TaskActor:
             return
         if self._attempt(
             name,
-            lambda: session_start(name, row["prompt"], "", row.get("model", ""), row.get("effort", "")),
+            lambda: session_start(name, "Start", ""),
             lambda: self._send_pick(name),
         ):
             self._stop_waiting(name)

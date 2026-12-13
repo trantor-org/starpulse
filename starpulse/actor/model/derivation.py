@@ -52,11 +52,10 @@ OPEN_CRITERIA_HOLD = "has open criteria"
 RENDER_APPROVAL = "Operator approved the render:"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
-#: A Waiting task's service level expectation: seconds from entering Waiting, or past its latest `expect_by`.
+#: A service level expectation counts in days; a deadline is in seconds.
 DAY_S = 86_400.0
 #: The zone the clock times of a comment name.
 PHOENIX = timezone(timedelta(hours=-7), "MST")
-SLE_DAYS, GRACE_DAYS = 7, 2
 
 Agent = dict[str, Any]
 Held = tuple[Any, str] | None
@@ -135,6 +134,7 @@ class TaskFacts(Protocol):
     def board_repo(self) -> str: ...
 
     def now(self) -> float: ...
+    def sle(self, lane: str) -> Mapping[str, int]: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
     def head_pushed_at(self, url: str) -> float: ...
     def citers(self, repo: str, number: int) -> Collection[str]: ...
@@ -903,15 +903,16 @@ def deps_done_asked(facts: TaskFacts, agent: Agent) -> Held:
 def deadline(facts: TaskFacts, agent: Agent) -> tuple[float, str] | None:
     """When the task's service level expectation ends, in epoch seconds, and what it is counted from; None while the
     task is exempt (gated only on dependencies, each still In Progress or Review) or has no entry time.
-    The SLE is the latest `expect_by` plus two days, else seven days from entering the lane."""
+    The SLE is the latest `expect_by` plus the lane's grace days, else its days from entering the lane."""
     if not (since := entered(agent)):
         return None
     if not criteria.waits(agent["start_criteria"]) and moving(facts, agent):
         return None
     dates = [stamp for stamp in map(epoch, criteria.expect_dates(agent["start_criteria"])) if stamp]
+    sle = facts.sle(agent["state"])
     if dates:
-        return max(dates) + GRACE_DAYS * DAY_S, f"expect_by {stamp(max(dates))} plus {GRACE_DAYS} days"
-    return since + SLE_DAYS * DAY_S, f"{SLE_DAYS} days from entering Waiting"
+        return max(dates) + sle["grace_days"] * DAY_S, f"expect_by {stamp(max(dates))} plus {sle['grace_days']} days"
+    return since + sle["days"] * DAY_S, f"{sle['days']} days from entering Waiting"
 
 
 def moving(facts: TaskFacts, agent: Agent) -> bool:

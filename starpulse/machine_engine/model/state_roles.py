@@ -41,6 +41,7 @@ class StateRoles:
     policy: Mapping[str, Any] = field(default_factory=dict)
     labels: Mapping[str, str] = field(default_factory=dict)
     aliases: Mapping[str, str] = field(default_factory=dict)
+    sles: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
 
     @classmethod
     def of_machine(cls, compiled: Compiled) -> StateRoles:
@@ -54,6 +55,7 @@ class StateRoles:
             policy=compiled.policy,
             labels=compiled.labels,
             aliases=compiled.aliases,
+            sles=compiled.sles,
         )
 
     @cached_property
