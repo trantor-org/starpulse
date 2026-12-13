@@ -2,7 +2,6 @@
 reader shows the key the task answers to now."""
 
 from collections.abc import Collection
-from functools import cache
 
 from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column, delete, func, select, table, update
 
@@ -44,7 +43,6 @@ def stored_sql(key: str) -> str:
     return f"coalesce(({uuid}), {key})"
 
 
-@cache
 def held(db: Connection, key: str) -> bool:
     """Whether a Task row holds the UUID `key` names: a row written for it is kept by the key to that row."""
     return db.execute(select(tasks.c.uuid).where(tasks.c.uuid == of(key))).first() is not None
