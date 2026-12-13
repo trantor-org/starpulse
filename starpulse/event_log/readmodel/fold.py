@@ -316,8 +316,11 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             ):  # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = None
-    if states is not None:  # derived like the keys, never stored: the state alone says a Task is archived
-        row["archived"] = states.role_of(row["state_id"]) == "final"
+    if states is not None:  # derived like the keys, never stored: the state says a Task is archived
+        role = states.role_of(row["state_id"])
+        row["archived"] = role == "final" or (  # a Board with no final state leaves an archived Task in its lane
+            role != "done" and row["archived_at"] is not None and states.final_label() is None
+        )
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at
