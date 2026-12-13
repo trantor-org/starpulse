@@ -469,14 +469,19 @@ def rehearsing() -> bool:
 
 def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
     """`raw` as a rehearsal loads it: the copy of the store in `spec`, its NATS server on `spec`'s port and store
-    directory (never the live ones), and TLS, telemetry, adapters, producers, pull requests and every outbound call off.
+    directory (never the live ones), and TLS, telemetry, adapters, producers, pull requests and every outbound call off,
+    with no `mcp-listen` child, whose port is the live one's.
     `repos` and `runs` stay: Board
     assembly checks the writers and the release against them; `contexts_of` starts no context that reads them out."""
     kept = {key: value for key, value in raw.items() if key not in _OUTBOUND}
     return {
         **kept,
         "pull_requests": False,
-        "bridge": {**raw.get("bridge", {}), "port": spec["nats_port"], "store_dir": spec["nats_dir"]},
+        "bridge": {
+            **{key: value for key, value in raw.get("bridge", {}).items() if key != "mcp_listen_port"},
+            "port": spec["nats_port"],
+            "store_dir": spec["nats_dir"],
+        },
         "database_url": spec["database_url"],
     }
 
@@ -490,6 +495,8 @@ def _distinct_listeners(config: Config) -> None:
     if config.claude_code:
         listeners["claude_code adapter"] = (config.claude_code.host, config.claude_code.port)
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
+    if config.bridge.mcp_listen_port:
+        listeners["[bridge] mcp_listen_port"] = ("127.0.0.1", config.bridge.mcp_listen_port)
     for (first, (one, taken)), (table, (host, port)) in combinations(listeners.items(), 2):
         if port == taken and (host == one or "0.0.0.0" in (host, one)):
             raise ConfigError(f"{first} and {table} both listen on {host}:{port}; give one another port")
@@ -576,6 +583,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             tuple(file.bridge.pause),
             tuple(file.bridge.unpause),
             tuple(file.bridge.restart),
+            file.bridge.mcp_listen_port,
         ),
         github_token_env=file.github_token_env,
         webhook_producer=file.webhook_producer,

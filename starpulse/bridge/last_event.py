@@ -3,7 +3,8 @@
 It is read from the history rows, which commit with the event's own append; no table of events is kept.
 
 A `job` machine reports a recurring job's runs: `SUCCEEDED` or `FAILED` keyed by the job as its run, and, before the
-first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that has posted neither, or on another event."""
+first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that has posted neither, or on another event,
+and on an alert or a deploy component that has posted no event."""
 
 from sqlalchemy import Engine, func, select
 
@@ -64,11 +65,16 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
 
 
 def never_fires(engine: Engine, subject: str) -> str | None:
-    """Why a wait on the readable `subject` can never release, when it names a job that has posted no event, or an event
-    no job run ends with."""
+    """Why a wait on the readable `subject` may never release: its alert, deploy or job has posted no event, or no job
+    run ends with its event."""
     _, _, entity, run, event = subject.split(".")
     if entity != "job":
-        return None
+        if _stored(engine, entity, _stored_run(engine, entity, run)):
+            return None
+        return (
+            f"{entity} {run} has recorded no event, so {subject} may never fire; wait on a subject that has fired, "
+            "or on a task with `--until-task TASK-N`"
+        )
     if event not in _JOB_ENDS:
         return f"job {run} ends {' or '.join(_JOB_ENDS)}, so {subject} never fires"
     reported = (run, token(f"{run}:declared"))

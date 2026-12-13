@@ -2,7 +2,6 @@
 seams and client address an endpoint takes from its request."""
 
 import functools
-import ipaddress
 import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -14,6 +13,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import compile_path
 
+from starpulse.contracts import forwarded
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.model.encoding import encode
 
@@ -56,18 +56,8 @@ def query(request: Request) -> dict[str, list[str]]:
 
 
 def client(request: Request) -> str:
-    """The address a write is judged by: behind a loopback proxy, the last `X-Forwarded-For` entry, the address the
-    proxy itself saw; else the peer's own. A header from any other peer is the client's word, never read."""
-    peer = request.client.host if request.client else ""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.rpartition(",")[2].strip() if forwarded and _loopback(peer) else peer
-
-
-def _loopback(peer: str) -> bool:
-    try:
-        return ipaddress.ip_address(peer).is_loopback
-    except ValueError:
-        return False
+    """The address a write is judged by (`contracts.forwarded.source`)."""
+    return forwarded.source(request.client.host if request.client else "", request.headers.get("x-forwarded-for", ""))
 
 
 def answer(

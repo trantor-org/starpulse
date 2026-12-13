@@ -96,8 +96,9 @@ class ClaudeCodeSessions:
         since: Callable[[], float | None],
         task_of: Callable[[str], str | None],
         restart: Callable[[str, str], bool] | None,
+        listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
-        return claude_code_notify.refresh_with(since, self.started, task_of, restart) if restart else None
+        return claude_code_notify.refresh_with(since, self.started, task_of, restart, listening) if restart else None
 
     def end_with(self, command: Sequence[str]) -> Callable[[str, str], bool] | None:
         return claude_code_notify.end_with(command)

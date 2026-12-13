@@ -80,6 +80,7 @@ class CursorAgentSessions:
         since: Callable[[], float | None],
         task_of: Callable[[str], str | None],
         restart: Callable[[str, str], bool] | None,
+        listening: Callable[[str], bool],
     ) -> Callable[[Registration], bool] | None:
         return None  # no per-process registry, so no process start to compare.
 

@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.config import discover
-        from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
+        from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready, go_event
         from starpulse.views.bin import api_worker
 
         def serving(environ: MutableMapping[str, str]) -> None:
@@ -130,6 +130,7 @@ def main(argv: list[str] | None = None) -> None:
             static=wiring.STATIC,
             discover=discover,
             listen_fd_env=LISTEN_FD_ENV,
+            predecessor_gone=go_event,
         )
         try:
             api_worker.main(argv, parser, host=host)

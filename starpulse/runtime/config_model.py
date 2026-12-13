@@ -364,6 +364,17 @@ class BridgeFile(_Table):
             "and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none."
         ),
     )
+    mcp_listen_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description=(
+            "The loopback port of the `mcp-listen` child `serve` then supervises, which holds sessions' MCP "
+            "`subscriptions/listen` streams across reloads and tells them of a changed tool set, so `restart` is left "
+            "for a session with no open stream. A proxy in front of `serve` must send `/mcp` requests whose "
+            "`Mcp-Method` header is `subscriptions/listen` to it. Unset starts none."
+        ),
+    )
 
     @field_validator("incidents")
     @classmethod

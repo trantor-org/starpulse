@@ -198,8 +198,8 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
     A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>`: the three whose latest event the log answers, so a
-    wait already met releases at once. A job subject is refused until the job has posted an event, as one that reports no
-    run would hold the task for good. The task actor wakes a task on events only.
+    wait already met releases at once. A subject is refused until its alert, deploy or job has posted an event, as one that
+    reports nothing would hold the task for good. The task actor wakes a task on events only.
     """
     if not found or not all(each["kind"] == "event" and readable(each["subject"]) for each in found):
         shape = (
