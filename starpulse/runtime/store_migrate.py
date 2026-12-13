@@ -7,7 +7,7 @@ imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at 
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
-not allow, a config that cannot be read, or a board the config does not assemble.
+not allow, a config that cannot be read, a board the config does not assemble, or a `--check` that fails to answer.
 """
 
 import argparse
@@ -69,6 +69,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO)
+    try:
+        return _run(args, parser)
+    except Exception as exc:
+        if not args.check:
+            raise
+        parser.error(f"the check did not answer: {exc!r}")  # exit 1 is a check's "unsettled"
+
+
+def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     path = discover(args.config)
     try:
         config = load(path)

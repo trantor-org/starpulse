@@ -234,7 +234,7 @@ def _resumer(
             if identity.same_session(holder, session):
                 return  # reused too, under another of its ids
             raise StartFailedError(
-                f"{task} is held by running {holder}, so the session {session} started for it is unpinned"
+                f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
             )
         rebind = agent.get("state") in (feed.roles.attention, feed.roles.review)
         if not dispatch(task, session, holder, rebind):

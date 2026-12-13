@@ -22,7 +22,8 @@ def restore(db: Connection) -> int:
     number of Tasks restored. A Task whose rows no loss explains is left as it is, so a second run changes nothing."""
     store = EventStore(db.engine)
     stored = {column["name"] for column in inspect(db).get_columns(tasks.name)}
-    later = set(tasks.columns.keys()) - stored  # a later revision adds these, so the save must not name them
+    # a later revision adds these, so the save must not name them
+    later = {column.key for column in tasks.columns if column.name not in stored}
     return sum(_restore(db, store, uuid, later) for uuid in list(db.execute(select(tasks.c.uuid)).scalars()))
 
 
