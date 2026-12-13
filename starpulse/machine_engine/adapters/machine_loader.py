@@ -6,6 +6,7 @@ process until its modification time or size changes, so a test suite that assemb
 
 import copy
 import json
+import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,7 @@ def read_shared(path: Path) -> Mapping[str, Any]:
     A read served per request takes this: copying every machine file was about 13 of the 17 ms a `/api/machines/board`
     read took in process on a quiet host.
     """
+    sys.audit("starpulse.read", path)  # a cached document is still read: ci/read_record.py
     try:
         stat = path.stat()
     except OSError:
