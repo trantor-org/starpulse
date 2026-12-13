@@ -399,6 +399,304 @@
         ]
       }
     },
+    "/api/tasks": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "A page of the tasks in the Summary shape, or with limit=0 their total",
+        "operationId": "get_api_tasks",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaskSummaryPage"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TaskCount"
+                    }
+                  ],
+                  "title": "Response Get Api Tasks"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assignee",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "doneWithinDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "label",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "milestone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pull",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Create a task",
+        "operationId": "post_api_tasks",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Created"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequest"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillBadRequest"
+                    }
+                  ],
+                  "title": "Response 400 Post Api Tasks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Conflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillConflict"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaleEdit"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotLive"
+                    }
+                  ],
+                  "title": "Response 409 Post Api Tasks"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unprocessable"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/{id}/start": {
       "post": {
         "tags": [
@@ -567,169 +865,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TaskStartRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tasks": {
-      "post": {
-        "tags": [
-          "tasks"
-        ],
-        "summary": "Create a task",
-        "operationId": "post_api_tasks",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Created"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Tasks"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Forbidden"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFound"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Tasks"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
-                }
               }
             }
           }
@@ -12652,6 +12787,85 @@
         "title": "PullRequest",
         "type": "object"
       },
+      "PullRequestCard": {
+        "description": "A pull request's card fields, as the Task's row holds them.",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "description": "`OPEN`, `MERGED` or `CLOSED`.",
+            "enum": [
+              "OPEN",
+              "MERGED",
+              "CLOSED"
+            ],
+            "type": "string"
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "mergeable": {
+            "enum": [
+              "MERGEABLE",
+              "CONFLICTING",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "description": "`pass`, `failing`, `pending` or `none`.",
+            "enum": [
+              "pass",
+              "pending",
+              "failing",
+              "none"
+            ],
+            "type": "string"
+          },
+          "threads": {
+            "description": "Open review threads.",
+            "type": "integer"
+          },
+          "mergedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mergeSha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The merge commit, null until merged."
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "state",
+          "isDraft",
+          "mergeable",
+          "checks",
+          "threads"
+        ],
+        "title": "PullRequestCard",
+        "type": "object"
+      },
       "PutMachineOp": {
         "additionalProperties": false,
         "description": "A batch op doing what `PUT /api/machines/{name}` does with `body`.",
@@ -16230,6 +16444,19 @@
         "title": "TaskChanges",
         "type": "object"
       },
+      "TaskCount": {
+        "description": "`limit=0`: how many Tasks the filter keeps.",
+        "properties": {
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "TaskCount",
+        "type": "object"
+      },
       "TaskCreateOp": {
         "additionalProperties": false,
         "description": "One create of a batch: what `POST /api/tasks` takes, named by `op`.",
@@ -17279,6 +17506,304 @@
           "model"
         ],
         "title": "TaskStartRequest",
+        "type": "object"
+      },
+      "TaskSummary": {
+        "description": "A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history.",
+        "properties": {
+          "id": {
+            "description": "The Task's key, such as `TASK-12`.",
+            "type": "string"
+          },
+          "uuid": {
+            "description": "The identity a rename never changes.",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The lane, lower-cased, spaces as `_`.",
+            "type": "string"
+          },
+          "previousLane": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "substate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSkill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "description": "The session holding the Task, empty for none.",
+            "type": "string"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tier": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "finishedDependencies": {
+            "description": "The dependencies that are Done or archived.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created": {
+            "type": "number"
+          },
+          "entered": {
+            "description": "When the Task entered its lane, epoch seconds.",
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          },
+          "workable": {
+            "type": "boolean"
+          },
+          "waitingForRoom": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionActivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphSessionActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "awaiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Awaiting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Frozen"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array"
+          },
+          "pauseReason": {
+            "type": "string"
+          },
+          "rel": {
+            "$ref": "#/components/schemas/TaskSummaryRel"
+          }
+        },
+        "required": [
+          "id",
+          "uuid",
+          "key",
+          "title",
+          "state",
+          "previousLane",
+          "phase",
+          "substate",
+          "skill",
+          "assignee",
+          "milestone",
+          "tier",
+          "type",
+          "kind",
+          "source",
+          "impact",
+          "urgency",
+          "model",
+          "effort",
+          "profile",
+          "labels",
+          "dependencies",
+          "finishedDependencies",
+          "created",
+          "entered",
+          "updatedAt",
+          "workable",
+          "waitingForRoom",
+          "sessionActivity",
+          "awaiting",
+          "frozen",
+          "startCriteria",
+          "pauseReason",
+          "rel"
+        ],
+        "title": "TaskSummary",
+        "type": "object"
+      },
+      "TaskSummaryPage": {
+        "description": "A page of the Tasks a filter keeps, in id order (the archived alone: newest first).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSummary"
+            },
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `cursor` of the following page, null on the last."
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "TaskSummaryPage",
+        "type": "object"
+      },
+      "TaskSummaryRel": {
+        "description": "What a Task in the Summary shape links to, keyed by relation.",
+        "properties": {
+          "pull_requests": {
+            "items": {
+              "$ref": "#/components/schemas/PullRequestCard"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pull_requests"
+        ],
+        "title": "TaskSummaryRel",
         "type": "object"
       },
       "TasksBatched": {

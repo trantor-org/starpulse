@@ -5,10 +5,13 @@ The tests run each beside the SQLAlchemy statement it replaced, on a seeded stor
 """
 
 from collections import namedtuple
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from functools import lru_cache
+from types import MappingProxyType
 from typing import Any
 
+from pydantic_core import to_json
 from sqlalchemy import JSON, Boolean, ColumnElement, Float
 
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
@@ -293,21 +296,21 @@ CardRow = namedtuple(
 )
 
 
-@lru_cache(maxsize=32)  # a string per selection; a client picks the selection, so the memo is bounded
-def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
-    """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`) as one row, since the driver drops
-    Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text holds only
-    escaped, and a JSON array of one array per Task, both in one unspecified order. A card is an object of `shape`'s
-    fields (`CARD_JSON`) under their response keys. A Task's array holds its `id`, and with `parts` the row parts the
-    feed draws the rest of its fields from, as `CardRow` names them; `ask` is the stored ask's JSON of a Task in the bound
-    `attention` lane. With `only`, just those whose id the bound JSON array `only` holds."""
-    values = {name: _OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name] for _, name, sub in shape}
+def _card_row(shape: Shape, parts: bool, overrides: Mapping[str, str] = MappingProxyType({})) -> tuple[str, list[str]]:
+    """A card's JSON object of `shape` (`overrides` writes a field of its own) and the columns of its Task: its `id`,
+    and with `parts` the row parts the feed draws the rest of its fields from, as `CardRow` names them."""
+    values = {
+        name: overrides.get(name) or (_OBJECTS[name](sub or ()) if name in _OBJECTS else _PLAIN[name])
+        for _, name, sub in shape
+    }
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ")"
     columns = [_column("id")]
     if parts:
+        live = f"{_column('archived')} = 0"  # an archived card draws no lane's session or ask
+        attention = f"{live} AND {_column('state_id')} = {_state_id('attention')}"
         columns += [
-            _key_of(_column("state_id")),
-            f"CASE WHEN ({_column('state_id')} = {_state_id('attention')}) THEN nullif({_column('ask')}, '{{}}') END",
+            f"CASE WHEN {live} THEN coalesce({_key_of(_column('state_id'))}, '') END",  # null: archived
+            f"CASE WHEN ({attention}) THEN nullif({_column('ask')}, '{{}}') END",
             _column("assignee"),
             _column("kind"),
             _column("size"),
@@ -318,12 +321,179 @@ def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
                 f"({_at(_column('actor_memory'), f'$.{name}')}) || ''"
                 for name in ("awaited", "resume_held", "slot_wanted")
             ),
-            _column("skill"),
+            f"CASE WHEN {live} THEN {_column('skill')} END",
             _column("substate"),
         ]
+    return card, columns
+
+
+@lru_cache(maxsize=32)  # a string per selection; a client picks the selection, so the memo is bounded
+def cards(shape: Shape, parts: bool = False, only: bool = False) -> str:
+    """The live Tasks (`_LIVE`: the bound `since`, the done lanes of `done_params`) as one row, since the driver drops
+    Python's lock around every row it steps: their cards' JSON texts joined by U+001E, which JSON text holds only
+    escaped, and a JSON array of one array per Task, both in one unspecified order. A card is an object of `shape`'s
+    fields (`CARD_JSON`) under their response keys; a Task's array is `_card_row`'s. `ask` is the stored ask's JSON of a
+    Task in the bound `attention` lane. With `only`, just those whose id the bound JSON array `only` holds."""
+    card, columns = _card_row(shape, parts)
     where = f"{_LIVE} AND {_column('id')} IN (SELECT value FROM json_each(:only))" if only else _LIVE
-    row = f"json_array({', '.join(columns)})"
-    return f"SELECT group_concat({card}, char(30)), json_group_array({row}) FROM {_T} WHERE {where}"
+    return f"SELECT group_concat({card}, char(30)), json_group_array(json_array({', '.join(columns)})) FROM {_T} WHERE {where}"
+
+
+#: Whether the Task depends on any: most of a page do not, and each list built for none costs as much as a real one.
+_DEPENDS = f'EXISTS (SELECT 1 FROM "{dependencies.name}" WHERE "task_id" = {_column("uuid")})'
+#: Those of its dependencies that no longer block it: each archived or done.
+_FINISHED = (
+    f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{dependencies.name}" AS d '
+    f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
+    f'AND (target."archived" = 1 OR target."state_id" IS {_DONE})'
+)
+#: The Task-list fields written another way than a card's: an archived Task is never workable and draws no phase, a lane
+#: the machine lacks keeps its label, and a milestone is its key alone.
+_SUMMARY_JSON = {
+    "state": f"coalesce({_key_of(_column('state_id'))}, {_column('state')})",
+    "phase": f"CASE WHEN {_column('archived')} = 0 THEN {_column('phase')} END",
+    "substate": f"CASE WHEN {_column('archived')} = 0 THEN {_column('substate')} END",
+    "workable": f"json(CASE WHEN {_column('archived')} = 0 AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
+    "milestone": _milestone_key(),
+    "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",
+    "rel": f"json_object('pull_requests', json({_column('prs')}))",
+}
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Which Tasks a Task list keeps: every field named must hold, and None names none. `states` are state keys, `pull`
+    the change ref a `delivers` or `cites` link names, and `finished` the earliest a done Task may have entered its
+    done lane, which also reaches the archived Tasks changed since."""
+
+    ids: Collection[str] | None = None
+    states: Collection[str] | None = None
+    label: str | None = None
+    milestone: str | None = None
+    assignee: str | None = None
+    source: str | None = None
+    q: str | None = None
+    pull: str | None = None
+    archived: bool | None = None
+    finished: float | None = None
+
+    @property
+    def newest_first(self) -> bool:
+        """The archived Tasks alone are listed newest first; every other list is in id order."""
+        return self.archived is True
+
+
+def _lowered(value: str, q: str) -> str:
+    # SQLite's `lower` folds ASCII alone: any other needle is matched by the `py_lower` `ReadModel` registers
+    return f"lower({value})" if q.isascii() else f"py_lower({value})"
+
+
+def _scope(selection: Selection) -> str:
+    changed = "" if selection.finished is None else f" AND {_column('updated_at')} >= :finished"
+    archived = f"{_column('archived')} = 1{changed}"
+    if selection.archived:
+        return archived
+    if selection.archived is None and selection.ids is not None:
+        return f"(({_LIVE}) OR ({archived}))"
+    if selection.finished is None:
+        return _LIVE
+    keys = " UNION ALL ".join(f"SELECT {_column('id')} FROM {_T} WHERE {side}" for side in _finished_sides(selection))
+    return f"{_column('id')} IN ({keys})"
+
+
+def _finished_sides(selection: Selection) -> list[str]:
+    """The conditions on the live and, unless `selection` refuses them, the archived Tasks finished since `:finished`: a
+    Task entered its lane no later than it last changed, so each side is one range of an index, never every row."""
+    changed = f"{_column('updated_at')} >= :finished"
+    done = (
+        f"{_column('archived')} = 0 AND {_column('state_id')} = {_DONE} "
+        f"AND {_column('updated_at')} >= :since AND {changed}"
+    )
+    return [done] if selection.archived is False else [done, f"{_column('archived')} = 1 AND {changed}"]
+
+
+def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
+    """The conditions `selection` puts on a Task and the parameters they bind besides `since` and `done_params`."""
+    where, params = [_scope(selection)], {}
+    if selection.ids is not None:
+        where.append(f"{_column('id')} IN (SELECT value FROM json_each(:ids))")
+        params["ids"] = to_json(list(selection.ids)).decode()
+    if selection.states is not None:
+        where.append(
+            f'{_column("state_id")} IN (SELECT s."id" FROM {_STATES} AS s JOIN "{machines.name}" AS m '
+            'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN (SELECT value FROM json_each(:states)))'
+        )
+        params["states"] = to_json(list(selection.states)).decode()
+    if selection.finished is not None:
+        where.append(f"{_column('state_id')} = {_DONE} AND {_column('entered_at')} >= :finished")
+        params["finished"] = selection.finished
+    if selection.label is not None:
+        where.append(f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = :label)")
+        params["label"] = selection.label
+    if selection.milestone is not None:
+        where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
+        params["milestone"] = selection.milestone
+    if selection.assignee is not None:
+        where.append(f"{_column('assignee')} = :assignee")
+        params["assignee"] = selection.assignee
+    if selection.source is not None:
+        where.append(f"{_text('source')} = :source")
+        params["source"] = selection.source
+    if (q := selection.q) is not None:
+        held = f"instr({_lowered('{}', q)}, :q) > 0"
+        labelled = f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE {held.format('value')})"
+        if q.isascii() and not {'"', "\\"} & set(q):  # the list's text holds such a needle as it is: parse only a hit
+            labelled = f"{held.format(_column('labels'))} AND {labelled}"
+        where.append(f"({held.format(_column('id'))} OR {held.format(_column('title'))} OR {labelled})")
+        params["q"] = q.lower()
+    if selection.pull is not None:  # someone typed it, so it matches in either case; only unarchived Tasks cite
+        where.append(
+            f'{_column("archived")} = 0 AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
+            "WHERE lower(\"ref\") = :pull AND \"role\" IN ('delivers', 'cites'))"
+        )
+        params["pull"] = selection.pull.lower()
+    return where, params
+
+
+def _summary_dependencies(shape: Shape) -> str:
+    asked = next((sub for _, name, sub in shape if name == "dependencies"), None)
+    return f"CASE WHEN {_DEPENDS} THEN {_card_dependencies(asked or ())} ELSE json_array() END"
+
+
+def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) -> tuple[str, dict[str, Any]]:
+    """The first `:limit` Tasks `selection` keeps past `after` (the last page's final `updated_at` and id), as `cards`
+    writes them with their parts and each one's `updated_at` last, in no order: the SQL and the parameters it binds besides `since`,
+    `attention`, `limit` and `done_params`."""
+    where, params = _selected(selection)
+    order = _column("id")
+    if selection.newest_first:
+        order = f"{_column('updated_at')} DESC, {order}"
+    if after is not None:
+        past = f"{_column('id')} > :after"
+        if selection.newest_first:
+            at = _column("updated_at")
+            past = f"{at} <= :after_at AND ({at} < :after_at OR {past})"  # the first term is the index's seek
+            params["after_at"] = after[0]
+        where.append(past)
+        params["after"] = after[1]
+    card, columns = _card_row(shape, True, {**_SUMMARY_JSON, "dependencies": _summary_dependencies(shape)})
+    keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
+    row = f"json_array({', '.join(columns)}, {_float(_column('updated_at'))})"  # whole: the order and the cursor
+    return (
+        f"SELECT group_concat({card}, char(30)), json_group_array({row}) FROM {_T} WHERE {_column('id')} IN ({keys})",
+        params,
+    )
+
+
+def count(selection: Selection) -> tuple[str, dict[str, Any]]:
+    """How many Tasks `selection` keeps: the SQL and the parameters it binds besides `since` and `done_params`."""
+    where, params = _selected(selection)
+    scopes = where[:1]
+    if selection.finished is not None and selection.ids is None and selection.archived is None:
+        # counted a side at a time, the archived one from its index alone: through `id IN (...)` every match's row is read
+        scopes = _finished_sides(selection)
+    counts = " + ".join(f"(SELECT count(*) FROM {_T} WHERE {' AND '.join([scope, *where[1:]])})" for scope in scopes)
+    return f"SELECT {counts}", params
 
 
 #: A criterion whole, as `listed` reads it.

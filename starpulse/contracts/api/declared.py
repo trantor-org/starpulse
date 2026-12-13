@@ -48,6 +48,7 @@ from starpulse.contracts.api.dto.task_graph import (
     SchedulerChange,
     SchedulerRead,
 )
+from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
 
@@ -83,6 +84,7 @@ BODIES: dict[str, Any] = {
     "health_change": Health,
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
+    "tasks": TaskSummaryPage | TaskCount | ApiError,
     "start": Started | ApiError,
     "create": Created | ApiError,
     "task_batch": TasksBatched | ApiError,
