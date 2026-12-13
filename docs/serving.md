@@ -1275,8 +1275,11 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   to Needs attention, asking whether to redeliver or archive it.
   A task whose comments show an `Operator answer` after the last comment carrying an ask's question is not parked on it
   again (`overdue`, `pr_failing`, `pr_closed_unmerged`); a different question parks it.
-- `pr_closed_unmerged_complete`: `pr_closed_unmerged` holds, every acceptance criterion and Definition of Done item is
-  checked or struck through, and a task comment opens `No merge needed:` (the work landed elsewhere or needed no merge)
+  Outside Review it does not hold when each of the task's own closed pull requests was superseded: a dependency, or a
+  task citing that pull request, delivered a later one in the same repository that is on `main`.
+- `pr_closed_unmerged_complete`: `pr_terminal` holds with no cited pull request merged, every acceptance criterion and
+  Definition of Done item is checked or struck through, and a task comment opens `No merge needed:` (the work landed
+  elsewhere or needed no merge)
   or a final summary is recorded, so a finished task has nothing to ask. An `Operator answer` after the last ask outranks
   the summary: at the task's session settle the newest one is the statement too, since a session that ended its turn on
   the answer redelivered nothing. An answer that chooses to archive, redeliver or wait (its words open with that choice,

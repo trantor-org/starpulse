@@ -3843,6 +3843,12 @@ class TaskActor:
         comments = (self._read(agent["id"]) or {}).get("comments") or []
         return [str(comment.get("text") or "") for comment in comments]
 
+    def _judged_on(self, name: str) -> str:
+        """Each own pull request of `name`, with the head and checks verdict the store holds."""
+        agent = self._feed.task(name, lean=True)
+        states = {url: self._pull_state(url) for url in self._own_prs(agent)} if agent else {}
+        return ", ".join(f"{url} at {state[3][:12]} checks {state[5]}" for url, state in states.items())
+
     def _write(
         self,
         name: str,
@@ -3859,6 +3865,7 @@ class TaskActor:
         session: str = "",
     ) -> bool:
         changes = {"status": target, **stale}
+        judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
         refusal = self._judged(name, changes, comment)
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
@@ -3875,6 +3882,7 @@ class TaskActor:
             self._refused_moves.discard(name)
             if target == self._review:
                 self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
+                logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
             self._landed(self._clock() - observed)
             if merged is not None:  # timed at the lane write, ahead of the hooks that tell the board and the holder
                 if timed:

@@ -79,6 +79,8 @@ class TaskFacts(Protocol):
 
     def now(self) -> float: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
+    def citers(self, repo: str, number: int) -> Collection[str]: ...
+    def delivered(self, name: str) -> Sequence[str]: ...
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
@@ -311,7 +313,7 @@ def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return terminal
 
 
-def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The closed pull requests and the question when every pull request the task cites has ended and none merged:
     its delivery is gone, and the operator picks a redelivery or the archive."""
     terminal = pr_terminal(facts, agent)
@@ -326,17 +328,48 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None
     )
 
 
+def superseded(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether each of the task's own pull requests has a successor: a later one in the same repository, on main,
+    delivered by a task this one depends on or one citing the closed one, whatever lane or archive it has reached."""
+    urls = facts.own_prs(agent)
+    for url in urls:
+        if not (closed := facts.record(url)):
+            return False
+        linked = {*agent["dependencies"], *facts.citers(closed["repo"], closed["number"])} - {agent["id"]}
+        if not any(
+            (record := facts.record(delivered))
+            and record["state"] == "MERGED"
+            and record["repo"] == closed["repo"]
+            and record["number"] > closed["number"]
+            and facts.landed(record)
+            for name in linked
+            for delivered in facts.delivered(name)
+        ):
+            return False
+    return bool(urls)
+
+
+def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+    """`closed_unmerged`, the operator's ask, unless the task's pull requests were `superseded` outside Review: it
+    then keeps its lane and moves on its dependencies and open criteria."""
+    closed = closed_unmerged(facts, agent)
+    if closed is None or (agent["state"] != facts.roles.review and superseded(facts, agent)):
+        return None
+    return closed
+
+
 def answer_to(agent: Agent, ask: str) -> dict[str, Any] | None:
     """The operator's answer to `ask`, a Needs attention reason, else None."""
     return criteria.answer_of(agent["start_criteria"], render(parsed)) if (parsed := parse(ask)) else None
 
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The closed pull requests and the statement when `pr_closed_unmerged` holds and every criterion is checked or struck
+    """The closed pull requests and the statement when `closed_unmerged` holds and every criterion is checked or struck
     and a final summary is recorded: the work needed no merge, so nothing is left to ask. An operator's answer after the last ask
     outranks the summary, and is the statement once the task's session settles: a session that ended its turn on it
-    redelivered nothing. A checked task with none of these is a rejected change: `pr_closed_unmerged` asks about it."""
-    if (closed := pr_closed_unmerged(facts, agent)) is None:
+    redelivered nothing. A checked task with none of these is a rejected change: `pr_closed_unmerged` asks about it unless
+    `superseded`."""
+    if (closed := closed_unmerged(facts, agent)) is None:
         return None
     ticks = tuple(resolved(criterion) for criterion in agent.get("criteria", ()))
     if not ticks or not all(ticks):
@@ -666,7 +699,7 @@ def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
         return None if "MERGED" in states else held
     if not facts.settling(agent["id"]):
         return None
-    if (closed := pr_closed_unmerged(facts, agent)) is None:
+    if (closed := closed_unmerged(facts, agent)) is None:
         return None
     answer = answer_to(agent, closed[1])
     return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
@@ -810,9 +843,9 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
-    """The dependencies that are not done, when there are any. A task whose every pull request closed unmerged is
-    held by `pr_closed_unmerged` instead until an answer to its ask keeps it open: waiting on a dependency would move it
-    back out of Needs attention, or out of reach of the settle that archives or closes it."""
+    """The dependencies that are not done, when there are any. A task `pr_closed_unmerged` asks about is held by that
+    ask instead until an answer to it keeps the task open: waiting on a dependency would move it back out of Needs
+    attention, or out of reach of the settle that archives or closes it."""
     open_ = unmet(facts, agent)
     if not open_ or ((closed := pr_closed_unmerged(facts, agent)) and not _keeps_open(agent, closed[1])):
         return None

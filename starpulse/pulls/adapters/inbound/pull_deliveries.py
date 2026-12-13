@@ -8,7 +8,8 @@ writes nothing. An action with no row (`labeled`,
 `assigned`) leaves the record alone. A pull request the store lacks is made from the whole payload first, as the machine
 events make one. A `push` of GitHub's own merge commit to a base branch marks the pull request it names merged,
 since GitHub can first send the `closed` delivery minutes after it. The other events (`pull_facts`) write the checks,
-threads and CI trail.
+threads and CI trail. A `push` to
+a pull request's head branch also moves its record to the pushed head, which its stored rollup never judged.
 
 Every `pull_request` action also writes its payload's state and draft where they differ from the record (`_current`).
 """
@@ -25,7 +26,7 @@ from starpulse.contracts.stamps import iso_utc
 from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
-from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
+from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, pushed_branch, unkept
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
 from starpulse.pulls.adapters.outbound.pull_reads import (
     Judged,
@@ -99,6 +100,9 @@ def _head_ref(_record: Record, pull: Mapping[str, Any], _at: float) -> Record:
 def head_moved(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     """What a pull request's head sha in `pull` changes in `record`: nothing for the head it holds."""
     sha = pull["head"]["sha"]
+    pushed = _detail(record, at).get("pushedAt")
+    if pushed and "updated_at" in pull and epoch(pull["updated_at"]) < pushed:
+        return {}  # a snapshot taken before the last push names the head that push replaced
     if sha == record["headRefOid"]:
         return {"headRefOid": sha}  # a resent head keeps its stamp, so it hides no later push
     # `headAt` is when a delivery named a new head: a push's `PUSHED` from before it, projected after it, leaves it alone
@@ -212,6 +216,22 @@ def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, A
     return wrote
 
 
+def _pushed_head(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
+    """Move each open record of the pushed branch that holds the push's `before` to its `after`, whose checks the stored
+    rollup never judged: the `synchronize` naming the new head can be applied long after."""
+    pushed = (payload.get("repository") or {}).get("pushed_at")
+    before, after = payload.get("before"), payload.get("after")
+
+    def change(current: Record | None) -> Record | None:
+        if not current or current["state"] != "OPEN" or current["headRefOid"] != before:
+            return None
+        moved = current | head_moved(current, {"head": {"sha": after}}, now)
+        return moved | {"detail": moved["detail"] | {"pushedAt": pushed}}
+
+    headed = pushed_branch(store, delivery, payload)
+    return not payload.get("deleted") and any([store.amend(pull["repo"], pull["number"], change) for pull in headed])
+
+
 def _current(record: Record, pull: Mapping[str, Any], at: float) -> Record:
     """The state and draft `pull` names where `record` differs, whatever the action: a close or draft change retried behind
     this delivery writes nothing. A snapshot older than the record's close does not reopen it."""
@@ -239,10 +259,11 @@ def apply(
         return False
     if delivery.event == "push":
         payload = json.loads(delivery.body)
+        moved = _pushed_head(store, delivery, payload, now)
         if payload.get("forced"):
-            return forced_push(store, delivery, payload, now)
+            return forced_push(store, delivery, payload, now) or moved
         if not _pushed_merges(store, delivery, payload, now):
-            return False
+            return moved
         if amended is not None:
             amended()
         return True
