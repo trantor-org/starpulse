@@ -13,27 +13,18 @@ not allow, a config that cannot be read, a board the config does not assemble, o
 import argparse
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from sqlalchemy import Engine
+from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
-lazy from starpulse.bridge.intake import Intake
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked
 lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.opening import database_url
-lazy from starpulse.github.adapters.outbound.kv_cursors import KvCursors
-lazy from starpulse.pulls.adapters.inbound.github_intake import consumer_types, external_types
-lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
-lazy from starpulse.runtime.github_cutover import BEFORE_DROP, cut_over, holds_rows
-lazy from starpulse.runtime.nats_server import DEFAULT_STORE, reachable
 lazy from starpulse.scheduler.model import toggle
 
 __all__ = ["RETIRED_SUFFIX", "main", "maintain", "settled"]
@@ -99,7 +90,6 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         base=base,
         state_dir=config.scheduler.state_dir,
         board_name=config.bridge.board,
-        cutover=lambda engine: _cut_over(engine, config, base),
     )
     print(json.dumps({"store": shown}))
     return 0
@@ -136,23 +126,16 @@ def maintain(
     base: Path | None = None,
     state_dir: str | None = None,
     board_name: str | None = None,
-    cutover: Callable[[Engine], None] | None = None,
 ) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
 
     With `board_name` (the config's `[bridge] board`) a Task stream with no UUID takes the v5 of it and its key; a store holding one is refused without it.
-
-    With `cutover` (the `starpulse migrate` run) it runs that first, on the store as it is: the GitHub cutover reads the inbox
-    tables the migration then drops.
 
     With a `base` (the config's directory) it also imports the operator files found there, and in `state_dir` under it.
     It never rebuilds a row: a table's shape changes by a migration.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
-        if cutover:
-            migrate(engine, board_name, through=BEFORE_DROP)  # the inbox at the shape the cutover reads, then drained
-            cutover(engine)
         migrate(engine, board_name)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if base is not None:
@@ -169,28 +152,6 @@ def import_files(log: EventLog, base: Path, state_dir: Path) -> None:
     """
 
     _import_toggle(log, state_dir / toggle.TOGGLE_FILE)
-
-
-def _cut_over(engine: Engine, config: Any, base: Path) -> None:
-    """Move what the GitHub inbox holds to the stream and the bucket, then drop its tables (`github_cutover`), with the
-    NATS server `serve` runs, or one started here for the run when none answers. A store whose inbox holds no row needs
-    neither: the migration drops its tables."""
-    if not holds_rows(engine):
-        return
-    store = Path(config.bridge.store_dir) if config.bridge.store_dir else base / DEFAULT_STORE
-    reads = bool(config.github and config.github.reconcile_token_env)
-    with reachable(config.bridge.port, store):
-        stream = Intake(buckets.url(config))
-        bucket = buckets.github_reads(config)
-        try:
-            cut_over(
-                engine,
-                stream,
-                KvCursors(bucket),
-                {**consumer_types(reads), **external_types(config.github.external_consumers if config.github else ())},
-            )
-        finally:
-            bucket.close()
 
 
 def _import_toggle(log: EventLog, file: Path) -> None:

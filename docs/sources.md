@@ -190,9 +190,6 @@ A consumer that is down delays its work only: the stream holds its messages.
    when the answer differs from the record's for the same head, the consumer posts the `github-pull-request` machine's
    `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
 5. The reads' cursors and ETags live in the `github-reads` NATS key-value bucket, one JSON value `{"cursor", "etag"}` per name.
-6. `starpulse migrate` took the old inbox to the stream once: it published every delivery a consumer had not finished, in order, repeated until
-   none was new, copied each `github_reconcile_state` row to the bucket, then dropped `github_inbox`, `github_inbox_state` and `github_reconcile_state` in one write-locked
-   transaction and asked the next `starpulse compact` to rebuild the store once, regardless of the free-page threshold. It backfilled no fact table: a pull request waits for its next delivery.
 
 ### Redeliver failed deliveries when the receiver starts
 
