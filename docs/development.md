@@ -84,7 +84,9 @@ The required checks run only the tests a pull request or a merge-queue candidate
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 Engine code finds a state through the roles its machine declares and reads no lane label, so the `lane_reads` static check (`ci/lane_reads.py`) fails on a string naming a Trantor lane or phase (`in_progress`, `deliver`), on one compared with a lane, state or phase, and on an import of `lane_id`; a line that must keep one carries `# lane-rule: <why>`.
 A pull request's CI runs only the test files its changes can reach, chosen by `ci/select_tests.py` from the per-test
-coverage map the nightly full suite records (`ci/coverage_map.py`): a changed file selects the tests that executed it. When
+coverage map the nightly full suite records (`ci/coverage_map.py`): a changed file selects the tests that executed it. A test that only reads
+a source as text never executes it, so `TEXT_READERS` names each such test with the sources it reads, and an edit to one
+selects it, a comment-only edit too; add a row with a new such test. When
 the edit stays inside function and method definitions, or adds names beside them (read from the pull request's base text,
 compared as syntax trees), it selects only the tests that ran the edited or removed functions, as node ids, a file when
 half or more of its tests ran one. It adds each test naming a function the edit adds, removes or re-signs, or another

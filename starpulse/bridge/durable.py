@@ -21,8 +21,8 @@ from nats.errors import MaxPayloadError
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
 
-from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.event_log.readers import DURABLE
+from starpulse.bridge.publisher import Publisher, Unavailable, delete_consumers
+from starpulse.event_log.readers import DURABLE, RETIRED
 from starpulse.event_log.stream import SUBJECT_PREFIX, Inbox, Lag, Received, Rejected, subject_of
 from starpulse.event_log.wake import RETRY_DELAY
 
@@ -88,12 +88,6 @@ async def _add(js, stream: str, configs: Sequence[ConsumerConfig]) -> None:
         await js.add_consumer(stream, config=config)
 
 
-async def _delete(js, stream: str, names: Sequence[str]) -> None:
-    for name in names:
-        with contextlib.suppress(NotFoundError):
-            await js.delete_consumer(stream, name)
-
-
 #: How long a reader may hold a delivered message before the stream delivers it again, in seconds.
 READER_ACK_WAIT_S = 300.0
 #: How many messages a reader's consumer fetches at once, and how long the server holds the request open for the first.
@@ -131,10 +125,22 @@ class _Inbox:
 class JetStreamStream:
     """The `Stream` port over a JetStream stream of `stream_config`, with `consumers` created before the first publish."""
 
-    def __init__(self, url: str, name: str, subjects: Sequence[str], consumers: Sequence[ConsumerConfig] = ()) -> None:
+    def __init__(
+        self,
+        url: str,
+        name: str,
+        subjects: Sequence[str],
+        consumers: Sequence[ConsumerConfig] = (),
+        retired: Sequence[str] = (),
+    ) -> None:
         self._name, self._consumers = name, list(consumers)
         self._link = Publisher(
-            url, name, list(subjects), config=stream_config(name, subjects), consumers=self._consumers
+            url,
+            name,
+            list(subjects),
+            config=stream_config(name, subjects),
+            consumers=self._consumers,
+            retired=retired,
         )
 
     def publish(self, subject: str, body: bytes, msg_id: str) -> None:
@@ -150,7 +156,7 @@ class JetStreamStream:
         self._link.run(lambda js: _add(js, self._name, configs))
 
     def remove(self, names: Sequence[str]) -> None:
-        self._link.run(lambda js: _delete(js, self._name, names))
+        self._link.run(lambda js: delete_consumers(js, self._name, names))
         self._consumers[:] = [config for config in self._consumers if config.durable_name not in names]
 
     def run(self, operation: Callable[[Any], Awaitable[T]]) -> T:
@@ -224,9 +230,10 @@ def events_stream_name(board: str) -> str:
 
 
 def events_stream(url: str, board: str) -> JetStreamStream:
-    """`board`'s events stream on the NATS server at `url`, with the consumer of every durable reader declared."""
+    """`board`'s events stream on the NATS server at `url`, with the consumer of every durable reader declared and each
+    retired one deleted."""
     consumers = [
         consumer_config(name, [subject_of(stream) for stream in streams], ack_wait=READER_ACK_WAIT_S)
         for name, streams in DURABLE.items()
     ]
-    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], consumers)
+    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], consumers, RETIRED)
