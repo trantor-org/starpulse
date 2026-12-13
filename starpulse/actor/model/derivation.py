@@ -373,7 +373,9 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
-    sequence has no `deliver`, or its holder's session settled, or ended in Needs attention, with its delivery never begun (no change to ship). A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
+    sequence has no `deliver`, or its delivery never began (no change to ship) and its holder's session settled, or ended
+    in Needs attention. A settle in Needs attention closes nothing while the task asks the operator (`operator_asked`).
+    A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
     under `DONE_HELD`."""
@@ -399,7 +401,8 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         if facts.delivery_begun(agent["id"]) or not (agent.get("final_summary") or "").strip():
             return None
         parked = agent["state"] == facts.roles.attention
-        if not (facts.settling(agent["id"]) or (parked and facts.holder_gone(agent["id"]))):
+        settled = facts.settling(agent["id"]) and not (parked and operator_asked(agent))
+        if not (settled or (parked and facts.holder_gone(agent["id"]))):
             return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
     return len(ticks), f"{shown} and the task ships no pull request."
@@ -417,6 +420,13 @@ def idle_escalated(agent: Agent) -> bool:
     return bool(ask) and ask["blocker"].startswith(SPENT_NUDGE)
 
 
+def operator_asked(agent: Agent) -> bool:
+    """Whether the task's stored ask puts a question to the operator that finished work does not settle: any ask but
+    one ending in the actor's own failing-checks (`ATTENTION_QUESTION`) or no-progress (`DEFAULT_QUESTION`) question."""
+    reason = question(agent)
+    return bool(reason) and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
+
+
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task with a criterion it still owes
@@ -426,12 +436,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
     unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
-    reason = question(agent)
-    if (
-        agent["state"] == facts.roles.attention
-        and reason
-        and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
-    ):
+    if agent["state"] == facts.roles.attention and operator_asked(agent):
         return None
     parts = []
     held = bool(owed(agent))

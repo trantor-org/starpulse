@@ -2279,7 +2279,8 @@ class TaskActor:
             )
 
     def holder_settled(self, name: str, wait_ended: bool = False) -> None:
-        """A session settled. A holder whose task has an open criterion (neither checked nor struck through) is nudged by
+        """A session settled. A Needs attention task is only derived, so a finished one that asks the operator nothing
+        closes (`criteria_checked`). A holder whose task has an open criterion (neither checked nor struck through) is nudged by
         `_nudge`, pull request or not. Any other In Progress task, a no-pull-request one included, whose holder is not busy
         (`confirm`) and that no event is awaited on has work left, so the actor nudges the same session with its
         phase machine's next step; the task stays In Progress and no clock runs. A settle an awaited event held runs again
@@ -2305,11 +2306,13 @@ class TaskActor:
                 self._unread_settles.add(name)
             else:
                 self._unread_settles.discard(name)
-            if agent is None or agent["state"] != self._feed.roles.working:
+            working = agent is not None and agent["state"] == self._feed.roles.working
+            if not working:
                 self._memory.keep(name, resumes=None, restarted=None, restart=None, revive=None, nudged=None)
                 self._stop_unpicked(name)
                 self._end_closed(name)
-                return
+                if agent is None or agent["state"] != self._feed.roles.attention:
+                    return
             if self._idle is None or agent.get("frozen"):  # a frozen task's session is halted, never idle
                 return
             # the holder woke after this settle: its next settle answers, and this one closes nothing
@@ -2320,14 +2323,8 @@ class TaskActor:
                 self._memory.keep(name, awaited=awaited)
                 self._arm_run_end(name)
                 return
-            # a lens in flight means the holder has not settled: `confirm` holds it until the lens ends
-            self._settling = "" if self._awaits(agent) else name
-            try:
-                moved = self.touch([TaskTouched(name, Trigger.ON_IDLE, "session settled")])
-            finally:
-                self._settling = ""
-            if moved:
-                return  # the lane facts moved the task (a ready pull request to Review): there is nothing to resume
+            if self._touch_settled(name, agent) or not working:
+                return  # the lane facts moved the task (a ready pull request to Review), or it is the operator's to resume
             if (self._feed.task(name, lean=True) or {}).get("frozen"):
                 return  # frozen while `touch` ran: its session is halted now, never idle
             answered = (
@@ -2353,6 +2350,15 @@ class TaskActor:
             self._nudge(name, opened, key, wait_ended)
         else:
             self._nudge_step(name, key, count)
+
+    def _touch_settled(self, name: str, agent: dict[str, Any]) -> bool:
+        """Derive `name` at its holder's settle, which the rules that wait on one read; True when the task moved."""
+        # a lens in flight means the holder has not settled: `confirm` holds it until the lens ends
+        self._settling = "" if self._awaits(agent) else name
+        try:
+            return bool(self.touch([TaskTouched(name, Trigger.ON_IDLE, "session settled")]))
+        finally:
+            self._settling = ""
 
     def lane_entered(self, name: str, lane: str) -> None:
         """A task entered `lane`: its holder's session ends when the lane is one of `end_lanes`, which the reaper does once
