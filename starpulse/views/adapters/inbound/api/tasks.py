@@ -1,6 +1,8 @@
 """Tasks: the list, and every write that changes one.
 
 - `GET /api/tasks`: a page of tasks in the Summary shape, narrowed by filters; `limit=0` answers only `total`.
+- The same with `Accept: text/event-stream` and `from`: a `next` event holding a `TaskChange` for each change past that
+  position to a Task the filters keep; 410 `REREAD` when the position is no longer held.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
@@ -10,10 +12,11 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from starlette.requests import Request
+from starlette.responses import Response
 
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.api.dto.errors import Gone, Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
@@ -21,9 +24,12 @@ from starpulse.contracts.api.dto.requests import (
     TaskListRequest,
     TaskPatchRequest,
     TaskStartRequest,
+    TaskStreamRequest,
 )
-from starpulse.contracts.api.dto.task_list import TaskCount
+from starpulse.contracts.api.dto.task_list import TaskChange, TaskCount
+from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import answers, client, query, seams
+from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_body
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -38,7 +44,7 @@ from starpulse.views.application.commands.tasks import (
     write_tasks,
 )
 from starpulse.views.application.queries.responses import cited_pulls
-from starpulse.views.application.queries.task_list import task_list
+from starpulse.views.application.queries.task_list import TaskChanges, task_list
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
@@ -73,9 +79,22 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
 @answers("tasks")
 def listed(request: Request) -> TaskCount | Encoded:
     api = seams(request)
-    found = task_list(checked_query(TaskListRequest, query(request)), api.feed, api.clock())
+
+    def position() -> int:
+        try:
+            return api.snapshots.position()
+        except Unavailable as exc:
+            raise refusal(503, {"error": "the Board's changes are unavailable; retry shortly"}) from exc
+
+    found = task_list(checked_query(TaskListRequest, query(request)), api.feed, api.clock(), position)
     # a page is already the JSON the document declares; the server's middleware compresses it for a caller that takes gzip
     return Encoded(found, None) if isinstance(found, bytes) else found
+
+
+def changes(request: Request) -> Response:
+    api = seams(request)
+    asked = checked_query(TaskStreamRequest, query(request))
+    return api.streams.summary_changes(request, asked.from_, TaskChanges(asked, api.feed, api.clock).change)
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -109,9 +128,23 @@ def routes(api: Api) -> list[ApiRoute]:
     return [
         ReadRoute(
             "/tasks",
-            listed,
-            frozenset(TaskListRequest.model_fields),
-            op=Op("A page of the tasks in the Summary shape, or with limit=0 their total", BODIES["tasks"]),
+            or_events(listed, changes),
+            frozenset(TaskListRequest.model_fields) | {"from"},
+            op=Op(
+                "A page of the tasks in the Summary shape, or with limit=0 their total",
+                BODIES["tasks"],
+                extra=(
+                    (
+                        "200",
+                        "text/event-stream",
+                        "The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a `TaskChange` for "
+                        "each change past that position to a Task the filters keep. `limit` and `cursor` are not read, and a Task an edit takes "
+                        "out of a filter is sent no change",
+                        TaskChange,
+                    ),
+                    ("410", "application/json", "The `from` position is no longer held: read the list again", Gone),
+                ),
+            ),
         ),
         WriteRoute(
             "/tasks/{id:path}/start",

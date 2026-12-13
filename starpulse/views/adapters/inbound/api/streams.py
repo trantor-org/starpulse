@@ -118,6 +118,23 @@ class Streams:
             request, position, "the task list", lambda name, data: self._task_change(render, name, data)
         )
 
+    def summary_changes(
+        self, request: Request, position: int, render: Callable[[int, str, dict], bytes | None]
+    ) -> Response:
+        """`task_changes` with a `next` event of `render`'s JSON for each change it answers, told the change's own stream
+        position."""
+        at = position
+
+        def frames(name: str, data: dict) -> Iterator[bytes]:
+            nonlocal at
+            if name == "restarting":  # the process's own notice: it holds no stream position
+                return
+            at += 1
+            if (body := render(at, name, data)) is not None:
+                yield b"event: next\ndata: %s\n\n" % body
+
+        return self._changes(request, position, "the task list", frames)
+
     def job_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
         """`task_changes` for the jobs: a `next` event of `render`'s text for each change of the workflows."""
         return self._changes(request, position, "the jobs", lambda name, data: self._job_change(render, name, data))

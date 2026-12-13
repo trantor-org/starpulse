@@ -347,6 +347,12 @@ class TaskListRequest(_Request):
     cursor: str | SkipJsonSchema[None] = None
 
 
+class TaskStreamRequest(TaskListRequest):
+    """The query of the event stream of `GET /api/tasks`: the list's filters, and the stream position to follow from."""
+
+    from_: Annotated[int, Field(ge=0, alias="from")]
+
+
 class PolicyListRequest(_Request):
     """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
     `name` keeps the one policy of that name, `on` those switched that way."""

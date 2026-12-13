@@ -1,4 +1,5 @@
-"""The bodies of `GET /api/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count."""
+"""The bodies of `GET /api/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count, and
+each change its event stream sends."""
 
 from pydantic import Field, JsonValue
 
@@ -72,6 +73,32 @@ class TaskSummaryPage(_Api):
 
     items: list[TaskSummary]
     next: str | None = Field(..., description="The `cursor` of the following page, null on the last.")
+    position: int = Field(
+        ..., description="The stream position the page was read at: a stream `from` it carries each later change."
+    )
+
+
+class TaskEvent(_Api):
+    """The machine event that moved a Task."""
+
+    task: str
+    machine: str
+    event: str
+    from_: str = Field(..., alias="from")
+    to: str
+    at: float
+
+
+class TaskChange(_Api):
+    """One change to a Task on the Tasks stream."""
+
+    position: int = Field(..., description="The stream position of the change: `from` it resumes after this one.")
+    id: str = Field(..., description="The Task's key.")
+    event: TaskEvent | None = Field(..., description="The machine event that moved the Task, null when none did.")
+    card: TaskSummary | None = Field(
+        ...,
+        description="The Task as the list draws it now; null when `event` is set, or when the Task left the list.",
+    )
 
 
 class TaskCount(_Api):
