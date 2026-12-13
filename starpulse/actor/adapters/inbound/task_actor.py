@@ -2026,7 +2026,7 @@ class TaskActor:
                 and target == roles.working
                 and agent["state"] != roles.waiting
                 and not agent["assignee"]
-                and bool(agent["profile"])
+                and bool(agent["model"])
             )
             if self._write(
                 name,
@@ -3382,7 +3382,7 @@ class TaskActor:
             return
         if self._attempt(
             name,
-            lambda: session_start(name, row["prompt"], "", row.get("profile", "")),
+            lambda: session_start(name, row["prompt"], "", row.get("model", ""), row.get("effort", "")),
             lambda: self._send_pick(name),
         ):
             self._stop_waiting(name)

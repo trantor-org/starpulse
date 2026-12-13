@@ -11,8 +11,8 @@ class HarnessPort(Protocol):
     events: Mapping[str, str]
     """Each hook event or log record kind the harness emits, mapped onto the shared session event it moves."""
 
-    def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
-        """The command that starts `task`'s session, `verb` its prompt and `profile` the agent it runs as."""
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
+        """The command that starts `task`'s session, `verb` its prompt and `agent` the harness's `(model, effort)`."""
 
     def model(self, tier: str, effort: str | None) -> str:
         """The model `tier` runs at `effort` on this harness."""

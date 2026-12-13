@@ -58,9 +58,9 @@ def start_scheduler(
         if started and started[0].loop is not None:
             started[0].loop.wake()
 
-    def hand_over(task: str, *, verb: str = "Start", profile: str | None = None, **_: object) -> str:
+    def hand_over(task: str, *, verb: str = "Start", model: str = "", effort: str = "", **_: object) -> str:
         """The pick as the one waiting start the task actor sends; no session address."""
-        start_requests.pick(log, task, clock(), verb, profile or "")
+        start_requests.pick(log, task, clock(), verb, model, effort)
         return ""
 
     runtime = build_scheduler(

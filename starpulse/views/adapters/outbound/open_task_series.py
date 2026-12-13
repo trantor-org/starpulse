@@ -128,7 +128,7 @@ def exposition(
             if name == "info":
                 assignee = card.get("assignee") or ""
                 gate = "dependencies" if card["dependencies"] else "criteria"
-                person = str(bool(assignee) and not assignee.startswith("@agent-")).lower()
+                person = str(bool(assignee)).lower()
                 waiting_on = escape_label(_waiting_on(card, states, dead))
                 labels += (
                     f',title="{escape_label(card["title"])}",gate="{gate}",held_by_person="{person}",'

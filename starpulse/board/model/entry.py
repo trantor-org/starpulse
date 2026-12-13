@@ -3,8 +3,7 @@
 `[[board.entry]]` lists them. Each is `{lane, set}`: `lane` is the state whose entry fires it and `set` a table of front
 matter fields to fill when the task holds none. `model` and `effort` are its fields, `{matrix = true}` the cell the board's
 `default_profiles` give the task's `kind` and `size` fields (nothing when it lacks either, and the lane's rules then
-judge the task as it is). A cell is a table, `{model = "standard", effort = "high"}`. A `profile` field, as a config written
-before the split names it, fills both.
+judge the task as it is). A cell is a table, `{model = "standard", effort = "high"}`.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -16,8 +15,6 @@ __all__ = ["Cells", "Effect", "default_cell", "entered", "load"]
 _ENTRY_KEYS = {"lane", "set"}
 #: The fields a matrix value fills, each by the part of the cell that fills it.
 _FILLED = ("model", "effort")
-#: The field a config written before the split fills the cell by: it fills both parts.
-_LEGACY = "profile"
 
 Cells = Mapping[str, Mapping[str, Mapping[str, str]]]
 
@@ -36,10 +33,6 @@ class Effect:
     lane: str
     field: str
     fill: Callable[[Mapping[str, Any]], object | None]
-
-
-def _parts(field: str) -> tuple[str, ...]:
-    return _FILLED if field == _LEGACY else (field,)
 
 
 def _matrix(defaults: Cells, part: str) -> Callable[[Mapping[str, Any]], object | None]:
@@ -66,11 +59,11 @@ def load(declared: object, defaults: Cells) -> tuple[Effect, ...]:
         if not isinstance(fields, dict) or not fields:
             raise ValueError(f"{where}: `set` is a table of fields to fill")
         for field, value in fields.items():
-            if field not in (*_FILLED, _LEGACY):
+            if field not in _FILLED:
                 raise ValueError(f"{where}: an entry fills `model` or `effort`, not `{field}`")
             if value != {"matrix": True}:
                 raise ValueError(f"{where}: {field} takes `{{matrix = true}}`")
-            effects += [Effect(lane.strip(), part, _matrix(defaults, part)) for part in _parts(field)]
+            effects.append(Effect(lane.strip(), field, _matrix(defaults, field)))
     return tuple(effects)
 
 

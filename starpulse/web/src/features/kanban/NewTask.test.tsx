@@ -4,7 +4,7 @@ import { NewTaskAction, NewTaskForm, type NewTaskFormProps } from "./NewTask";
 import { EMPTY_DRAFT } from "./newTaskModel";
 
 const draw = (over: Partial<NewTaskFormProps> = {}) => renderToStaticMarkup(
-  <NewTaskForm draft={EMPTY_DRAFT} busy={false} refused={null} lane="To Do" assignees={["alice"]} milestones={["m-1"]}
+  <NewTaskForm draft={EMPTY_DRAFT} busy={false} refused={null} lane="To Do" milestones={["m-1"]}
     change={() => {}} cancel={() => {}} submit={() => {}} {...over} />,
 );
 
@@ -14,7 +14,7 @@ describe("the New task form", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-label="New task"');
-    for (const field of ["Title", "Assignee", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
+    for (const field of ["Title", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
       expect(html).toContain(`aria-label="${field}"`);
     }
     expect(html).toContain("Lands in To Do");
@@ -38,7 +38,7 @@ describe("the New task form", () => {
     expect(main).toContain('<div class="tvcol tvleft">');
     expect(at[0]).toBeGreaterThan(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    for (const field of ["Assignee", "Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
+    for (const field of ["Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
       expect(rail).toContain(`aria-label="${field}"`);
     }
   });
@@ -64,10 +64,9 @@ describe("the New task form", () => {
     expect(acts).toContain('aria-label="Close"');
   });
 
-  it("suggests the board's assignees and milestones", () => {
+  it("suggests the board's milestones", () => {
     const html = draw();
 
-    expect(html).toContain('<option value="alice">');
     expect(html).toContain('<option value="m-1">');
   });
 
@@ -103,7 +102,7 @@ describe("a refusal naming a template section", () => {
 
 describe("the New task action beside the task count", () => {
   it("is a button that opens no dialog until pressed", () => {
-    const html = renderToStaticMarkup(<NewTaskAction lane="To Do" assignees={[]} milestones={[]} created={() => {}} />);
+    const html = renderToStaticMarkup(<NewTaskAction lane="To Do" milestones={[]} created={() => {}} />);
 
     expect(html).toContain("+ New task");
     expect(html).not.toContain('role="dialog"');

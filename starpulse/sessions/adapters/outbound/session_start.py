@@ -1,6 +1,6 @@
 """The session-start service the Kanban view's Start session reaches: `POST <url>/start/TASK-N`.
 
-The service opens a session on the task's assignee profile for the named harness and mode, and
+The service opens a session on the task's model and effort for the named harness and mode, and
 answers `{"task", "url"}` once the session has its bridge, waiting up to a minute for it; a 502 or 504 says why
 it could not. Its address is the config's `session_start_url`.
 """
@@ -35,16 +35,16 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         harness: str = Harness.CLAUDE_CODE,
         mode: str = "interactive",
         verb: str = "Start",
-        profile: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
         text: str | None = None,
     ) -> str:
         params: dict[str, str] = {"harness": harness, "mode": mode}
         if by:
             params["by"] = by
-        if verb != "Start":  # a verify session names its prompt verb and the profile it runs on
+        if verb != "Start":  # a verify session names its prompt verb and the model it runs on
             params["verb"] = verb
-        if profile:
-            params["profile"] = profile
+        params |= {name: value for name, value in (("model", model), ("effort", effort)) if value}
         if text:  # a Resume's first message: what the holder must do next
             params["text"] = text
         query = f"?{urllib.parse.urlencode(params)}"

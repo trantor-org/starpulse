@@ -200,10 +200,10 @@ class MoveWriter(Protocol):
 
 
 class AssigneeWriter(Protocol):
-    """Set a task's assignee to `profile` for `actor` (a keyword, omitted when the write names none), and say what it
+    """Set a task's `model` and `effort` for `actor` (a keyword, omitted when the write names none), and say what it
     did. The same holds for `TaskEditor`, `TaskArchiver` and `TaskCreator`."""
 
-    def __call__(self, task: str, profile: str, /, actor: str = ...) -> Written: ...
+    def __call__(self, task: str, model: str, effort: str | None, /, actor: str = ...) -> Written: ...
 
 
 #: One task's full record keyed by its editable fields, or None when the board has no such task.

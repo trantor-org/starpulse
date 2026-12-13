@@ -218,6 +218,18 @@
       "title": "Profile",
       "type": "string"
     },
+    "model": {
+      "default": "",
+      "description": "The class of model the task's sessions run on; empty when unrouted.",
+      "title": "Model",
+      "type": "string"
+    },
+    "effort": {
+      "default": "",
+      "description": "The effort the task's sessions run at; empty when it names none.",
+      "title": "Effort",
+      "type": "string"
+    },
     "assignee": {
       "default": "",
       "description": "The session that last claimed the task, as its harness names it; empty when none has. `profile` is who or which agent model the task is for.",

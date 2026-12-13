@@ -705,9 +705,9 @@ body.drilling #crumb { visibility: hidden; }
   #kbm .modal.tv { width: calc(100vw - 24px); height: calc(100vh - 24px); }
   #kbm .tvbody { display: flex; flex-direction: column; }
   #kbm .tvbody .tvcol { overflow: visible; flex: none; }
-  #kbm .tvrail { order: -1; border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
-  /* A new task has no live state to keep on top: its properties follow the sections, the order Tab takes them. */
-  #kbm .newtaskform .tvrail { order: 0; border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  #kbm .tvrail { border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  /* A new task has no live state to keep on top: its properties follow the sections, as the page orders them. */
+  #kbm .newtaskform .tvrail { border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
 }
 
 /* Drag and moves, from the approved mockup: a press that travels lifts the card, legal columns light and the rest dim,

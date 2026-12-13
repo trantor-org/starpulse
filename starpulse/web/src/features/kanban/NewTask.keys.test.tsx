@@ -15,7 +15,7 @@ describe("the New task form's keys", () => {
 
   it("closes on Escape after a refused create that had dropped the focus out of the form", async () => {
     stubWrites(vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ error: "the board is read-only" }), { status: 409 })));
-    act(() => root.render(<NewTaskAction lane="To Do" assignees={[]} milestones={[]} created={() => {}} />));
+    act(() => root.render(<NewTaskAction lane="To Do" milestones={[]} created={() => {}} />));
     act(() => button("+ New task").click());
     const title = host.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
     act(() => {

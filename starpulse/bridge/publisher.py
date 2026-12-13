@@ -17,7 +17,7 @@ from typing import Any, TypeVar
 import nats
 from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
 from nats.errors import Error as NatsError
-from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
+from nats.js.api import ConsumerConfig, PubAck, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import BadRequestError, NoStreamResponseError, NotFoundError
 
 from starpulse.event_log.stream import Unavailable
@@ -82,9 +82,10 @@ class Publisher:
         self._listening: list[tuple[str, Callable[[], None]]] = []
         threading.Thread(target=self._loop.run_forever, name="bridge-nats", daemon=True).start()
 
-    def publish(self, subject: str, body: bytes, msg_id: str, headers: Mapping[str, str] | None = None) -> None:
-        """Publish `body` and wait for the stream's ack; `msg_id` makes a republish within the duplicate window a no-op."""
-        self.run(
+    def publish(self, subject: str, body: bytes, msg_id: str, headers: Mapping[str, str] | None = None) -> PubAck:
+        """Publish `body` and return the stream's ack; `msg_id` makes a republish within the duplicate window a no-op,
+        acked as a `duplicate`."""
+        return self.run(
             lambda js: js.publish(subject, body, headers={**(headers or {}), "Nats-Msg-Id": msg_id}, timeout=_TIMEOUT_S)
         )
 

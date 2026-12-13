@@ -63,6 +63,30 @@ describe("the task view in read mode", () => {
   });
 });
 
+describe("the task view's columns", () => {
+  it("come in the document in the order drawn: the rail first once stacked, following the window", () => {
+    let narrow = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({ get matches() { return narrow && query === "(max-width: 1100px)"; }, addEventListener: (_: string, f: () => void) => listeners.add(f), removeEventListener: (_: string, f: () => void) => listeners.delete(f) }));
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
+    const columns = () => [...host.querySelector(".tvbody")!.children];
+    try {
+      act(() => root.render(<TaskView {...props()} />));
+      const [rail, left] = columns();
+      expect([rail.className, left.className]).toEqual(["tvcol tvrail", "tvcol tvleft"]);
+
+      narrow = false;
+      act(() => listeners.forEach((changed) => changed()));
+      expect(columns()).toEqual([left, rail]); // the same two nodes, moved: nothing typed in either is lost
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("the task view's header", () => {
   it("lists the Star Map greyed out, not as a link, at phone width", () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 900px)", addEventListener() {}, removeEventListener() {} }));
@@ -185,7 +209,8 @@ describe("the task view's body", () => {
     expect(styles).toMatch(/#kbm \.tvcol,[^{}]*\{[^}]*overflow-y: auto/);
     expect(styles).toMatch(/@media \(max-width: 1100px\) \{[^@]*#kbm \.tvbody \.tvcol \{[^}]*overflow: visible/);
     expect(styles).toMatch(/@media \(max-width: 1100px\) \{[^@]*#kbm \.tvbody \{[^}]*flex-direction: column;/);
-    expect(styles).toMatch(/@media \(max-width: 1100px\) \{[^@]*#kbm \.tvrail \{[^}]*order: -1/);
+    // the rail leads the stack because it leads the document, so no rule redraws it out of the order Tab follows
+    expect(styles).not.toMatch(/#kbm \.tvrail \{[^}]*[ {;]order:/);
     expect(styles).not.toMatch(/column-reverse/);
   });
 });

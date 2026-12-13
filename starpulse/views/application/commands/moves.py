@@ -17,7 +17,6 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
-from starpulse.contracts.classification import profile_of
 from starpulse.contracts.harness import Harness
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
@@ -96,8 +95,7 @@ def done_hint(refused: Refusal, task: str) -> Refusal:
     return Refusal(refused.status, refused.model.model_copy(update={"error": refused.model.error + hint}))
 
 
-#: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)` and, from a start, the `profile` it
-#: carried; whether the log appended it.
+#: Publishes the dispatch of a session to a task: `(task, session, replaces, rebind)`; whether the log appended it.
 Dispatcher = Callable[..., bool]
 
 
@@ -250,8 +248,8 @@ def start_task(
     """`POST /api/tasks/{id}/start`: start a session for `task` on the model, effort and harness the request names, and pin it
     as the task's holder.
 
-    A changed model or effort is saved through the guarded writer first, and the start names it too, since the service reads
-    the task from a board feed that can still show the old profile. `harness` selects which configured harness opens
+    A changed model or effort is saved through the guarded writer first, and the start names both too, since the service
+    reads the task from a board feed that can still show the old ones. `harness` selects which configured harness opens
     the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
 
@@ -263,7 +261,7 @@ def start_task(
     start reused its session. A pin the event log did not append, or one for a task still Waiting, which the task actor
     ignores, is a 502 naming the running session.
     """
-    profile = profile_of(request.model, request.effort) or ""  # a start always names a model
+    model, effort = request.model, request.effort
     harness = Harness.CLAUDE_CODE if request.harness is None else request.harness
     mode = "interactive" if request.mode is None else request.mode
     # The page names neither, so the pin is the operator's; a caller naming itself saves it as itself.
@@ -285,12 +283,12 @@ def start_task(
     if reason := _start_refusal(feed, task, agent, live):
         raise refusal(409, {"error": reason})
     at = clock()
-    if profile != agent["profile"]:
-        taken(assign(task, profile, **named))
+    if (model, effort or "") != (agent["model"], agent["effort"]):
+        taken(assign(task, model, effort, **named))
     reopen = {"verb": "Resume"} if agent["state"] == feed.roles.review else {}
     try:
         try:
-            session = start_session(task, harness=harness, mode=mode, profile=profile, **reopen)
+            session = start_session(task, harness=harness, mode=mode, model=model, effort=effort, **reopen)
         except TypeError:
             session = start_session(task)  # a one-arg starter from before harness/mode
     except StartFailedError as exc:
@@ -305,7 +303,7 @@ def start_task(
         not kept
         and dispatch is not None
         and (
-            not dispatch(task, session, holder, agent["state"] == feed.roles.review, profile)
+            not dispatch(task, session, holder, agent["state"] == feed.roles.review)
             or now.get("state") == feed.roles.waiting
         )
     ):

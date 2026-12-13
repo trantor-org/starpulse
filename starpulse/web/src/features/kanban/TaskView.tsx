@@ -2,7 +2,7 @@
 import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
-import { usePhone } from "../../shared/usePhone";
+import { useMedia, usePhone } from "../../shared/usePhone";
 import { ciTone, columnsOf, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
@@ -261,6 +261,9 @@ function Checks({ name, field, items, editing, canToggle, bad, evidenceFor, evid
   );
 }
 
+/** The stylesheet's breakpoint where the two columns stack, the rail on top. */
+const STACKED = "(max-width: 1100px)";
+
 const SHUT: MenuState = { open: false, on: -1 };
 
 function MoveMenu({ items, disabled, move }: { items: { to: string; text: string; allowed: boolean; reason: string; breaks: number }[]; disabled: boolean; move: (to: string) => void }) {
@@ -303,6 +306,7 @@ const unnumbered = (r: TaskRecord) => CHECKLIST_FIELDS.some((field) => r[field].
 
 export function TaskView(p: TaskViewProps) {
   const phone = usePhone();
+  const stacked = useMedia(STACKED);
   const opened = p.record ?? fromSnapshot(p.task);
   const [editing, setEditing] = useState<Section | null>(p.record ? p.initialEditing ?? null : null);
   const [seenRecord, setSeenRecord] = useState(p.record);
@@ -541,6 +545,77 @@ export function TaskView(p: TaskViewProps) {
   const row = (name: string, value: ReactNode, className?: string) => <tr key={name} className={className}><td>{name}</td><td>{value}</td></tr>;
   const tab = (on: boolean, text: string) => <button role="tab" aria-selected={preview === on} className={preview === on ? "on" : ""} onClick={() => setPreview(on)}>{text}</button>;
 
+  const rail = (
+    <div key="rail" className="tvcol tvrail">
+      {p.refusal}
+      {p.startNote}
+      <RailSection name="Status">
+        <div className="row"><LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />{p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}</div>
+        {p.stack && <table className="props"><tbody><tr className="ro"><td>waiting stack</td><td className="stacklist">{p.stack}</td></tr></tbody></table>}
+      </RailSection>
+      <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
+      {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
+      <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
+      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} open={p.open} /></RailSection>
+      {deps.dependsOn.length + deps.holds.length + deps.follows.length > 0 && <RailSection name="Dependencies" count={deps.dependsOn.length + deps.holds.length + deps.follows.length + deps.more}>
+        <div className="deps">
+          {deps.dependsOn.length > 0 && <>
+            <div className="lb">Depends on</div>
+            <Box><DepRows rows={deps.dependsOn} names={names} roles={roles} open={p.open} /></Box>
+          </>}
+          {deps.follows.length > 0 && <>
+            <div className="lb">Follows</div>
+            <Box><DepRows rows={deps.follows} names={names} roles={roles} open={p.open} /></Box>
+          </>}
+          {deps.holds.length > 0 && <>
+            <div className="lb">Holds</div>
+            <Box><DepRows rows={deps.holds} names={names} roles={roles} open={p.open} /></Box>
+            {deps.more > 0 && <div className="k">+{deps.more} more</div>}
+          </>}
+        </div>
+      </RailSection>}
+      {docs.links.length > 0 && <RailSection name="Docs" count={docs.links.length}>
+        <DocRows links={docs.links} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
+      </RailSection>}
+      {sec("details", "Details", (() => {
+        const live = editing === "details";
+        const { area, chips } = detailFields(draft.labels);
+        const labelFp = { ...fp("labels", "details"), bad: false };
+        // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
+        const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
+        const pick = (name: "kind" | "size" | "mode" | "model" | "effort") => (
+          <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
+            options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
+            onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
+        );
+        const note = typedError || labelRefusal;
+        return (
+          <table className="props"><tbody>
+            {row("kind", live ? pick("kind") : draft.kind || "—")}
+            {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
+            {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
+            {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
+            {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
+            {row("model", live ? pick("model") : draft.model || "—")}
+            {row("effort", live ? pick("effort") : draft.effort || "—")}
+            {!live && draft.type && row("type", draft.type)}
+            {row("labels", live ? <>
+              <div className={fieldClass("fv chips", true, Boolean(note))}>
+                {chips.map((v) => <Chip key={v} value={v} remove={(value) => change("labels", draft.labels.filter((label) => label !== value))} />)}
+                <input className="chipinput" placeholder="add label" aria-label="Add label" value={pending}
+                  onChange={(e) => { setPending(e.currentTarget.value); setLabelRefusal(""); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); addLabel(); } }} />
+              </div>
+              <div className={`rule${note ? " err" : ""}`} role="status">{note || LABEL_RULE}</div>
+            </> : <ChipList values={chips} />, "sep")}
+            {row("milestone", live ? <Select {...fp("milestone", "details")} label="Milestone" value={draft.milestone} options={[["", "—"], ...p.milestones.map((v): [string, string] => [v, v])]} onChange={(value) => change("milestone", value)} /> : draft.milestone || "—")}
+            {!live && row("created", <span className="k">{p.task.created ? `${ago(p.now - p.task.created)} ago` : "—"}</span>)}
+          </tbody></table>
+        );
+      })(), undefined, true)}
+    </div>
+  );
+
   return (
     <RepoBase.Provider value={repoBase(p.task.prs)}>
     <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
@@ -580,7 +655,8 @@ export function TaskView(p: TaskViewProps) {
         </div>
         {p.readNote && <div className="tvnote">{p.readNote}</div>}
         <div className="tvbody">
-          <div className="tvcol tvleft">
+          {stacked && rail}
+          <div key="left" className="tvcol tvleft">
             {readDoc ? <DocReader link={readDoc} milestone={docs.milestone} back={() => setReading(null)} open={p.open} /> : <>
             {writeRefusal && <div className="editrefusal"><b>Save refused.</b> {writeRefusal.reason}{writeRefusal.skill && <div>Required skill: <code>{writeRefusal.skill}</code></div>}</div>}
             {p.record ? sec("description", "Description", editing === "description" ? <>
@@ -615,74 +691,7 @@ export function TaskView(p: TaskViewProps) {
             </section>
             </>}
           </div>
-          <div className="tvcol tvrail">
-            {p.refusal}
-            {p.startNote}
-            <RailSection name="Status">
-              <div className="row"><LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />{p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}</div>
-              {p.stack && <table className="props"><tbody><tr className="ro"><td>waiting stack</td><td className="stacklist">{p.stack}</td></tr></tbody></table>}
-            </RailSection>
-            <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
-            {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
-            <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
-            <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} open={p.open} /></RailSection>
-            {deps.dependsOn.length + deps.holds.length + deps.follows.length > 0 && <RailSection name="Dependencies" count={deps.dependsOn.length + deps.holds.length + deps.follows.length + deps.more}>
-              <div className="deps">
-                {deps.dependsOn.length > 0 && <>
-                  <div className="lb">Depends on</div>
-                  <Box><DepRows rows={deps.dependsOn} names={names} roles={roles} open={p.open} /></Box>
-                </>}
-                {deps.follows.length > 0 && <>
-                  <div className="lb">Follows</div>
-                  <Box><DepRows rows={deps.follows} names={names} roles={roles} open={p.open} /></Box>
-                </>}
-                {deps.holds.length > 0 && <>
-                  <div className="lb">Holds</div>
-                  <Box><DepRows rows={deps.holds} names={names} roles={roles} open={p.open} /></Box>
-                  {deps.more > 0 && <div className="k">+{deps.more} more</div>}
-                </>}
-              </div>
-            </RailSection>}
-            {docs.links.length > 0 && <RailSection name="Docs" count={docs.links.length}>
-              <DocRows links={docs.links} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
-            </RailSection>}
-            {sec("details", "Details", (() => {
-              const live = editing === "details";
-              const { area, chips } = detailFields(draft.labels);
-              const labelFp = { ...fp("labels", "details"), bad: false };
-              // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
-              const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
-              const pick = (name: "kind" | "size" | "mode" | "model" | "effort") => (
-                <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
-                  options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
-                  onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
-              );
-              const note = typedError || labelRefusal;
-              return (
-                <table className="props"><tbody>
-                  {row("kind", live ? pick("kind") : draft.kind || "—")}
-                  {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
-                  {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
-                  {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
-                  {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
-                  {row("model", live ? pick("model") : draft.model || "—")}
-                  {row("effort", live ? pick("effort") : draft.effort || "—")}
-                  {!live && draft.type && row("type", draft.type)}
-                  {row("labels", live ? <>
-                    <div className={fieldClass("fv chips", true, Boolean(note))}>
-                      {chips.map((v) => <Chip key={v} value={v} remove={(value) => change("labels", draft.labels.filter((label) => label !== value))} />)}
-                      <input className="chipinput" placeholder="add label" aria-label="Add label" value={pending}
-                        onChange={(e) => { setPending(e.currentTarget.value); setLabelRefusal(""); }}
-                        onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); addLabel(); } }} />
-                    </div>
-                    <div className={`rule${note ? " err" : ""}`} role="status">{note || LABEL_RULE}</div>
-                  </> : <ChipList values={chips} />, "sep")}
-                  {row("milestone", live ? <Select {...fp("milestone", "details")} label="Milestone" value={draft.milestone} options={[["", "—"], ...p.milestones.map((v): [string, string] => [v, v])]} onChange={(value) => change("milestone", value)} /> : draft.milestone || "—")}
-                  {!live && row("created", <span className="k">{p.task.created ? `${ago(p.now - p.task.created)} ago` : "—"}</span>)}
-                </tbody></table>
-              );
-            })(), undefined, true)}
-          </div>
+          {!stacked && rail}
         </div>
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>

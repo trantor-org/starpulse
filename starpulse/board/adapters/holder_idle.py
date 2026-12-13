@@ -54,10 +54,9 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., b
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
     appended also binds the session, by its Claude Code transcript id (`local_id` of the name the dispatch carries), to the
     task, so its spend bills there from its first request, and records the dispatch on that binding; a session
-    `local_id` finds no running transcript for, or whose binding fails, is left unbound. The binding keeps the `profile`
-    the start that made the session carried."""
+    `local_id` finds no running transcript for, or whose binding fails, is left unbound."""
 
-    def dispatch(task: str, session: str, replaces: str, rebind: bool, profile: str = "") -> bool:
+    def dispatch(task: str, session: str, replaces: str, rebind: bool) -> bool:
         data = {
             "session": session,
             **({"replaces": replaces} if replaces else {}),
@@ -70,7 +69,7 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., b
         if published is None:
             return False
         try:
-            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at, profile, dispatch=data)
+            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at, dispatch=data)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.
             logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)

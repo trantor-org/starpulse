@@ -7,7 +7,7 @@ deleted (its event stays in the log), so it never holds the rows behind it.
 A restart finds the rows a crash left and publishes them: the stream's message ids absorb a row published but not yet deleted.
 
 A process that appends also runs `relay`, which publishes its own committed rows from a thread of its own right after the commit, so
-delivery does not wait on the drain's wake; the drain stays as the backstop for what a crash or an outage left.
+delivery does not wait on the drain's wake or on a delete; the drain stays as the backstop for what a crash or an outage left.
 """
 
 import json
@@ -87,11 +87,13 @@ def publish_rows(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str
                 {"id": row.seq, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
             )
             try:
-                stream.publish(subject_of(row.stream), body.encode(), row.event_id)
+                stored = stream.publish(subject_of(row.stream), body.encode(), row.event_id)
             except Rejected:
                 logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
             else:
-                if row.at is not None:  # a row an earlier release wrote has no time
+                # A copy the stream already held is not timed, even after a publish whose ack was lost; a row an earlier
+                # release wrote has no time
+                if stored and row.at is not None:
                     LATENCY.observe(max(time.time() - row.at, 0.0))
             done.append(row.id)
     finally:
@@ -127,9 +129,11 @@ def relay(log: EventLog, stream: Stream) -> None:
     """Publish the rows this process commits from a thread of its own, each right after its commit, never waiting in the writer.
 
     The thread reads its rows by `event_id`, so a row rolled back (a savepoint) is never published; a publish that fails
-    leaves the row for `follow`'s drain.
+    leaves the row for `follow`'s drain. A second thread deletes the acked rows: a delete waits for the store's write lock,
+    which would hold the next commit's publish behind it.
     """
     committed: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
+    acked: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
     log.relay = committed.put
 
     def run() -> None:
@@ -144,9 +148,20 @@ def relay(log: EventLog, stream: Stream) -> None:
                             select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.seq)
                         )
                     )
-                publish_rows(stream, rows, lambda done: _delete(log, done))
-                _keep_latency(log)
+                publish_rows(stream, rows, acked.put)
             except Exception as exc:  # the drain publishes what is left
                 logger.warning("event outbox: relay left %d event(s) for the drain: %s", len(ids), exc)
 
+    def remove() -> None:
+        while True:
+            ids = acked.get()
+            while not acked.empty():
+                ids += acked.get_nowait()
+            try:
+                _delete(log, ids)
+                _keep_latency(log)
+            except Exception as exc:  # the drain publishes them again, which the stream drops, and deletes them
+                logger.warning("event outbox: relay left %d published row(s) for the drain: %s", len(ids), exc)
+
     threading.Thread(target=run, name="event-relay", daemon=True).start()
+    threading.Thread(target=remove, name="event-relay-delete", daemon=True).start()

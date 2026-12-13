@@ -41,11 +41,11 @@ class Intake(JetStreamStream):
     def disable(self, adapter: str) -> None:
         self.remove(self._open.pop(adapter, []))
 
-    def publish(self, subject: str, body: bytes, msg_id: str) -> None:
+    def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
         parts = subject.split(".")
         if len(parts) < 3 or parts[1] not in self._open:
             raise Unavailable(f"intake: {subject} has no consumers")
-        super().publish(subject, body, msg_id)
+        return super().publish(subject, body, msg_id)
 
     def consumers(self) -> list[str]:
         return self._link.run(lambda js: _names(js))

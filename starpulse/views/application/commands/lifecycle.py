@@ -16,7 +16,7 @@ from starpulse.board.model.seam import (
     TaskReader,
     requesting,
 )
-from starpulse.bridge.last_event import readable
+from starpulse.bridge.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
@@ -197,17 +197,20 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
 def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: list[StartCriterion]) -> dict[str, Any]:
     """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
-    A subject is `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.deploy.<component>.<event>`: the two whose
-    latest event the log answers, so a wait already met releases at once. The task actor wakes a task on events only.
+    A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>`: the three whose latest event the log answers, so a
+    wait already met releases at once. A job subject is refused until the job has posted an event, as one that reports no
+    run would hold the task for good. The task actor wakes a task on events only.
     """
     if not found or not all(each["kind"] == "event" and readable(each["subject"]) for each in found):
         shape = (
-            "until needs a non-empty list of event subjects an alert or a deploy emits, as in "
+            "until needs a non-empty list of event subjects an alert, a deploy or a job emits, as in "
             "`--until starpulse.<board>.deploy.web.applied`; a task wakes on events only, so a data condition "
             "(a prom query, a date) needs an alert rule that emits one; to wait on a task use "
             "`--until-task TASK-N`, and use `--operator` only for a question the operator must answer"
         )
         raise refusal(400, {"error": shape})
+    if silent := next(filter(None, (never_fires(feed.engine, each["subject"]) for each in found)), None):
+        raise refusal(409, {"error": silent})
     if open_ := [name for name in current["dependencies"] if not feed.is_done(name)]:
         waits = f"{task} already waits on {', '.join(open_)}"
         raise refusal(409, {"error": f"{waits}; a task is gated by one reason, never both"})

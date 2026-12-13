@@ -27,14 +27,13 @@ export interface NewTaskFormProps {
   refused: string | null;
   /** The name of the lane the task lands in. */
   lane: string;
-  assignees: string[];
   milestones: string[];
   change: (draft: NewTaskDraft) => void;
   cancel: () => void;
   submit: () => void;
 }
 
-export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones, change, cancel, submit }: NewTaskFormProps) {
+export function NewTaskForm({ draft, busy, refused, lane, milestones, change, cancel, submit }: NewTaskFormProps) {
   const set = (field: Field) => (e: { currentTarget: { value: string } }) => change({ ...draft, [field]: e.currentTarget.value });
   const criteria = draft.acceptanceCriteria.length ? draft.acceptanceCriteria : [""];
   const setCriteria = (items: string[]) => change({ ...draft, acceptanceCriteria: items });
@@ -106,7 +105,6 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
           </div>
           <div className="tvcol tvrail">
             <table className="props"><tbody>
-              <tr><td>assignee</td><td><input className="fv" list="nt-assignees" value={draft.assignee} aria-label="Assignee" placeholder="unassigned" disabled={busy} onChange={set("assignee")} /></td></tr>
               {(["model", "effort"] as const).map((field) => (
                 <tr key={field}><td>{field}</td><td>
                   <select className="fv" value={draft[field]} aria-label={field === "model" ? "Model" : "Effort"} disabled={busy} onChange={set(field)}>
@@ -133,7 +131,6 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
               <tr><td>milestone</td><td><input className="fv" list="nt-milestones" value={draft.milestone} aria-label="Milestone" placeholder="—" disabled={busy} onChange={set("milestone")} /></td></tr>
               <tr><td>depends on</td><td><input className="fv" value={draft.dependencies} aria-label="Dependencies" placeholder="task ids, comma-separated" disabled={busy} onChange={set("dependencies")} /></td></tr>
             </tbody></table>
-            <datalist id="nt-assignees">{assignees.map((v) => <option key={v} value={v} />)}</datalist>
             <datalist id="nt-milestones">{milestones.map((v) => <option key={v} value={v} />)}</datalist>
           </div>
         </div>
@@ -143,8 +140,8 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
 }
 
 /** New task with its own state, drawn only when the snapshot says the board creates; closing keeps the draft until it is created. */
-export function NewTaskAction({ lane, assignees, milestones, created }: {
-  lane: string; assignees: string[]; milestones: string[]; created: (task: string) => void;
+export function NewTaskAction({ lane, milestones, created }: {
+  lane: string; milestones: string[]; created: (task: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<NewTaskDraft>(EMPTY_DRAFT);
@@ -162,7 +159,7 @@ export function NewTaskAction({ lane, assignees, milestones, created }: {
   };
   return <>
     <button className="tbtn" onClick={() => setOpen(true)}>+ New task</button>
-    {open && <NewTaskForm draft={draft} busy={busy} refused={refused} lane={lane} assignees={assignees} milestones={milestones}
+    {open && <NewTaskForm draft={draft} busy={busy} refused={refused} lane={lane} milestones={milestones}
       change={setDraft} cancel={() => setOpen(false)} submit={() => void submit()} />}
   </>;
 }

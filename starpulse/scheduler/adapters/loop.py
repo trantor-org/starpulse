@@ -498,7 +498,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"] if agent else task,
-                    "model": (agent["profile"] if agent else None) or "",
+                    "model": (agent["model"] if agent else None) or "",
                     "started": run.started_at,
                     "url": run.session,
                 }
@@ -510,7 +510,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"],
-                    "model": agent["profile"] or "",
+                    "model": agent["model"] or "",
                     "started": seen["trail"][0]["at"] if seen["trail"] else seen["active"],
                     "url": "",
                 }
@@ -520,7 +520,7 @@ class Loop:
                 {
                     "task": task,
                     "title": agent["title"],
-                    "model": agent["profile"] or "",
+                    "model": agent["model"] or "",
                     "started": agent["entered"] or written,
                     "url": "",
                 }
@@ -840,10 +840,10 @@ class Loop:
             last = (readings, decisions)
             prompt: dict[str, Any] = {}
             if (picked := next((d for d in decisions if d.admitted), None)) is None and self._policy.verify_lane:
-                # the eligible lane has nothing admissible: a task awaiting verification takes the room, on the verify profile
+                # the eligible lane has nothing admissible: a task awaiting verification takes the room, on the verify model
                 tasks, decisions = self._decide(readings, skipped, lane=self._policy.verify_lane)
                 picked = next((d for d in decisions if d.admitted), None)
-                prompt = {"verb": "Verify", "profile": self._policy.verify_profile}
+                prompt = {"verb": "Verify", "model": self._policy.verify_model, "effort": self._policy.verify_effort}
             if picked is None:
                 break
             agent = next(a for a in tasks if a["id"] == picked.task)
@@ -911,7 +911,7 @@ class Loop:
             self._remember()
 
     def _stub(self, task: str, now: float, agents: Mapping[str, Mapping[str, Any]]) -> _Run:
-        agent = agents.get(task) or {"labels": (), "profile": ""}
+        agent = agents.get(task) or {"labels": (), "model": ""}
         return _Run(
             "",
             tier_of(agent),

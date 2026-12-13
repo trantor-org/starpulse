@@ -1,11 +1,15 @@
-import { useSyncExternalStore } from "react";
-import { onPhone, PHONE } from "./nav";
+import { useCallback, useSyncExternalStore } from "react";
+import { PHONE } from "./nav";
 
-const watch = (notify: () => void) => {
-  const query = window.matchMedia?.(PHONE);
-  query?.addEventListener("change", notify);
-  return () => query?.removeEventListener("change", notify);
+/** Whether the window matches a media query, following it as it resizes; false where the browser has no `matchMedia`. */
+export const useMedia = (query: string) => {
+  const watch = useCallback((notify: () => void) => {
+    const list = window.matchMedia?.(query);
+    list?.addEventListener("change", notify);
+    return () => list?.removeEventListener("change", notify);
+  }, [query]);
+  return useSyncExternalStore(watch, () => window.matchMedia?.(query).matches ?? false, () => false);
 };
 
-/** Whether the page is at phone width, following the window as it resizes. */
-export const usePhone = () => useSyncExternalStore(watch, onPhone, () => false);
+/** Whether the page is at phone width. */
+export const usePhone = () => useMedia(PHONE);

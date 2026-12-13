@@ -47,8 +47,9 @@ class Inbox(Protocol):
 
 
 class Stream(Protocol):
-    def publish(self, subject: str, body: bytes, msg_id: str) -> None:
-        """Publish `body` and return once the stream acked it; `msg_id` makes a republish a no-op. Raises `Unavailable`, or `Rejected` for a message it will never take."""
+    def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
+        """Publish `body` and return once the stream acked it; `msg_id` makes a republish a no-op, answered False. Raises
+        `Unavailable`, or `Rejected` for a message it will never take."""
         ...
 
     def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> Inbox:

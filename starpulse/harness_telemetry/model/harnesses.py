@@ -1,8 +1,8 @@
-"""The harness configuration: the tiers an agent profile names and what each tier runs on a harness.
+"""The harness configuration: the model tiers a task names and what each tier runs on a harness.
 
-An agent is named by tier and effort (`@agent-standard-high`), never by model, so a page or a tracker stays
+An agent is named by tier and effort (`standard`, `high`), never by a harness's model id, so a page or a tracker stays
 harness-agnostic. This file says, per harness, whether it can start a session, the model each tier runs on it and
-which tiers take an effort. Callers that start a session resolve a profile here; the server hands the page `as_json()`.
+which tiers take an effort. Callers that start a session resolve the two here; the server hands the page `as_json()`.
 """
 
 import tomllib
@@ -56,10 +56,10 @@ class Harness:
     """Why it cannot, when `sessions` is false."""
     tiers: dict[str, Tier]
 
-    def profiles(self) -> dict[str, tuple[str, str | None]]:
-        """Each `@agent-<tier>[-<effort>]` profile and the `(model, effort)` it runs on this harness."""
+    def agents(self) -> dict[tuple[str, str | None], tuple[str, str | None]]:
+        """Each `(tier, effort)` this harness offers and the `(model, effort)` it runs it on."""
         return {
-            f"@agent-{name}-{effort}" if effort else f"@agent-{name}": (tier.model_for(effort), tier.run_effort(effort))
+            (name, effort): (tier.model_for(effort), tier.run_effort(effort))
             for name, tier in self.tiers.items()
             for effort in tier.efforts or (None,)
         }
@@ -70,9 +70,9 @@ class Harnesses:
     tiers: tuple[str, ...]
     harnesses: dict[str, Harness]
 
-    def offered(self) -> frozenset[str]:
-        """Every profile some harness offers."""
-        return frozenset(profile for each in self.harnesses.values() for profile in each.profiles())
+    def offered(self) -> frozenset[tuple[str, str | None]]:
+        """Every `(tier, effort)` some harness offers."""
+        return frozenset(agent for each in self.harnesses.values() for agent in each.agents())
 
     def can_start(self, name: str) -> bool:
         """Whether a session can start on the harness `name`."""

@@ -28,10 +28,10 @@ class CursorAgentSessions:
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)
 
-    def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
-        # --force skips the interactive allowlist stall in a non-interactive terminal (Cursor's own `--agent`
-        # profile concept, Claude's flag at this layer, does not exist: `profile` is unused).
-        del profile
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
+        # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
+        # effort, and the built-in starter starts only the configured harness, so `agent` is unused.
+        del agent
         return ["cursor-agent", "--force", f"{verb} {task}"]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
