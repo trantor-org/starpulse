@@ -79,6 +79,7 @@ class TaskFacts(Protocol):
 
     def now(self) -> float: ...
     def record(self, url: str) -> dict[str, Any] | None: ...
+    def head_pushed_at(self, url: str) -> float: ...
     def citers(self, repo: str, number: int) -> Collection[str]: ...
     def delivered(self, name: str) -> Sequence[str]: ...
     def own_prs(self, agent: Agent) -> list[str]: ...
@@ -197,9 +198,24 @@ def owed(agent: Agent) -> list[tuple[int, str]]:
     return [(n, text) for n, text in unresolved(agent.get("criteria", ())) if RENDER_APPROVAL not in text]
 
 
-def why_unready(record: dict[str, Any], held: bool) -> list[str]:
+def pushed_back_at(agent: Agent) -> float:
+    """When the newest pushback declared as needing a commit was written, 0.0 with none."""
+    entries = agent.get("start_criteria") or ()
+    return max((each.get("at", 0.0) for each in entries if each.get("needsCommit")), default=0.0)
+
+
+def unpushed(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether no open pull request of the task has a head pushed since its newest pushback needing a commit: one new
+    head answers it, whichever repository the fix is in. Push times are read only after such a pushback."""
+    if not (pushback := pushed_back_at(agent)):
+        return False
+    opened = (url for url in facts.own_prs(agent) if (record := facts.record(url)) and record["state"] == "OPEN")
+    return all(facts.head_pushed_at(url) < pushback for url in opened)
+
+
+def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list[str]:
     """The conditions that keep a pull request record from being ready: draft, conflicting, a mergeability GitHub has not
-    settled, checks that are not passed, or a criterion the task still owes."""
+    settled, checks that are not passed, a criterion the task still owes, or a head not pushed since the pushback."""
     verdict = checks_verdict(
         record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
     )
@@ -211,6 +227,7 @@ def why_unready(record: dict[str, Any], held: bool) -> list[str]:
             ("mergeability not settled", record["mergeable"] not in ("MERGEABLE", "CONFLICTING")),
             (f"checks {verdict}", verdict != "pass"),
             (OPEN_CRITERIA_HOLD, held),
+            ("head not pushed since the pushback", stale),
         )
         if holds
     ]
@@ -218,11 +235,11 @@ def why_unready(record: dict[str, Any], held: bool) -> list[str]:
 
 def unready(facts: TaskFacts, agent: Agent) -> str | None:
     """Why each open pull request of the task's own delivery is not ready, else None."""
-    held = bool(owed(agent))
+    held, stale = bool(owed(agent)), unpushed(facts, agent)
     parts = []
     for url in facts.own_prs(agent):
         record = facts.record(url)
-        if record is not None and record["state"] == "OPEN" and (why := why_unready(record, held)):
+        if record is not None and record["state"] == "OPEN" and (why := why_unready(record, held, stale)):
             parts.append(f"{record['repo']}#{record['number']} {', '.join(why)}")
     return "; ".join(parts) or None
 
@@ -467,7 +484,8 @@ def operator_asked(agent: Agent) -> bool:
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task with a criterion it still owes
-    (`owed`), a sent-back one included, stays put until it is checked or struck through. An open pull request is ready only when it does not conflict with its base and the rollup of
+    (`owed`) stays put until it is checked or struck through. After a pushback needing a commit, an open pull request is ready only on a
+    head pushed after it: work checked but never pushed is not on it. An open pull request is ready only when it does not conflict with its base and the rollup of
     its current head says every required check passed (`checks_verdict`): a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
@@ -476,7 +494,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     if agent["state"] == facts.roles.attention and operator_asked(agent):
         return None
     parts = []
-    held = bool(owed(agent))
+    held, stale = bool(owed(agent)), unpushed(facts, agent)
     # In the working lane a PR merged before the work floor is shipped work (a post-merge send back).
     floor = work_floor(facts, agent) if agent["state"] == facts.roles.working else 0.0
     for url in facts.own_prs(agent):
@@ -489,7 +507,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         if merged:
             parts.append(f"{record['repo']}#{record['number']} merged")
         elif record["state"] == "OPEN":
-            if why_unready(record, held):
+            if why_unready(record, held, stale):
                 return None  # Review waits for the last open pull request to go green
             parts.append(f"{record['repo']}#{record['number']} ready")
     if not parts:

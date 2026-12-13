@@ -227,7 +227,9 @@ def _changed(
     current: Mapping[str, Any],
 ) -> dict[str, Any]:
     todo = {field: value for field, value in fields.items() if value != current[field]}
-    held = [each for each in current.get("startCriteria") or [] if each.get("gate") == "stop"]
+    held = [
+        each for each in current.get("startCriteria") or [] if each.get("gate") == "stop" and each["kind"] != "pushback"
+    ]
     if "description" in todo and (stops := _stops(todo["description"])) != held:
         todo["startCriteria"] = stops
     if _APPEND_NOTES in changes:

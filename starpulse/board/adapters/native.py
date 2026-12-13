@@ -822,6 +822,10 @@ def _dump(frontmatter: Mapping[str, Any]) -> str:
     )
 
 
+def _pushbacks(frontmatter: Mapping[str, Any]) -> int:
+    return sum(each["kind"] == criteria.PUSHBACK for each in frontmatter.get("start_criteria") or [])
+
+
 @cache
 def _start_criteria() -> Any:
     """The validator of a task's start criteria, built once: building it costs milliseconds a write cannot spare."""
@@ -1077,6 +1081,7 @@ def _editor(
     attention: str | None = None,
     unstarted: frozenset[str] = frozenset(),
     audit: bool = False,
+    review: str | None = None,
 ) -> TaskEditor:
     """A board writer that applies every change to a task in one History append, or refuses the whole edit. With `audit` it
     writes nothing and answers, for the task actor, what the board's rules say of the edit (`Board.judge`).
@@ -1118,7 +1123,16 @@ def _editor(
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
             waited = set(_strings(frontmatter.get("dependencies")))
+            listed, declared = _items(_CRITERIA, body), _pushbacks(frontmatter)
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
+            if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
+                known = {item["text"] for item in listed}  # by text: a removal beside an addition counts as added
+                added = [item for item in _items(_CRITERIA, body) if item["text"] not in known]
+                if len(added) > _pushbacks(frontmatter) - declared:
+                    raise ValueError(
+                        "a criterion added to a Review task is a pushback: declare each in startCriteria as "
+                        '{"id", "kind": "pushback", "subject": <what resolves it>, "needsCommit": <bool>}'
+                    )
             if "dependencies" in changes and "dependencyKinds" not in changes:
                 _unmark(frontmatter, waited - set(_strings(frontmatter.get("dependencies"))))
             if (
@@ -1599,8 +1613,8 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "one_row": view.one_row,
             "reading": _reading(view, docs_index),
             "comment": lambda history: _commenter(shelf, history),
-            "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
-            "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
+            "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles), review=roles.review),
+            "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review),
             "archive": _archiver(shelf, gate),
             "restore": _restorer(shelf, migrations, gate),
             "retire": _retirer(shelf, roles),

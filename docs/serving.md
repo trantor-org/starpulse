@@ -1322,6 +1322,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   Ready. With none found it never holds. A read that fails
   holds it, with the error as the work left: a task is not closed on a board that cannot say what is unfinished.
 - `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
+  After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request
   merged before the task's latest entry to that lane (a post-merge send back) is the shipped work and does not hold
   the fact. A state may declare `waits: {pr_ready: REVIEW}` to move its tasks to Review once a pull request is ready.
