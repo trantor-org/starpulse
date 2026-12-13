@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from pydantic import JsonValue, TypeAdapter
 
 #: An Event's payload: what its JSON column holds.
@@ -149,6 +151,10 @@ class EventStore:
     def _write(
         self, db: Connection, subject_id: str, expected_version: int, written: list[dict[str, Any]], fold: bool
     ) -> list[StoredEvent]:
+        # pysqlite begins no transaction for a read or a SAVEPOINT, so the fold's savepoint would open one and its
+        # release commit it: a new Task's write would sync the disk alone and outlive its caller's rollback.
+        if not cast("sqlite3.Connection", db.connection.dbapi_connection).in_transaction:
+            db.exec_driver_sql("BEGIN IMMEDIATE")
         written = self._swap(db, subject_id, expected_version, written)
         stored = [_stored(row) for row in written]
         moments.raise_events(db, written)  # the Events and the moments they raise land together, or neither does
