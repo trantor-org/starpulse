@@ -175,6 +175,7 @@ def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     if isinstance(data, Mapping) and data.get("sha") and data["sha"] == record["headRefOid"]:
         return {}  # a push of the head the record holds replaced nothing, and no later check event would name it again
     return {
+        "detail": (record.get("detail") or bare_detail(at)) | {"headAt": at},  # a check can name the head first
         "headRefOid": "",
         "requiredChecks": [],
         "mergeable": "UNKNOWN",

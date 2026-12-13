@@ -4280,13 +4280,13 @@ export interface components {
         /**
          * StartCriterion
          * @description One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
-         *     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), or a `check` an agent
-         *     judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops.
+         *     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), a `check` an agent
+         *     judges, or a `pushback` on a Review task, `subject` the resolution its holder declared. `gate` is `start` (the default) or `stop`, a condition on which the work stops.
          */
         StartCriterion: {
             id: string;
             /** @enum {string} */
-            kind: "event" | "operator_answer" | "check";
+            kind: "event" | "operator_answer" | "check" | "pushback";
             /** @enum {string} */
             gate?: "start" | "stop";
             subject: string;
@@ -4300,6 +4300,8 @@ export interface components {
             commit?: string;
             acceptMet?: boolean;
             expectBy?: string;
+            needsCommit?: boolean;
+            at?: number;
         };
         /** StartSessionAction */
         StartSessionAction: {

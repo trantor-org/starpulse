@@ -5,7 +5,7 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.model.derivation import Roles
+from starpulse.actor.model.derivation import Roles, epoch
 from starpulse.board.model.seam import HELD, LaneRequest
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
@@ -38,6 +38,12 @@ class ActorFacts:
 
     def record(self, url: str) -> dict[str, Any] | None:
         return self._actor._record(url)
+
+    def head_pushed_at(self, url: str) -> float:
+        record = pull_record(self._actor._store, url, detailed=True)
+        detail = (record or {}).get("detail") or {}
+        opened = (detail.get("ci") or {}).get("createdAt")  # a pull request opened since carries no `headAt`
+        return max(detail.get("headAt") or 0.0, epoch(opened or "") or 0.0)
 
     def citers(self, repo: str, number: int) -> Collection[str]:
         return self._actor._feed.citers((f"change:github:{repo}:{number}",))

@@ -5,6 +5,7 @@ optional `gate` (`start`, the default, or `stop`), `met`, `evidence`, `ask`, `co
 task actor waits on, so the first event of any of them releases the task; no command evaluates them.
 """
 
+import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +28,7 @@ __all__ = [
 ]
 
 EVENT = "event"
+PUSHBACK = "pushback"
 OPERATOR_ANSWER = "operator_answer"
 _Entries = Sequence[dict[str, Any]]
 
@@ -54,7 +56,9 @@ def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -
     from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- a native board loads no pydantic model
 
     replaced = set() if entries is None else {_scope(each) for each in entries} or {(EVENT, "start")}
-    added = list(entries or [])
+    replaced = {scope for scope in replaced if scope[0] != PUSHBACK}
+    added = [each for each in entries or [] if each["kind"] != PUSHBACK]
+    added += _declared(held, entries or [])
     if ask and not any(_unmet_answer(each) and each.get("ask") == render(ask) for each in held):
         entry = {
             "id": "operator-answer",
@@ -67,6 +71,18 @@ def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -
         added = [*(each for each in added if each["kind"] != OPERATOR_ANSWER), entry]
         replaced.add(_scope(entry))
     return [*(each for each in held if _scope(each) not in replaced), *added]
+
+
+def _declared(held: _Entries, entries: _Entries) -> list[dict[str, Any]]:
+    """The pushbacks of `entries` not yet held, stamped now. A declaration is written once: none is changed or dropped."""
+    stored = {each["id"]: each for each in held if each["kind"] == PUSHBACK}
+    new = []
+    for each in (each for each in entries if each["kind"] == PUSHBACK):
+        if (was := stored.get(each["id"])) is None:
+            new.append({**each, "gate": "stop", "at": time.time()})
+        elif any(each.get(key) != was.get(key) for key in ("subject", "needsCommit")):
+            raise ValueError(f"the declaration of {each['id']} cannot change once written")
+    return new
 
 
 def _scope(entry: dict[str, Any]) -> tuple[str, str]:

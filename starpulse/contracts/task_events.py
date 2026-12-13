@@ -90,12 +90,12 @@ def _expected(text: str) -> str:
 
 class StartCriterion(TypedDict):
     """One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
-    on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), or a `check` an agent
-    judges. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
+    on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), a `check` an agent
+    judges, or a `pushback` on a Review task, `subject` the resolution its holder declared. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal["event", "operator_answer", "check"]
+    kind: Literal["event", "operator_answer", "check", "pushback"]
     gate: NotRequired[Literal["start", "stop"]]
     subject: str
     met: NotRequired[StrictBool]
@@ -114,6 +114,9 @@ class StartCriterion(TypedDict):
     acceptMet: NotRequired[StrictBool]
     #: When the event is expected, as ISO 8601 text.
     expectBy: NotRequired[Annotated[str, AfterValidator(_expected)]]
+    #: A `pushback`'s declaration: whether resolving it needs a new commit, and when the board stored it.
+    needsCommit: NotRequired[StrictBool]
+    at: NotRequired[float]
 
 
 def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:
@@ -122,6 +125,10 @@ def _consistent(entries: list[StartCriterion]) -> list[StartCriterion]:
         raise ValueError(f"start_criteria ids repeat: {', '.join(sorted({i for i in ids if ids.count(i) > 1}))}")
     if asked := [each["id"] for each in entries if "ask" in each and each["kind"] != "operator_answer"]:
         raise ValueError(f"start_criteria: only an operator_answer criterion asks, not {', '.join(asked)}")
+    if partial := [
+        e["id"] for e in entries if e["kind"] == "pushback" and not ("needsCommit" in e and e["subject"].strip())
+    ]:
+        raise ValueError(f"start_criteria: a pushback names its resolution and needsCommit, not {', '.join(partial)}")
     return entries
 
 
