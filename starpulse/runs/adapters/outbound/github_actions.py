@@ -228,12 +228,14 @@ class Repository:
             run = next(iter(runs["workflow_runs"]), None)
         ran = get(self._transport, f"/repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"] if run else []
         seen = self._read.get(name)
-        if seen is not None and seen.stamp[0] == workflow["updated_at"]:
+        if path.startswith("dynamic/"):  # GitHub manages it and serves no file: list it from its run alone
+            definition = {}
+        elif seen is not None and seen.stamp[0] == workflow["updated_at"]:
             definition = seen.definition
         else:
             try:
                 definition = _definition(self._transport, repo, path)
-            except GitHubError as exc:  # a GitHub-managed dynamic workflow has no file: list it from its run alone
+            except GitHubError as exc:  # an active workflow whose file is gone: list it from its run alone
                 if exc.status != 404:
                     raise
                 definition = {}
