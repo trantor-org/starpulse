@@ -24,6 +24,12 @@ class _EveryHarness:
             found |= identity.aliases(session)
         return found
 
+    def own_ids(self, session: str) -> frozenset[str]:
+        found: frozenset[str] = frozenset()
+        for identity in self._identities:
+            found |= identity.own_ids(session)
+        return found
+
     def live(self, session: str) -> bool:
         return any(identity.live(session) for identity in self._identities)
 
@@ -47,7 +53,15 @@ def using(identity: SessionIdentity) -> Iterator[None]:
 
 
 def same_session(held: str | None, wanted: str) -> bool:
-    """Whether the assignee `held` and the session `wanted` name one session, in any of its ids."""
+    """Whether the assignee `held` and the session `wanted` name one session, in any of its ids. A name they share,
+    as every session started for a task does, joins them only while the two are not both running."""
     if not held:
         return False
-    return held == wanted or not current().aliases(held).isdisjoint(current().aliases(wanted))
+    if held == wanted:
+        return True
+    identity = current()
+    if identity.aliases(held).isdisjoint(identity.aliases(wanted)):
+        return False
+    if not identity.own_ids(held).isdisjoint(identity.own_ids(wanted)):
+        return True
+    return not (identity.live(held) and identity.live(wanted))

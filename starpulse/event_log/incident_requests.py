@@ -27,10 +27,10 @@ def requested(log: EventLog) -> dict[str, dict[str, Any]]:
 
 
 def request(log: EventLog, source: str, row: dict[str, Any]) -> None:
-    """Ask the task actor to open the incident `source` names. A request it has not yet taken is replaced, keeping the
-    refs both cite and both finders."""
+    """Ask the task actor to open the incident `source` names. A request it has not yet taken keeps the first open's
+    fields, adding the refs both cite and both finders, so its scope is the first's, as a join's is once recorded."""
     asked = {**row, "finders": [row["finder"]], "at": time.time()}
-    log.put_state_entry(REQUESTED, source, asked, union=("cites", "finders"))
+    log.put_state_entry(REQUESTED, source, asked, union=("cites", "finders"), renew=("at",))
 
 
 def withdraw(log: EventLog, source: str, at: float) -> None:

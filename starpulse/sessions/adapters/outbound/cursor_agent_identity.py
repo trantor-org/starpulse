@@ -21,6 +21,9 @@ class CursorAgentIdentity:
     def aliases(self, session: str) -> frozenset[str]:
         return frozenset({session, session.lower()})
 
+    def own_ids(self, session: str) -> frozenset[str]:
+        return self.aliases(session)
+
     def live(self, session: str) -> bool:
         """Whether `session`'s transcript is still being written (`cursor_sessions.LIVE_WINDOW_S`)."""
         return cursor_sessions.live(self._transcripts, session, now=self._clock())
