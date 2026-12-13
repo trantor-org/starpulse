@@ -260,12 +260,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     clearTimeout(saveT);
     saveT = window.setTimeout(() => keep(viewKey(), view), 250);
   };
-  function flyTo(target: View) {
+  /** Fly to the level's fit, read each frame: a layout during the flight, or before a hidden canvas draws it, moves the fit. */
+  function flyToFit() {
     const from = { ...view }, t0 = performance.now();
     loop.wake();
     anim = (now) => {
       const e = ease(Math.min(1, (now - t0) / 450));
-      view = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e };
+      view = { k: from.k + (fit.k - from.k) * e, x: from.x + (fit.x - from.x) * e, y: from.y + (fit.y - from.y) * e };
       if (e >= 1) {
         anim = null;
         save();
@@ -329,7 +330,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (step === "panel") closePanel();
     else if (step === "focus") setFocus(null);
     else if (step === "scroll" && scene?.top) scrollGoal = 0;
-    else if (step === "scroll") flyTo(fit);
+    else if (step === "scroll") flyToFit();
     else if (step === "up") go(path.slice(0, -1), fx, fy);
   };
   /** A ledger row opens its machine on top, zooming through the point it was clicked. */
@@ -428,7 +429,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     if (scene?.top && !trans && scrollBy({ key: e.key })) return void e.preventDefault();
     if (e.key === "Escape" || e.key === "Backspace") back();
-    if (e.key === "0" && scene) flyTo(fit);
+    if (e.key === "0" && scene) flyToFit();
   };
   /** The next snapshot is read as a page load: the moves and the phase branches place everyone where it puts them, replaying nothing missed. */
   const resync = () => {
@@ -1345,7 +1346,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     },
     fitView: () => {
       relay.settle();
-      if (scene) flyTo(fit);
+      if (scene) flyToFit();
     },
     show(on) {
       const back = on && away;

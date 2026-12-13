@@ -7,6 +7,7 @@ import { laidOut } from "../tests/sceneFixtures";
 // the board snapshot with phase tasks that transit.test.ts places
 import capture from "./fixtures/events-snapshot.json";
 import { HudStore } from "./hud";
+import type { Probe } from "./rendererTypes";
 import type { Scene } from "./scene";
 
 const push = vi.hoisted(() => ({ opened: 0, closed: 0, handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
@@ -198,6 +199,22 @@ describe("the Star Map seen again", () => {
     // the sky after it plays its moves again
     push.handlers!.snapshot(snap("in_progress"));
     expect(await frames()).not.toContain("resync");
+    r.stop();
+  });
+
+  it("lands a fit asked for behind another view on the canvas's fit when it is shown, not the fit at the click", async () => {
+    const r = await open();
+    const states = () => (window as unknown as { flowProbe: () => Probe }).flowProbe().states;
+    const fitted = states();
+    r.show(false);
+    vi.stubGlobal("innerHeight", 500);
+    dispatchEvent(new Event("resize"));
+    r.fitView(); // the navigator's click asks for the fit before the canvas is shown
+    vi.stubGlobal("innerHeight", 900);
+    dispatchEvent(new Event("resize"));
+    r.show(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(states()).toEqual(fitted);
     r.stop();
   });
 
