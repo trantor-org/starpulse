@@ -1,5 +1,6 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
+import logging
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -17,8 +18,11 @@ from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held
 lazy from starpulse.sessions.identity import same_session
 
-if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
+if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
     from starpulse.pulls.adapters.outbound.pulls import PullStore
+    from starpulse.views.application.commands.moves import Live
+
+logger = logging.getLogger(__name__)
 
 #: The forge adapters by instance name: the one place a URL turns into a change reference and back.
 type Forges = Mapping[str, GitHubAdapter]
@@ -86,6 +90,17 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadP
         )
 
 
+def _head_branch(named: ChangeRef, pulls: PullStore, read_pull: ReadPull) -> str:
+    """The head branch of the pull request `named`, from the store, else read from GitHub; empty when neither says."""
+    repo, _, number = named.id.rpartition(":")
+    if (records := pulls.find(repo=repo, number=int(number), bodies=False)) and (branch := records[0]["headRefName"]):
+        return str(branch)
+    try:
+        return str((read_pull(repo, int(number)).get("head") or {}).get("ref") or "")
+    except GitHubError:
+        return ""
+
+
 def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
     _, _, rest = link.ref.partition(":")
     instance, _, identity = rest.partition(":")
@@ -143,6 +158,34 @@ def _task(tasks: ReadModel, token: str) -> _Named:
     return _Named(uuid, handle)
 
 
+def _release(
+    owner: str,
+    asker: str,
+    named: ChangeRef,
+    who: str,
+    feed: BoardFeed,
+    tasks: ReadModel,
+    links: TaskLinks,
+    pulls: PullStore,
+    read_pull: ReadPull,
+    live: Live,
+) -> bool:
+    """Whether the `delivers` link of `named` was taken off the task of UUID `owner` for the task `asker`: only when the
+    pull request's head branch names `asker` and no running session holds the owner, which so cannot remove it itself."""
+    if (found := tasks.task(owner)) is None or (keys := feed.keys) is None:
+        return False
+    handle = str(found["id"])
+    holder = str((held_task(feed, handle, lean=True) or {}).get("assignee") or "")
+    if holder and holder != RELEASED_ASSIGNEE and live(holder):
+        return False
+    if keys.for_branch(_head_branch(named, pulls, read_pull)) != keys.canonical(asker):
+        return False
+    if links.remove(owner, "delivers", _text(named), who) is not None:
+        logger.info("%s's delivers link of %s moves to %s, asked by %s", handle, _text(named), asker, who)
+        feed.relinked(handle)
+    return True
+
+
 def write_link(
     request: LinkAsk,
     token: str,
@@ -152,6 +195,7 @@ def write_link(
     pulls: PullStore,
     forges: Forges,
     read_pull: ReadPull,
+    live: Live,
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
     uuid, handle = _task(tasks, token)
@@ -161,7 +205,12 @@ def write_link(
         with EDIT_LOCK:
             _require_holder(feed, handle, request.session, request.harness)
             _require_open(named, ref, pulls, read_pull)
-            link, written = links.put(uuid, request.role, ref, who)
+            try:
+                link, written = links.put(uuid, request.role, ref, who)
+            except DeliveredElsewhere as other:
+                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, read_pull, live):
+                    raise
+                link, written = links.put(uuid, request.role, ref, who)
     except DeliveredElsewhere as other:
         owner = tasks.task(other.task)
         body = {
@@ -204,6 +253,7 @@ def answer_link(
     pulls: PullStore,
     forges: Forges,
     read_pull: ReadPull,
+    live: Live,
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
     is published under and its data, naming the `request`."""
@@ -215,7 +265,7 @@ def answer_link(
         if ask.get("event") == link_events.UNREQUESTED:
             link = remove_link(request, token, feed, tasks, links, forges)
             return link_events.REMOVED, link["handle"], {**link, "request": ask["request"]}
-        link = write_link(request, token, feed, tasks, links, pulls, forges, read_pull)
+        link = write_link(request, token, feed, tasks, links, pulls, forges, read_pull, live)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault
