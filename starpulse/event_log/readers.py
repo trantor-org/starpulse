@@ -34,18 +34,6 @@ def board_feed(stream: str) -> str:
     return f"board-feed-{stream}"
 
 
-#: The conformance monitor's readers of the lane and machine streams.
-CONFORMANCE_STREAMS = ("board:lanes", "machine:events")
-
-
-def conformance(stream: str) -> str:
-    """The conformance monitor's durable reader of one of `CONFORMANCE_STREAMS`."""
-    return f"conformance-{stream}"
-
-
-#: The read model's fold of `machine:events` into `machine_tasks`.
-PROJECTOR = "projector"
-
 #: The bridge's publisher of each entry to the agents' subjects.
 BRIDGE = "bridge"
 BRIDGE_STREAMS = ("board:lanes", "machine:events", "board:claims", "runs:pipelines")
@@ -56,7 +44,9 @@ DURABLE: dict[str, tuple[str, ...]] = {
     **{board_feed(stream): (stream,) for stream in FEED_STREAMS},
     MOMENTS: ("task:moments", "machine:moves"),
     BRIDGE: BRIDGE_STREAMS,
-    PROJECTOR: ("machine:events",),
-    **{conformance(stream): (stream,) for stream in CONFORMANCE_STREAMS},
     **{pull_events(stream): (stream,) for stream in PULL_STREAMS},
 }
+
+#: The consumers of readers that no longer run, deleted as the stream is declared: one left on the server is never acked,
+#: so it holds every message it filters and counts as lagging.
+RETIRED = ("projector", "conformance-board:lanes", "conformance-machine:events")

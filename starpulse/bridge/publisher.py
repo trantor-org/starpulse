@@ -8,6 +8,7 @@ other JetStream operation (the consumers) the same connection.
 
 import asyncio
 import concurrent.futures
+import contextlib
 import logging
 import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -17,7 +18,7 @@ import nats
 from nats.errors import ConnectionClosedError, MaxPayloadError, StaleConnectionError
 from nats.errors import Error as NatsError
 from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError, NoStreamResponseError
+from nats.js.errors import BadRequestError, NoStreamResponseError, NotFoundError
 
 from starpulse.event_log.stream import Unavailable
 
@@ -46,6 +47,13 @@ def _calling(callback: Callable[[], None]) -> Callable[[Any], Awaitable[None]]:
     return receive
 
 
+async def delete_consumers(js, stream: str, names: Sequence[str]) -> None:
+    """Delete each of `stream`'s consumers `names`; one already gone is passed over."""
+    for name in names:
+        with contextlib.suppress(NotFoundError):
+            await js.delete_consumer(stream, name)
+
+
 class Publisher:
     def __init__(
         self,
@@ -56,16 +64,17 @@ class Publisher:
         work_queue: bool = False,
         config: StreamConfig | None = None,
         consumers: Sequence[ConsumerConfig] = (),
+        retired: Sequence[str] = (),
     ) -> None:
         """A `work_queue` stream keeps each message until a consumer acknowledges it, instead of the newest `PER_SUBJECT`.
 
         A `config` (`bridge.durable.stream_config`) replaces both, and its `consumers` are created each time the stream is
-        declared, so they exist before the first publish.
+        declared, so they exist before the first publish, and the `retired` ones are deleted.
         """
         self._url = url
         kept = {"retention": RetentionPolicy.WORK_QUEUE} if work_queue else {"max_msgs_per_subject": PER_SUBJECT}
         self._config = config or StreamConfig(name=stream, subjects=subjects, storage=StorageType.FILE, **kept)
-        self._consumers = consumers
+        self._consumers, self._retired = consumers, retired
         self._loop = asyncio.new_event_loop()
         self._client: Any = None
         self._js: Any = None
@@ -151,6 +160,7 @@ class Publisher:
             await self._js.update_stream(self._config)
         for consumer in self._consumers:
             await self._js.add_consumer(self._config.name, config=consumer)
+        await delete_consumers(self._js, str(self._config.name), self._retired)
 
     async def _drop(self) -> None:
         client, self._client, self._js = self._client, None, None
