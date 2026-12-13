@@ -2,11 +2,13 @@
 
     starpulse machines import [PATH ...] [--config starpulse.toml]
     starpulse machines export [--out DIR] [--config starpulse.toml]
+    starpulse machines validate PATH ... [--config starpulse.toml]
 
 The store is the source of truth: no start or reload reads a definition file. `import` activates each `PATH` (default:
 the Board's `[board] machine` file and each file in the config directory's `.starpulse/machines/`) as its machine's
 active version, a first install's way to fill an empty store; `export` writes each active machine as `<name>.yaml`
-under `DIR` (default `.starpulse/machines/`), one path per line.
+under `DIR` (default `.starpulse/machines/`), one path per line. `validate` checks each `PATH` against the config's
+store, reading it only, as the `machine_validate` tool with a config does: exit 3 with each refusal on stderr.
 
 A file the registry refuses, or a Board file not named `Board`, exits 3 with the reason on stderr: the files before it stay in, those after it are not
 read; a Board machine that
@@ -21,6 +23,8 @@ from pathlib import Path
 import yaml
 
 from starpulse.board.adapters.project_machines import DIRECTORY
+from starpulse.cli import agent_wire
+from starpulse.cli.board_tools import validate
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.machine_store import MachineStore, lanes_resolved
 from starpulse.event_log.opening import database_url
@@ -49,7 +53,10 @@ def import_definitions(config: Config, base: Path, paths: Sequence[Path] | None 
     machines = _machines(config, base)
     board = base / str(config.board["machine"]) if "machine" in config.board else None
     if paths is None:
-        paths = [*([board] if board else []), *(p for p in sorted((base / DIRECTORY).glob("*.yaml")) if not board or p.resolve() != board.resolve())]
+        paths = [
+            *([board] if board else []),
+            *(p for p in sorted((base / DIRECTORY).glob("*.yaml")) if not board or p.resolve() != board.resolve()),
+        ]
     live = machines.live_tasks()
     hashes: dict[str, str] = {}
     stranded: StrandedTasks | None = None
@@ -78,8 +85,22 @@ def export_definitions(config: Config, base: Path, out: Path) -> list[Path]:
     return written
 
 
+def _validate(paths: Sequence[Path], config: Path | None) -> int:
+    try:
+        found = validate(paths, discover(config))
+    except agent_wire.CliError as exc:
+        print(exc, file=sys.stderr)
+        return REFUSED
+    for machine in found["machines"]:
+        for error in machine["errors"]:
+            print(error["message"], file=sys.stderr)
+    return 0 if found["ok"] else REFUSED
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="starpulse machines", description="export and import machine definitions")
+    parser = argparse.ArgumentParser(
+        prog="starpulse machines", description="export, import and check machine definitions"
+    )
     verbs = parser.add_subparsers(dest="verb", required=True)
     loading = verbs.add_parser("import", help="activate definition files as their machines' versions")
     loading.add_argument("paths", nargs="*", type=Path, help="default: the Board's file and .starpulse/machines/*.yaml")
@@ -87,7 +108,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     exporting.add_argument("--out", type=Path, help="default: .starpulse/machines")
     for verb in (loading, exporting):
         verb.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
+    checking = verbs.add_parser("validate", help="check definition files against the store's Tasks, reading it only")
+    checking.add_argument("paths", nargs="+", type=Path)
+    checking.add_argument("--config", type=Path, help="the TOML config the server runs with (default starpulse.toml)")
     args = parser.parse_args(argv)
+    if args.verb == "validate":
+        return _validate(args.paths, args.config)
     path = discover(args.config)
     config = load(path)
     base = path.parent if path else Path.cwd()

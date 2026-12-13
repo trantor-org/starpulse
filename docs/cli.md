@@ -41,6 +41,7 @@ does not assemble exits 2.
 The store is the source of the machines; files are an optional copy. None of these verbs reads a server.
 
 - `starpulse machines import [PATH ...] [--config starpulse.toml]` activates each `PATH` (default the Board's `[board] machine` file and each file in `.starpulse/machines/`) as its machine's active version and prints `<name> <hash>` per machine. A first install runs it after `starpulse migrate`. Exit 3: the registry refused a file, or the Board's file is not named `Board` (reason on stderr; the files before it stay in, those after it are not read). Exit 4: the Board machine would strand live Tasks; the other files are in and the active Board version stays.
+- `starpulse machines validate PATH ... [--config starpulse.toml]` checks each file as the `machine_validate` tool does with a config, reading the store only: a schema error, a dead `migrations` entry, or a Board that drops a State a live Task holds. Exit 3: a refusal, each on stderr.
 - `starpulse machines export [--out DIR] [--config starpulse.toml]` writes each active machine as `<name>.yaml` under `DIR` (default `.starpulse/machines/`) and prints one path per line. Importing the export into a fresh store gives the same active set.
 
 ## Serving a lane's tools to the session that holds it

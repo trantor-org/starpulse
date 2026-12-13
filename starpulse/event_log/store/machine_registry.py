@@ -125,14 +125,8 @@ class MachineRegistry:
         validate(document)
         name = document["name"]
         compile_document(dict(document), Path(name))
-        # A Task in a lane the active version lacks holds its label, so a version declaring that lane takes it back.
         live = [task for task in live if not task.archived]
-        states = document["states"]
-        names = state_rows.spelled_names(states)
-        held_labels = {
-            t.state: names[t.state.casefold()] for t in live if t.state not in states and t.state.casefold() in names
-        }
-        mapping = held_labels | document.get("migrations", {})
+        mapping = state_mapping(document, live)
         with self._engine.begin() as db:
             if revision is not None:  # a write that changes nothing: SQLite locks out every writer from here to commit
                 own = machine_active.c.machine == name
@@ -149,7 +143,7 @@ class MachineRegistry:
                 if within is not None:
                     within(db)
                 return digest if revision is None else str(revision(db, digest))
-            _check_mapping(name, mapping, document["states"], live)
+            check_mapping(name, mapping, document["states"], live)
             _check_parents(name, document, self._documents(db))
             self._record(db, name, digest, stored, held)
             state_rows.index(db, name, document["states"], state_rows.carried_ids(document))
@@ -294,7 +288,16 @@ def _check_parents(machine: str, document: Mapping[str, Any], active: Mapping[st
         )
 
 
-def _check_mapping(
+def state_mapping(document: Mapping[str, Any], live: Sequence[LiveTask]) -> dict[str, str]:
+    """Where each State a version of `document` drops goes: its declared `migrations`, and a held label it declares."""
+    # A Task in a lane the active version lacks holds its label, so a version declaring that lane takes it back.
+    states = document["states"]
+    names = state_rows.spelled_names(states)
+    held = {t.state: names[t.state.casefold()] for t in live if t.state not in states and t.state.casefold() in names}
+    return held | document.get("migrations", {})
+
+
+def check_mapping(
     machine: str, mapping: Mapping[str, str], states: Mapping[str, Any], live: Sequence[LiveTask]
 ) -> None:
     """Refuse a mapping into a State the version lacks, then each dropped State a live Task holds that the mapping omits."""

@@ -20,8 +20,10 @@ lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import agent_incident, agent_subscribe, board_read
 lazy from starpulse.cli.lane_mcp import LocalTool
 lazy from starpulse.contracts.analytics import Analytics
-lazy from starpulse.event_log.opening import open_event_log
+lazy from starpulse.event_log.event_log import read_only_engine
+lazy from starpulse.event_log.location import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
+lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE, LiveTask, check_mapping, state_mapping
 lazy from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
 lazy from starpulse.machine_engine.adapters import mermaid_import
 lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
@@ -159,6 +161,17 @@ def _dead_migrations(path: Path, held: set[str]) -> list[dict[str, Any]]:
     ]
 
 
+def _stranded(path: Path, held: Sequence[LiveTask]) -> list[dict[str, Any]]:
+    document = read_document(path)
+    if document["name"] != TASK_MACHINE:
+        return []
+    try:
+        check_mapping(TASK_MACHINE, state_mapping(document, held), document["states"], held)
+    except MachineDefinitionError as exc:
+        return [{"file": str(path), "line": None, "message": str(exc)}]
+    return []
+
+
 def _loaded(config: Path | None) -> tuple[Path | None, Config]:
     """The config file `config` names, else the working directory's, and what it loads to."""
     path = discover(config)
@@ -185,16 +198,22 @@ def machine_lanes(config: Path | None = None) -> dict[str, Any]:
 def validate(paths: Sequence[Path], config: Path | None = None) -> dict[str, Any]:
     """Every machine file checked; `ok` is false when any is refused.
 
-    With `config`, a migrations entry no live Task of that config's event log holds is refused too.
+    With `config`, checked against the Tasks of that config's event log, read only: a migrations entry no live Task
+    holds is refused, and a Board that drops a State a live Task holds with no entry for it.
     """
     machines = [_checked(path) for path in paths]
     if config is not None:
         path, loaded = _loaded(config)
-        log = open_event_log(loaded.database_url, path)
-        held = ReadModel(log.engine).held_states()
+        url = database_url(loaded.database_url, path.parent if path else Path.cwd())
+        engine = read_only_engine(url)
+        if not Path(str(engine.url.database).removeprefix("file:")).is_file():
+            raise agent_wire.CliError("refused", f"no store to check against at {url}")
+        held = [LiveTask(task, key or state, 0, False, state) for task, state, key in ReadModel(engine).held_tasks()]
+        engine.dispose()
         for machine in machines:
             if machine["ok"]:
-                machine["errors"] = _dead_migrations(Path(machine["path"]), held)
+                file = Path(machine["path"])
+                machine["errors"] = [*_dead_migrations(file, {t.label for t in held}), *_stranded(file, held)]
                 machine["ok"] = not machine["errors"]
     return {"ok": all(machine["ok"] for machine in machines), "machines": machines}
 
@@ -351,7 +370,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             {
                 "config": {
                     **text,
-                    "description": f"also refuse a migrations entry no live task of its event log holds{relative}",
+                    "description": f"also check against its event log's live tasks: a dead migrations entry, a dropped held State{relative}",
                 }
             },
             lambda a: validate([Path(each) for each in a["paths"]], path(a.get("config"))),

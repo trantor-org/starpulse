@@ -532,7 +532,8 @@ registry refuses exits 3 with the reason and leaves the others as they were; a B
 (`StrandedTasks`) exits 4 after the other files are in, and the active Board version stays. `starpulse machines export
 [--out DIR]` writes each active machine as `<name>.yaml` (default `.starpulse/machines/`), and an export imported into
 a fresh store gives the same active set. `starpulse policy export [--out FILE]` and `starpulse policy import FILE` do
-the same for the governing policy as one JSON document.
+the same for the governing policy as one JSON document. `starpulse machines validate PATH ...` checks files
+against the store's live Tasks before an import meets them, reading it only.
 
 ## Task read model
 
@@ -557,7 +558,7 @@ folds them again, and only a migration changes them. Nothing rebuilds a row, and
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
-  `ix_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_states()`,
+  `ix_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_tasks()`,
   `ready(state, done)` (live Tasks in `state` whose every dependency is in `done`; a dependency with no row blocks) and
   `since(seq, limit)` (the delta: rows changed after a cursor, archived included). Each statement is a SQLAlchemy `Select`
   in `readmodel.queries`; its test asserts the plan uses an index and has no table scan.
