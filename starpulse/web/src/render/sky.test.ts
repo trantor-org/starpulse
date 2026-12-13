@@ -37,6 +37,28 @@ const snap = (now: number, tasks: RawTask[], machineTasks: RawTask[], finishedAt
 });
 
 describe("the sky", () => {
+  it("shows the ci machine under its one state only that state's tasks", () => {
+    const base = snap(5000, [task("PROJ-1", "review"), task("PROJ-2", "in_progress")], []);
+    base.flows[0].machine.submachines!.push({ state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "" });
+    base.flows.push({ name: "ci", agents: [{ ...task("PROJ-1", "passing"), task: "PROJ-1" }, { ...task("PROJ-2", "passing"), task: "PROJ-2" }], machine: machine(["passing"]) });
+
+    expect(hosted(merge(base, 0), "ci", "in_progress").map((a) => a.id)).toEqual(["PROJ-2"]);
+  });
+  it("never reads a Review task's line from a ci machine no link opens under Review", () => {
+    const base = snap(5000, [task("PROJ-1", "review"), task("PROJ-2", "in_progress")], []);
+    base.roles = LIFECYCLE_ROLES;
+    const row = (id: string, at: number) => ({ ...task(id, "passing"), task: id, active: at });
+    base.flows.push(
+      { name: "harness", agents: [row("PROJ-1", 10), row("PROJ-2", 10)], machine: machine(["passing"]) },
+      { name: "ci", agents: [row("PROJ-1", 20), row("PROJ-2", 20)], machine: machine(["passing"]) },
+    );
+    base.flows[0].machine.submachines!.push({ state: "in_progress", machine: "ci", exits: {}, parent: "board", when: "" });
+
+    const { latest } = merge(base, 0);
+
+    expect([latest["PROJ-1"].flow, latest["PROJ-2"].flow]).toEqual(["harness", "ci"]);
+  });
+
   it("puts each task created since midnight on the starting state and each settled since midnight on where it settled", () => {
     const midnight = 1000, base = snap(5000, [], []), board = base.flows[0];
     board.machine.states.push({ id: "completed", name: "completed", initial: false, final: true }, { id: "archived", name: "archived", initial: false, final: true });

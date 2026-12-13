@@ -95,12 +95,12 @@ const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
 };
 
 /**
- * A machine's tasks at one Board state. A flow several states open (the mapped CI machine under In Progress and Review) shows each
- * state only the tasks whose Board task sits there; a flow one state opens, or a level above any state, shows them all.
+ * A machine's tasks at one Board state. The CI machine, and a flow several states open, show a state only the tasks whose Board
+ * task sits there; any other flow one state opens, or a level above any state, shows them all.
  */
 export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): RawTask[] {
   const agents = sky.flows[flow]?.agents ?? [];
-  if (host === undefined || Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length < 2) return agents;
+  if (host === undefined || (flow !== "ci" && Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length < 2)) return agents;
   const state = boardStates(sky.board);
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
@@ -176,10 +176,13 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view and a Ledger
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
   const child: Sky["child"] = {}, latest: Sky["latest"] = {}, rides: Sky["rides"] = {}, active: Record<string, number> = {};
+  // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
+  const opensCi = (state: string) => !!board.machine.submachines?.some((l) => l.state === state && l.machine === "ci");
+  const quiet = new Set(board.agents.filter((a) => a.state === snap.roles?.review && !opensCi(a.state)).map((a) => a.id));
   for (const f of Object.values(flows))
     if (f.name !== "board")
       for (const a of f.agents)
-        if (a.task && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
+        if (a.task && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
   // a task rides the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine)
   for (const a of board.agents) {
     const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine, at = root && descend(flows, a.id, root);

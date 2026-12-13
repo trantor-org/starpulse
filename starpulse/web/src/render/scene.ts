@@ -377,6 +377,8 @@ export interface MachineTop extends LedgerTop {
   rows: RowView[];
   laneTop: number;
   laneBottom: number;
+  /** The tasks on this machine that the level holds. */
+  held: number;
   /** Every machine entered from this one. */
   total: number;
   /** Every machine entered from this one, in the order the rows run. */
@@ -951,7 +953,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       const st = S.flows[r.name].machine.states;
       return { ...r, kind: phases.has(r.name) ? "phase" : kids.some((k) => k.machine === r.name) ? "sub" : undefined, init: (st.find((x) => x.initial) ?? st[0]).id, nodes: r.nodes.map((n) => ({ ...n, color: RAMP[Math.round(n.u * (RAMP.length - 1))] })) };
     });
-    scene.top = { ...top, machine: name, entered, rows, laneTop, laneBottom, total: ranked.length, ranked, task: only?.task, ...laneContent(rows, { h: laneBottom - laneTop, fs }) };
+    scene.top = { ...top, machine: name, entered, rows, laneTop, laneBottom, held: agents.length, total: ranked.length, ranked, task: only?.task, ...laneContent(rows, { h: laneBottom - laneTop, fs }) };
     for (const n of top.nodes) scene.mStates[n.id] = { id: n.id, name: n.name, final: n.final, initial: n.initial, machine: name, n: n.n, x: n.x, y: n.y, loops: loopsOf(flow, n.id), color: RAMP[Math.round(n.u * (RAMP.length - 1))] };
     scene.mEdges = flow.machine.transitions.map((t) => {
       const a = scene.mStates[t.source], b = scene.mStates[t.target];

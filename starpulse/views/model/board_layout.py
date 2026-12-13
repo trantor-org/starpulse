@@ -385,7 +385,9 @@ class Board:
         """The Board laid out for each line count that holds, as `board.layout` carries it."""
         grids = [self.grid(True), self.grid(False)] if self.pull else [self.grid(False)]
         grown, fixed = self.choose(grids, canvas, True), self.choose(grids, canvas, False)
-        grow = grown[2] >= GROW_KEEP * fixed[2] and grown[2] > ZOOM_MIN
+        # fixed suns are kept only while every one still holds its name
+        named = all(self.fit(grids[fixed[0]], fixed[2], fixed[1], canvas, False).lines.values())
+        grow = (grown[2] >= GROW_KEEP * fixed[2] or not named) and grown[2] > ZOOM_MIN
         grid = grids[(grown if grow else fixed)[0]]
         out = []
         for rows in range(1, len(grid.cols) + 1):

@@ -37,6 +37,17 @@ function paint(flow: string, extra: (S: LedgerIO["S"]) => Partial<LedgerIO> = ()
   return { seen, scene };
 }
 
+describe("the machine across a state level", () => {
+  it("counts only the tasks that level holds, not the whole machine's", () => {
+    const S = merge(snap), flow = S.flows.build;
+    S.flows.ci = { ...flow, name: "ci", agents: flow.agents.slice(0, 2).map((a, i) => ({ ...a, task: S.board.agents[i].id })) };
+    S.board.agents = S.board.agents.map((a, i) => ({ ...a, state: i ? "review" : "in_progress" }));
+    const scene = build({ S, moves: new Moves(), W: 1920, H: 1080, T: 0, scale: 100, host: "in_progress" }, { kind: "machine", flow: "ci" });
+
+    expect(scene.top!.held).toBe(1);
+  });
+});
+
 /** The ledger as it first draws, then pinned to a task of the machine (the veil) and scrolled down (the back-to-newest chip). */
 const everything = () => {
   const lone = paint("build");
