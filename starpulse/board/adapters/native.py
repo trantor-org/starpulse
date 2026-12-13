@@ -154,7 +154,7 @@ _NEEDS_ATTENTION = re.compile(
 _COMMENTS_BEGIN = "<!-- COMMENTS:BEGIN -->"
 _COMMENTS_END = "<!-- COMMENTS:END -->"
 _COMMENTS_SECTION = re.compile(f"{_COMMENTS_BEGIN}(.*?){_COMMENTS_END}", re.DOTALL)
-_COMMENT_HEAD = re.compile(r"created: (\S+ \S+)\n(?:author: (\S+)\n)?---\n")
+_COMMENT_HEAD = re.compile(r"created: (\S+ \S+)\n(?:author: ([^\n]+)\n)?---\n")
 _SESSION_LINK = re.compile(r"\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))")
 _NOTES_SECTION = "\n## Implementation Notes\n\n<!-- SECTION:NOTES:BEGIN -->\n{}\n<!-- SECTION:NOTES:END -->\n"
 
