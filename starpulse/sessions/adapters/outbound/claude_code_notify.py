@@ -146,7 +146,7 @@ class ClaudeCodeNotifier:
             self._delivered(registration.session, posted)
             if live:
                 return False
-            return self._resume_once(registration, lines)
+            return self._resume_once(registration, lines[len(posted) :])
         self._delivered(registration.session, posted)
         return True
 
