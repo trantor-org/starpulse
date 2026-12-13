@@ -25,7 +25,8 @@ describe("the New task form's keys", () => {
     // a browser drops the focus to the body when the pressed Create button is disabled; jsdom keeps it, so drop it here
     act(() => (document.activeElement as HTMLElement).blur());
     act(() => button("Create").click());
-    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).toBeTruthy());
+    // the form hears Escape only once its effect has taken the focus back, which can be after the alert shows
+    await vi.waitFor(() => expect(document.activeElement).toBe(dialog()));
 
     act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 
