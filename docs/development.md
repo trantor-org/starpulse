@@ -116,8 +116,8 @@ upstream of it; `event_log`, `analytics`, `github`, `signals` and `contracts` ar
 The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
 `pnpm --dir starpulse/web run check` typechecks, lints, tests and builds the page.
 The page's `web/src` is organized by feature: `api/` (types, `apiFetch`, the event stream), `features/<name>/` (a view with its
-pure model and colocated tests), `render/` (the canvas), and `shared/`. oxlint's `no-restricted-imports` (`.oxlintrc.json`) holds a feature
-to `api/`, `render/`, `shared/` and its own folder, so a feature never reaches into another's.
+pure model and colocated tests), `render/` (the canvas), and `shared/`. `src/tests/featureBoundaries.test.ts` fails on an import from one
+feature folder into another, and on a feature's non-test code importing the App.
 Every `/api` body is a pydantic model under `starpulse/contracts/api/dto/`, and the server builds each response through it (`starpulse/views/model/encoding.py`).
 The OpenAPI document is the one FastAPI generates from the routes the app mounts, and the page's types are generated from
 it: after changing a model or a route, run `uv run python -m starpulse.views.adapters.inbound.fastapi_document` (writes
