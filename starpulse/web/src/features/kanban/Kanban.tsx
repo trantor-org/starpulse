@@ -20,7 +20,7 @@ import { linkedTask, loadPrefs, savePrefs, withoutFilters } from "./kanbanPrefs"
 import { codeParts, judgedBy, place, targets, warnsOf, type MoveStore, type Refusal, type Target } from "./move";
 import { browserStorage, PHONE } from "../../shared/nav";
 import {
-  canDrag, dropAsks, placeClaims, profileOf, profilesOf, runsOn, startLane, startable,
+  canDrag, dropAsks, modelsOf, placeClaims, runsOn, startLane, startable,
   type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore,
 } from "./start";
 import { MilestoneOutline } from "./MilestoneOutline";
@@ -39,9 +39,11 @@ const milestoneName = (milestone: string) => milestone || "No milestone";
 /** A machine event this recent still pulses on its card, in seconds. */
 const HOT_S = 120;
 
-const profileColor = (a: string) => (/deep/.test(a) ? "var(--agent)" : /standard/.test(a) ? "var(--waits)" : /fast/.test(a) ? "var(--run)" : "var(--slate)");
-/** An assignee as a card draws it: a session URL is its nickname, a profile name loses its `@agent-` prefix. */
-const shortProfile = (a: string) => sessionNickname(a) ?? a.replace(/^@agent-/, "").replace(/^@/, "");
+const modelColor = (model: string) => (model === "deep" ? "var(--agent)" : model === "standard" ? "var(--waits)" : "var(--slate)");
+/** A model and effort as a card and the start question draw them: `deep · high`. */
+const agentText = (model?: string, effort?: string) => [model, effort].filter(Boolean).join(" · ");
+/** An assignee as a card draws it: a session URL is its nickname. */
+const shortAssignee = (a: string) => sessionNickname(a) ?? a.replace(/^@/, "");
 /** A card draws this many PR chips; the rest fold into one `+N` chip whose hover lists them. */
 const SHOWN_PRS = 3;
 const checksClass = (p: Pull) => (p.merged ? "merged" : p.closed ? "closed" : p.checks === "failing" ? "fail" : p.checks);
@@ -122,7 +124,7 @@ function StartNote({ failed, names, dismiss }: { failed: Failed; names: Record<s
 /** Where a card sits in the hovered card's chain: the hovered card ("alone" when its chain is empty), a Waiting task it holds or an open task it waits on. */
 export type Chain = "self" | "alone" | "holds" | "waits";
 
-/** A task card; compact keeps the id, pull request, title and machine line and drops the footer of labels, dependencies and profile. */
+/** A task card; compact keeps the id, pull request, title and machine line and drops the footer of labels, dependencies, model and assignee. */
 export function Card({ task, holds = 0, chain, under = false, links, cross, onCross, now, marks, names, roles, compact = false, onOpen, onPress, onPlay, onHover, onAhead, dismiss, dismissStart, style }: {
   task: KanbanTask; holds?: number; chain?: Chain;
   /** Whether this card sits under a stack's top card, and while that stack is unstacked the open tasks it waits on. */
@@ -181,7 +183,8 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
               ↗ <span className="nw">{d.milestone || "no milestone"}</span> · <span className="nw">{d.id}</span>
             </button>
           ))}
-          {task.assignee ? <span className="who"><i style={{ background: profileColor(task.assignee) }} />{shortProfile(task.assignee)}</span> : <span className="who">unassigned</span>}
+          {task.model && <span className="agent"><i style={{ background: modelColor(task.model) }} />{agentText(task.model, task.effort)}</span>}
+          <span className="who">{task.assignee ? shortAssignee(task.assignee) : "unassigned"}</span>
           {session && (session.kind === "awaiting"
             ? <span className="who sess" title="The task actor holds the session until this event ends the wait.">awaiting {session.what}</span>
             : session.kind === "slot"
@@ -378,8 +381,8 @@ const reloadOnto = (id: string) => {
   location.reload();
 };
 
-function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, marks, now, profiles, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
-  task: KanbanTask; guarded: (id: string) => Promise<KanbanTask["moves"] | null>; tasks: KanbanTask[]; records: RecordCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; profiles: string[]; milestones: string[];
+function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
+  task: KanbanTask; guarded: (id: string) => Promise<KanbanTask["moves"] | null>; tasks: KanbanTask[]; records: RecordCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
   close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; constellation: () => void;
   move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
 }) {
@@ -432,7 +435,7 @@ function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, m
   }, [task, rows, record, roles]);
   return (
       <TaskView task={full} tasks={tasks} record={record} revisions={revisions} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
-        profiles={profiles} milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
+        milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
         refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
         startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
         readNote={outdated
@@ -471,7 +474,7 @@ export function StartQuestion({ asking, harnesses, names, canStart, pick, start,
   const { task, pick: p } = asking;
   const harness = harnesses.harnesses.find((h) => h.name === p.harness);
   const efforts = harness?.tiers[p.tier]?.efforts ?? [];
-  const assignee = profileOf(p);
+  const was = agentText(task.model, task.effort), picked = agentText(p.tier, p.effort);
   return (
     <div id="kbm" onClick={(e) => e.target === e.currentTarget && cancel()}>
       <div className="modal ask" role="dialog" aria-label={`Start ${task.id}`}>
@@ -485,8 +488,8 @@ export function StartQuestion({ asking, harnesses, names, canStart, pick, start,
           )}
           {harness && (
             <>
-              <Segments label="Tier" value={p.tier} set={(tier) => pick({ tier })}
-                options={harnesses.tiers.filter((t) => t in harness.tiers).map((t) => ({ value: t, text: capital(t) }))} />
+              <Segments label="Model" value={p.tier} set={(tier) => pick({ tier })}
+                options={modelsOf(harness, harnesses).map((t) => ({ value: t, text: capital(t) }))} />
               <div className="row">
                 <span className="lb">Effort</span>
                 {efforts.length ? (
@@ -495,13 +498,15 @@ export function StartQuestion({ asking, harnesses, names, canStart, pick, start,
                       <button key={e} role="radio" aria-checked={e === p.effort} className={e === p.effort ? "on" : undefined} onClick={() => pick({ effort: e })}>{capital(e)}</button>
                     ))}
                   </span>
-                ) : <span className="none">none for this tier</span>}
+                ) : <span className="none">none for this model</span>}
               </div>
               <div className="row"><span className="lb">Runs</span><span className="runs">{runsOn(p, harnesses).replace(/^runs /, "")}</span></div>
-              <div className="row">
-                <span className="lb">Assignee</span>
-                <span><code>{assignee}</code>{assignee !== (task.profile ?? task.assignee) && <span className="was">was {(task.profile ?? task.assignee) || "unassigned"} · saved on start</span>}</span>
-              </div>
+              {picked !== was && (
+                <div className="row">
+                  <span className="lb">Task</span>
+                  <span>{picked}<span className="was">was {was || "unassigned"} · saved on start</span></span>
+                </div>
+              )}
             </>
           )}
           {!harness && <span className="none wide">No configured harness can open a session here.</span>}
@@ -983,9 +988,9 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
       {active && outlineSlot && createPortal(<MilestoneOutline rows={outline} chosen={prefs.milestone} choose={(milestone) => setPrefs((p) => ({ ...p, milestone }))} />, outlineSlot)}
       <div className="filters">
         <div className="fw">
-          {chip("assignee", "Assignee", prefs.assignee, prefs.assignee ? shortProfile(prefs.assignee) : "unassigned")}
+          {chip("assignee", "Assignee", prefs.assignee, prefs.assignee ? shortAssignee(prefs.assignee) : "unassigned")}
           {menu === "assignee" && (
-            <ChoiceMenu title="Assignee" options={assignees} value={prefs.assignee} name={(v) => (v ? shortProfile(v) : "unassigned")}
+            <ChoiceMenu title="Assignee" options={assignees} value={prefs.assignee} name={(v) => (v ? shortAssignee(v) : "unassigned")}
               set={(assignee) => setPrefs((p) => ({ ...p, assignee }))} close={() => setMenu(null)} />
           )}
         </div>
@@ -1087,7 +1092,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
         <ModalHost store={openTask} cards={cards} roles={roles} draw={(task) => {
           const taskStack = stackOf(view, task.id);
           return <Modal key={task.id} task={task} guarded={moves.guarded} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
-          profiles={profilesOf(started.harnesses)} milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
+          milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
           hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
           move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
           start={() => { starts.ask(task, "modal", roles); setOpen(null); }}

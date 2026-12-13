@@ -15,7 +15,7 @@ const card = (id: string): KanbanTask => ({
 });
 const hud = { cards: [card("TASK-1"), card("TASK-2")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {
-  title: "title TASK-1", profile: "", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "the full record's notes",
+  title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "", plan: "", notes: "the full record's notes",
   acceptanceCriteria: [], definitionOfDone: [], session: "",
 };
 

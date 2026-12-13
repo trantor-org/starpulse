@@ -30,11 +30,10 @@ from starpulse.contracts.classification import ALLOWED, from_labels, settled, sp
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
-from starpulse.event_log.migration_steps import block_criteria
-from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.readmodel.signals import FOLDED_ROWS
+from starpulse.event_log.start_criteria_block import block_criteria
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.event_log.store.state_rows import index as index_states
@@ -247,10 +246,14 @@ class Placed:
                     },
                 )
         with self._appending:
-            stream = self.events.read(KIND, task.id)
-            if events := placed_events(task, replay(stream) if stream else None, self.roles):
+            held = self.events.row(KIND, task.id)
+            if events := placed_events(task, held, self.roles):
                 self.events.append(
-                    KIND, task.id, len(stream), [_new(kind, payload) for kind, payload in events], at=task.observed_at
+                    KIND,
+                    task.id,
+                    held["version"] if held else 0,
+                    [_new(kind, payload) for kind, payload in events],
+                    at=task.observed_at,
                 )
         if self.feed is not None:
             for alias in task.aliases:  # a scanned task names them: the read model holds them as `aliases`
@@ -260,9 +263,9 @@ class Placed:
     def retract(self, task_id: str) -> None:
         """Take `task_id` off the board, as a task whose file is gone leaves it."""
         with self._appending:
-            stream = self.events.read(KIND, task_id)
-            if stream and not replay(stream)["archived"]:
-                self.events.append(KIND, task_id, len(stream), [_new("Archived", {})])
+            held = self.events.row(KIND, task_id)
+            if held and not held["archived"]:
+                self.events.append(KIND, task_id, held["version"], [_new("Archived", {})])
         self.fold()
 
     def catch_up(self) -> None:

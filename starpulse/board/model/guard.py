@@ -17,7 +17,7 @@ from starpulse.board.model.seam import TASK_ACTOR, Written
 class Guard:
     """What a task write must pass before it lands: the declared `types`, the board's rules."""
 
-    rules: tuple[rules.Rule, ...] = ()
+    rules: Sequence[rules.Rule] = ()
     #: The state of another task (a dependency a rule reads), or None when the board has none.
     state_of: Callable[[str], str | None] = lambda _: None
     #: The stored pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.

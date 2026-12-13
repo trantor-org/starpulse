@@ -1,34 +1,6 @@
-"""The event store: one append-only stream per subject, appended by compare-and-swap on the stream head."""
+"""The task write: Events folded onto a row, compare-and-swapped on its version."""
 
-from starpulse.event_log.store.event_store import (
-    CannotUpcast,
-    LegacyStream,
-    EventStore,
-    InvalidPayload,
-    NewEvent,
-    StaleVersion,
-    StoredEvent,
-    Upcasters,
-    keyed_sql,
-    stream_keyed,
-    stream_of,
-    streams_keyed,
-)
-from starpulse.event_log.store.tables import NEWEST_EVENT, metadata
+from starpulse.event_log.store.event_store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.store.tables import metadata
 
-__all__ = [
-    "CannotUpcast",
-    "LegacyStream",
-    "NEWEST_EVENT",
-    "metadata",
-    "EventStore",
-    "keyed_sql",
-    "InvalidPayload",
-    "NewEvent",
-    "StaleVersion",
-    "StoredEvent",
-    "Upcasters",
-    "stream_keyed",
-    "streams_keyed",
-    "stream_of",
-]
+__all__ = ["EventStore", "InvalidPayload", "NewEvent", "StaleVersion", "StoredEvent", "metadata"]

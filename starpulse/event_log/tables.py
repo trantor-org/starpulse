@@ -286,12 +286,40 @@ milestones = Table(
     Column("retro", Text, nullable=False, server_default=""),
     Column("adrs", JSON, nullable=False),
     Column("archived", Boolean, nullable=False, server_default=text("0")),
+    #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
+    Column("version", Integer, nullable=False, server_default="0"),
     Column("at", Float, nullable=False),
+    #: Frozen: an opaque id of the last write, kept for the release before it, which a later release drops.
     Column("event_id", String, nullable=False),
 )
 
+#: Dead: nothing writes or reads it. Its rows were the Events of each Task, which the Task's row now holds; a later
+#: release drops it.
+stream_events = Table(
+    "stream_events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("event_id", String, nullable=False, unique=True),
+    Column("subject_kind", String, nullable=False),
+    Column("subject_id", String, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("type", String, nullable=False),
+    Column("schema_version", Integer, nullable=False),
+    Column("at", Float, nullable=False),
+    Column("actor", String, nullable=False),
+    Column("writer", String, nullable=False),
+    Column("definition_hash", String),
+    Column("causation_id", String),
+    Column("correlation_id", String),
+    Column("payload", JSON, nullable=False),
+    UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
+    #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
+    Index("ix_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
+    sqlite_autoincrement=True,
+)
+
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
-#: written with its `link-written` event on the `task-link` stream of that UUID, in one transaction. `pull_request_id` is
+#: written in one transaction, and a link already stored or already removed is refused by the row itself. `pull_request_id` is
 #: the `pull_requests` row `ref` names, null until the pull store saves it and once the prune deletes it; `ref` stays.
 task_links = Table(
     "task_links",

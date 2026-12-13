@@ -15,8 +15,8 @@ export interface DrillTask {
   id: string;
   title: string;
   lane: string;
-  /** The agent profile it is routed to (`@agent-standard-high`), which names its tier. */
-  profile?: string;
+  /** The class of model its sessions run on. */
+  model?: string;
 }
 
 interface Props {
@@ -125,7 +125,7 @@ export function SunsDrillIn({ tasks, roles, task, onClose, clock = wallClock, na
   const listed = working.some((t) => t.id === task) ? working : [{ id: task, title: "", lane: roles.working } as DrillTask, ...working];
   const jobs = listed.map((t) => {
     const { events, settling } = moves(t.id);
-    return { ...jobOf(t.id, t.title, t.profile, events, now), settling };
+    return { ...jobOf(t.id, t.title, t.model, events, now), settling };
   });
   const s = sceneOf(jobs, view, setView, now, size);
 

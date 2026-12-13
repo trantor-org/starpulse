@@ -1,4 +1,5 @@
 // The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
+import type { CreateRequest } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { pageBuild } from "../../api/pageBuild";
@@ -24,7 +25,9 @@ export interface StartCriterion {
 /** Every field of a task the view draws that the snapshot's small entry does not carry. */
 export interface TaskRecord {
   title: string;
-  profile: string;
+  /** The class of model and the effort the task's sessions run on; null when it names none. */
+  model?: CreateRequest["model"];
+  effort?: CreateRequest["effort"];
   priority: string;
   /** The board's tier (`regression`, `bug`, `standard` or `decide`), derived from the type and kind unless the task stores `regression`; empty on a task the board has not read. */
   tier?: string;
@@ -70,16 +73,6 @@ export interface TaskDiff {
 }
 
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/** `fields` as the board takes them: the one profile the view edits is its `model` and `effort` there, and `fast` is `standard`. */
-function asStored({ profile, ...rest }: Partial<TaskRecord>) {
-  if (profile === undefined) return rest;
-  const [, model = null, effort = null] = /^@agent-(\w+)(?:-(\w+))?$/.exec(profile) ?? [];
-  return { ...rest, model: model === "fast" ? "standard" : model, effort };
-}
-
-/** The board's field names as the view's, `model` and `effort` being its profile. */
-const asViewed = (fields: string[]) => [...new Set(fields.map((field) => (field === "model" || field === "effort" ? "profile" : field)))] as TaskField[];
 
 /** The fields whose draft value differs, with exactly the matching values from the record that was opened. */
 export function changedFields(base: TaskRecord, draft: TaskRecord): TaskDiff {
@@ -190,18 +183,18 @@ export async function saveTask(
     response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ base: asStored(diff.base), changes: asStored(changes), comment, actor: PAGE_ACTOR }),
+      body: JSON.stringify({ base: diff.base, changes, comment, actor: PAGE_ACTOR }),
     });
   } catch {
     return { ok: false, reason: "The task writer could not be reached.", skill: "", fields: diff.fields, record: draft };
   }
   const body = await response.json().catch(() => ({})) as { changed?: TaskField[]; error?: string; skill?: string; stale?: TaskField[] };
-  if (response.ok) return { ok: true, changed: body.changed ? asViewed(body.changed) : diff.fields, record: draft };
+  if (response.ok) return { ok: true, changed: body.changed ?? diff.fields, record: draft };
   return {
     ok: false,
     reason: body.error ?? `The task writer answered ${response.status}.`,
     skill: body.skill ?? "",
-    fields: body.stale?.length ? asViewed(body.stale) : diff.fields,
+    fields: body.stale?.length ? body.stale : diff.fields,
     record: draft,
   };
 }
@@ -210,7 +203,7 @@ export async function saveTask(
 export type Section = "title" | "description" | "acceptanceCriteria" | "definitionOfDone" | "plan" | "notes" | "details";
 export const SECTION_FIELDS: Record<Section, TaskField[]> = {
   title: ["title"], description: ["description"], acceptanceCriteria: ["acceptanceCriteria"], definitionOfDone: ["definitionOfDone"],
-  plan: ["plan"], notes: ["notes"], details: ["kind", "size", "mode", "profile", "tier", "labels", "milestone"],
+  plan: ["plan"], notes: ["notes"], details: ["kind", "size", "mode", "model", "effort", "tier", "labels", "milestone"],
 };
 
 /** How a section is named in its ✎ label and in the toast that confirms its save. */
@@ -250,7 +243,8 @@ export const PRIORITIES = ["High", "Medium", "Low"];
 export const TIERS: [string, string][] = [["", "derived"], ["regression", "regression"]];
 
 /** The values the Details selects offer for the kind, size and mode fields (doc-3051 D4). */
-export const FIELD_VALUES: { [F in "kind" | "size" | "mode"]: NonNullable<RawTask[F]>[] } = {
+export const FIELD_VALUES: { [F in "kind" | "size" | "mode" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
+  model: ["standard", "deep"], effort: ["low", "medium", "high", "xhigh", "max"],
   kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off"], size: [1, 2, 3, 5, 8], mode: ["attended", "unattended"],
 };
 /** The label rule as the Add label control states it before anything is typed (doc-993 D11). */

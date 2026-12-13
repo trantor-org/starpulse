@@ -92,7 +92,7 @@ def policy_of(bindings: Sequence[Mapping[str, Any]]) -> Policy:
         hook = each["hook"]
         if hook["point"] == "write" and "refuse" in each:
             refuse = each["refuse"]
-            on = {key: value for key, value in hook.items() if key != "point"}
+            on = {key: value for key, value in hook.items() if key != "point"} or {"write": True}
             rules.append(
                 PolicyRule(
                     len(rules),

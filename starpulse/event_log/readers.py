@@ -11,8 +11,6 @@ from starpulse.event_log import lane_events
 SLICE_METRICS = "slice-metrics"
 #: The board-flow series' follower of the lane stream.
 BOARD_FLOW = "board-flow"
-#: The copy of each run entry into the stream of its run.
-RUN_STREAMS = "run-streams"
 
 #: The task actor's follower of the moments a policy binds to (`moments.STREAM` and `events.MOVES_STREAM`), acked as each
 #: moment's actions are taken.
@@ -55,7 +53,6 @@ BRIDGE_STREAMS = ("board:lanes", "machine:events", "board:claims", "runs:pipelin
 DURABLE: dict[str, tuple[str, ...]] = {
     SLICE_METRICS: (lane_events.STREAM,),
     BOARD_FLOW: (lane_events.STREAM,),
-    RUN_STREAMS: ("runs:events",),
     **{board_feed(stream): (stream,) for stream in FEED_STREAMS},
     MOMENTS: ("task:moments", "machine:moves"),
     BRIDGE: BRIDGE_STREAMS,

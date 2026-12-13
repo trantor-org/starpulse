@@ -109,7 +109,7 @@ class RawTask(_Api):
     effort: str = Field(default="", description="The effort the task's sessions run at; empty when none.")
     profile: str | None = Field(
         default=None,
-        description="`@agent-<model>-<effort>`, the one string the two make; null when none, absent off the Board.",
+        description="The one string `model` and `effort` make, for a reader that parses it; null when none, absent off the Board.",
     )
     assignee: str | None = Field(
         default=None,

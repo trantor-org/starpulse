@@ -1,21 +1,16 @@
-"""The task History the native board serves its reads and writes from: a task's replayed row, the alias a task answers to,
-and the dependency graph. A task is held nowhere else: no file of it is written (D2)."""
+"""The task rows the native board serves its reads and writes from: a task's row, the alias a task answers to, and the
+dependency graph. A task is held nowhere else: no file of it is written (D2)."""
 
-import copy
 import re
 import threading
-from collections.abc import Collection, Generator, Sequence
+from collections.abc import Collection, Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
-from starpulse.board.adapters.task_history import KIND
 from starpulse.event_log.readmodel import rows
-from starpulse.event_log.readmodel.fold import Row, apply
-from starpulse.event_log.store import EventStore, StoredEvent
-lazy from starpulse.event_log.store.board_tables import TASK_MACHINE
-lazy from starpulse.event_log.store.state_rows import engine_index
+from starpulse.event_log.readmodel.fold import Row
 
 if TYPE_CHECKING:
     from starpulse.event_log.readmodel.read_model import ReadModel
@@ -27,17 +22,14 @@ _FOREVER = 1e18
 
 
 class TaskView:
-    """Reads each task's stored row once, then folds only the Events appended since; a reader sees a row at the head it
-    read, never a fold's lag. A task with no stored row is replayed from its History."""
+    """Reads each task's stored row and keeps it until another write moves its version; a reader sees the row at the
+    version it read."""
 
     def __init__(self) -> None:
         self._engine: Engine | None = None
-        self._store: EventStore | None = None
         self._model: ReadModel | None = None
         self._rows: dict[str, Row] = {}
         self._aliases: dict[str, str] = {}
-        #: By prefix, the highest number found and the newest Event id it was read through.
-        self._highest: dict[str, tuple[int, int]] = {}
         self._lock = threading.Lock()
         #: The rows this thread's `reading` holds, by the name asked for.
         self._block = threading.local()
@@ -46,8 +38,7 @@ class TaskView:
         # Imported here: `ReadModel` loads the adapter models, which a board that never attaches must not pay for.
         from starpulse.event_log.readmodel.read_model import ReadModel
 
-        self._engine, self._store, self._model = engine, EventStore(engine), ReadModel(engine)
-        self._highest = {}
+        self._engine, self._model = engine, ReadModel(engine)
         self.listed()
 
     def listed(self) -> list[tuple[str, list[str]]]:
@@ -83,40 +74,36 @@ class TaskView:
         return [] if self._model is None or not done else self._model.held_done(done)
 
     def highest(self, prefix: str) -> int:
-        """The highest N of a `<prefix>-N` any task is keyed or aliased under in any case, or a stream is named by in lower, upper
-        or capitalized case, 0 when none."""
-        store, model = self._store, self._model
-        if store is None or model is None:
+        """The highest N of a `<prefix>-N` any task is keyed or aliased under in any case, 0 when none."""
+        model, engine = self._model, self._engine
+        if model is None or engine is None:
             return 0
         number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.IGNORECASE)
         with self._lock:
             aliases = list(self._aliases)
-            held, after = self._highest.get(prefix, (0, 0))
         found = (number.fullmatch(alias) for alias in [*aliases, *model.alias_names()])
-        numbered, last = store.highest_numbered(KIND, prefix, after)
-        with self._lock:
-            self._highest[prefix] = (max(held, numbered), last)
-        return max([held, numbered, *(int(match[1]) for match in found if match)])
+        with engine.connect() as db:
+            keyed = rows.highest_number(db, prefix)
+        return max([keyed, *(int(match[1]) for match in found if match)])
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}
 
     def row(self, task: str) -> Row | None:
-        """`task`'s row at its History's head, found by its id, then an alias, then its id in any case; None for a task with
-        no History. The row is shared: a reader copies what it keeps."""
+        """`task`'s row at its current version, found by its id, then an alias, then its id in any case; None for a task
+        with no row. The row is shared: a reader copies what it keeps."""
         if (row := getattr(self._block, "rows", {}).get(task)) is not None:
             return row
-        store = self._store
-        if store is None or (key := self._key(task)) is None:
+        engine = self._engine
+        if engine is None or (key := self._key(task)) is None:
             return None
         with self._lock:
             held = self._rows.get(key)
-        stored = False
-        if held is None and self._engine is not None:
-            with self._engine.connect() as db:  # the stored row and the Events past it, never the whole stream
-                held = rows.load_at(db, key)[0]
-            stored = held is not None
-        return self._folded(key, held, stored, store.read(KIND, key, held["version"] if held else 0))
+        with engine.connect() as db:  # the row's version, and the row itself only when another write moved it
+            if held is not None and (found := rows.head(db, key)) is not None and found[1] == held["version"]:
+                return held
+            stored = rows.load_at(db, key)[0]
+        return None if stored is None else self._remembered(key, stored)
 
     @contextmanager
     def reading(self, tasks: Collection[str]) -> Generator[None]:
@@ -129,29 +116,16 @@ class TaskView:
             self._block.rows = {}
 
     def _rows_of(self, tasks: Collection[str]) -> dict[str, Row]:
-        store, engine = self._store, self._engine
-        if store is None or engine is None:
+        engine = self._engine
+        if engine is None:
             return {}
-        with self._lock:
-            held = {task: self._rows[task] for task in tasks if task in self._rows}
-            # an alias another task answers to is left to `row`, which resolves it
-            unread = [task for task in tasks if task not in held and task.casefold() not in self._aliases]
+        with self._lock:  # an alias another task answers to is left to `row`, which resolves it
+            unread = [task for task in tasks if task.casefold() not in self._aliases]
         with engine.connect() as db:
             stored = rows.load_many(db, unread)
-        known = held | stored
-        events = store.read_each(KIND, {task: row["version"] for task, row in known.items()})
-        folded = {task: self._folded(task, row, task in stored, events[task]) for task, row in known.items()}
-        return {task: row for task, row in folded.items() if row is not None}
+        return {task: self._remembered(task, row) for task, row in stored.items()}
 
-    def _folded(self, key: str, held: Row | None, stored: bool, events: Sequence[StoredEvent]) -> Row | None:
-        # `stored` says `held` was just read, so it is no one else's and is folded onto in place
-        if not events and not stored:
-            return held
-        row = held if stored else copy.deepcopy(held) if held else None
-        states = engine_index(self._engine, TASK_MACHINE) if events and self._engine is not None else None
-        for event in events:
-            row = apply(row, event, strict=False, states=states)  # a row held in this process alone
-        assert row is not None  # a stored row, or at least one event was folded
+    def _remembered(self, key: str, row: Row) -> Row:
         with self._lock:
             self._rows.pop(key, None)
             self._rows[key] = row
@@ -162,15 +136,16 @@ class TaskView:
         return row
 
     def _key(self, task: str) -> str | None:
-        store, model = self._store, self._model
-        if store is None or model is None:
+        engine, model = self._engine, self._model
+        if engine is None or model is None:
             return None
         with self._lock:
             if task in self._rows:
                 return task
             aliased = self._aliases.get(task.casefold())
-        if store.head(KIND, task):
-            return task
+        with engine.connect() as db:
+            if rows.head(db, task) is not None:
+                return task
         if aliased:
             return aliased
         found = model.task(task)

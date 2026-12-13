@@ -35,8 +35,9 @@ export interface KanbanTask {
   labels: string[];
   /** The session that holds the task; empty when unheld. */
   assignee: string;
-  /** The agent profile the task is routed to (`@agent-standard-high`); empty when it has none. */
-  profile?: string;
+  /** The class of model and the effort the task's sessions run on; empty when it names none. */
+  model?: string;
+  effort?: string;
   dependencies: string[];
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
@@ -78,7 +79,9 @@ export interface KanbanTask {
 export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTask => ({
   ...task,
   title: record.title,
-  profile: record.profile,
+  // a task with none stored draws the board's default, which the record does not carry
+  model: record.model ?? task.model,
+  effort: record.effort ?? task.effort,
   labels: record.labels,
   milestone: record.milestone,
   dependencies: record.dependencies,
@@ -88,7 +91,7 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
 export interface Prefs {
   /** The search bar's text: words matched against id, title and labels, `label:<name>` against labels alone. */
   query: string;
-  /** The profile to show; null shows any and an empty string shows the unassigned. */
+  /** The assignee to show; null shows any and an empty string shows the unassigned. */
   assignee: string | null;
   /** The milestone key to show; null shows any and an empty string shows the tasks with none. */
   milestone: string | null;
@@ -222,14 +225,14 @@ export interface Layout {
 /** The number in a key like `m-76`; a task with no milestone sorts below every one. */
 const milestoneNumber = (milestone: string) => (milestone ? Number(/^m-(\d+)/.exec(milestone)?.[1] ?? 0) : -1);
 
-/** Whether a task passes the search bar and the profile and milestone filters. */
+/** Whether a task passes the search bar and the assignee and milestone filters. */
 const filtered = (t: KanbanTask, prefs: Prefs) =>
   matches(t, prefs.query) && (prefs.assignee === null || t.assignee === prefs.assignee) && (prefs.milestone === null || t.milestone === prefs.milestone);
 
 /** A task in the working lane that no session holds, whatever released it. */
 export const unheld = (t: KanbanTask, roles: Roles) => t.lane === roles.working && t.assignee === "";
 
-/** The working lane's unheld tasks that the bar, profile and milestone filters and the hidden folds leave on the board. */
+/** The working lane's unheld tasks that the bar, assignee and milestone filters and the hidden folds leave on the board. */
 export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
   tasks.filter((t) => unheld(t, roles) && !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
 
@@ -412,7 +415,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
   return sky.board.agents.filter((a) => a.state !== roles.done || !a.entered || a.entered >= since).map((a) => {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
-      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", profile: a.profile ?? "", dependencies,
+      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies,
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,

@@ -145,11 +145,6 @@ def live_uuids(done: str, since: float) -> Select[Any]:
     return select(tasks.c.uuid).where(live(done, since))
 
 
-def unarchived_uuids() -> Select[Any]:
-    """The UUIDs of the unarchived Tasks, Done ones of any age included."""
-    return select(tasks.c.uuid).where(tasks.c.archived == false())
-
-
 def held_done(done: str) -> Select[Any]:
     """The ids of unarchived Done Tasks of any age, in id order."""
     return select(tasks.c.id).where(tasks.c.archived == false(), _in_done(done)).order_by(tasks.c.id)

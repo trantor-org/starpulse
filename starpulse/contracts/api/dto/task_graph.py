@@ -291,7 +291,7 @@ class GraphTask(_Api):
     effort: str | None = Field(None, description="The effort the task's sessions run at; null when it names none.")
     profile: str | None = Field(
         None,
-        description="`@agent-<model>-<effort>`, the one string the two make for a reader that parses it; null with no model.",
+        description="The one string `model` and `effort` make, for a reader that parses it; null with no model.",
     )
     impact: str
     urgency: str

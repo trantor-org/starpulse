@@ -11,7 +11,7 @@ onTheme(function(){
   ok:token('ok'),okHi:token('ok-hi'),fail:token('fail'),failText:token('fail-text'),waits:token('waits'),
   agent:token('agent'),agentHi:token('agent-hi'),agentText:token('agent-text'),sbHi:token('submachine-hi'),review:BOARD_COLOR.review};
  PH=token('phase');PHT=token('phase-text');SB=token('submachine');SBT=token('submachine-text');DG=C.ok;DGT=C.okHi;
- Object.assign(TIER,{deep:C.agent,standard:C.waits,fast:C.ink});
+ Object.assign(TIER,{deep:C.agent,standard:C.waits});
  Object.assign(VC,{PASS:C.ok,CHANGES:C.fail});
  Object.assign(BC,{new:BOARD_COLOR.new,ready:BOARD_COLOR.ready,waiting:C.ink,in_progress:BOARD_COLOR.in_progress,review:C.review,needs_attention:BOARD_COLOR.needs_attention,done:BOARD_COLOR.done,archived:BOARD_COLOR.archived});
  Object.assign(KC,{phase:PH,sub:SB,dag:DG,tpl:C.agent});
@@ -418,7 +418,7 @@ function rows(g,S,j,top){var Y=HAIR+4,stop=false,open=g.open||{},pick=g.pick||{}
    rows:[{k:'status',v:info,c:o.vc?o.vc(e):''},{k:'walked',v:path.map(tc).join(' → ')}].concat(o.more?o.more(e):[])};
   hv(g,'row:'+k,272,ty-2,180,16,tip,det);hv(g,'row:'+k+':g',460,y0+2,PANE_R-460,h-4,null,det);
   if(live&&path.length){var c=G.xy[path[path.length-1]],at=tc(path[path.length-1]),tr=isOpen?12:9;
-   hv(g,'task',c.x-tr,c.y-tr,2*tr,2*tr,{t:j.id,lines:['at '+at+' · '+j.mins+' min']},{title:j.id,sub:j.title,rows:[{k:'tier',v:j.tier,c:TIER[j.tier]},{k:'machine',v:label},{k:'state',v:at},{k:'round',v:j.round+' of '+j.limit},{k:'in state',v:j.mins+' min'},{k:'spec',v:j.spec}]});}
+   hv(g,'task',c.x-tr,c.y-tr,2*tr,2*tr,{t:j.id,lines:['at '+at+' · '+j.mins+' min']},{title:j.id,sub:j.title,rows:[{k:'model',v:j.tier,c:TIER[j.tier]},{k:'machine',v:label},{k:'state',v:at},{k:'round',v:j.round+' of '+j.limit},{k:'in state',v:j.mins+' min'},{k:'spec',v:j.spec}]});}
   if(typeof COMPACT_ALL==='undefined'){g.H.push({aria:(isOpen?'Fold ':'Open ')+label,pick:toggle(k,!isOpen),style:'all:unset;position:absolute;cursor:pointer;left:254px;top:'+(cy-1)+'px;width:16px;height:16px'});
    text(g.T,isOpen?'▾':'▸','',258,cy+1,hexA(C.slate,.55),{size:'.7em'});}Y+=h;if(typeof NO_SEPS==='undefined') sep(o.inner?470:262);else if(!o.inner) sep(262);}
  function phasePath(p){return function(e){var n=MD[p].nodes;return e.now?n.slice(0,j.step+2):n;};}

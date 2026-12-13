@@ -240,6 +240,16 @@ describe("openStream", () => {
     stream.close();
   });
 
+  it("hands a task's model and effort to its card as two fields, each empty when the task names none", async () => {
+    const skies: Snapshot[] = [];
+    const s = server({ ...READ, tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), model: "deep", effort: "low" }, { ...task("TASK-2", "ready"), model: null, effort: null }] as never } });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    const agents = skies[0].flows.find((f) => f.name === "board")!.agents;
+    expect(agents.map((a) => [a.model, a.effort])).toEqual([["deep", "low"], ["", ""]]);
+    stream.close();
+  });
+
   it("asks neither the Star Map's first read nor its task changes for pauseReason or readable, which no card draws", async () => {
     const queries: string[] = [];
     const s = server();

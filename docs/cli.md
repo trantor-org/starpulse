@@ -214,15 +214,14 @@ It prints one JSON object, and the reply is sent before a `serve` that re-execut
 | 1 | No supervisor is running: nothing answers on the config's `reload_port`. Says so on stderr. |
 | 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. |
 
-## Importing a board with its runs
+## Importing a board
 
 `starpulse import-board [--config starpulse.toml]` moves a board over in one verified import (D11). Each task the
 store's lane history names becomes a `TaskImported` of the board's record followed by its recorded lane changes as
-imported `Transitioned` Events; each `runs:events` entry becomes an Event of its run's stream. It then replays every
-task and compares the row with the board's record. Like `import-history` it is not an agent verb; stop `serve` first.
+imported `Transitioned` Events, folded onto the task's row. It then compares each row with the board's record. Like `import-history` it is not an agent verb; stop `serve` first.
 
 It prints one JSON line, the verification report: `tasks`, `imported`, `equal`, `differing` (task to the fields whose
-replay differs), `gaps`, `reconciled` (tasks whose History fell behind their file, caught up by one `FieldsEdited`), `runs`, `runs_imported` and `verified`. A task whose lane history ends elsewhere than the board,
+row differs), `gaps`, `reconciled` (tasks whose row fell behind their file, caught up by one `FieldsEdited`) and `verified`. A task whose lane history ends elsewhere than the board,
 or that has none, is a gap the earlier writes left: it is imported as the board shows it and listed in `gaps`. The exit
 code is 0 when every task is equal, 1 when one differs, and 2 for a config or board that cannot be read. A second run
 imports nothing and verifies again. `--dry-run` imports into a scratch store and reports, leaving the real store untouched.

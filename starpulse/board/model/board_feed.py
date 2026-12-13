@@ -172,6 +172,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._recording_of: dict[str, threading.RLock] = {}
         #: Set by every publish, for whoever rebuilds a held snapshot on change.
         self.revised = threading.Event()
+        #: How many `task` and `move` deltas were published, so an answer built from the rows is rebuilt only after one.
+        self.row_revision = 0
         #: Held for a whole Ledger build, which runs outside `_lock`, so builds never overlap; taken before `_lock`, never under it.
         self._building = threading.Lock()
         #: Where a Ledger rebuild runs when not on the thread that applied the update (`build_ledgers_on`), and whether one waits there.

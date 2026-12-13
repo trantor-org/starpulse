@@ -6,47 +6,44 @@ Revision 0113 rebuilt `tasks` with foreign keys on, so dropping the old table ca
 numbered from 1, so a plain refold would list them twice.
 """
 
-from sqlalchemy import Connection, inspect, select
+from collections import defaultdict
 
-from starpulse.event_log.readmodel import rows
-from starpulse.event_log.readmodel.fold import BrokenHistory, Row, apply, fold_into, replay
-from starpulse.event_log.readmodel.tables import tasks
-from starpulse.event_log.store import EventStore, NewEvent, StoredEvent
-from starpulse.event_log.store.event_store import MIGRATION
+from sqlalchemy import Connection, delete, insert, select
+
+from starpulse.event_log.readmodel.fold import BrokenHistory, apply, replay
+from starpulse.event_log.readmodel.tables import criteria, tasks
+from starpulse.event_log.store import StoredEvent
+from starpulse.event_log.tables import stream_events
 
 __all__ = ["restore"]
+
+_LISTED = (criteria.c.kind, criteria.c.n, criteria.c.text, criteria.c.checked, criteria.c.evidence)
+_STORED = tuple(name for name in StoredEvent.__dataclass_fields__ if name != "position")
 
 
 def restore(db: Connection) -> int:
     """Give each Task that lost criteria the ones its History records, in its rows, in the transaction `db` holds; the
-    number of Tasks restored. A Task whose rows no loss explains is left as it is, so a second run changes nothing."""
-    store = EventStore(db.engine)
-    stored = {column["name"] for column in inspect(db).get_columns(tasks.name)}
-    # a later revision adds these, so the save must not name them
-    later = {column.key for column in tasks.columns if column.name not in stored}
-    return sum(_restore(db, store, uuid, later) for uuid in list(db.execute(select(tasks.c.uuid)).scalars()))
+    number of Tasks restored. A Task whose rows no loss explains is left as it is, so a second run changes nothing.
+
+    It reads and writes only what the schema holds at that revision: the stream and `task_criteria`."""
+    history: dict[str, list[StoredEvent]] = defaultdict(list)
+    query = (
+        select(stream_events)
+        .where(stream_events.c.subject_kind == "task", stream_events.c.subject_id.in_(select(tasks.c.uuid)))
+        .order_by(stream_events.c.version)
+    )
+    for row in db.execute(query).mappings():
+        history[row["subject_id"]].append(StoredEvent(position=row["id"], **{name: row[name] for name in _STORED}))
+    return sum(_restore(db, uuid, events) for uuid, events in history.items())
 
 
-def _restore(db: Connection, store: EventStore, uuid: str, later: set[str]) -> bool:
-    events = store.read_in(db, "task", uuid)
-    if not events:
-        return False
-    held: dict[str, tuple[Row | None, int]] = {}
-    listed = fold_into(events, held, lambda task: rows.load_at(db, task, with_comments=False))  # any not folded yet
-    [(stream, (row, position))] = held.items()
-    assert row is not None  # the Events folded into it made it
-    current = row["criteria"]
-    given = _given_back(events, current)
+def _restore(db: Connection, uuid: str, events: list[StoredEvent]) -> bool:
+    query = select(*_LISTED).where(criteria.c.task_id == uuid).order_by(criteria.c.kind, criteria.c.n)
+    given = _given_back(events, [dict(each) for each in db.execute(query).mappings()])
     if given is None:
         return False
-    if current:  # History lists the ones added again a second time, so it records the list the Task now holds
-        edit = NewEvent("FieldsEdited", {"changes": {"criteria": [*given]}}, MIGRATION, MIGRATION)
-        [stored] = store.append("task", stream, row["version"], [edit], connection=db, legacy=row["legacy"], fold=False)
-        apply(row, stored)
-        position = stored.position
-    row["criteria"] = given
-    kept = {key: value for key, value in row.items() if key not in later}
-    rows.save_all(db, {stream: (kept, position)}, replaced=listed)
+    db.execute(delete(criteria).where(criteria.c.task_id == uuid))
+    db.execute(insert(criteria), [{"task_id": uuid} | each for each in given])
     return True
 
 

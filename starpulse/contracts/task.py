@@ -158,6 +158,9 @@ EXTRA: dict[str, frozenset[str]] = {
         {
             "seq",
             "version",
+            "plan_revisions",
+            "pins",
+            "lane_request",
             "phase",
             "substate",
             "skill",

@@ -23,12 +23,14 @@ export interface NewTaskDraft {
   labels: string;
   milestone: string;
   assignee: string;
+  model: string;
+  effort: string;
   dependencies: string;
   acceptanceCriteria: string[];
 }
 
 export const EMPTY_DRAFT: NewTaskDraft = {
-  title: "", outcome: "", why: "", currentState: "", scope: "", outOfScope: "", stopConditions: "", reach: "", data: "", undo: "", detect: "", blastNote: "", rollback: "", priority: "", impact: "", urgency: "", labels: "", milestone: "", assignee: "", dependencies: "", acceptanceCriteria: [],
+  title: "", outcome: "", why: "", currentState: "", scope: "", outOfScope: "", stopConditions: "", reach: "", data: "", undo: "", detect: "", blastNote: "", rollback: "", priority: "", impact: "", urgency: "", labels: "", milestone: "", assignee: "", model: "", effort: "", dependencies: "", acceptanceCriteria: [],
 };
 
 export type CreateResult = { ok: true; task: string } | { ok: false; reason: string; skill: string };
@@ -65,7 +67,7 @@ export function refusedField(reason: string | null): keyof NewTaskDraft | null {
 /** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
   const body: Record<string, unknown> = { description: descriptionBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
-  for (const field of ["priority", "impact", "urgency", "milestone", "assignee"] as const) {
+  for (const field of ["priority", "impact", "urgency", "milestone", "assignee", "model", "effort"] as const) {
     if (draft[field].trim()) body[field] = draft[field].trim();
   }
   for (const [field, values] of [["labels", list(draft.labels)], ["dependencies", list(draft.dependencies)],

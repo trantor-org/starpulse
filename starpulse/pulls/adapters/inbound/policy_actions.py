@@ -26,9 +26,7 @@ from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, chain_de
 from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
-from starpulse.event_log.readmodel.fold import replay
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
 from starpulse.github.ports.forge import Forge
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -95,7 +93,6 @@ class PolicyActions:
         self._counted: Counter[tuple[str, str, str, str]] = Counter()  # (policy, binding, action, outcome) -> actions
         self._skipped: Counter[tuple[str, str]] = Counter()  # (policy, binding) -> runs the chain limit refused
         self._counting = threading.Lock()
-        self._events = EventStore(log.engine)
 
     def run(self, entry: Entry, moment: Moment, starts: Callable[[str, str, str], None]) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
@@ -113,7 +110,7 @@ class PolicyActions:
         fields = entry.fields
         if entry.stream == moments.STREAM:
             archived = fields["type"] == "Archived"
-            if not (row := self._row(fields["task"], fields["version"], comments=archived)):
+            if not (row := self._row(fields["task"], comments=archived)):
                 return None
             if archived:
                 row["archive_reason"] = _archive_reason(row["comments"])
@@ -135,15 +132,10 @@ class PolicyActions:
         with self._log.engine.connect() as db:
             return db.execute(select(task_uuid.of(task))).scalar_one()
 
-    def _row(self, stream: str, version: int = 0, *, comments: bool = False) -> dict[str, Any]:
-        """The task as its row stands, its `uuid` the stream's id; empty for a stream with no row. A row the read model
-        has not yet folded up to `version`, the Event that raised the moment, is read from that task's History instead,
-        the one read of it a lagging fold costs."""
+    def _row(self, stream: str, *, comments: bool = False) -> dict[str, Any]:
+        """The task as its row stands, its `uuid` the stream's id; empty for a stream with no row."""
         with self._log.engine.connect() as db:
             row, _ = rows.load_at(db, stream, with_comments=comments)
-        if row is None or row["version"] < version:
-            held = [each for each in self._events.read("task", stream) if each.version <= version or not version]
-            row = replay(held, strict=False) if held else None
         return {**row, "uuid": stream} if row else {}
 
     def _raise(

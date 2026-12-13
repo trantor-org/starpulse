@@ -17,7 +17,7 @@ vi.mock("../api/stream", async (original) => ({
 }));
 
 const machine: Machine = { states: ["ready", "in_progress"].map((id, i) => ({ id, name: id, initial: i === 0, final: false })), transitions: [] };
-const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
+const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (jobsRead?: boolean): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", "ready")], machine }],

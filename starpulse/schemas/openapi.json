@@ -8597,7 +8597,7 @@
               }
             ],
             "default": null,
-            "description": "`@agent-<model>-<effort>`, the one string the two make for a reader that parses it; null with no model."
+            "description": "The one string `model` and `effort` make, for a reader that parses it; null with no model."
           },
           "impact": {
             "type": "string"
@@ -12326,7 +12326,7 @@
               }
             ],
             "default": null,
-            "description": "`@agent-<model>-<effort>`, the one string the two make; null when none, absent off the Board."
+            "description": "The one string `model` and `effort` make, for a reader that parses it; null when none, absent off the Board."
           },
           "assignee": {
             "anyOf": [
@@ -14222,6 +14222,11 @@
             "type": "string"
           },
           "model": {
+            "type": "string"
+          },
+          "effort": {
+            "default": "",
+            "description": "The effort it settled with; empty when it had none.",
             "type": "string"
           },
           "milestone": {
@@ -16787,10 +16792,32 @@
       },
       "TaskStartRequest": {
         "additionalProperties": false,
-        "description": "`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`.",
+        "description": "`POST /api/tasks/{id}/start`: start a session for the task on `model` and `effort`; `harness` defaults to `claude-code`.",
         "properties": {
-          "profile": {
+          "model": {
+            "enum": [
+              "standard",
+              "deep"
+            ],
             "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "harness": {
             "anyOf": [
@@ -16838,7 +16865,7 @@
           }
         },
         "required": [
-          "profile"
+          "model"
         ],
         "title": "TaskStartRequest",
         "type": "object"

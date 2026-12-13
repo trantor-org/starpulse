@@ -12,6 +12,10 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
+from starpulse.event_log.tables import worker_state
+
+#: The state whose version every write and archive raises, in its own transaction: what a running board follows.
+REVISION = "policy:revision"
 
 
 class StateRef(NamedTuple):
@@ -50,6 +54,7 @@ class PolicyRegistry:
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
             if states:
                 db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
+            _revised(db)
         return PolicyVersion(held, digest, document)
 
     @staticmethod
@@ -83,4 +88,12 @@ class PolicyRegistry:
             if held is None:
                 return False
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
+            _revised(db)
         return True
+
+
+def _revised(db: Connection) -> None:
+    now = time.time()
+    first = sqlite.insert(worker_state).values(name=REVISION, state={}, version=1, updated_at=now)
+    raised = {"version": worker_state.c.version + 1, "updated_at": now}
+    db.execute(first.on_conflict_do_update(index_elements=[worker_state.c.name], set_=raised))

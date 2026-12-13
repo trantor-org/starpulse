@@ -144,16 +144,16 @@ describe("editing one section at a time", () => {
     expect((await wrote(fetcher)).changes).toEqual({ plan: "1. Write the test\n2. Ship it", planReason: "scope grew" });
   });
 
-  it("edits the title and Details with their own bars, Details as kind, size, area, mode, tier, profile and milestone selects", async () => {
+  it("edits the title and Details with their own bars, Details as kind, size, area, mode, tier, model, effort and milestone selects", async () => {
     const fetcher = stubWriter();
-    const host = mount({ profiles: ["@agent-standard-high", "@agent-light-low"], milestones: ["m-89", "m-90"] });
+    const host = mount({ milestones: ["m-89", "m-90"] });
 
     click(pen(host, "title"));
     expect(q(host, '.tvhead textarea[aria-label="Title"]')?.hasAttribute("readonly")).toBe(false);
     expect(q(host, ".tvhead")?.textContent).toContain("Ctrl+Enter saves · Esc cancels");
     click(pen(host, "details"));
     expect(open(host)).toHaveLength(1);
-    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual(["Kind", "Size", "Area", "Mode", "Tier", "Profile", "Milestone"]);
+    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual(["Kind", "Size", "Area", "Mode", "Tier", "Model", "Effort", "Milestone"]);
     const milestone = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Milestone"]')!;
     act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(milestone, "m-90"); milestone.dispatchEvent(new Event("change", { bubbles: true })); });
     await key("Enter", { ctrlKey: true });
@@ -168,7 +168,7 @@ describe("editing one section at a time", () => {
     const rows = [...host.querySelectorAll(".tvrail .props tr")].map((tr) => tr.children[0].textContent);
 
     expect(rows).not.toContain("priority");
-    expect(rows.indexOf("tier")).toBe(rows.indexOf("profile") - 1);
+    expect(rows.indexOf("tier")).toBe(rows.indexOf("model") - 1);
     expect(inRail(host)).toContainEqual(["tier", "bug"]);
 
     click(pen(host, "details"));
@@ -190,36 +190,39 @@ describe("editing one section at a time", () => {
   };
   describe("a claimed task", () => {
     const SESSION = "https://claude.ai/code/session_01Jmhc2v6DBEqAVMUDLntcfT";
-    const claimed = { ...props().task, assignee: SESSION, profile: "@agent-fast-low" };
-    const configured = ["@agent-standard-high", "@agent-fast-low"];
-    const choose = (host: HTMLElement, value: string) => {
-      const profile = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Profile"]')!;
-      act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(profile, value); profile.dispatchEvent(new Event("change", { bubbles: true })); });
+    const claimed = { ...props().task, assignee: SESSION, model: "deep", effort: "low" };
+    const record = () => ({ ...props().record!, model: "deep" as const, effort: "low" as const });
+    const select = (host: HTMLElement, label: string) => q<HTMLSelectElement>(host, `.sec.on select[aria-label="${label}"]`)!;
+    const choose = (host: HTMLElement, label: string, value: string) => {
+      const field = select(host, label);
+      act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(field, value); field.dispatchEvent(new Event("change", { bubbles: true })); });
     };
 
-    it("draws the profile, not the session, before its record loads", () => {
-      const host = mount({ task: claimed, record: null, profiles: configured });
+    it("draws the model and effort, not the session, before its record loads", () => {
+      const host = mount({ task: claimed, record: null });
 
-      expect(q(host, ".tvrail .props")?.textContent).toContain("@agent-fast-low");
+      expect(q(host, ".tvrail .props")?.textContent).toContain("modeldeep");
+      expect(q(host, ".tvrail .props")?.textContent).toContain("effortlow");
       expect(q(host, ".tvrail .props")?.textContent).not.toContain(SESSION);
     });
 
-    it("opens Details on its profile and offers only the configured profiles", () => {
-      const host = mount({ task: claimed, record: { ...props().record!, profile: "@agent-fast-low" }, profiles: configured });
+    it("opens Details on the model and effort, each offering its own values", () => {
+      const host = mount({ task: claimed, record: record() });
 
       click(pen(host, "details"));
 
-      const profile = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Profile"]')!;
-      expect(profile.value).toBe("@agent-fast-low");
-      expect([...profile.options].map((o) => o.value)).toEqual(["", ...configured]);
+      expect([select(host, "Model").value, select(host, "Effort").value]).toEqual(["deep", "low"]);
+      expect([...select(host, "Model").options].map((o) => o.value)).toEqual(["", "standard", "deep"]);
+      expect([...select(host, "Effort").options].map((o) => o.value)).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
     });
 
-    it("saves the profile and nothing of the assignee", async () => {
+    it("saves the model and effort and nothing of the assignee", async () => {
       const fetcher = stubWriter();
-      const host = mount({ task: claimed, record: { ...props().record!, profile: "@agent-fast-low" }, profiles: configured });
+      const host = mount({ task: claimed, record: record() });
 
       click(pen(host, "details"));
-      choose(host, "@agent-standard-high");
+      choose(host, "Model", "standard");
+      choose(host, "Effort", "high");
       await key("Enter", { ctrlKey: true });
 
       expect((await wrote(fetcher)).changes).toEqual({ model: "standard", effort: "high" });
@@ -233,7 +236,7 @@ describe("editing one section at a time", () => {
 
     expect(inRail(host)).toEqual([
       ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["mode", "attended"], ["tier", "bug"],
-      ["profile", "@agent-standard-high"], ["type", "story"], ["labels", "follow-upneeds-review"], ["milestone", "m-89"], ["created", "15m ago"],
+      ["model", "standard"], ["effort", "high"], ["type", "story"], ["labels", "follow-upneeds-review"], ["milestone", "m-89"], ["created", "15m ago"],
     ]);
     expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual(["follow-up", "needs-review"]);
   });

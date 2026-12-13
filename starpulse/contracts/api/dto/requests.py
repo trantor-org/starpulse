@@ -75,9 +75,10 @@ class _Writer(_Request):
 
 
 class TaskStartRequest(_Request):
-    """`POST /api/tasks/{id}/start`: start a session for the task on `profile`; `harness` defaults to `claude-code`."""
+    """`POST /api/tasks/{id}/start`: start a session for the task on `model` and `effort`; `harness` defaults to `claude-code`."""
 
-    profile: str
+    model: Model
+    effort: Effort | None = None
     harness: Harness | None = None
     mode: str | None = None
     actor: NonBlank | None = None

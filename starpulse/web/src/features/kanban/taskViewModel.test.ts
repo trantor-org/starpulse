@@ -3,7 +3,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
-  title: "T", profile: "@agent-standard-high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
+  title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
   description: "d", plan: "1. a", notes: "n", acceptanceCriteria: [{ n: 1, text: "a gate", checked: true }], definitionOfDone: [],
 };
 const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
@@ -123,14 +123,14 @@ describe("saving an edited task", () => {
     expect(sent).toEqual([{ plan: "1. build\n2. ship", planReason: "scope grew" }, { title: "New" }]);
   });
 
-  it("saves a picked profile as its model and effort, and names a stale one by the profile field", async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "changed", stale: ["model", "effort"] }), { status: 409 }));
+  it("saves a picked model and effort as the two fields, and names a stale one by its own", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ error: "changed", stale: ["effort"] }), { status: 409 }));
 
-    const result = await saveTask("TASK-9", { ...base, profile: "" }, { ...base, profile: "@agent-fast-low" }, {}, fetcher);
+    const result = await saveTask("TASK-9", { ...base, model: null, effort: null }, { ...base, model: "deep", effort: "low" }, {}, fetcher);
 
     const sent = JSON.parse(String((fetcher.mock.calls[0] as unknown as [string, RequestInit])[1].body));
-    expect([sent.base, sent.changes]).toEqual([{ model: null, effort: null }, { model: "standard", effort: "low" }]);
-    expect(result).toMatchObject({ ok: false, fields: ["profile"] });
+    expect([sent.base, sent.changes]).toEqual([{ model: null, effort: null }, { model: "deep", effort: "low" }]);
+    expect(result).toMatchObject({ ok: false, fields: ["effort"] });
   });
 
   it("posts only changed fields and the matching base values in one request", async () => {
@@ -193,13 +193,13 @@ describe("saving one section", () => {
   });
 
   it("writes Details' fields and labels and nothing else", async () => {
-    const draft = { ...base, profile: "@agent-deep-low", tier: "regression", milestone: "m-90", labels: ["x"], notes: "z" };
+    const draft = { ...base, model: "deep" as const, effort: "low" as const, tier: "regression", milestone: "m-90", labels: ["x"], notes: "z" };
     const fetcher = ok();
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);
 
-    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "mode", "profile", "tier", "labels", "milestone"]);
-    expect(Object.keys(sent(fetcher).changes)).toEqual(["tier", "labels", "milestone", "model", "effort"]);
+    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "mode", "model", "effort", "tier", "labels", "milestone"]);
+    expect(Object.keys(sent(fetcher).changes)).toEqual(["model", "effort", "tier", "labels", "milestone"]);
   });
 
   it("sends a criterion added in the editor without a number, which the board assigns", async () => {

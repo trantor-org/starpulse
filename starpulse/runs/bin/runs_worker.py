@@ -19,9 +19,7 @@ from starpulse.board.model.board_feed import follow
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.application.commands.run_streams import RunStreams, record_run_streams
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
 from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
 from starpulse.runs.bin.blocks import RunsConfig, runs_built_blocks
@@ -68,9 +66,6 @@ def start(
     for instance, adapter in adapters:
         adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
     follow(pushed, log, run_events.STREAM, pushed.handle_entry, stop=stop)
-    # Every entry path's run entries also land in the event store, one stream per run.
-    streams = RunStreams(EventStore(log.engine))
-    threading.Thread(target=record_run_streams, args=(streams, log, stop), name="run-streams", daemon=True).start()
     return lambda: reload(path, config, load)
 
 

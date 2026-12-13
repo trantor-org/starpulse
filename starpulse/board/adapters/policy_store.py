@@ -1,20 +1,24 @@
 """The board's rules and watches as the governing named policies hold them.
 
 A rule is a binding of a policy on a write hook point that refuses, a watch one on a fact hook point that posts an event
-(`starpulse.board.model.bindings`); `held` reads the bindings of every policy that is on, which a board starts with and keeps for
-its life.
+(`starpulse.board.model.bindings`); `held` reads the bindings of every policy that is on, which a board starts with, and `current`
+reads them again once a policy was written.
 """
 
+import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
-from starpulse.event_log.event_log import store_engine
-from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.event_log.event_log import EventLog, store_engine
+from starpulse.event_log.store.policy_registry import REVISION, PolicyRegistry
 
-__all__ = ["held"]
+__all__ = ["current", "held"]
+
+logger = logging.getLogger(__name__)
 
 
 def held(url: str) -> Policy | None:
@@ -38,10 +42,31 @@ def held(url: str) -> Policy | None:
                 return None
             if "policy_id" not in {column["name"] for column in seen.get_columns("policy_versions")}:
                 return None  # a store behind the migration that added the column: `starpulse migrate` reads it before migrating
-        governing = PolicyRegistry(engine).governing()
+        return _bound(PolicyRegistry(engine))
     finally:
         engine.dispose()
+
+
+def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) -> Callable[[], T]:
+    """A reader of what `load` makes of the policies that govern `log`'s store now, loaded again only after a policy
+    write by any process; `started` while the store holds no write. A written rule `load` refuses keeps the last ones."""
+    seen, held_now = 0, started
+
+    def read() -> T:
+        nonlocal seen, held_now
+        if (version := log.version(REVISION)) != seen:
+            try:
+                held_now = load(_bound(PolicyRegistry(log.engine)))
+            except ValueError:  # only another write can change the answer, so this version is not loaded again
+                logger.exception("policy: the written rules do not load; the board keeps the rules it had")
+            seen = version
+        return held_now
+
+    return read
+
+
+def _bound(registry: PolicyRegistry) -> Policy | None:
     found = policy_of(
-        [binding for each in governing if each.document.get("on") for binding in each.document["bindings"]]
+        [binding for each in registry.governing() if each.document.get("on") for binding in each.document["bindings"]]
     )
     return found if found != Policy() else None

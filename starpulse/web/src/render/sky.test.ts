@@ -9,7 +9,7 @@ const machine = (ids: string[], extra: Partial<Machine> = {}): Machine => ({
   transitions: [],
   ...extra,
 });
-const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-deep-high", labels: [], description: `about ${id}` });
+const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "deep", labels: [], description: `about ${id}` });
 const placed = (id: string, trail: [string, string, number][]): RawTask => ({
   id, title: id, state: trail.at(-1)![0], model: "", task: id, steps: trail.length,
   trail: trail.map(([state, event, at]) => ({ state, event, at })),
@@ -40,9 +40,9 @@ describe("the sky", () => {
   it("puts each task created since midnight on the starting state and each settled since midnight on where it settled", () => {
     const midnight = 1000, base = snap(5000, [], []), board = base.flows[0];
     board.machine.states.push({ id: "completed", name: "completed", initial: false, final: true }, { id: "archived", name: "archived", initial: false, final: true });
-    board.agents = [{ ...task("PROJ-1", "review"), created: 1500 }, { ...task("PROJ-2", "ready"), created: 900 }];
+    board.agents = [{ ...task("PROJ-1", "review"), effort: "max", created: 1500 }, { ...task("PROJ-2", "ready"), created: 900 }];
     base.settled = {
-      "PROJ-3": { state: "completed", at: 1200, created: 1100, title: "shipped", model: "@agent-deep-high" },
+      "PROJ-3": { state: "completed", at: 1200, created: 1100, title: "shipped", model: "deep", effort: "low" },
       "PROJ-4": { state: "archived", at: 1300, created: 10, title: "dropped", model: "" },
       "PROJ-5": { state: "completed", at: 999, created: 10, title: "yesterday", model: "" },
     };
@@ -54,6 +54,8 @@ describe("the sky", () => {
     expect(ids("completed")).toEqual([["PROJ-3", "shipped", "completed", true]]);
     expect(ids("archived")).toEqual([["PROJ-4", "dropped", "archived", true]]);
     expect(Object.keys(today).sort()).toEqual(["archived", "completed", "ready"]);
+    // the panel a dot opens shows the effort beside the model
+    expect(today.ready.map((a) => a.effort)).toEqual(["max", "low"]);
   });
   it("counts a task still in a final lane by when it entered it, as a board whose final state keeps its tasks does", () => {
     const base = snap(5000, [{ ...task("PROJ-1", "completed"), entered: 1500 }, { ...task("PROJ-2", "completed"), entered: 900 }], []);
@@ -151,14 +153,14 @@ describe("the machine a task rides", () => {
 });
 
 describe("a machine's tasks", () => {
-  it("carry the Board's title, profile, labels and description beside the place the machine gave them", () => {
-    const board = { ...task("PROJ-1", "in_progress"), title: "Draw tasks", model: "@agent-deep-high", labels: ["kind-execute"], dependencies: ["PROJ-0"], prs: ["https://github.com/o/r/pull/7"] };
+  it("carry the Board's title, model, effort, labels and description beside the place the machine gave them", () => {
+    const board = { ...task("PROJ-1", "in_progress"), title: "Draw tasks", model: "deep", effort: "low", labels: ["kind-execute"], dependencies: ["PROJ-0"], prs: ["https://github.com/o/r/pull/7"] };
     const S = merge(snap(1000, [board], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])]));
 
     const [t] = S.flows["in-progress"].agents;
 
-    expect([t.state, t.steps, t.title, t.model, t.labels, t.dependencies, t.prs, t.description]).toEqual([
-      "worktree_ready", 1, "Draw tasks", "@agent-deep-high", ["kind-execute"], ["PROJ-0"], ["https://github.com/o/r/pull/7"], "about PROJ-1",
+    expect([t.state, t.steps, t.title, t.model, t.effort, t.labels, t.dependencies, t.prs, t.description]).toEqual([
+      "worktree_ready", 1, "Draw tasks", "deep", "low", ["kind-execute"], ["PROJ-0"], ["https://github.com/o/r/pull/7"], "about PROJ-1",
     ]);
   });
 

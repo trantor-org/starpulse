@@ -28,7 +28,7 @@ const machine = (ids: string[]): Machine => ({
   states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
   transitions: [],
 });
-const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
+const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (state: string, now = 1_700_000_000, dags: Dag[] = []): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: [task("TASK-1", state)], machine: machine(["ready", "in_progress", "review"]) }],

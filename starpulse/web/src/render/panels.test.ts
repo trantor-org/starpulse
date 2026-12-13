@@ -5,7 +5,7 @@ import { merge } from "./sky";
 import type { RawTask, Snapshot } from "../api";
 
 const task = (extra: Partial<RawTask> = {}): RawTask => ({
-  id: "PROJ-7", title: "Draw <flows>", state: "in_progress", model: "@agent-standard-high", labels: ["size-3"], description: "Draw the flow.", ...extra,
+  id: "PROJ-7", title: "Draw <flows>", state: "in_progress", model: "standard", effort: "high", labels: ["size-3"], description: "Draw the flow.", ...extra,
 });
 const sky = (tasks: RawTask[]) =>
   merge({
@@ -19,12 +19,13 @@ const sky = (tasks: RawTask[]) =>
 const panel = (o: RawTask, search = "") => taskPanel(o, sky([o]), (id) => (id === "in_progress" ? "In Progress" : id), search);
 
 describe("the task panel", () => {
-  it("shows the task's state, profile and labels, and leaves its description to the Kanban", () => {
+  it("shows the task's state, model, effort and labels, and leaves its description to the Kanban", () => {
     const html = panel(task());
 
     expect(html).toContain("PROJ-7 — Draw &lt;flows&gt;");
     expect(html).toContain("<td>Status</td><td>In Progress</td>");
-    expect(html).toContain("@agent-standard-high");
+    expect(html).toContain("<td>Model</td><td>standard</td>");
+    expect(html).toContain("<td>Effort</td><td>high</td>");
     expect(html).toContain('<span class="chip">size-3</span>');
     expect(html).not.toContain("Draw the flow.");
     expect(html).not.toContain('class="desc"');

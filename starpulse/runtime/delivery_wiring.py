@@ -24,7 +24,6 @@ from starpulse.event_log import link_events, start_intents
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_waiting
-from starpulse.event_log.store import EventStore
 from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge
@@ -60,6 +59,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
+lazy from starpulse.event_log.store.policy_registry import REVISION
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 lazy from starpulse.sessions import identity
@@ -356,8 +356,6 @@ def start_delivery(
                 TaskLinks(log.engine),
                 pulls,
                 {"github": GitHubAdapter()},
-                board.read,
-                EventStore(log.engine),
                 GitHubReader(
                     connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask")
                 ).pull,
@@ -442,6 +440,8 @@ def start_delivery(
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
+        # its board judges by the written rules at once, so the write only has to wake the actor
+        log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow")
         actor.start(stop)
         follow_holder_idle(
             actor.holder_settled,

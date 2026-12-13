@@ -50,12 +50,12 @@ describe("a task's arrival pulse", () => {
 
 describe("an agent's colour", () => {
   it("follows the tier its profile names, whatever the effort", () => {
-    expect(["@agent-deep-high", "@agent-deep-medium"].map(tierColor)).toEqual(Array(2).fill(token("agent-text")));
-    expect(["@agent-standard-high", "@agent-standard-medium"].map(tierColor)).toEqual(Array(2).fill(token("waits")));
+    expect(["deep"].map(tierColor)).toEqual(Array(1).fill(token("agent-text")));
+    expect(["standard"].map(tierColor)).toEqual(Array(1).fill(token("waits")));
   });
 
   it("is the other colour for fast, a person or no assignee", () => {
-    expect(["@agent-fast", "adin", ""].map(tierColor)).toEqual(Array(3).fill(token("run-text")));
+    expect(["fast", "adin", ""].map(tierColor)).toEqual(Array(3).fill(token("run-text")));
     expect(tierColor()).toBe(token("run-text"));
   });
 });

@@ -53,9 +53,9 @@ export const RAMP: string[] = [];
 /** A frozen task's tint: a fixed ice blue on every theme, the same hex as the page's `--ice`. */
 export const ICE = "#8fd3f4";
 
-/** An agent is coloured by the tier its profile names (`@agent-<tier>-<effort>`); a person or fast is the other colour. */
-export const tierColor = (profile = "") =>
-  profile.startsWith("@agent-deep") ? token("agent-text") : profile.startsWith("@agent-standard") ? token("waits") : token("run-text");
+/** An agent is coloured by its model class; a task with none is the other colour. */
+export const tierColor = (model = "") =>
+  model === "deep" ? token("agent-text") : model === "standard" ? token("waits") : token("run-text");
 
 onTheme(() => {
   [ACT, TRACE, OFF, EXT] = [token("run"), token("run"), token("fail"), token("ready")];

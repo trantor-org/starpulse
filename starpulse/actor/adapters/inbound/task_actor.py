@@ -41,6 +41,7 @@ differs, and every open task when no checkpoint is readable or the lanes' waits 
 import hashlib
 import json
 import logging
+import math
 import queue
 import re
 import threading
@@ -191,8 +192,6 @@ _STOPPED = "SESSION_STOPPED"
 _PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
-#: Seconds the merged Review tasks count is kept, so a scrape loop never makes the scan over the open tasks a load.
-_WAITING_TTL_S = 5.0
 #: The touch causes that name a source; any other cause names a task or a subject, so its trigger is the source.
 _TOUCH_SOURCES = frozenset(
     {
@@ -662,7 +661,7 @@ class TaskActor:
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
         #: The request each task asks the actor to carry out, read from its History.
-        self._requests = requests or (LaneRequests.over(log.engine) if log is not None else None)
+        self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
@@ -743,8 +742,9 @@ class TaskActor:
         self._saved_at = 0.0
         #: Set after each turn of the actor loop, for the writer of its metrics and views.
         self.turned = threading.Event()
-        #: The merged Review tasks, and the monotonic clock it was counted at.
-        self._waiting: tuple[float, int] = (float("-inf"), 0)
+        #: The last scrape's merged Review and idle holder counts, what they were read at, and until when they hold.
+        self._counted: tuple[tuple[int, int, int], float, int, tuple[int, float, int]] | None = None
+        self._pull_revision = 0  # reads made off the lock, which move a count with no row delta or store save
         #: Set once the start's derivation of every open task is done. A task or move change and a store
         #: save are handled from `indexed` on, while it runs.
         self.ready = threading.Event()
@@ -840,28 +840,46 @@ class TaskActor:
             pin_held = len(self._pin_held)
         finally:
             self._lock.release()
-        return pin_held, self._merged_waiting(), self._idle_holders()  # the feed reads hold no lock
+        return pin_held, *self._counts()  # the feed reads hold no lock
 
-    def _idle_holders(self) -> tuple[int, float, int]:
+    def _counts(self) -> tuple[int, tuple[int, float, int]]:
+        """The merged Review and idle holder counts, read again only after a task or machine row delta, a pull request
+        save or read, or the end of a delivery run a count waited on."""
+        revision = (
+            self._feed.row_revision,
+            self._store.rev,
+            self._pull_revision,
+        )  # before the reads: a delta during them reads again
+        if self._counted is None or self._counted[0] != revision or self._wall() >= self._counted[1]:
+            tasks = self._feed.open_tasks()
+            waiting = sum(map(self._merged_review, tasks))
+            idle, until = self._idle_holders(tasks)
+            self._counted = (revision, until, waiting, idle)
+        return self._counted[2], self._counted[3]
+
+    def _idle_holders(self, tasks: Sequence[dict[str, Any]]) -> tuple[tuple[int, float, int], float]:
         """The In Progress tasks whose session reads settled with no event awaited (a settle the actor left to a resume
         that did not wake it, an attended task's excepted: its operator drives that session), when the oldest became so
-        (0 when none; a time, not an age, since the text is rewritten only after a turn), and the Ready tasks waiting."""
-        since, ready = [], 0
-        for agent in self._feed.open_tasks():
+        (0 when none; a time, not an age, since the text is rewritten only after a turn), and the Ready tasks waiting.
+        With them, when the first delivery run one waits on can no longer be running, which no event says."""
+        since, ready, until = [], 0, math.inf
+        for agent in tasks:
             if agent["state"] == self._feed.roles.ready:
                 ready += 1
             elif agent["state"] == self._feed.roles.working and agent.get("mode") != "attended":
                 placed = self._feed.machine_task(HARNESS_MACHINE, agent["id"])
-                if placed and placed["state"] != "active" and not self._awaits(agent):
-                    since.append(placed["active"])
-        return len(since), min(since, default=0.0), ready
-
-    def _merged_waiting(self) -> int:
-        counted_at, waiting = self._waiting
-        if time.monotonic() - counted_at >= _WAITING_TTL_S:
-            waiting = sum(self._merged_review(agent) for agent in self._feed.open_tasks())
-            self._waiting = (time.monotonic(), waiting)
-        return waiting
+                if placed and placed["state"] != "active":
+                    if not (awaited := self._awaits(agent)):
+                        since.append(placed["active"])
+                    elif (
+                        awaited["event"] == "deliver machine"
+                        and (opening := self._feed.delivery_phase)
+                        and (delivery := self._feed.machine_task(opening, agent["id"]))
+                    ):
+                        now = self._wall()
+                        if left := _run_left(delivery, now):
+                            until = min(until, now + left)
+        return (len(since), min(since, default=0.0), ready), until
 
     def _merged_untried(self, agent: dict[str, Any]) -> bool:
         """Whether a Review task has a merged proof pull request and the actor has tried no move for it."""
@@ -1651,6 +1669,18 @@ class TaskActor:
                 touched |= self._pin_held
             self.touch(self._webhooks(touched, "pull requests projected"), observed)
 
+    def policy_written(self) -> None:
+        """Derive again the tasks whose move the board refused, as a policy write may have dropped the rule that did; the
+        server calls it once the board judges by the rules the write left."""
+        with self._pressing(), self._lock:
+            exits = list(self._exit_refused)
+            self._exit_refused.clear()
+            for name in exits:
+                self._exit_phase(name)
+            for name in self._refused_moves:
+                self._tried.pop(name, None)  # a move is not sent twice on the same facts, and only the rules changed
+            self.touch(TaskTouched(name, Trigger.ON_POLICY_REVISED, "policy written") for name in self._refused_moves)
+
     def merge_received(self, received_at: float) -> None:
         """Re-derive the tasks whose pull requests changed, on the caller's thread: the merge webhook received at
         `received_at` (wall time) moves its task without waiting on the save follower, a projection or older deliveries.
@@ -1752,6 +1782,7 @@ class TaskActor:
                     return
                 if settle() is False:
                     return
+                self._pull_revision += 1
                 self._pull_states[url] = self._pull_state(url)
                 if not self._noticing_ended:  # a move made after the notices close would miss its hook
                     self.touch(self._webhooks(sorted(self._by_pr.get(url, ())), why))

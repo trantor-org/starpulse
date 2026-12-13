@@ -31,14 +31,14 @@ describe("sunsScene", () => {
 
   it("starts a task with no events in Build, round 1, at its first step, coloured by its agent tier", () => {
     expect(jobOf("T", "t", undefined, [], NOW)).toMatchObject({ id: "T", title: "t", phase: "build", round: 1, step: 0, tier: "standard", trail: [{ phase: "build", round: 1 }] });
-    expect(jobOf("T", "t", "@agent-deep-high", [], NOW).tier).toBe("deep");
+    expect(jobOf("T", "t", "deep", [], NOW).tier).toBe("deep");
   });
 
   it("follows the task through its phases: a lens round is QA, a return to Build starts round 2, and the step is the phase machine's state", () => {
-    const j = jobOf("T", "t", "@agent-fast-medium", story, NOW);
+    const j = jobOf("T", "t", "standard", story, NOW);
     expect(j.trail.map((v) => `${v.phase}${v.round}`)).toEqual(["build1", "qa1", "build2", "deliver2"]);
     expect(j.trail[1].v).toEqual({ security: "CHANGES", ux: "PASS", ui: "PASS", code: "PASS", simplify: "PASS" });
-    expect(j).toMatchObject({ phase: "deliver", round: 2, step: 0, mins: 5, tier: "fast" });
+    expect(j).toMatchObject({ phase: "deliver", round: 2, step: 0, mins: 5, tier: "standard" });
     expect(j.trail.map((v) => v.mins)).toEqual([40, 5, 10, 5]);
   });
 
@@ -99,7 +99,7 @@ describe("sunsScene", () => {
     afterEach(() => void applyPack("starpulse"));
     const hexes = (v: unknown) => JSON.stringify(v).match(/#[0-9a-f]{6}\b/gi) ?? [];
     const drawn = () => {
-      const jobs = [jobOf("T", "t", "@agent-deep-high", story, NOW), jobOf("U", "u", undefined, [], NOW), jobOf("V", "v", "@agent-fast-medium", [], NOW)];
+      const jobs = [jobOf("T", "t", "deep", story, NOW), jobOf("U", "u", undefined, [], NOW), jobOf("V", "v", "standard", [], NOW)];
       return sceneOf(jobs, { ...view("T"), hover: "entry:Ready" }, () => {}, NOW);
     };
 
@@ -187,7 +187,7 @@ describe("the tasks at work", () => {
 
   it("lights only the viewed task's state, filled in the task's own colour, and draws no other task on the template", () => {
     const jobs = [
-      jobOf("B1", "b1", "@agent-deep-high", [], NOW),
+      jobOf("B1", "b1", "deep", [], NOW),
       jobOf("B2", "b2", undefined, [], NOW),
       jobOf("D1", "d1", undefined, [ev(5, "in-progress", "build", "deliver")], NOW),
       jobOf("Q1", "q1", undefined, [lens(9, "LENS_PASSED", "security", "ux")], NOW),

@@ -23,7 +23,7 @@ const machine = (ids: string[]): Machine => ({
   states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
   transitions: [],
 });
-const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "@agent-standard-high", labels: [] });
+const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 /** A Board whose In Progress state opens the in-progress machine, holding one task per given state. */
 const snap = (...states: string[]): Snapshot => ({
   graphs: ["board", "in-progress"],
