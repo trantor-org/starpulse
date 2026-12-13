@@ -412,7 +412,7 @@ def command_tools(
     root: Path | None, task: str | None, environ: Mapping[str, str] | None = None
 ) -> dict[str, LocalTool]:
     """`command_run`, `command_show` and `deliver` for the repository `root`, the session's worktree, is a checkout of;
-    `task` fills `{task}` when a call names none. A step runs in `environ`."""
+    `task` fills `{task}` when a call names none. A step runs in `environ`, its `WORKSPACE` the checkout it runs in."""
 
     def answered(arguments: dict[str, Any], step: Callable[[Path], dict[str, Any]]) -> tuple[dict[str, Any], bool]:
         try:
@@ -420,10 +420,10 @@ def command_tools(
                 raise agent_wire.CliError("refused", "this session has no worktree: name the checkout in `cwd`")
             directory = Path(named)
             # the session's own worktree is a checkout; any other must be one, of the same repository
-            if not (root and directory.resolve() == root.resolve()):
-                shared = _repository(directory)
-                if not shared or root and shared != _repository(root):
-                    raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
+            if not (root and directory.resolve() == root.resolve()) and (
+                not _repository(directory) or root and not _same_repository(directory, root)
+            ):
+                raise agent_wire.CliError("refused", f"cwd {directory} is no checkout of the repository at {root}")
             document = step(directory)
         except agent_wire.CliError as exc:
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
@@ -438,7 +438,7 @@ def command_tools(
                 task=arguments.get("task") or task,
                 values=arguments.get("args", {}),
                 extra=arguments.get("extra", []),
-                env=environ,
+                env={**(os.environ if environ is None else environ), "WORKSPACE": str(directory)},
             ),
         )
 
@@ -507,23 +507,28 @@ def command_tools(
     }
 
 
+def _git(directory: Path, *args: str) -> str:
+    """What `git -C directory` prints, empty when it fails."""
+    done = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True, check=False)
+    return done.stdout.strip()
+
+
 def _is_checkout(directory: Path) -> bool:
     """Whether `directory` is the top of a git checkout: a header names the worktree, so a path that is none is no root."""
-    done = subprocess.run(
-        ["git", "-C", str(directory), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
-    )
-    return directory.is_absolute() and done.stdout.strip() == str(directory.resolve())
+    return directory.is_absolute() and _git(directory, "rev-parse", "--show-toplevel") == str(directory.resolve())
 
 
 def _repository(directory: Path) -> str:
     """The git directory every worktree of `directory`'s repository shares; empty when it is in none."""
-    done = subprocess.run(
-        ["git", "-C", str(directory), "rev-parse", "--path-format=absolute", "--git-common-dir"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return done.stdout.strip()
+    return _git(directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+
+
+def _same_repository(directory: Path, root: Path) -> bool:
+    """Whether two checkouts are of one repository: worktrees share a git directory, clones an `origin` URL."""
+    if _repository(directory) == _repository(root):
+        return True
+    origin = _git(directory, "config", "--get", "remote.origin.url")
+    return bool(origin) and origin == _git(root, "config", "--get", "remote.origin.url")
 
 
 def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -596,8 +601,6 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> d
         env |= {"STARPULSE_SESSION": caller.session, "CLAUDE_CODE_SESSION_ID": caller.session}
     if caller.task:
         env["STARPULSE_TASK"] = caller.task
-    if caller.worktree:
-        env["WORKSPACE"] = str(caller.worktree)
     return env
 
 

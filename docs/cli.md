@@ -95,10 +95,10 @@ included once the board records it.
 `message` and `body` (files), `worktree`, `task` and `cwd`; its description names the project's pull request template.
 
 `command_run` and `command_show` are served in every lane and run and describe a step of the
-`starpulse.toml` of `cwd` (the session's worktree by default), which must be that worktree or a checkout of its repository; a session with no worktree names `cwd`. A call
+`starpulse.toml` of `cwd` (the session's worktree by default), which must be that worktree, another worktree of its repository or a clone with the same `origin` URL; a session with no worktree names `cwd`. A call
 passes `name`, `task` (the held task by default), `args` for the placeholders and `extra` where the argv has `{args}`.
 `command_run` answers when the step exits, with the last 20,000 characters it wrote; a process the step leaves running
-does not hold the reply. The step runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool
+does not hold the reply. The step's `WORKSPACE` is the directory it runs in; it otherwise runs in the session's environment (the service's, less its own variables, with the session as the writer of its board writes, behind the `prefix` argv the checkout's `starpulse.toml` names under `[project]`, if any, which Trantor uses to load its workspace environment), as a child of the service, so the harness's Bash sandbox, permission rules, tool
 hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[project.commands]` maps, with no shell, but that
 mapping is the checkout's `starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
