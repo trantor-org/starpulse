@@ -1445,10 +1445,13 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   waited on the operator, the second's merge is no new delivery. Start recovery yields to a pending store save, task change or move before it takes its
   next task, and a save derives the tasks citing a merged pull request first, so a merge during recovery lands in a
   bucket of 10 s or less.
-- `starpulse_task_receipt_done_seconds`: a histogram of the seconds from saving a merge webhook (`pull_request`
-  `closed`) to the actor's write that moved its task. The pulls consumer claims such a delivery ahead of every older
-  pending one, and hands it to the actor as soon as the pull store holds it, before the refresh read; the actor's
-  write holds only that task's recording lock, so no other task's board write delays it.
+- `starpulse_task_receipt_done_seconds`: a histogram of the seconds from a consumer taking a merge webhook (`pull_request`
+  `closed`, or a push holding GitHub's merge commit) to the actor's write that moved its task, whichever of the pull
+  store follower, a projection or the webhook hand-off landed it. The receipt is kept in the worker's memory, so a
+  merge whose webhook came before a restart is not observed, nor is a move `starpulse_task_merge_move_seconds` leaves
+  out, one the board had refused (it waited on a repair), or a reopened task moved again on the same merge. The pulls consumer claims such a delivery ahead of every older pending one, and hands it to the actor as soon as
+  the pull store holds it, before the refresh read; the actor's write holds only that task's recording lock, so no
+  other task's board write delays it.
 - `starpulse_task_actor_pin_held`: a gauge of Waiting tasks whose dependencies are done but wait for a pin bump to
   merge (`PinGate.waiting_on`); one that stays above 0 is a pin that never merges. Each such hold comments the pull request
   and pin it waits on once. Only a cited pull request that can be the dependency's own delivery counts: one whose

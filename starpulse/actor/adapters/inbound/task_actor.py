@@ -722,14 +722,14 @@ class TaskActor:
         #: Seconds from the first event a Waiting task was released on to the write that moved it, and when each was heard.
         self._park_release = Histogram(PARK_RELEASE_BUCKETS_S)
         self._heard_at: dict[str, float] = {}
-        #: Seconds a merge webhook waited for the lock, and the board write that moved the task it merged.
+        #: The webhook receipt each task's move was last timed from: a task reopened onto the same merge is not timed again.
+        self._receipt_timed: dict[str, float] = {}
+        #: Seconds a merge webhook waited for the lock, and the board write of each move a merge made.
         self._merge_receipt_lock = Histogram(BUCKETS_S)
         self._merge_lock_wait = Histogram(BUCKETS_S)
         self._merge_board_write = Histogram(BUCKETS_S)
         #: How many merge webhooks wait for the lock or hold it; start recovery takes no task while one does.
         self._merging = 0
-        #: The wall time the merge webhook `merge_received` derives was received at; None outside it.
-        self._received: float | None = None
         #: How many store saves, task or move changes and projections wait for the lock or hold it; start recovery takes
         #: its next task only when none does. `_events` is notified each time one ends.
         self._pending = 0
@@ -1724,8 +1724,8 @@ class TaskActor:
 
     def merge_received(self, received_at: float) -> None:
         """Re-derive the tasks whose pull requests changed, on the caller's thread: the merge webhook received at
-        `received_at` (wall time) moves its task without waiting on the save follower, a projection or older deliveries.
-        Each merge's move it lands is timed from `received_at`. A failure is logged, never raised to the consumer."""
+        `received_at` (wall time) moves its task without waiting on the save follower, a projection or older deliveries,
+        any of which may still land the move first. A failure is logged, never raised to the consumer."""
         observed = self._clock()
         with self._events:
             self._merging += 1
@@ -1733,11 +1733,7 @@ class TaskActor:
             with self._pressing(), self._lock:
                 self._merge_lock_wait.observe(self._clock() - observed)
                 self._merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
-                self._received = received_at
-                try:
-                    self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
-                finally:
-                    self._received = None
+                self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
         except Exception:
             logger.exception("task actor: cannot derive the tasks of a merge webhook")
         finally:
@@ -2019,7 +2015,8 @@ class TaskActor:
                 if fact in _FREEZES:
                     self._freeze(agent, fact)
                 return False
-            merged = derivation.merged_at(self._port, agent) if fact in _MERGE_FACTS else None
+            merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
+            merged, record = merge if merge else (None, None)
             roles = self._feed.roles
             start = (
                 fact == "move_requested"
@@ -2037,6 +2034,7 @@ class TaskActor:
                 stale=changes,
                 merged=merged,
                 timed=self._merge_after_entry(agent, merged),
+                received=self._store.merge_webhook_at(record["repo"], record["number"]) if record else None,
                 start=start,
                 event=event,
                 answer=evidence if fact == "answer_recorded" else "",
@@ -3874,6 +3872,7 @@ class TaskActor:
         stale: Mapping[str, Any] = {},
         merged: float | None = None,
         timed: bool = False,
+        received: float | None = None,
         start: bool = False,
         event: str = "",
         answer: str = "",
@@ -3882,12 +3881,13 @@ class TaskActor:
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
         refusal = self._judged(name, changes, comment)
+        held = name in self._refused_moves  # a move the board refused waited on its repair, not on the merge webhook
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
             written = (
                 refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version, session=session)
             )
-        if merged is not None and self._received is not None and refusal.ok:
+        if merged is not None and refusal.ok:
             self._merge_board_write.observe(self._clock() - begun)
         if written.ok and self._recovering:
             logger.error(
@@ -3899,11 +3899,13 @@ class TaskActor:
                 self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
                 logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
             self._landed(self._clock() - observed)
-            if merged is not None:  # timed at the lane write, ahead of the hooks that tell the board and the holder
-                if timed:
-                    self._merge_move.observe(max(0.0, self._wall() - merged))
-                if self._received is not None:
-                    self._receipt_done.observe(max(0.0, self._wall() - self._received))
+            if (
+                merged is not None and timed
+            ):  # timed at the lane write, ahead of the hooks that tell the board and holder
+                self._merge_move.observe(max(0.0, self._wall() - merged))
+                if received is not None and not held and self._receipt_timed.get(name) != received:
+                    self._receipt_timed[name] = received
+                    self._receipt_done.observe(max(0.0, self._wall() - received))
             roles = self._feed.roles
             if source == roles.waiting and (heard_at := self._heard_at.pop(name, None)) is not None:
                 lag = max(0.0, self._wall() - heard_at)

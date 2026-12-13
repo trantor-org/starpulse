@@ -23,7 +23,7 @@ from starpulse.github.model.events import HANDLED as EVENTS_HANDLED
 from starpulse.github.ports.events import Entry, Ingest, Links
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.pulls.adapters.inbound.pull_deliveries import HANDLED as PULLS_HANDLED
-from starpulse.pulls.adapters.inbound.pull_deliveries import handle, read
+from starpulse.pulls.adapters.inbound.pull_deliveries import handle, note_merges, read
 from starpulse.pulls.adapters.inbound.pull_facts import Kept, unkept
 from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads
@@ -136,6 +136,8 @@ class GitHubAdapter:
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)
+        if consumer != "pulls":  # `handle` notes its own; either of the others can land the merge first
+            note_merges(self._pulls, delivery, self._clock())
         if consumer == "events":
             entry = Entry(delivery, event.attempt, self._clock())
             one(_Settle(event.attempt >= self.unlinked_attempts), self._ingest, self._links, entry, self._checks)
