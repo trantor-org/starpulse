@@ -113,7 +113,6 @@ def _link(link: StoredLink, handle: str, forges: Forges) -> dict[str, Any]:
         "url": None if forge is None else forge.change_url(ChangeRef(adapter=instance, id=identity)),
         "requestedBy": link.requested_by,
         "at": datetime.fromtimestamp(link.at, UTC).isoformat(),
-        "event": link.event,
     }
 
 

@@ -33,7 +33,7 @@ ALIASES: dict[str, dict[str, str]] = {"response": {"id": "uuid", "key": "id"}, "
 #: renamed), a row's last write.
 EXTRA: dict[str, frozenset[str]] = {
     "response": frozenset({"aliases"}),
-    "column": frozenset({"at", "event_id", "version"}),
+    "column": frozenset({"at", "version"}),
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in: none yet.

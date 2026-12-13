@@ -48,7 +48,6 @@ def import_task_files(root: Path, engine: Engine) -> None:
                         "specs": [],
                         "adrs": [],
                         "at": 0.0,
-                        "event_id": "",
                     },
                 )
         history.imported(task, record, archived)

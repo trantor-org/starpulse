@@ -7,7 +7,6 @@ write is lost.
 
 import logging
 import time
-import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -32,7 +31,6 @@ class StoredLink:
     ref: str
     requested_by: str
     at: float
-    event: str
 
 
 class DeliveredElsewhere(Exception):
@@ -72,7 +70,7 @@ class TaskLinks:
                 ).scalar()
                 if other is not None:
                     raise DeliveredElsewhere(other)
-            at, written = time.time(), uuid.uuid4().hex
+            at = time.time()
             db.execute(
                 insert(task_links).values(
                     task_id=task,
@@ -80,11 +78,10 @@ class TaskLinks:
                     ref=ref,
                     requested_by=requested_by,
                     at=at,
-                    event_id=written,
                     pull_request_id=pull_id(ref),
                 )
             )
-            return StoredLink(task, role, ref, requested_by, at, written), True
+            return StoredLink(task, role, ref, requested_by, at), True
 
     def of(self, task: str, role: str) -> list[StoredLink]:
         """The task's links of `role`, oldest first."""
@@ -94,7 +91,7 @@ class TaskLinks:
                 .where(task_links.c.task_id == task, task_links.c.role == role)
                 .order_by(task_links.c.at)
             )
-        return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at, r.event_id) for r in rows]
+        return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at) for r in rows]
 
     def delivering(self, ref: str) -> str | None:
         """The UUID of the one task that delivers `ref`, or None."""
@@ -119,11 +116,7 @@ def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     found = db.execute(
         select(task_links).where(task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref)
     ).one_or_none()
-    return (
-        None
-        if found is None
-        else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at, found.event_id)
-    )
+    return None if found is None else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at)
 
 
 def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[str, str, Sequence[str]], None]:

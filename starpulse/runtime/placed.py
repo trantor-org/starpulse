@@ -242,7 +242,6 @@ class Placed:
                         "specs": [],
                         "adrs": [],
                         "at": 0.0,
-                        "event_id": "",
                     },
                 )
         with self._appending:

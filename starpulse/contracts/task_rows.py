@@ -65,7 +65,6 @@ class LinkRow(_Row):
     ref: str
     requested_by: str
     at: float
-    event_id: str
     pull_request_id: str | None
 
 

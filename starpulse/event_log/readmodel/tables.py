@@ -53,8 +53,6 @@ tasks = Table(
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     Column("assignee", String, nullable=False),
-    #: Frozen: nothing writes it, for the release before it; a later release drops it.
-    Column("legacy", Text, nullable=False, server_default=""),
     #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
     Column("previous", String, nullable=False, server_default=""),
     #: The id of the `machine_states` row `previous` is, null for none or a lane the Board machine lacks.

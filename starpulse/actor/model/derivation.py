@@ -811,9 +811,21 @@ def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
 
 def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
     """The dependencies that are not done, when there are any. A task whose every pull request closed unmerged is
-    held by `pr_closed_unmerged` instead: waiting on a dependency would move it back out of Needs attention."""
+    held by `pr_closed_unmerged` instead until an answer to its ask keeps it open: waiting on a dependency would move it
+    back out of Needs attention, or out of reach of the settle that archives or closes it."""
     open_ = unmet(facts, agent)
-    return (open_, f"Not done: {', '.join(open_)}.") if open_ and not pr_closed_unmerged(facts, agent) else None
+    if not open_ or ((closed := pr_closed_unmerged(facts, agent)) and not _keeps_open(agent, closed[1])):
+        return None
+    return open_, f"Not done: {', '.join(open_)}."
+
+
+def _keeps_open(agent: Agent, ask: str) -> bool:
+    """Whether an answer to the closed-unmerged `ask` leaves work to do: not an archive, and not an answer of another kind
+    on a task with every criterion checked, which closes it."""
+    if not (answer := answer_to(agent, ask)) or answer["choice"] == "archive":
+        return False
+    ticks = tuple(resolved(criterion) for criterion in agent.get("criteria", ()))
+    return answer["choice"] != "other" or not ticks or not all(ticks)
 
 
 def owner_stale(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:

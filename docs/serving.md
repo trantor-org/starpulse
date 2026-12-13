@@ -469,8 +469,7 @@ its views work, with nothing scraping it. Anything older than 30 days lives only
 ## Event store
 
 `starpulse/event_log/store` writes a task's Events onto its row. It keeps no stream: a task's row in `tasks` is its
-only record, and the `stream_events` table is dead (the table registry classes it `dead`), left for a later release to
-drop. The `EventStore` name stays because the board still speaks in Events.
+only record. The `EventStore` name stays because the board still speaks in Events.
 
 - `EventStore.append("task", id, expected_version, events)` is the one write path. It folds the Events onto the row
   (`fold_appended`) and swaps `tasks.version` from `expected_version` to the last Event's version in the same

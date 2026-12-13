@@ -22,6 +22,8 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    column,
+    table,
     text,
 )
 
@@ -272,9 +274,7 @@ BOARD_MACHINE = "board"
 STATE_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
 
 #: Each milestone as the API last wrote it, keyed by its UUID `id`, minted at the create, with its `key` (`m-N`) unique
-#: beside it: a row is written in the transaction that appends its `milestone-*` event to the `milestone` stream of that
-#: key, so the row is the stream's fold. `at` and `event_id` are the last write's. Read by `stored_milestones`, the only
-#: milestone source.
+#: beside it. `at` is the last write's. Read by `stored_milestones`, the only milestone source.
 milestones = Table(
     "milestones",
     metadata,
@@ -289,33 +289,15 @@ milestones = Table(
     #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
     Column("version", Integer, nullable=False, server_default="0"),
     Column("at", Float, nullable=False),
-    #: Frozen: an opaque id of the last write, kept for the release before it, which a later release drops.
-    Column("event_id", String, nullable=False),
 )
 
-#: Dead: nothing writes or reads it. Its rows were the Events of each Task, which the Task's row now holds; a later
-#: release drops it.
-stream_events = Table(
+#: The dropped task stream as the released revisions 0074 and a7c3e9f5b2d1 read it, which import it and never change. It
+#: is no part of the schema: a store at the head has no such table.
+stream_events = table(
     "stream_events",
-    metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("event_id", String, nullable=False, unique=True),
-    Column("subject_kind", String, nullable=False),
-    Column("subject_id", String, nullable=False),
-    Column("version", Integer, nullable=False),
-    Column("type", String, nullable=False),
-    Column("schema_version", Integer, nullable=False),
-    Column("at", Float, nullable=False),
-    Column("actor", String, nullable=False),
-    Column("writer", String, nullable=False),
-    Column("definition_hash", String),
-    Column("causation_id", String),
-    Column("correlation_id", String),
-    Column("payload", JSON, nullable=False),
-    UniqueConstraint("subject_kind", "subject_id", "version", name="uq_starpulse_stream_events_version"),
-    #: Finds the stream a key names: a task stream is keyed by its UUID and its `TaskKeyed` Event carries the key.
-    Index("ix_stream_events_task_key", text("json_extract(payload, '$.key')"), sqlite_where=text("type = 'TaskKeyed'")),
-    sqlite_autoincrement=True,
+    *map(column, ("id", "event_id", "subject_kind", "subject_id", "version", "type", "schema_version", "at", "actor")),
+    *map(column, ("writer", "definition_hash", "causation_id", "correlation_id")),
+    column("payload", JSON),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
@@ -330,7 +312,6 @@ task_links = Table(
     Column("ref", String, nullable=False),
     Column("requested_by", String, nullable=False),
     Column("at", Float, nullable=False),
-    Column("event_id", String, nullable=False),
     Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="SET NULL"), nullable=True),
     one_of("task_links", "role", get_args(LinkRole)),
     UniqueConstraint("task_id", "role", "ref"),
