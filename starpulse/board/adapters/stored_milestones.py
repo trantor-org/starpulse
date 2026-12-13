@@ -8,7 +8,6 @@ and before the board is attached to its event log it holds none.
 import re
 import threading
 import time
-import uuid
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -151,7 +150,6 @@ def creator(engine: Engines) -> MilestoneCreator:
                     archived=False,
                     version=1,
                     at=time.time(),
-                    event_id=uuid.uuid4().hex,
                 )
             )
         return Written(True, milestone)
@@ -276,6 +274,6 @@ def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
         swapped = db.execute(
             update(milestones)
             .where(milestones.c.id == row.id, milestones.c.version == row.version)
-            .values(**values, version=row.version + 1, at=time.time(), event_id=uuid.uuid4().hex)
+            .values(**values, version=row.version + 1, at=time.time())
         )
     return swapped.rowcount == 1

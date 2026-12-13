@@ -83,7 +83,6 @@ def _blank(event: StoredEvent) -> Row:
         "state_key": None,
         "previous_key": None,
         "assignee": "",
-        "legacy": "",
         "previous": "",
         "released": None,
         "archived": False,
@@ -174,8 +173,13 @@ def _remapped(row: Row, event: StoredEvent) -> None:
     row["state"] = event.payload["mapping"].get(row["state"], row["state"])
 
 
+def note(event: StoredEvent) -> dict[str, Any]:
+    """The comment a `CommentAdded` adds."""
+    return {"at": event.at, "actor": event.actor, "text": event.payload["text"]}
+
+
 def _comment(row: Row, event: StoredEvent) -> None:
-    row["comments"].append({"at": event.at, "actor": event.actor, "text": event.payload["text"]})
+    row["comments"].append(note(event))
 
 
 def _claimed(row: Row, event: StoredEvent) -> None:

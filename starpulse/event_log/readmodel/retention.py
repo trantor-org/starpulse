@@ -20,7 +20,6 @@ BY_UUID = {
     "machine_events": "task_id",
     "machine_tasks": "task_id",
     "session_tasks": "task_id",
-    "stream_events": "subject_id",
 }
 #: The tables that name a task by its key.
 BY_KEY = {"retired_tasks": "key"}

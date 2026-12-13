@@ -64,6 +64,7 @@ from starpulse.board.model.seam import (
     Board,
     MoveWriter,
     TaskArchiver,
+    TaskCommenter,
     TaskCompleter,
     TaskCreator,
     TaskEditor,
@@ -1169,6 +1170,24 @@ def _editor(
     return edit
 
 
+def _commenter(shelf: _Shelf, history: TaskHistory) -> TaskCommenter:
+    """A board writer that adds one comment to a task's row, reading none of the task. None, for the edit to judge and
+    write, when the comment is more than text to store: one over the cap, a record the edit dedupes, an actor the task's
+    file form cannot name, or a task the board may not write."""
+
+    def takes(row: Mapping[str, Any]) -> bool:
+        return not (row["archived"] and row["state_key"] != shelf.done) and not shelf.retired(row["key"])
+
+    def comment(task: str, text: str, actor: str = OPERATOR) -> Written | None:
+        if len(text) > COMMENT_CAP or text.startswith((MERGE_EVIDENCE, HELD, FLAGGED)):
+            return None
+        # as the edit stores it: the text the task's file form would read back, none for an actor that form cannot name
+        stored = [item["text"] for item in _comments(_comment("", text.replace("\r\n", "\n"), actor))]
+        return history.commented(task, stored, actor, takes) if stored else None
+
+    return comment
+
+
 def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[dict, str], str]:
     """An edit that drops `task` from a task's dependencies and says why. It moves no lane: the task actor derives the
     edited task again and releases a Waiting one left with nothing to wait on, to In Progress when it was started."""
@@ -1754,6 +1773,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "read_archived": _served(view, docs_index, spelled, roles.done, archived=True),
             "one_row": view.one_row,
             "reading": _reading(view, docs_index),
+            "comment": lambda history: _commenter(shelf, history),
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
             "archive": _archiver(shelf, gate),
@@ -1863,6 +1883,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         "writer": reopening(completing(history.recorded(made.writer, moves=True))),
         "assign": history.recorded(made.assign),
         "edit": edit_recorded,
+        "comment": made.comment(history),
         "remember": remember,
         "archive": history.recorded(made.archive),
         "restore": history.recorded(made.restore),

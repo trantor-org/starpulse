@@ -7,7 +7,7 @@ refuses every write."""
 import json
 import time
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -377,6 +377,27 @@ class TaskHistory:
         except OSError, SQLAlchemyError, InvalidPayload, StaleVersion:
             return set(memories)
         return left
+
+    def commented(
+        self, task: str, texts: Sequence[str], actor: str, takes: Callable[[Mapping[str, Any]], bool]
+    ) -> Written | None:
+        """Append a `CommentAdded` of each of `texts` to `task`'s History and add them to its row's comments, under one
+        write lock that reads nothing else of the task. None when `takes` refuses the row found, no row is stored or the
+        History is not attached: nothing is written."""
+        store, engine = self._store, self._engine
+        if store is None or engine is None:
+            return None
+        try:
+            with engine.begin() as db:
+                db.exec_driver_sql("BEGIN IMMEDIATE")
+                if (row := rows.standing(db, task)) is None or not takes(row):
+                    return None
+                new = [self._new("CommentAdded", {"text": text}, actor) for text in texts]
+                appended = store.append(KIND, task, row["version"], new, connection=db, fold=False)
+                self._writer.write_comments(db, appended)
+        except (OSError, SQLAlchemyError, InvalidPayload) as error:
+            return Written(False, f"{task}: its History could not be appended to: {error}")
+        return Written(True, f"Updated task {task}")
 
     def imported(self, task: str, record: Record, archived: bool) -> bool:
         """Give `task` without History its `TaskImported` of `record`, and an `Archived` when it has left the lanes; whether it got them."""

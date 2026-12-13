@@ -29,7 +29,6 @@ CLASSES: dict[str, str] = {
     "retired_tasks": "durable",
     "scheduler_settings": "durable",
     "session_tasks": "durable",
-    "stream_events": "dead",
     "task_comments": "durable",
     "task_criteria": "durable",
     "task_dependencies": "durable",

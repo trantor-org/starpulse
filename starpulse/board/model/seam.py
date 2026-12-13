@@ -213,6 +213,11 @@ TaskReader = Callable[[str], Mapping[str, Any] | None]
 TaskRememberer = Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]]
 
 
+#: Adds one comment to a task, `(task, text, actor)`, reading none of the task; None where the edit must write it: a
+#: comment the board does more with than store, or a task it may not write.
+TaskCommenter = Callable[[str, str, str], "Written | None"]
+
+
 class TaskEditor(Protocol):
     """Apply every change to a task in one write, with a comment or a list of them. With `over`, the `version` an audit
     judged, the write lands only on that record: a task changed since is no refusal (`transient`), judged again."""
@@ -391,6 +396,8 @@ class Board:
     `read` and `edit` of the task answer from it until the edit writes, and a write gives the feed the row to judge by."""
     reading: Callable[[Collection[str]], AbstractContextManager[Any]] = nullcontext
     """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all; the default reads each on its own."""
+    comment: TaskCommenter = lambda *_: None
+    """Adds a plain comment beside the edit, which writes every comment this answers None to."""
     remember: TaskRememberer | None = None
     """Keeps the actor memory of many tasks at once, a write each, in one transaction; None when the board has none, and the
     actor then edits one task at a time."""

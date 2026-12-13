@@ -664,6 +664,22 @@ def _read_once(task: str, onto: Onto) -> Generator[None]:  # the feed judges a w
         yield
 
 
+def _commented(request: TaskPatchRequest, task: str, onto: Onto) -> Edited | None:
+    """Add a patch that only comments as that one comment, holding the task's recording lock alone: nothing of the task
+    is read, judged or saved. None when the patch asks for more, or the board leaves the comment to the edit."""
+    comment = request.comment or ""
+    if request.changes or request.reason is not None or request.move_to is not None or not comment.strip():
+        return None
+    feed, who = onto.feed, who_of(request)
+    with feed.recording_of(task):
+        write_steps.step("lock")
+        written = onto.board.comment(task, comment, who.actor)
+    if written is None:
+        return None
+    write_steps.step("land")
+    return _edit_reply(task, {}, written)
+
+
 def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Do what the fields `request` changes say: `TaskPatchRequest` lists each."""
     feed, board, changes = onto.feed, onto.board, request.changes
@@ -687,6 +703,8 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
             lanes = f"{feed.roles.working} or {feed.roles.ready}"
             raise refusal(409, {"error": f"only a Done task reopens, into {lanes}: {task} does not"})
         return _restored(task, who, feed, board.restore)
+    if (added := _commented(request, task, onto)) is not None:
+        return added
     ((field, value), *others) = list(changes.items()) or [("", None)]
     with _read_once(task, onto):
         if not others and field in _WAITS and field not in request.base:

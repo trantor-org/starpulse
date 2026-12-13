@@ -165,7 +165,6 @@ EXTRA: dict[str, frozenset[str]] = {
             "substate",
             "skill",
             "prs",
-            "legacy",
             "previous",
             "previous_id",
             "state_id",

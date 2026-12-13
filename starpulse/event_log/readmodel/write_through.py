@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy import Connection
 
 from starpulse.event_log.readmodel import card_fields, rows
-from starpulse.event_log.readmodel.fold import Row, fold_into
+from starpulse.event_log.readmodel.fold import Row, fold_into, note
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
@@ -29,6 +29,13 @@ class RowWriter:
         rows.save_all(db, held, replaced=listed)
         saved = [folded["id"] for folded, _ in held.values()]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
+
+    @staticmethod
+    def write_comments(db: Connection, appended: Sequence[StoredEvent]) -> None:
+        """Add the comments `appended`, a Task's new `CommentAdded` Events, to its row's: a comment moves no lane, card
+        field, criterion or dependency, so the row is neither loaded nor saved whole."""
+        last = appended[-1]
+        rows.add_comments(db, last.subject_id, [note(event) for event in appended], last.at, last.position)
 
     @staticmethod
     def write_memories(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:

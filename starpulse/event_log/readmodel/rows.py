@@ -81,6 +81,13 @@ _PLACE = (
     f' (SELECT "key" FROM "{milestones.name}" WHERE "id" = "{tasks.name}"."milestone_id") AS "milestone"'
     f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 )
+#: Whether a Task takes a comment: its key, row, archived flag and lane, without the rest of the row.
+_STANDING = (
+    f'SELECT "key", "id", "version", "archived", (SELECT "key" FROM "{machine_states.name}"'
+    f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+)
+#: A comment moves only when its Task last changed and the position its row is folded to.
+_TOUCH = f'UPDATE "{tasks.name}" SET "updated_at" = :at, "seq" = :seq WHERE "id" = :uuid'
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
 _INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
@@ -103,6 +110,18 @@ def head(db: Connection, task_id: str) -> tuple[str, int] | None:
 def place(db: Connection, task_id: str) -> Mapping[str, Any] | None:
     """The `archived`, `state_key` and `milestone` of the row `task_id` names, or None when no row is stored."""
     return db.exec_driver_sql(_PLACE, {"id": task_id}).mappings().first()
+
+
+def standing(db: Connection, task_id: str) -> Mapping[str, Any] | None:
+    """The `key`, `id`, `version`, `archived` and `state_key` of the row `task_id` names, or None when none is stored."""
+    return db.exec_driver_sql(_STANDING, {"id": task_id}).mappings().first()
+
+
+def add_comments(db: Connection, uuid: str, notes: list[dict[str, Any]], at: float, seq: int) -> None:
+    """Add `notes` to the comments of the row stored under `uuid`, last changed `at` and folded to `seq`, reading and
+    writing nothing else of it."""
+    _add_comments(db, [(uuid, notes)])
+    db.exec_driver_sql(_TOUCH, {"at": at, "seq": seq, "uuid": uuid})
 
 
 def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:
