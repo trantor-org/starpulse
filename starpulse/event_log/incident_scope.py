@@ -2,7 +2,8 @@
 
 `Reach` is which held tasks an incident type reaches (`[bridge.incidents.<type>]`): a task is in reach when it matches
 every selector the type declares, any one of its `kinds` (the task's `kind` field) and any one of its `areas`
-(`area-*` labels). `token` is a value as one NATS subject token.
+(`area-*` labels). `token` is a value as one NATS subject token, and `wait_key` the spelling a wait on an event subject
+is matched by.
 """
 
 import re
@@ -71,3 +72,12 @@ def holds(owner: dict[str, Any], scope: dict[str, Any], agent: dict[str, Any], w
 def token(value: object) -> str:
     """`value` as one subject token: a run of characters NATS reads as structure (`.`, `*`, `>`, space) becomes `_`."""
     return _UNSAFE.sub("_", str(value)).strip("_")
+
+
+def wait_key(subject: str) -> str:
+    """`subject` as a wait on it is matched: two spellings of an alert rule that differ only in case and punctuation, as
+    some rules' uid and title do, are one rule."""
+    parts = subject.split(".")
+    if len(parts) == 5 and parts[2] == "alert":
+        parts[3] = re.sub(r"[\W_]", "", parts[3]).casefold()
+    return ".".join(parts)

@@ -94,7 +94,17 @@ def routes(api: Api) -> list[ApiRoute]:
     def started(task: str) -> bool:
         return started_by(api.history.engine, task)
 
-    onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
+    onto = Onto(
+        feed,
+        board,
+        landed,
+        started,
+        opened,
+        services.dispatch,
+        services.entrypoint,
+        services.live,
+        services.tell_holder,
+    )
 
     return [
         ReadRoute(

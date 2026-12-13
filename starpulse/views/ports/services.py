@@ -34,6 +34,8 @@ class Services:
     """Starts a task's session in the harness the page picked."""
     dispatch: Callable[[str, str, str, bool], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
+    tell_holder: Callable[[str, str], None] | None = None
+    """Wakes the session holding a task with a reason: `(task, reason)`; None tells nobody."""
     open_incident: Callable[[str, dict[str, Any]], None] | None = None
     """Asks the task actor to open the incident a source names, with its `type`, `key`, `owner`, `finder` and
     `failingPull`; None refuses `PUT /api/incidents`."""

@@ -25,7 +25,8 @@ class Project:
     commands: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """Each configured step's argv, by name."""
     pending: Mapping[str, int] = field(default_factory=dict)
-    """The exit code a step ends on while its work is still running, by name; any other non-zero exit is a failure."""
+    """The exit code a step ends on while its work is still running, by name; any other non-zero exit is a failure.
+    Such a step is safe to call again while it runs: the call joins the run in flight."""
     prefix: tuple[str, ...] = ()
     """The argv every step runs behind, in the checkout it runs in (a loader of the project's environment); none: a bare step."""
 

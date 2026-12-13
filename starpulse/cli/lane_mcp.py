@@ -78,11 +78,13 @@ _STEPS = frozenset({"command_run", "deliver"})
 
 
 class LocalTool(NamedTuple):
-    """A tool the server runs itself, in every lane: `call` answers with the reply document and whether it is an error."""
+    """A tool the server runs itself, in every lane: `call` answers with the reply document and whether it is an error,
+    and `again` says whether a call that got no answer may be made again while its work runs."""
 
     description: str
     schema: dict[str, Any]
     call: Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]
+    again: Callable[[dict[str, Any]], bool] = lambda arguments: False
 
 
 class LaneTools:
@@ -211,6 +213,19 @@ class LaneTools:
             refusal += f". {_OLD_LIST} {where} takes: {', '.join(at.get('properties', {})) or 'no argument'}."
         return f"{name}: {refusal}"
 
+    def unanswered(self, name: str, arguments: dict[str, Any]) -> str:
+        """What a caller is told when the server stops before its step `name` answered."""
+        local = self._local.get(name)
+        if local and local.again(arguments):
+            return (
+                f"StarPulse began stopping before this step answered. Its work carries on: call `{name}` again with "
+                "the same arguments, now, and it answers with the outcome."
+            )
+        return (
+            "StarPulse began stopping before this step answered, so its outcome is unknown: "
+            "check what it changed before calling it again."
+        )
+
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
         """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
         if local := self._local.get(name):
@@ -247,7 +262,10 @@ class _LaneTool(Tool):
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         # off the event loop: a command step can run for minutes while the session calls other tools
         if self.name in _STEPS and (stopping := _stopping()):
-            text, error, entered = await _unless(stopping, partial(self.lane.call, self.name, arguments))
+            call, unanswered = self.lane.call, self.lane.unanswered
+            text, error, entered = await _unless(
+                stopping, partial(call, self.name, arguments), partial(unanswered, self.name, arguments)
+            )
         else:
             text, error, entered = await anyio.to_thread.run_sync(self.lane.call, self.name, arguments)
         if entered:
@@ -262,7 +280,9 @@ def _stopping() -> asyncio.Event | None:
         return None
 
 
-async def _unless(stopping: asyncio.Event, call: Callable[[], tuple[str, bool, bool]]) -> tuple[str, bool, bool]:
+async def _unless(
+    stopping: asyncio.Event, call: Callable[[], tuple[str, bool, bool]], unanswered: Callable[[], str]
+) -> tuple[str, bool, bool]:
     # a step can outlast the stop's drain, so its caller is answered as the stop begins and the step is left running
     if stopping.is_set():
         return "StarPulse is stopping and ran nothing: call again.", True, False
@@ -275,12 +295,7 @@ async def _unless(stopping: asyncio.Event, call: Callable[[], tuple[str, bool, b
     finally:
         stopped.cancel()
         step.cancel()
-    return (
-        "StarPulse began stopping before this step answered, so its outcome is unknown: "
-        "check what it changed before calling it again.",
-        True,
-        False,
-    )
+    return unanswered(), True, False
 
 
 class _LaneProvider(Provider):
@@ -430,6 +445,13 @@ def command_tools(
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
         return document, document.get("ok") is False and not document["pending"]
 
+    def again(arguments: dict[str, Any], name: str = "") -> bool:
+        directory = arguments.get("cwd") or root
+        try:
+            return bool(directory) and agent_commands.may_call_again(Path(directory), name or arguments["name"])
+        except agent_wire.CliError:
+            return False
+
     def run(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         return answered(
             arguments,
@@ -477,6 +499,7 @@ def command_tools(
                 },
             },
             run,
+            again,
         ),
         "deliver": LocalTool(
             "Commit the staged change, push it, open the task's PR or update the open one, wait for its checks and answer "
@@ -498,6 +521,7 @@ def command_tools(
                 },
             },
             deliver,
+            partial(again, name="deliver"),
         ),
         "command_show": LocalTool(
             "What `command_run` of `name` needs before you write its files: the `args` its argv holds and, for a step "

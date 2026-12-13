@@ -33,7 +33,7 @@ from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_metrics_of
-from starpulse.board.adapters.holder_idle import dispatcher
+from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
@@ -252,6 +252,7 @@ def serve_page(
         views=config.views,
         start_session=starter(config.session_start_url) if config.start_sessions else None,
         dispatch=dispatcher(log, config.session_harness().local_id),
+        tell_holder=teller(log, feed),
         open_incident=partial(incident_requests.request, log) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
