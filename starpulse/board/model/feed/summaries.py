@@ -1,0 +1,86 @@
+"""The Tasks in the Summary shape, the fixed one a list answers: SQL writes each row's JSON and the feed adds the fields
+it alone holds."""
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from pydantic_core import from_json, to_json
+
+from starpulse.board.model.feed.views import ViewMethods, _project, assigned
+from starpulse.contracts.classification import profile_of
+from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.board.model.entry import Cells
+    from starpulse.machine_engine.model.state_roles import StateRoles
+
+
+def _fields(names: str, **nested: Shape) -> Shape:
+    """A selection of `names`, each under its own, a nested object's as `nested` gives it."""
+    return tuple((name, name, nested.get(name)) for name in names.split())
+
+
+#: The fields of a Task in the Summary shape (`contracts.api.dto.task_list.TaskSummary`), the same for every list.
+SUMMARY_FIELDS = _fields(
+    "id uuid key title state previousLane phase substate assignee milestone tier type kind source impact urgency model "
+    "effort profile labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
+    "sessionActivity awaiting frozen skill startCriteria pauseReason rel",
+    dependencies=_fields("kind task criterion question", task=_fields("id key")),
+    frozen=_fields("by at reason"),
+    skill=_fields("name states current next", next=_fields("kind name")),
+    sessionActivity=_fields("state last_turn_at"),
+    awaiting=_fields("event pr"),
+)
+#: Those SQL writes: the rest only the feed holds, in `SummaryMethods._held_fields`.
+_WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | {"finishedDependencies", "rel"})
+_SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS}
+
+
+class SummaryMethods(ViewMethods):
+    _roles: StateRoles  # `BoardFeed` sets these
+    _default_profiles: Cells
+    _activity: Callable[[str], dict[str, Any]]
+
+    if TYPE_CHECKING:  # `ReadMethods` defines it
+
+        def done_since(self, now: float | None = None) -> float: ...
+
+    def summaries(
+        self, selection: Selection, limit: int, after: tuple[float, str] | None = None
+    ) -> tuple[str, tuple[float, str] | None]:
+        """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
+        `after` of the following page, None when this is the last."""
+        rows = self._read_model.page(
+            self._roles.done or "",
+            self.done_since(),
+            _WRITTEN,
+            selection,
+            limit=limit + 1,  # one past the page says whether another follows
+            after=after,
+            attention=self._roles.attention or "",
+        )
+        following = None
+        if len(rows) > limit:
+            rows = rows[:limit]
+            following = (from_json(rows[-1].card)["updatedAt"], rows[-1].id)
+        # each row's object less its `}`, then the held fields' object less its `{`
+        return f"[{','.join(row.card[:-1] + ',' + self._held_fields(row) for row in rows)}]", following
+
+    def summary_count(self, selection: Selection) -> int:
+        """How many Tasks `selection` keeps."""
+        return self._read_model.count(self._roles.done or "", self.done_since(), selection)
+
+    def _held_fields(self, row: Any) -> str:
+        """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but the profile's three
+        drawn together, since a page holds hundreds of rows."""
+        held = row.lane == self._roles.working and bool(row.assignee)
+        model, effort = assigned(
+            {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
+        )
+        archived = row.lane is None  # `_card_row` draws an archived Task no lane
+        fields = {"model": model, "effort": effort, "profile": profile_of(model, effort)}
+        for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
+            # an archived Task still names what it awaited, as `task(id)` answers it
+            drawn = held or (archived and name == "awaiting")
+            fields[name] = _project(self._card_field(name, row, drawn), _SHAPES[name])
+        return to_json(fields).decode()[1:]

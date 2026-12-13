@@ -1,9 +1,10 @@
 """The read model's reads: what the page, the agent CLI, search and the Scheduler ask of the Task tables."""
 
+import sqlite3
 import threading
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 from pydantic_core import from_json, to_json
 from sqlalchemy import (
@@ -172,6 +173,45 @@ class ReadModel:
         if not parts:
             return [hot_sql.CardText(card) for _, card in found]
         return [hot_sql.CardRow(card, *item) for item, card in found]
+
+    def page(
+        self,
+        done: str,
+        since: float,
+        shape: hot_sql.Shape,
+        selection: hot_sql.Selection,
+        *,
+        limit: int,
+        after: tuple[float, str] | None = None,
+        attention: str = "",
+    ) -> list[hot_sql.CardRow]:
+        """Up to `limit` of the Tasks `selection` keeps past `after`, in the list's order, each as `cards` has one with
+        its parts."""
+        sql, bound = hot_sql.page(shape, selection, after)
+        with self._selecting(selection) as db:
+            params = {**bound, "since": since, "attention": attention, "limit": limit, **hot_sql.done_params(done)}
+            texts, held = db.exec_driver_sql(sql, params).one()
+        if not texts:
+            return []
+        found = zip(from_json(held), texts.split("\x1e"), strict=True)
+        ordered = sorted(found, key=lambda row: row[0][0])
+        if selection.newest_first:
+            ordered.sort(key=lambda row: row[0][-1], reverse=True)  # a stable sort: a tie stays in id order
+        return [hot_sql.CardRow(card, *item[:-1]) for item, card in ordered]
+
+    def count(self, done: str, since: float, selection: hot_sql.Selection) -> int:
+        """How many Tasks `selection` keeps."""
+        sql, bound = hot_sql.count(selection)
+        with self._selecting(selection) as db:
+            return db.exec_driver_sql(sql, {**bound, "since": since, **hot_sql.done_params(done)}).scalar_one()
+
+    @contextmanager
+    def _selecting(self, selection: hot_sql.Selection) -> Generator[Connection]:
+        with self._reading() as db:
+            if selection.q is not None and not selection.q.isascii():
+                driver = cast(sqlite3.Connection, db.connection.driver_connection)
+                driver.create_function("py_lower", 1, str.lower, deterministic=True)
+            yield db
 
     def archived(
         self,

@@ -44,7 +44,7 @@ from starpulse.board.model.feed.shared import (
     entry_position,
     logger,
 )
-from starpulse.board.model.feed.views import ViewMethods
+from starpulse.board.model.feed.summaries import SummaryMethods
 
 __all__ = [
     "BoardFeed",
@@ -73,7 +73,7 @@ def read_model_lane_moves(machine: dict) -> dict[str, dict[str, dict]]:
     }
 
 
-class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, LedgerMethods, ViewMethods):
+class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, LedgerMethods, SummaryMethods):
     """Each task's latest projected state, as the page's Board snapshot and the deltas after it.
 
     Entries arrive on the consumers' threads and pages read from request threads; one lock holds

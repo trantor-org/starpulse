@@ -328,6 +328,25 @@ class MachineListRequest(_Request):
     name: str | SkipJsonSchema[None] = None
 
 
+class TaskListRequest(_Request):
+    """The query of `GET /api/tasks`: every filter named must hold. `ids` and `state` take a comma-separated list;
+    `limit=0` asks only for the total, and `cursor` is a page's `next`. With no `archived`, the list holds the Board's
+    open Tasks and the Done ones it still draws, and archived ones too when `ids` or `doneWithinDays` names them."""
+
+    ids: str | SkipJsonSchema[None] = None
+    state: str | SkipJsonSchema[None] = None
+    label: str | SkipJsonSchema[None] = None
+    milestone: str | SkipJsonSchema[None] = None
+    assignee: str | SkipJsonSchema[None] = None
+    q: str | SkipJsonSchema[None] = None
+    source: str | SkipJsonSchema[None] = None
+    pull: str | SkipJsonSchema[None] = None
+    archived: bool | SkipJsonSchema[None] = None
+    doneWithinDays: Annotated[int, Field(ge=0, le=1_000_000)] | SkipJsonSchema[None] = None
+    limit: Annotated[int, Field(ge=0, le=250)] = 50  # past 250 rows a page misses the 50 ms budget
+    cursor: str | SkipJsonSchema[None] = None
+
+
 class PolicyListRequest(_Request):
     """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
     `name` keeps the one policy of that name, `on` those switched that way."""

@@ -1,5 +1,6 @@
-"""Tasks: every write that changes one.
+"""Tasks: the list, and every write that changes one.
 
+- `GET /api/tasks`: a page of tasks in the Summary shape, narrowed by filters; `limit=0` answers only `total`.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
@@ -8,6 +9,8 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from starlette.requests import Request
+
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import Refusal
@@ -15,12 +18,16 @@ from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
     TaskDeleteRequest,
+    TaskListRequest,
     TaskPatchRequest,
     TaskStartRequest,
 )
-from starpulse.views.adapters.inbound.api.answering import client
-from starpulse.views.adapters.inbound.api.table import ApiRoute, WriteRoute
+from starpulse.contracts.api.dto.task_list import TaskCount
+from starpulse.views.adapters.inbound.api.answering import answers, client, query, seams
+from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_body
+from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.tasks import (
     Onto,
@@ -31,6 +38,7 @@ from starpulse.views.application.commands.tasks import (
     write_tasks,
 )
 from starpulse.views.application.queries.responses import cited_pulls
+from starpulse.views.application.queries.task_list import task_list
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
@@ -62,6 +70,14 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
     return found
 
 
+@answers("tasks")
+def listed(request: Request) -> TaskCount | Encoded:
+    api = seams(request)
+    found = task_list(checked_query(TaskListRequest, query(request)), api.feed, api.clock())
+    # a page is already the JSON the document declares; the server's middleware compresses it for a caller that takes gzip
+    return Encoded(found, None) if isinstance(found, bytes) else found
+
+
 def routes(api: Api) -> list[ApiRoute]:
     feed, board, services = api.feed, api.board, api.services
     assign, create = board.assign, board.create
@@ -81,6 +97,12 @@ def routes(api: Api) -> list[ApiRoute]:
     onto = Onto(feed, board, landed, started, opened, services.dispatch, services.entrypoint, services.live)
 
     return [
+        ReadRoute(
+            "/tasks",
+            listed,
+            frozenset(TaskListRequest.model_fields),
+            op=Op("A page of the tasks in the Summary shape, or with limit=0 their total", BODIES["tasks"]),
+        ),
         WriteRoute(
             "/tasks/{id:path}/start",
             ("POST",),

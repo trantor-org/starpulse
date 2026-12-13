@@ -1,0 +1,80 @@
+"""The bodies of `GET /api/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count."""
+
+from pydantic import Field, JsonValue
+
+from starpulse.contracts.api._base import _Api
+from starpulse.contracts.api.dto.task import Awaiting, Frozen
+from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill
+from starpulse.contracts.task_rows import Checks, Mergeable, PullState
+
+
+class PullRequestCard(_Api):
+    """A pull request's card fields, as the Task's row holds them."""
+
+    repo: str
+    number: int
+    state: PullState = Field(..., description="`OPEN`, `MERGED` or `CLOSED`.")
+    isDraft: bool
+    mergeable: Mergeable
+    checks: Checks = Field(..., description="`pass`, `failing`, `pending` or `none`.")
+    threads: int = Field(..., description="Open review threads.")
+    mergedAt: str | None = None
+    mergeSha: str | None = Field(None, description="The merge commit, null until merged.")
+
+
+class TaskSummaryRel(_Api):
+    """What a Task in the Summary shape links to, keyed by relation."""
+
+    pull_requests: list[PullRequestCard]
+
+
+class TaskSummary(_Api):
+    """A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history."""
+
+    id: str = Field(..., description="The Task's key, such as `TASK-12`.")
+    uuid: str = Field(..., description="The identity a rename never changes.")
+    key: str
+    title: str
+    state: str = Field(..., description="The lane, lower-cased, spaces as `_`.")
+    previousLane: str | None
+    phase: str | None
+    substate: str | None
+    skill: TaskSkill | None
+    assignee: str = Field(..., description="The session holding the Task, empty for none.")
+    milestone: str | None
+    tier: str
+    type: str
+    kind: str | None
+    source: str
+    impact: str
+    urgency: str
+    model: str | None
+    effort: str | None
+    profile: str | None
+    labels: list[str]
+    dependencies: list[Dependency]
+    finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
+    created: float
+    entered: float = Field(..., description="When the Task entered its lane, epoch seconds.")
+    updatedAt: float
+    workable: bool
+    waitingForRoom: bool | None
+    sessionActivity: GraphSessionActivity | None
+    awaiting: Awaiting | None
+    frozen: Frozen | None
+    startCriteria: list[JsonValue]
+    pauseReason: str
+    rel: TaskSummaryRel
+
+
+class TaskSummaryPage(_Api):
+    """A page of the Tasks a filter keeps, in id order (the archived alone: newest first)."""
+
+    items: list[TaskSummary]
+    next: str | None = Field(..., description="The `cursor` of the following page, null on the last.")
+
+
+class TaskCount(_Api):
+    """`limit=0`: how many Tasks the filter keeps."""
+
+    total: int

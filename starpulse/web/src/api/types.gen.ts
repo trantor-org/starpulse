@@ -107,6 +107,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of the tasks in the Summary shape, or with limit=0 their total */
+        get: operations["get_api_tasks"];
+        put?: never;
+        /** Create a task */
+        post: operations["post_api_tasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{id}/start": {
         parameters: {
             query?: never;
@@ -118,23 +136,6 @@ export interface paths {
         put?: never;
         /** Start a session on a task and pin it as the holder */
         post: operations["post_api_tasks_id_start"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tasks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create a task */
-        post: operations["post_api_tasks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3250,6 +3251,36 @@ export interface components {
             files?: string[] | null;
         };
         /**
+         * PullRequestCard
+         * @description A pull request's card fields, as the Task's row holds them.
+         */
+        PullRequestCard: {
+            repo: string;
+            number: number;
+            /**
+             * @description `OPEN`, `MERGED` or `CLOSED`.
+             * @enum {string}
+             */
+            state: "OPEN" | "MERGED" | "CLOSED";
+            isDraft: boolean;
+            /** @enum {string} */
+            mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+            /**
+             * @description `pass`, `failing`, `pending` or `none`.
+             * @enum {string}
+             */
+            checks: "pass" | "pending" | "failing" | "none";
+            /** @description Open review threads. */
+            threads: number;
+            /** @default null */
+            mergedAt?: string | null;
+            /**
+             * @description The merge commit, null until merged.
+             * @default null
+             */
+            mergeSha?: string | null;
+        };
+        /**
          * PutMachineOp
          * @description A batch op doing what `PUT /api/machines/{name}` does with `body`.
          */
@@ -4515,6 +4546,13 @@ export interface components {
             retired?: true;
         };
         /**
+         * TaskCount
+         * @description `limit=0`: how many Tasks the filter keeps.
+         */
+        TaskCount: {
+            total: number;
+        };
+        /**
          * TaskCreateOp
          * @description One create of a batch: what `POST /api/tasks` takes, named by `op`.
          */
@@ -4843,6 +4881,68 @@ export interface components {
             actor?: string | null;
             /** @default null */
             session?: string | null;
+        };
+        /**
+         * TaskSummary
+         * @description A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history.
+         */
+        TaskSummary: {
+            /** @description The Task's key, such as `TASK-12`. */
+            id: string;
+            /** @description The identity a rename never changes. */
+            uuid: string;
+            key: string;
+            title: string;
+            /** @description The lane, lower-cased, spaces as `_`. */
+            state: string;
+            previousLane: string | null;
+            phase: string | null;
+            substate: string | null;
+            skill: components["schemas"]["TaskSkill"] | null;
+            /** @description The session holding the Task, empty for none. */
+            assignee: string;
+            milestone: string | null;
+            tier: string;
+            type: string;
+            kind: string | null;
+            source: string;
+            impact: string;
+            urgency: string;
+            model: string | null;
+            effort: string | null;
+            profile: string | null;
+            labels: string[];
+            dependencies: components["schemas"]["Dependency"][];
+            /** @description The dependencies that are Done or archived. */
+            finishedDependencies: string[];
+            created: number;
+            /** @description When the Task entered its lane, epoch seconds. */
+            entered: number;
+            updatedAt: number;
+            workable: boolean;
+            waitingForRoom: boolean | null;
+            sessionActivity: components["schemas"]["GraphSessionActivity"] | null;
+            awaiting: components["schemas"]["Awaiting"] | null;
+            frozen: components["schemas"]["Frozen"] | null;
+            startCriteria: components["schemas"]["JsonValue"][];
+            pauseReason: string;
+            rel: components["schemas"]["TaskSummaryRel"];
+        };
+        /**
+         * TaskSummaryPage
+         * @description A page of the Tasks a filter keeps, in id order (the archived alone: newest first).
+         */
+        TaskSummaryPage: {
+            items: components["schemas"]["TaskSummary"][];
+            /** @description The `cursor` of the following page, null on the last. */
+            next: string | null;
+        };
+        /**
+         * TaskSummaryRel
+         * @description What a Task in the Summary shape links to, keyed by relation.
+         */
+        TaskSummaryRel: {
+            pull_requests: components["schemas"]["PullRequestCard"][];
         };
         /**
          * TasksBatched
@@ -5255,6 +5355,7 @@ export type PostPullRequestStatusAction = components['schemas']['PostPullRequest
 export type Prefs = components['schemas']['Prefs'];
 export type Pull = components['schemas']['Pull'];
 export type PullRequest = components['schemas']['PullRequest'];
+export type PullRequestCard = components['schemas']['PullRequestCard'];
 export type PutMachineOp = components['schemas']['PutMachineOp'];
 export type QuietHours = components['schemas']['QuietHours'];
 export type RawTask = components['schemas']['RawTask'];
@@ -5313,6 +5414,7 @@ export type TaskArchiveOp = components['schemas']['TaskArchiveOp'];
 export type TaskBatchRequest = components['schemas']['TaskBatchRequest'];
 export type TaskChangeHook = components['schemas']['TaskChangeHook'];
 export type TaskChanges = components['schemas']['TaskChanges'];
+export type TaskCount = components['schemas']['TaskCount'];
 export type TaskCreateOp = components['schemas']['TaskCreateOp'];
 export type TaskCriterion = components['schemas']['TaskCriterion'];
 export type TaskDeleteRequest = components['schemas']['TaskDeleteRequest'];
@@ -5325,6 +5427,9 @@ export type TaskRun = components['schemas']['TaskRun'];
 export type TaskSession = components['schemas']['TaskSession'];
 export type TaskSkill = components['schemas']['TaskSkill'];
 export type TaskStartRequest = components['schemas']['TaskStartRequest'];
+export type TaskSummary = components['schemas']['TaskSummary'];
+export type TaskSummaryPage = components['schemas']['TaskSummaryPage'];
+export type TaskSummaryRel = components['schemas']['TaskSummaryRel'];
 export type TasksBatched = components['schemas']['TasksBatched'];
 export type Theme = components['schemas']['Theme'];
 export type Tie = components['schemas']['Tie'];
@@ -5642,21 +5747,27 @@ export interface operations {
             };
         };
     };
-    post_api_tasks_id_start: {
+    get_api_tasks: {
         parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The task's key, an alias it carries or its UUID. */
-                id: string;
+            query?: {
+                archived?: string;
+                assignee?: string;
+                cursor?: string;
+                doneWithinDays?: string;
+                ids?: string;
+                label?: string;
+                limit?: string;
+                milestone?: string;
+                pull?: string;
+                q?: string;
+                source?: string;
+                state?: string;
             };
+            header?: never;
+            path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskStartRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -5664,7 +5775,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Started"];
+                    "application/json": components["schemas"]["TaskSummaryPage"] | components["schemas"]["TaskCount"];
+                };
+            };
+            /** @description A refusal */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_api_tasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Created"];
                 };
             };
             /** @description A refusal */
@@ -5768,26 +5912,29 @@ export interface operations {
             };
         };
     };
-    post_api_tasks: {
+    post_api_tasks_id_start: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description The task's key, an alias it carries or its UUID. */
+                id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateRequest"];
+                "application/json": components["schemas"]["TaskStartRequest"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Created"];
+                    "application/json": components["schemas"]["Started"];
                 };
             };
             /** @description A refusal */

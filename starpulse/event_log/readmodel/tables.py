@@ -131,12 +131,15 @@ tasks = Table(
     Index("ix_tasks_source", "source"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
-#: It holds the labels too, so a labelled page or count of the whole archive rejects a Task without reading its row.
+#: It holds what a label, a search and a finished count match on too, so none reads the row of a Task it rejects or counts.
 Index(
     "ix_tasks_archived_updated",
     tasks.c.updated_at.desc(),
     tasks.c.id,
     tasks.c.labels,
+    tasks.c.title,
+    tasks.c.state_id,
+    tasks.c.entered_at,
     sqlite_where=text("archived = 1"),
 )
 #: The same order within each milestone, for one milestone's pages and count.
