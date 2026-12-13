@@ -19,6 +19,11 @@ __all__ = [
 ]
 
 
+#: The no-break space `render` puts before a question of several sentences: it reads as a space, no one types it, and no
+#: option or question holds one.
+_GAP = "\u00a0"
+
+
 def _one_line(text: str) -> str:
     if "\n" in text:
         raise ValueError("must be one line")
@@ -28,14 +33,14 @@ def _one_line(text: str) -> str:
 def _option(text: str) -> str:
     if ";" in text:
         raise ValueError("must not hold `;`, which separates the options")
-    return _one_line(text)
+    return _one_line(text).replace(_GAP, " ")
 
 
 def _question(text: str) -> str:
     _one_line(text)
     if not text.endswith("?"):
         raise ValueError("must end with a question mark")
-    return text
+    return text.replace(_GAP, " ")
 
 
 _Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_one_line)]
@@ -95,12 +100,13 @@ def from_text(text: str) -> dict[str, Any]:
         return {"happened": text.strip()}
     rest = parts["rest"].strip()
     unlinked = _LINK_URL.sub(lambda link: "]" + "_" * (len(link[0]) - 1), rest)
-    ends = [end.start() for end in _SENTENCE_END.finditer(unlinked)]
+    marked = unlinked.find(_GAP)
+    ends = [marked] if marked >= 0 else [end.start() for end in _SENTENCE_END.finditer(unlinked)]
     options, question = (rest[: ends[-1]], rest[ends[-1] :]) if ends else (rest, None)
     fields = {
         "happened": parts["happened"].strip().rstrip("."),
         "blocker": parts["blocker"].strip().rstrip("."),
-        "options": [option.strip() for option in options.rstrip(". ").split(";")],
+        "options": [option.strip() for option in options.rstrip().removesuffix(".").split(";")],
     }
     return fields | ({"question": question.strip()} if question is not None else {})
 
@@ -114,8 +120,12 @@ def parse(text: str) -> OperatorAsk | None:
 
 
 def render(ask: OperatorAsk) -> str:
-    """The paragraph the operator reads: `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`."""
-    return f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}. Options: {'; '.join(ask['options'])}. {ask['question']}"
+    """The paragraph the operator reads: `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`. A question
+    of more than one sentence follows a no-break space, where `from_text` cuts it from the options."""
+    question = ask["question"]
+    gap = _GAP if _SENTENCE_END.search(question) else " "
+    lead = f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}."
+    return f"{lead} Options: {'; '.join(ask['options'])}.{gap}{question}"
 
 
 def pause_reason(ask: OperatorAsk | None) -> str:
