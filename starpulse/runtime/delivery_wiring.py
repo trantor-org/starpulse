@@ -208,7 +208,11 @@ def _no_session(task: str, **_: object) -> str:
 
 def _launcher(config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str]) -> Callable[[str], Any]:
     """Start a task's session on the selected harness, through `session_start_url`, else the built-in tmux starter."""
-    start = scheduler_starter(config.session_start_url, base, harness) if config.start_sessions else _no_session
+    start = (
+        scheduler_starter(config.session_start_url, base, harness, config.harnesses)
+        if config.start_sessions
+        else _no_session
+    )
     return lambda task: start(task, harness=selected())
 
 
@@ -221,9 +225,9 @@ def _resumer(
     dispatch: Callable[..., bool],
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
-    on the task's profile, which the actor pins in place of a holder that is not running (a task in the operator's lanes
+    on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
     stays there). No `by` marker: the board resumes it, no scheduler pick."""
-    start = starter(config.session_start_url) or builtin_starter(base, harness)
+    start = starter(config.session_start_url) or builtin_starter(base, harness, config.harnesses)
     if not config.start_sessions:
         start = _no_session
 
@@ -250,13 +254,18 @@ def _policy_session(
     config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
 ) -> Callable[..., None]:
     """The task actor's start of a session a policy asked for or the scheduler picked: the starter, then the pin that
-    replaces a dead holder; a pick names the `profile` of a verify session."""
-    start = scheduler_starter(config.session_start_url, base, harness) if config.start_sessions else _no_session
+    replaces a dead holder; a pick names the `model` and `effort` of a verify session."""
+    start = (
+        scheduler_starter(config.session_start_url, base, harness, config.harnesses)
+        if config.start_sessions
+        else _no_session
+    )
     dispatch = dispatcher(log, harness.local_id)
 
-    def session_start(task: str, verb: str, holder: str, profile: str = "") -> None:
-        session = start(task, harness=selected(), verb=verb, **({"profile": profile} if profile else {}))
-        if not dispatch(task, session, holder, False, profile):
+    def session_start(task: str, verb: str, holder: str, model: str = "", effort: str = "") -> None:
+        named = {name: value for name, value in (("model", model), ("effort", effort)) if value}
+        session = start(task, harness=selected(), verb=verb, **named)
+        if not dispatch(task, session, holder, False):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return session_start

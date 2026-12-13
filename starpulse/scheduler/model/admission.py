@@ -14,7 +14,6 @@ again, with that task's demand in them, before deciding the next.
 """
 
 import logging
-import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
@@ -27,7 +26,7 @@ from starpulse.scheduler.model.sampler import Reading
 
 #: Percent of CPU and of memory one point at tier weight 1 is priced at.
 PERCENT_PER_UNIT = 1.0
-#: Why a task whose profile names no tier the policy weighs is refused: a session needs a profile to run on.
+#: Why a task whose `model` the policy does not weigh is refused: a session needs a model to run on.
 NO_PROFILE = "no agent profile"
 #: The refusal of a frozen task: no session starts for it until it is unfrozen, whatever room is left.
 FROZEN = "frozen"
@@ -47,20 +46,17 @@ GATES = (FROZEN, INCIDENT, "profile", *_REFUSAL_ORDER)
 
 logger = logging.getLogger(__name__)
 
-_TIER = re.compile(r"@agent-([a-z]+)(?:-|$)")
-
 
 def tier_of(task: Mapping[str, Any]) -> str:
-    """The tier of the task's agent profile (`@agent-standard-high` is `standard`); empty for a profile with none."""
-    match = _TIER.match(task["profile"] or "")
-    return match[1] if match else ""
+    """The tier the policy weighs the task at: its `model`, empty when it names none."""
+    return task["model"] or ""
 
 
 def demand(task: Mapping[str, Any], policy: Scheduler) -> dict[str, float]:
     """What `task` draws on each dimension: its points times its tier's weight as a share of CPU and memory, one
     session, its points of review.
 
-    A tier with no weight prices at the dearest, so a task of an unknown profile never fits where a known one would not.
+    A tier with no weight prices at the dearest, so a task of an unknown model never fits where a known one would not.
     """
     size = points(task, policy.unsized_points)
     percent = size * policy.tier_weights.get(tier_of(task), max(policy.tier_weights.values())) * PERCENT_PER_UNIT
@@ -214,9 +210,9 @@ def decide(
 
     A frozen task is refused `FROZEN` and holds no room. A task an open incident holds
     (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
-    and holds no room; the owner and the tasks it depends on stay admissible, and a verify-lane pass holds none. A task whose profile names no tier in the policy's weights is
+    and holds no room; the owner and the tasks it depends on stay admissible, and a verify-lane pass holds none. A task whose model the policy's weights do not name is
     refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task is priced against the headroom less the demand of every
-    blocker that has a profile and fits under every limit, admitted or not, so ordinary work never takes the room a
+    blocker that has a weighed model and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
     leftover-tier task is priced against the headroom less the demand of every other task admitted, so it starts only
     when nothing else needs the room, and ranks after them.

@@ -183,6 +183,8 @@ class BoardTask(_Contract):
     profile: str = Field(
         default="", description="Which agent profile or model the task is routed to; empty when unrouted."
     )
+    model: str = Field(default="", description="The class of model the task's sessions run on; empty when unrouted.")
+    effort: str = Field(default="", description="The effort the task's sessions run at; empty when it names none.")
     assignee: str = Field(
         default="",
         description="The session that last claimed the task, as its harness names it; empty when none has. `profile` is who or which agent model the task is for.",

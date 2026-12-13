@@ -160,15 +160,14 @@ def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> d
 
 
 def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead: Callable[[str], bool]) -> str:
-    """The open board as exposition text: `cards` (the scheduler's open tasks) counted per lane by whether a person holds
-    them (an assignee that is no `@agent-` profile) and whether they wait on dependencies; the Waiting ones by depth, and
-    those with a dependency outside `cards` that `dead` says never reaches Done."""
+    """The open board as exposition text: `cards` (the scheduler's open tasks) counted per lane by whether someone holds
+    them and whether they wait on dependencies; the Waiting ones by depth, and those with a dependency outside `cards`
+    that `dead` says never reaches Done."""
     open_cards = [card for card in cards if card["state"] not in (roles.done, roles.final)]
     open_ids = {card["id"] for card in open_cards}
     held: dict[tuple[str, bool, bool], int] = {}
     for card in open_cards:
-        assignee = card.get("assignee") or ""
-        key = (card["state"], bool(assignee) and not assignee.startswith("@agent-"), bool(card["dependencies"]))
+        key = (card["state"], bool(card.get("assignee")), bool(card["dependencies"]))
         held[key] = held.get(key, 0) + 1
     depths = list(waiting_depths(open_cards, roles.waiting).values())
     stale = sum(

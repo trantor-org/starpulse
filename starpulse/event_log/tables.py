@@ -379,9 +379,7 @@ session_tasks = Table(
     Column("session", String, nullable=False),
     Column("task_id", String, nullable=False),
     Column("at", Float),  # the dispatch event's time; NULL for a binding written before it was kept
-    Column(
-        "profile", String
-    ),  # the profile the session's start carried; NULL when it carried none or was bound before it was kept
+    Column("profile", String),  # unused: a start carries a model and effort, which the task row holds
     Column("dispatch_name", String),
     Column("replaces", String),
     Column("rebind", Boolean),

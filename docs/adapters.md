@@ -18,7 +18,7 @@ The `starpulse.board.Board` the server holds says:
   task in the history store instead (`PATCH /api/tasks/{id}` with `retired: true`), a `complete(task)` that takes a
   Done task out of the lanes (archived, where `read` and `edit` still find it), and a `create(title, details)`
   that makes a task whole, in one write, in the board's starting lane or the lane a `status` detail names, with the
-  details the page filled (description, priority, impact, urgency, labels, milestone, assignee, dependencies,
+  details the page filled (description, priority, impact, urgency, labels, milestone, dependencies,
   acceptance criteria, type, references, documentation, Definition of Done) and answers with its id
   (`POST /api/tasks` for one, `POST /api/tasks/batch` for many),
 - milestone records: `milestones()`, `read_milestone(id)`, `create_milestone(title, details)` (answering with the new

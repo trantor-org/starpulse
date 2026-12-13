@@ -1,14 +1,19 @@
 """Whether an event subject's latest event already happened, and since when: what the task actor reads on a park.
 
-It is read from the history rows, which commit with the event's own append; no table of events is kept."""
+It is read from the history rows, which commit with the event's own append; no table of events is kept.
+
+A `job` machine reports a recurring job's runs: `SUCCEEDED` or `FAILED` keyed by the job as its run, and, before the
+first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that has posted neither, or on another event."""
 
 from sqlalchemy import Engine, func, select
 
 from starpulse.bridge.subjects import token
 from starpulse.event_log.tables import machine_events
 
-#: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`), so the latest one is a lookup.
-LAST_READABLE = frozenset({"alert", "deploy"})
+#: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
+#: a lookup.
+LAST_READABLE = frozenset({"alert", "deploy", "job"})
+_JOB_ENDS = ("succeeded", "failed")
 
 
 def readable(subject: str) -> bool:
@@ -47,6 +52,20 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
     if last is None or last[2] < since or token(last[0].removeprefix("PR_").lower()) != event:
         return None, None
     return last[0], last[1]
+
+
+def never_fires(engine: Engine, subject: str) -> str | None:
+    """Why a wait on the readable `subject` can never release, when it names a job that has posted no event, or an event
+    no job run ends with."""
+    _, _, entity, run, event = subject.split(".")
+    if entity != "job":
+        return None
+    if event not in _JOB_ENDS:
+        return f"job {run} ends {' or '.join(_JOB_ENDS)}, so {subject} never fires"
+    reported = (run, token(f"{run}:declared"))
+    if any(_stored(engine, entity, _stored_run(engine, entity, each)) for each in reported):
+        return None
+    return f"job {run} has announced nothing, so {subject} never fires; a job reports its runs once it declares it does"
 
 
 def last_event_is(engine: Engine, subject: str, since: float = 0.0) -> bool:

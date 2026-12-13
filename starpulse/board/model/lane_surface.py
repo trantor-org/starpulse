@@ -36,7 +36,7 @@ _SCHEMAS: dict[str, dict[str, Any]] = {
         "reason": {**_TEXT, "description": "what is outstanding, recorded with the move"},
         "until": {
             **_TEXT,
-            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert or deploy event subject whose first arrival releases the task; to ask the operator instead, use board_ask",
+            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy or job event subject whose first arrival releases the task; to ask the operator instead, use board_ask",
         },
     },
 }

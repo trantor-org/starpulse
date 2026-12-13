@@ -646,7 +646,7 @@ type = "native"
 # machine = "board.yaml"     # a machine file for the Board: its transitions and `writers` decide which moves are offered, and to whom; every other file in `.starpulse/machines/` is drawn as a flow. Every lane must be one of its states; a state that is not a lane must be `initial` or `final`, is drawn, and is never offered as a move (a creation or archive state), else `serve` refuses to start
 # transcripts = "~/.claude/projects"  # where Claude Code writes each session's transcript; the harness telemetry reads a session's last turn there, and a terminal halt (a synthetic error reply opening `Autocompact is thrashing`) ends the session with a `SESSION_ENDED` event; only the transcript's last 64 KiB is read
 # Default profiles: the model and effort a task of a kind and size draws on entering a lane (see Entry effects). Each kind is a table
-# of size to a `{ model, effort }` cell (a profile string such as "@agent-standard-high" still loads as one), checked at load: the kind and size must be ones the board allows, and the model and effort in their sets.
+# of size to a `{ model, effort }` cell, checked at load: the kind and size must be ones the board allows, and the model and effort in their sets.
 # [board.default_profiles.execute]
 # 2 = { model = "standard", effort = "medium" }
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
@@ -739,8 +739,9 @@ applied_by = "pin-bump"
 # [scheduler.session_limits]  # optional per-harness session caps; a harness left out uses limits.sessions
 # claude = 3
 # cursor = 2
-# verify_lane = "verifying"       # optional verify lane: its tasks take a `Verify TASK-N` session once the eligible lane has none to admit; set with verify_profile and a `lane` that differs from it
-# verify_profile = "@agent-standard-medium"  # the agent profile every verify session starts on; the built-in starter passes it as `--agent`
+# verify_lane = "verifying"       # optional verify lane: its tasks take a `Verify TASK-N` session once the eligible lane has none to admit; set with verify_model and a `lane` that differs from it
+# verify_model = "standard"       # the model every verify session starts on
+# verify_effort = "medium"        # its effort; leave it out for a model with none
 
 # Optional: what harness telemetry is read against (see Fold what each session did and Group recurring work in
 # docs/sources.md). Every key is optional; with no table nothing is declared, and no path is an area.
@@ -1003,7 +1004,7 @@ The scheduler's status is the GraphQL `scheduler` query on `POST /graphql`, `{ s
   "harness": "claude-code",
   "sampledAt": 1788307200.5,
   "dimensions": [{"name": "cpu", "use": 35.0, "limit": 80.0}],
-  "inFlight": [{"task": "TASK-1", "title": "First", "model": "@agent-standard-high", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
+  "inFlight": [{"task": "TASK-1", "title": "First", "model": "standard", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
   "pauses": [{"harness": "claude-code", "until": 1788344400.0, "reason": "usage limit"}],
   "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}, {"harness": "cursor", "use": 0.0, "limit": 2.0}],
@@ -1117,9 +1118,9 @@ sends the browser's own zone with the times.
 a pure function of the open tasks, the sampler's readings, the `[scheduler]` policy.
 
 - **Demand.** A task draws `size points x its tier's weight` percent of CPU and of memory, one session, and its points of
-  review. The tier is the middle word of its profile (`@agent-standard-high` is `standard`); a tier with no weight, or no
-  profile, prices at the dearest weight. Past runs never change the price.
-- **Fit.** A task whose profile names no tier with a weight is refused as `no agent profile`, since its session would
+  review. The tier is the task's `model`; a model with no weight, or no
+  model, prices at the dearest weight. Past runs never change the price.
+- **Fit.** A task whose `model` names no tier with a weight is refused as `no agent profile`, since its session would
   run on whatever model the harness defaults to. Any other task is admitted only if its demand is at most the headroom
   (limit less use) on every dimension; otherwise the decision names the first dimension it overfits, in the order
   sessions, cpu, memory, review, so a `cpu` refusal of a new session means a slot was free. A task of kind `decide` (the `decide` tier)

@@ -1026,7 +1026,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
           <span className="shown">{view.shown} of {view.total} tasks</span>
           <span className="nt">
             <NewTaskAction lane={hud.names[lanes[0]] ?? lanes[0]}
-              assignees={assignees.map((o) => o.value).filter(Boolean)} milestones={milestones.map((o) => o.value).filter(Boolean)}
+              milestones={milestones.map((o) => o.value).filter(Boolean)}
               created={(id) => setToast({ text: `${id} created`, sub: `in ${hud.names[lanes[0]] ?? lanes[0]}` })} />
           </span>
         </div>

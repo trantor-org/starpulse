@@ -1,8 +1,8 @@
 """The built-in session starter: what Sessions starts a task's session with when no `session_start_url` is set.
 
 It opens the configured harness's launch command in a detached tmux session named for the task, in the config's directory, so a fresh
-`starpulse serve` board needs no start service. It uses the default model and effort; a deployment that routes a task to
-its assignee's profile sets `session_start_url` instead.
+`starpulse serve` board needs no start service. A start that names no model uses the harness's default; a deployment that
+routes each task to its own model sets `session_start_url` instead.
 """
 
 import shutil
@@ -12,18 +12,22 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.adapters import StartFailedError
+from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import SessionHarness
 
 
-def scheduler_starter(url: str | None, cwd: Path, adapter: SessionHarness) -> Callable[..., str]:
+def scheduler_starter(
+    url: str | None, cwd: Path, adapter: SessionHarness, harnesses: Harnesses | None = None
+) -> Callable[..., str]:
     """A start no operator asked for by hand: the service `url` names, else the built-in starter."""
-    return starter(url, by="scheduler") or builtin_starter(cwd, adapter)
+    return starter(url, by="scheduler") or builtin_starter(cwd, adapter, harnesses)
 
 
 def builtin_starter(
     cwd: Path,
     adapter: SessionHarness,
+    harnesses: Harnesses | None = None,
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
 ) -> Callable[..., str]:
@@ -32,7 +36,8 @@ def builtin_starter(
     A missing `tmux` or the adapter's binary, or a tmux that exits non-zero, raises `StartFailedError` naming the cause. It starts
     only the configured harness: another `harness` raises `StartFailedError` naming `session_start_url`, the seam that dispatches one.
     `mode` is accepted so the seam matches `session_start_url` and ignored. `verb` is the prompt's verb (`Start`, or
-    `Verify` for the verify lane) and `profile` the agent profile a verify session runs on, passed as `--agent`.
+    `Verify` for the verify lane). `model` and `effort` pass `--model` and `--effort` as `harnesses` maps them; one it
+    does not offer passes neither.
     """
 
     def start(
@@ -41,7 +46,8 @@ def builtin_starter(
         harness: str | None = None,
         mode: str = "interactive",
         verb: str = "Start",
-        profile: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
         text: str | None = None,
     ) -> str:
         _ = mode, text  # `text` is the session-start service's Resume message; the tmux launch takes none
@@ -49,7 +55,8 @@ def builtin_starter(
             raise StartFailedError(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
             )
-        launch = adapter.launch(task, verb, profile)
+        known = harnesses.harnesses.get(adapter.name) if harnesses else None
+        launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None)
         if missing := next((name for name in ("tmux", launch[0]) if which(name) is None), None):
             raise StartFailedError(f"the built-in starter needs {missing} on PATH")
         name = f"starpulse-{task}"

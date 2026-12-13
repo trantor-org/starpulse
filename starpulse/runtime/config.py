@@ -35,7 +35,7 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
-from starpulse.contracts.classification import ALLOWED, profile_of, split_profile
+from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.location import database_url
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
@@ -407,8 +407,7 @@ _RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]"}
 
 def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> None:
     """Refuse a `[board.default_profiles]` cell whose kind or size no task takes, whose model or effort is outside its set,
-    or whose profile no harness offers. A cell a config written before the split spells as a profile string is read as the
-    model and effort it names."""
+    or which no harness offers."""
     offered = harnesses.offered() if harnesses else None
     kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
     for kind, cells in board.get("default_profiles", {}).items():
@@ -421,13 +420,6 @@ def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> Non
                 raise ConfigError(
                     f"board: default_profiles.{kind} names size {size!r}: use one of {', '.join(sorted(sizes))}"
                 )
-            if isinstance(cell, str):
-                model, effort = split_profile(cell)
-                if model is None:
-                    raise ConfigError(
-                        f"board: default_profiles.{kind}.{size} is {cell!r}: no `@agent-<model>-<effort>`"
-                    )
-                cell = cells[size] = {"model": model, "effort": effort}
             if not isinstance(cell, dict) or cell.keys() != {"model", "effort"}:
                 raise ConfigError(f"board: default_profiles.{kind}.{size} must be a table of `model` and `effort`")
             for name, value in cell.items():
@@ -436,9 +428,11 @@ def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> Non
                     raise ConfigError(
                         f"board: default_profiles.{kind}.{size}.{name} is {value!r}: use one of {allowed}"
                     )
-            profile = profile_of(cell["model"], cell["effort"])
-            if offered is not None and profile not in offered:
-                raise ConfigError(f"board: default_profiles.{kind}.{size} names {profile!r}, which no harness offers")
+            agent = (cell["model"], cell["effort"])
+            if offered is not None and agent not in offered:
+                raise ConfigError(
+                    f"board: default_profiles.{kind}.{size} names {' '.join(agent)!r}, which no harness offers"
+                )
 
 
 def _board(table: dict[str, Any]) -> tuple[str, dict[str, Any]]:

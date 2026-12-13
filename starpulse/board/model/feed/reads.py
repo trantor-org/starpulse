@@ -5,6 +5,8 @@ from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from sqlalchemy import Engine
+
 from starpulse.board.model.feed.keep import Keep, local_midnight
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.shared import DELIVERS
@@ -29,6 +31,11 @@ class ReadMethods:
         """
         key, row = self._found(task_id)
         return None if row is None else self._read_model_agent(key, lean, row)
+
+    @property
+    def engine(self) -> Engine:
+        """The database the Board's Tasks and Events are read from."""
+        return self._read_model.engine
 
     def uuid_of(self, task_id: str) -> str | None:
         """The stored UUID of the Task `task_id` names (its key, an alias or the UUID), archived or not; None when it has none."""

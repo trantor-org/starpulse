@@ -10,6 +10,7 @@ machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. The `pr
 The `alert` machine's `FIRING` and `RESOLVED`, keyed by the rule as their run, are `alert.<rule>.firing` and `.resolved`.
 The `alert-notice` machine's `NOTICE_RECEIVED`, keyed by the digest of the notice as its run, is `alert-notice.<digest>.notice_received`.
 The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.<component>.applied`.
+The `job` machine's `SUCCEEDED` and `FAILED`, keyed by the job as its run, are `job.<job>.succeeded` and `.failed`.
 """
 
 import re
@@ -69,8 +70,8 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
     if not event:
         return None
-    if fields.get("machine") == "deploy" and (component := token(fields.get("run") or "")):
-        return f"starpulse.{board}.deploy.{component}.{event}"
+    if (machine := fields.get("machine")) in ("deploy", "job") and (run := token(fields.get("run") or "")):
+        return f"starpulse.{board}.{machine}.{run}.{event}"
     if fields.get("machine") == "alert-notice":
         notice = token(fields.get("run") or "")
         return f"starpulse.{board}.alert-notice.{notice}.{event}" if notice else None

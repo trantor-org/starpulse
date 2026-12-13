@@ -27,9 +27,10 @@ class ClaudeHarness:
         }
     )
 
-    def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
-        agent = ["--agent", profile] if profile else []
-        return ["claude", *agent, "--name", task, f"{verb} {task}"]
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
+        model, effort = agent or (None, None)
+        flags = [*(["--model", model] if model else []), *(["--effort", effort] if effort else [])]
+        return ["claude", *flags, "--name", task, f"{verb} {task}"]
 
     def model(self, tier: str, effort: str | None) -> str:
         return self.tiers[tier].model_for(effort)

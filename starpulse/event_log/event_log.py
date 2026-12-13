@@ -887,6 +887,7 @@ class EventLog:
 
 
 _OUTBOX_INFO = "outbox"
+_UNSTAMPED_INFO = "outbox.unstamped"
 #: The outbox row's cursor is its `seq`; a row is deleted at the ack, so the newest cursor ever handed out is kept here.
 _MARK = "event_outbox.head"
 _MARKED = f"coalesce((SELECT position FROM {checkpoints.name} WHERE name = '{_MARK}'), 0)"
@@ -927,6 +928,7 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
     db.execute(_SAVE_MARK, {"position": cursor, "saved_at": time.time()})
     db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
+    db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
     return cursor, True
 
 
@@ -940,8 +942,22 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
         size, overflow = POOL_BY_ROLE.get(_pool_role or "", (_POOL_SIZE, _POOL_OVERFLOW))
         engine = create_engine(url, connect_args=connect_args, pool_size=size, max_overflow=overflow)
     event.listen(engine, "connect", _sqlite_pragmas)
+    event.listen(engine, "commit", _stamp_commit)
+    event.listen(engine, "rollback", _forget_unstamped)
     log_holders_on_lock(engine)
     return engine
+
+
+def _forget_unstamped(db: Connection) -> None:
+    """A rolled-back insert has nothing to stamp: a later commit on this connection, even a read's, must not write."""
+    db.info.pop(_UNSTAMPED_INFO, None)
+
+
+def _stamp_commit(db: Connection) -> None:
+    """Set the `at` of the outbox rows this transaction inserted to now, the last moment before they commit, so an
+    event's publish latency and age never count its writer's transaction."""
+    if ids := db.info.pop(_UNSTAMPED_INFO, None):
+        db.execute(update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=time.time()))
 
 
 def unpooled_engine(engine: Engine) -> Engine:

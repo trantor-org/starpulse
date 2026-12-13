@@ -60,6 +60,11 @@ class ReadModel:
         self._engine = engine
         self._held = threading.local()
 
+    @property
+    def engine(self) -> Engine:
+        """The database the read model's rows and the Events they are folded from are in."""
+        return self._engine
+
     @contextmanager
     def pinned(self) -> Iterator[None]:
         """Within the block this thread's reads share one pooled connection, so a pass of many small reads checks out

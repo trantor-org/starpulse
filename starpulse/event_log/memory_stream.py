@@ -74,7 +74,7 @@ class MemoryStream:
         self.arrived = threading.Condition()
         self._live = itertools.count(1)
 
-    def publish(self, subject: str, body: bytes, msg_id: str) -> None:
+    def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
         self.attempts += 1
         if self.down:
             raise Unavailable("down")
@@ -82,15 +82,16 @@ class MemoryStream:
             raise Rejected("too large")
         with self.arrived:
             if any(m.msg_id == msg_id for m in self.messages):
-                return
+                return False
             message = Message(subject, body, msg_id, time.time())
             wanting = [n for n, filters in self.filters.items() if any(_matches(f, subject) for f in filters)]
             if not wanting:
-                return
+                return True
             self.messages.append(message)
             for name in wanting:
                 self.unacked[name].append(message)
             self.arrived.notify_all()
+        return True
 
     def declare(self, consumer: str, filters: Sequence[str]) -> None:
         """Create a durable consumer, as `nats consumer add` does, before the entries it is to hold are published."""

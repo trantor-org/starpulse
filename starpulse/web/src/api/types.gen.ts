@@ -1082,8 +1082,6 @@ export interface components {
             /** @default null */
             milestone?: string | null;
             /** @default null */
-            assignee?: string | null;
-            /** @default null */
             status?: string | null;
             /** @default null */
             type?: ("spike" | "story" | "bug" | "chore" | "incident" | "check" | "retro") | null;
@@ -4374,8 +4372,6 @@ export interface components {
             /** @default null */
             milestone?: string | null;
             /** @default null */
-            assignee?: string | null;
-            /** @default null */
             status?: string | null;
             /** @default null */
             type?: ("spike" | "story" | "bug" | "chore" | "incident" | "check" | "retro") | null;
@@ -4579,7 +4575,7 @@ export interface components {
          *
          *     - `dependencies`, `needsAttention` or `startCriteria` alone and with no `base` parks the task on that wait, the
          *       `comment` beside it: tasks that must reach Done (or `TASK-N#K` for one open criterion), what only the operator can
-         *       do, or events an alert or a deploy emits;
+         *       do, or events an alert, a deploy or a job emits;
          *     - `status` of a Done task back to In Progress or Ready, with the `reason`, reopens it (`archived: false` beside it
          *       when it was archived); a task that is not Done is refused 409; a task an open pull request cites reopens into Ready;
          *     - `archived: false` alone returns an archived task to the board;
@@ -4666,7 +4662,8 @@ export interface components {
         };
         /**
          * TaskStartRequest
-         * @description `POST /api/tasks/{id}/start`: start a session for the task on `model` and `effort`; `harness` defaults to `claude-code`.
+         * @description `POST /api/tasks/{id}/start`: start a session for the task on `model` at `effort`; `harness` defaults to
+         *     `claude-code`.
          */
         TaskStartRequest: {
             /** @enum {string} */

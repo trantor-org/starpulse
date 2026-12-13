@@ -25,11 +25,9 @@ def bind(
     session: str,
     task: str,
     at: float | None = None,
-    profile: str | None = None,
     dispatch: Mapping[str, Any] | None = None,
 ) -> None:
-    """Bind `session` of `harness` to `task`, dispatched at `at` on the `profile` its start carried, unless it is bound
-    already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
+    """Bind `session` of `harness` to `task`, dispatched at `at`, unless it is bound already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last."""
@@ -51,7 +49,6 @@ def bind(
         session=_SESSION.validate_python(session),
         task_id=stored,
         at=at,
-        profile=profile or None,
         **newest,
     )
     with engine.begin() as db:

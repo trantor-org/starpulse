@@ -42,6 +42,7 @@ from starpulse.board.adapters.native_scan import (
     _description,
     _split,
     _strings,
+    assigned_fields,
     canonical_key,
     project_board,
     read_config,
@@ -75,7 +76,7 @@ from starpulse.board.model.seam import (
     Written,
     lane_request,
 )
-from starpulse.contracts.classification import ALLOWED, TaskType, profile_of, split_profile
+from starpulse.contracts.classification import ALLOWED, TaskType, profile_of
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
@@ -394,13 +395,6 @@ class _Shelf(NamedTuple):
         ]
 
 
-def _assigned(frontmatter: Mapping[str, Any]) -> dict[str, Any]:
-    """The `model` and `effort` of a task file: its own fields, else those of a legacy `profile` list a file once held."""
-    if frontmatter.get("model") or not (legacy := _strings(frontmatter.get("profile"))):
-        return {"model": frontmatter.get("model"), "effort": frontmatter.get("effort")}
-    return dict(zip(("model", "effort"), split_profile(legacy[0]), strict=True))
-
-
 def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
     """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the model or status."""
     now = f"{datetime.now(timezone.utc):{_STAMP}}"
@@ -630,7 +624,7 @@ def _record_of(text: str) -> dict[str, Any]:
 def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
     description = _description(body)
     notes, comments = _section(_NOTES, body), _comments(body)
-    assigned = _assigned(frontmatter)
+    assigned = assigned_fields(frontmatter)
     return {
         "id": str(frontmatter.get("id") or ""),
         "uuid": str(frontmatter.get("uuid") or ""),
@@ -1581,7 +1575,6 @@ def _next_id(view: TaskView, prefix: str, retired: _Retired) -> str:
 
 #: The details `_new_task` writes itself; any other detail is set as `edit` sets that field.
 _NEW_TASK_DETAILS = {
-    "assignee",  # the legacy name of `model` and `effort`, as one profile
     "labels",
     "milestone",
     "dependencies",
@@ -1610,8 +1603,6 @@ def _check_new_task(details: Mapping[str, Any]) -> None:
 def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) -> str:
     """A new task file as Backlog.md writes one: its front matter, then its Description and Acceptance Criteria."""
     frontmatter: dict[str, Any] = {"id": task, "uuid": item_uuid.mint(), "title": title, "status": status}
-    if not details.get("model") and (profile := split_profile(details.get("assignee")))[0]:
-        frontmatter |= {field: value for field, value in zip(("model", "effort"), profile, strict=True) if value}
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
     if tier := _tier(str(details.get("tier") or "")):
@@ -1753,9 +1744,9 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         shelf = _Shelf(root, view, spelled, roles.done, retired.holds, roles.final)
         gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders, key_of=roles.key_of)
 
-        def assign(task: str, profile: str, /, actor: str = OPERATOR) -> Written:
+        def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
             def edit(frontmatter: dict, body: str) -> str:
-                for field, value in zip(("model", "effort"), split_profile(profile), strict=True):
+                for field, value in (("model", model), ("effort", effort)):
                     _set_front(frontmatter, field, value, spelled)
                 return body
 

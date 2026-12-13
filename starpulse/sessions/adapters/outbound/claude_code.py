@@ -35,8 +35,8 @@ class ClaudeCodeSessions:
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity
 
-    def launch(self, task: str, verb: str, profile: str | None) -> list[str]:
-        return self._launch(task, verb, profile)
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
+        return self._launch(task, verb, agent)
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         return claude_sessions.session_activity_of(

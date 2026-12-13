@@ -143,9 +143,9 @@ class JetStreamStream:
             retired=retired,
         )
 
-    def publish(self, subject: str, body: bytes, msg_id: str) -> None:
+    def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
         try:
-            self._link.publish(subject, body, msg_id)
+            return not self._link.publish(subject, body, msg_id).duplicate
         except MaxPayloadError as exc:
             raise Rejected(str(exc)) from exc
 

@@ -41,7 +41,7 @@ class Limits:
 
 
 class Publishes(Protocol):
-    def publish(self, subject: str, body: bytes, msg_id: str) -> None: ...
+    def publish(self, subject: str, body: bytes, msg_id: str) -> object: ...
 
 
 def store_readable(engine: Engine) -> bool:

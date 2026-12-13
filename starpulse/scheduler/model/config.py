@@ -35,7 +35,8 @@ _KEYS = {
     "limits",
     "session_limits",
     "verify_lane",
-    "verify_profile",
+    "verify_model",
+    "verify_effort",
 }
 
 
@@ -66,7 +67,7 @@ class Scheduler:
     """The points a task with no `size` field counts as."""
     state_dir: str | None = None
     """Where the file the switch was kept in before the store are imported from, relative to the config's directory; none: beside the config."""
-    tier_weights: Mapping[str, float] = field(default_factory=partial(dict, fast=1, standard=2, deep=4))
+    tier_weights: Mapping[str, float] = field(default_factory=partial(dict, standard=2, deep=4))
     """What a point costs on each agent tier: a task's demand starts from its points times its tier's weight."""
     priority_matrix: Mapping[str, float] = field(default_factory=partial(dict, _MATRIX))
     """The Priority weight of each `<impact>/<urgency>` cell, and `default` for a Task with no Impact or Urgency."""
@@ -75,9 +76,10 @@ class Scheduler:
     session_limits: Mapping[str, float] = field(default_factory=dict)
     """Per-harness session caps; a harness left out uses `limits["sessions"]`."""
     verify_lane: str | None = None
-    """The lane whose tasks get a `Verify TASK-N` session on `verify_profile`, admitted once the eligible lane has none; none: no verify lane."""
-    verify_profile: str | None = None
-    """The agent profile every verify session starts on; set together with `verify_lane`."""
+    """The lane whose tasks get a `Verify TASK-N` session on `verify_model` at `verify_effort`, admitted once the eligible lane has none; none: no verify lane."""
+    verify_model: str | None = None
+    verify_effort: str | None = None
+    """The effort of every verify session; `verify_model` alone is set together with `verify_lane`."""
 
     def with_overrides(
         self,
@@ -203,16 +205,17 @@ def parse_scheduler(raw: object) -> Scheduler:
     matrix = _table(raw.get("priority_matrix", {}), "priority_matrix", defaults.priority_matrix)
     limits = _table(raw.get("limits", {}), "limits", defaults.limits)
     session_limits = _table(raw.get("session_limits", {}), "session_limits", None)
-    verify_lane, verify_profile = raw.get("verify_lane"), raw.get("verify_profile")
-    if (verify_lane is None) != (verify_profile is None):
-        missing = "verify_profile" if verify_profile is None else "verify_lane"
-        raise SchedulerError(f"scheduler {missing} must be set with its verify_lane or verify_profile pair")
+    verify_lane, verify_model, verify_effort = (raw.get(f"verify_{key}") for key in ("lane", "model", "effort"))
+    if (verify_lane is None) != (verify_model is None):
+        missing = "verify_model" if verify_model is None else "verify_lane"
+        raise SchedulerError(f"scheduler {missing} must be set with its verify_lane or verify_model pair")
     _lane(verify_lane, "verify_lane")
     # the verify lane is exempt from the incident hold, so ordinary admission must be another lane, known at load
     if verify_lane is not None and lane in (None, verify_lane):
         raise SchedulerError("scheduler verify_lane needs a scheduler lane that differs from it")
-    if verify_profile is not None and not (isinstance(verify_profile, str) and verify_profile):
-        raise SchedulerError("scheduler verify_profile must be the agent profile a verify session starts on")
+    for key, value in (("verify_model", verify_model), ("verify_effort", verify_effort)):
+        if value is not None and not (isinstance(value, str) and value):
+            raise SchedulerError(f"scheduler {key} must name what a verify session starts on")
     return Scheduler(
         lane,
         review_lane,
@@ -223,5 +226,6 @@ def parse_scheduler(raw: object) -> Scheduler:
         {**defaults.limits, **limits},
         session_limits,
         verify_lane,
-        verify_profile,
+        verify_model,
+        verify_effort,
     )

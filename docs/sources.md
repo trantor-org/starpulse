@@ -283,6 +283,13 @@ A producer that reports a run system's Step events may set `adapter` to that sys
 (`adapter = "github_actions"`): its events then carry the system's own status label in `data.status`, and the ingest reads it
 through the adapter's `status_of`, so a hook posts the label as it is and an unknown label is a 400.
 
+### Waiting on an event
+
+A task parks until a machine event arrives by naming its subject, `starpulse.<board>.<machine>.<run>.<event>`, for the
+`alert`, `deploy` or `job` machine. To let tasks wait on a recurring job's runs, declare a `job` machine and have the job
+post to it with the job's name as `run`: `SUCCEEDED` or `FAILED` when a run ends, and `DECLARED` with run `<job>:declared`
+before its first. A park is refused on a job that has posted neither, and on any other event of a job.
+
 A batch (Connect `PublishBatch`) takes up to 200 such events. The attributes map to a
 `machine:events` entry:
 

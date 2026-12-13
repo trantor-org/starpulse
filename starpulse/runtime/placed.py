@@ -26,7 +26,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.seam import Board
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
-from starpulse.contracts.classification import ALLOWED, from_labels, settled, split_profile
+from starpulse.contracts.classification import ALLOWED, from_labels, settled
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
@@ -68,7 +68,7 @@ def placed_events(
         "references": list(task.references),
         # A `BoardTask` carries the shape as labels, as a tracker files it: the readers take the fields they name.
         **dict.fromkeys(ALLOWED) | from_labels(task.labels),
-        **dict(zip(("model", "effort"), split_profile(task.profile), strict=True)),
+        **{name: value if (value := getattr(task, name)) in ALLOWED[name] else None for name in ("model", "effort")},
     }
     # A `BoardTask` carries its Start Criteria as its description's block, as a tracker files them; none leaves the
     # field as an edit set it.
