@@ -29,7 +29,7 @@ import yaml
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.engine import Engine
 
-from starpulse.board.adapters import item_uuid, native_docs, policy_store, stored_milestones
+from starpulse.board.adapters import item_uuid, native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
@@ -88,6 +88,7 @@ from starpulse.event_log.store import StaleVersion
 from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
+lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
 lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
