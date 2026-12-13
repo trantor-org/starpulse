@@ -3633,8 +3633,8 @@ class TaskActor:
                 count = 0
             if count >= _ONE_TRY:
                 now = self._feed.task(name, lean=True)
-                if not now or asking or name in self._awake:  # parking or closing itself, or woke since its confirm
-                    return
+                if not now or now["state"] != self._feed.roles.working or asking or name in self._awake:
+                    return  # it left In Progress, is parking or closing itself, or woke since its confirm
                 if derivation.unmet(self._port, now):
                     return  # it waits on a dependency, whose finish is its next event
                 self._memory.keep(name, resumes=None)
