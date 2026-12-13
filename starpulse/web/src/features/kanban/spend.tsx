@@ -48,8 +48,9 @@ export const forgetSpend = (): void => { cached.clear(); };
 
 /** Weighted tokens as `812`, `4.2K`, `1.3M`. */
 export function compactWte(wte: number): string {
-  if (wte >= 1e6) return `${(wte / 1e6).toFixed(1)}M`;
-  if (wte >= 1e3) return `${(wte / 1e3).toFixed(wte >= 1e5 ? 0 : 1)}K`;
+  // each bound is where the smaller unit's rounding reaches the next one
+  if (wte >= 999_500) return `${(wte / 1e6).toFixed(1)}M`;
+  if (wte >= 999.5) return `${(wte / 1e3).toFixed(wte >= 99_950 ? 0 : 1)}K`;
   return String(Math.round(wte));
 }
 
