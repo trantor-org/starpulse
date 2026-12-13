@@ -67,6 +67,8 @@ export function Kept({ name, on: chosen, children }: { name?: string; on: boolea
   }
   if (on && live && shown !== children) setShown(children);
   const box = useRef<HTMLDivElement>(null);
+  // the box appears with the first showing; later renders must not undo what `revealKept` has shown since
+  const built = shown !== null;
   const latest = useRef(children);
   useLayoutEffect(() => void (latest.current = children));
   useLayoutEffect(() => {
@@ -78,7 +80,7 @@ export function Kept({ name, on: chosen, children }: { name?: string; on: boolea
       keptViews.delete(name);
       if (revealedView === name) revealedView = null;
     };
-  }, [name, shown]);
+  }, [name, built]);
   useLayoutEffect(() => {
     if (!name || shown !== null) return;
     openers.set(name, () => {
@@ -94,7 +96,7 @@ export function Kept({ name, on: chosen, children }: { name?: string; on: boolea
   useLayoutEffect(() => {
     if (on && name) revealedView = name;
     if (box.current) showSurface(box.current, on);
-  }, [name, on, shown]);
+  }, [name, on, built]);
   useEffect(() => {
     if (!on && live) startTransition(() => setLive(false));
   }, [on, live]);

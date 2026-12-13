@@ -93,6 +93,16 @@ class MemoryStream:
             self.arrived.notify_all()
         return True
 
+    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, bool], None]) -> None:
+        failed: Exception | None = None
+        for n, message in enumerate(messages):
+            try:
+                acked(n, self.publish(*message))
+            except (Unavailable, Rejected) as exc:
+                failed = failed or exc
+        if failed:
+            raise failed
+
     def declare(self, consumer: str, filters: Sequence[str]) -> None:
         """Create a durable consumer, as `nats consumer add` does, before the entries it is to hold are published."""
         with self.arrived:
