@@ -3114,9 +3114,8 @@ class TaskActor:
             written = self._apply(name, changes, comment, again=self.incidents_requested)
             if written.ok:
                 parked[name] = holder
+                self._record_parked(owner, [name])  # now: a retry after a restart skips a task that waits on `owner`
             locked = locked or written.transient
-        if parked:
-            self._record_parked(owner, parked)
         return parked, locked
 
     def start_failed(self, only: str = "") -> None:

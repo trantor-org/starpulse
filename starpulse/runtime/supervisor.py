@@ -183,7 +183,7 @@ class Supervisor:
         self._paused = False  # by `hold`, until the next `reload`
         self._adopted = dict(adopted or {})
         self._handed: set[str] = set()
-        self._keeps = dict(keeps or {})
+        self._keeps: dict[str, str | None] = dict(keeps or {})
         self._children = {name: _Child(command) for name, command in commands.items()}
         self._spawn = spawn
         self._sockets = dict(sockets or {})
@@ -438,6 +438,8 @@ class Supervisor:
                     if child.proc is not None:
                         self._end([child.proc])
                     self._launch(name, child, time.monotonic())
+                    if name in self._keeps:  # it runs the release now behind the launcher, which this stamp predates
+                        self._keeps[name] = None
         except BaseException:
             for pending in beside:
                 self._abandon(pending)
@@ -589,8 +591,8 @@ class Supervisor:
             if fd is not None:
                 os.set_inheritable(fd, True)
                 parts.append(f"{name}={proc.pid}:{fd}")
-                if name in self._keeps:
-                    stamps.append(f"{proc.pid}={self._keeps[name]}")
+                if stamp := self._keeps.get(name):
+                    stamps.append(f"{proc.pid}={stamp}")
         if parts:
             os.environ[ADOPT_ENV] = ",".join(parts)
             os.environ[KEPT_ENV] = ",".join(stamps)
