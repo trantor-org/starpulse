@@ -22,6 +22,7 @@ from functools import partial
 from typing import Any
 
 from starpulse.contracts.stamps import iso_utc
+from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
 from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, unkept
@@ -310,6 +311,7 @@ def read(
     clock: Callable[[], float] = time.time,
     burst: Sequence[Delivery] = (),
     judged: Judged | None = None,
+    head_required: HeadRequired = no_head_checks,
 ) -> None:
     """Make the reads `delivery` names (`refresh`), first opening the record of a `pull_request` delivery whose write never
     landed, and store merged or closed each open record a read finds GitHub reports over."""
@@ -321,4 +323,4 @@ def read(
     def ended(record: Record, pull: Mapping[str, Any]) -> None:
         apply_merge(store, record["repo"], record["number"], pull, clock())
 
-    refresh(store, reads, delivery, clock(), burst, judged, ended, clock)
+    refresh(store, reads, delivery, clock(), burst, judged, ended, clock, head_required)

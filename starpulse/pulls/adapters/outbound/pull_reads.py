@@ -21,7 +21,7 @@ from typing import Any
 
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.rest import MERGEABLE, Client, GitHubError, Reply, Transport
-from starpulse.github.model.checks import required_of, rollup
+from starpulse.github.model.checks import HeadRequired, no_head_checks, required_of, rollup
 from starpulse.github.model.cursor import Cursor
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
@@ -288,6 +288,7 @@ def refresh(
     heard: Judged | None = None,
     ended: Ended = lambda _record, _pull: None,
     clock: Callable[[], float] = time.time,
+    head_required: HeadRequired = no_head_checks,
 ) -> None:
     """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` so the
     queue retries the delivery: for a pull request delivery whose head or base the record does not hold yet, and for a push
@@ -365,15 +366,23 @@ def refresh(
             contexts = reads.required(repository, base, force=True)
             for open_pull in opened:
                 if open_pull["baseRefName"] == base:
-                    _requiring(store, open_pull, contexts, now)
+                    named = head_required(repository, open_pull["headRefName"] or "")
+                    _requiring(store, open_pull, contexts | named, now)
 
 
-def settle_checks(store: PullStore, reader: GitHubReader, record: dict[str, Any], now: float) -> None:
+def settle_checks(
+    store: PullStore,
+    reader: GitHubReader,
+    record: dict[str, Any],
+    now: float,
+    head_required: HeadRequired = no_head_checks,
+) -> None:
     """Store the checks of `record`'s head, read from GitHub when the record has no rollup, as GitHub reads them now: each required check's result and the rollup.
     The pull request read for them also clears a draft flag GitHub no longer holds; it never sets one, which only a delivery does."""
     pull = reader.pull(record["repo"], record["number"])
     head = record["headRefOid"] or pull["head"]["sha"]
     required = reader.required(record["repo"], record["baseRefName"])
+    required |= head_required(record["repo"], pull["head"].get("ref", ""))
     results = reader.results(record["repo"], head, required)
     posted = [{"name": name, "result": REPORT_RESULTS[results[name]]} for name in sorted(required) if name in results]
     checks = sorted(

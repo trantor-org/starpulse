@@ -32,7 +32,7 @@ class GitHubReader:
     def pulls(self, repository: str, sha: str) -> list[Head]:
         listed = self._pages(f"/repos/{repository}/commits/{sha}/pulls")
         return [
-            Head(pull["number"], pull["base"]["ref"], bool(pull.get("draft")))
+            Head(pull["number"], pull["base"]["ref"], bool(pull.get("draft")), pull["head"].get("ref", ""))
             for pull in listed
             if pull.get("state") == "open" and pull["head"]["sha"] == sha
         ]

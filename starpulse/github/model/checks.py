@@ -5,11 +5,25 @@ the base branch's rules on the current head: a required check that has posted no
 """
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["FAILED", "PASSED", "Report", "dict_of", "report_of", "required_of", "results_of", "rollup"]
+__all__ = [
+    "FAILED",
+    "PASSED",
+    "HeadRequired",
+    "Report",
+    "dict_of",
+    "no_head_checks",
+    "report_of",
+    "required_of",
+    "results_of",
+    "rollup",
+]
+
+#: The checks required of a pull request by its `(repository, head branch)`, beside what its base's rules require.
+HeadRequired = Callable[[str, str], frozenset[str]]
 
 #: The conclusions of a completed check run that count as a pass, and as a failure; any other leaves it pending.
 PASSED = frozenset({"success", "neutral", "skipped"})
@@ -100,6 +114,10 @@ def results_of(runs: Iterable[Mapping[str, Any]], statuses: Iterable[Mapping[str
         if name not in results or _WORST.index(state) < _WORST.index(results[name]):
             results[name] = state
     return results
+
+
+def no_head_checks(_repository: str, _head_ref: str) -> frozenset[str]:
+    return frozenset()
 
 
 def rollup(required: frozenset[str], results: Mapping[str, str]) -> str:

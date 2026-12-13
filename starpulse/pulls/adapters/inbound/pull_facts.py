@@ -2,7 +2,7 @@
 threads, the CI trail and force pushes.
 
 A delivery that names a head SHA (`check_run`, `status`, `check_suite`, `workflow_run`) writes each open record whose
-head it is. A required check is one the record names, or one the base's kept required set (`Kept`) names while the
+head it is. A required check is one the record names, or one the kept required set (`Kept`) names while the
 record does not list it yet; a result for any other check is not the record's. A delivery whose pull request the store
 lacks writes nothing: the reconcile brings that record in whole.
 """
@@ -18,13 +18,14 @@ from starpulse.pulls.model.required import rollup_state, with_missing
 
 __all__ = ["FACTS", "Handler", "Kept", "forced_push", "unkept"]
 
-#: The contexts the pull reads keep as required of a repository's base (`PullReads.required`), empty when none is kept.
-Kept = Callable[[str, str], frozenset[str]]
+#: The contexts required of a pull request by its `(repository, base, head branch)`: the ones the pull reads keep for
+#: the base (`PullReads.required`) and the head branch's own, empty when none is kept.
+Kept = Callable[[str, str, str], frozenset[str]]
 Handler = Callable[[PullStore, Delivery, Mapping[str, Any], float, Kept], bool]
 Edit = Callable[[Record, float], Record]
 
 
-def unkept(_repository: str, _base: str) -> frozenset[str]:
+def unkept(_repository: str, _base: str, _head_ref: str) -> frozenset[str]:
     return frozenset()
 
 
@@ -53,7 +54,7 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
         if (
             name not in listed
         ):  # a result posted before any read listed the head's checks is kept when the base requires it
-            required = kept(record["repo"], record["baseRefName"])
+            required = kept(record["repo"], record["baseRefName"], record["headRefName"] or "")
             if name not in required:
                 return {}
             checks = sorted(with_missing(checks, listed, sorted(required)), key=lambda check: check["name"])

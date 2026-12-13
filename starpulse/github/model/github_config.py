@@ -15,12 +15,16 @@ They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/gi
 - `external_consumers`: names of durable consumers of the `intake.github.>` subjects that another process pulls (default
   none). StarPulse creates each, reading every event the adapter accepts, and never runs it, so the stream keeps a delivery
   until that process acked it.
+- `head_checks`: checks required of a pull request by its head branch, beside what its base's rules require (default
+  none). Each is `{repository, branch, check}`: an `owner/name`, a glob of the head branch and the check's name. Until
+  the check passes, the head's rollup is not `passed`.
 """
 
 import re
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 
-__all__ = ["GitHub", "GitHubConfigError", "parse_github"]
+__all__ = ["GitHub", "GitHubConfigError", "HeadCheck", "parse_github"]
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _CONSUMER = re.compile(r"[a-z][a-z0-9-]*")
@@ -35,11 +39,20 @@ _KEYS = {
     "port",
     "reconcile_token_env",
     "external_consumers",
+    "head_checks",
 }
+_HEAD_CHECK_KEYS = {"repository", "branch", "check"}
 
 
 class GitHubConfigError(ValueError):
     """The table cannot be read; the message names the key to fix."""
+
+
+@dataclass(frozen=True)
+class HeadCheck:
+    repository: str
+    branch: str
+    check: str
 
 
 @dataclass(frozen=True)
@@ -52,6 +65,15 @@ class GitHub:
     port: int = 8767
     reconcile_token_env: str | None = None
     external_consumers: tuple[str, ...] = ()
+    head_checks: tuple[HeadCheck, ...] = ()
+
+    def required_of_head(self, repository: str, head_ref: str) -> frozenset[str]:
+        """The `head_checks` of `repository` whose glob matches the branch `head_ref`."""
+        return frozenset(
+            head.check
+            for head in self.head_checks
+            if head.repository == repository and fnmatchcase(head_ref, head.branch)
+        )
 
     def accepts(self, repository: str) -> bool:
         """Whether `repository` (`owner/name`) belongs to the organisation or is listed."""
@@ -80,6 +102,18 @@ def _whole(raw: dict[str, object], key: str, default: int, upper: int | None = N
         bound = f"1 to {upper}" if upper else "1 or more"
         raise GitHubConfigError(f"github: {key} must be a whole number from {bound}")
     return value
+
+
+def _head_checks(raw: dict[str, object]) -> tuple[HeadCheck, ...]:
+    listed = raw.get("head_checks", [])
+    if not isinstance(listed, list) or not all(
+        isinstance(entry, dict)
+        and entry.keys() == _HEAD_CHECK_KEYS
+        and all(isinstance(value, str) and value for value in entry.values())
+        for entry in listed
+    ):
+        raise GitHubConfigError("github: head_checks must be a list of {repository, branch, check} strings")
+    return tuple(HeadCheck(**entry) for entry in listed)
 
 
 def parse_github(raw: object) -> GitHub:
@@ -114,4 +148,5 @@ def parse_github(raw: object) -> GitHub:
         port=_whole(raw, "port", defaults.port, 65535),
         reconcile_token_env=_env(raw, "reconcile_token_env"),
         external_consumers=tuple(external),
+        head_checks=_head_checks(raw),
     )
