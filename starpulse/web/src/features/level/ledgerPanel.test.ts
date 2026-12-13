@@ -65,6 +65,13 @@ describe("mergePanel", () => {
     expect(panel).toContain("apply-on-merge ✕ apply: unresolved, clears on a forced rerun");
   });
 
+  it("heads a merge with no task as a pin bump only when it applies something", () => {
+    for (const draw of [mergePanel, mergeTip]) {
+      expect(draw(row({ tasks: [], applies: [] }), ctx())).not.toContain("pin bump");
+      expect(draw(row({ tasks: [], applies: ["x"] }), ctx())).toContain("pin bump");
+    }
+  });
+
   it("says why a merge of another repository has no run, and which pin bump applied it", () => {
     const bump = row({ key: "bbb", at: 1200, sha: "bbbbbbbbbb", tasks: [], applies: ["x"] });
     const cross = mergePanel(row({ appliedBy: "bbb", pr: { repo: "skills", number: 9, url: "u" } }), ctx({ by: (k) => (k === "bbb" ? bump : undefined) }));

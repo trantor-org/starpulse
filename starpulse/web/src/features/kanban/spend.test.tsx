@@ -38,6 +38,10 @@ describe("spend", () => {
     expect([812, 4200, 130_000, 1_300_000].map(compactWte)).toEqual(["812", "4.2K", "130K", "1.3M"]);
   });
 
+  it("picks the unit after rounding", () => {
+    expect([999_700, 99_960, 999.6].map(compactWte)).toEqual(["1.0M", "100K", "1.0K"]);
+  });
+
   it("says the total reads high only on a task holding spend from before calls were counted once", async () => {
     expect(await draw(<SpendRows rows={[phase({ overcounted: true })]} />)).toContain("reads high");
     expect(await draw(<SpendRows rows={[phase({})]} />)).not.toContain("reads high");
