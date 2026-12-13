@@ -516,6 +516,12 @@ async def _stays(agent: strawberry.Parent[dict], info: strawberry.Info, machine:
     return await _listed_by_key(agent, info, ("stays", machine), read)
 
 
+@task("worked")
+async def _worked(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict:
+    read = partial(info.context["api"].history.worked, state=info.context["feed"].roles.working)
+    return await _listed_by_key(agent, info, "worked", read)
+
+
 @task("links")
 async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     feed = info.context["feed"]

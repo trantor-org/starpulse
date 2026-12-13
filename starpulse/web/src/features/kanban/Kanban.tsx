@@ -11,7 +11,7 @@ import { Viewport, ViewportRow } from "../../shared/ViewportRows";
 import { ago } from "../../shared/clock";
 import type { HudState } from "../../render/hud";
 import {
-  CLOSED, actorFault, applySuggestion, ciTone, applyTaskRecord, assigneeOptions, chainRole, sessionChip, clearFilters, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll,
+  CLOSED, actorFault, applySuggestion, ciTone, applyTaskRecord, assigneeOptions, chainRole, sessionChip, workedTotal, clearFilters, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll,
   offBoardTask, stacked as stacksState, withRecordPulls, stackOf, stackStep, toggleFold, unheld, unheldShown, unstacked, whyHidden,
   type KanbanTask, type Layout, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
 } from "./kanbanModel";
@@ -136,7 +136,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
   const live = task.live, claim = marks.claim, fault = actorFault(task.pauseReason);
   const playing = onPlay && !claim && startLane(task, roles);
   const cls = ["card", chain && `chain-${chain}`, under && "under", task.frozen && "frozen", compact && "compact", playing && "startable", marks.saving && "saving", (marks.refusal || marks.failed) && "bad", marks.lifted && "ghost", claim && "claiming"].filter(Boolean).join(" ");
-  const session = sessionChip(task, now);
+  const session = sessionChip(task, now), total = workedTotal(task, now, roles.working);
   const working = roles.working ? task.moves[roles.working] : undefined;
   const guard = working?.allowed === false ? working.reason : "";
   return (
@@ -145,6 +145,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
       <div className="top">
         <span className="id">{task.id}</span>{task.frozen && <span className="ice" role="img" aria-label={frozenNote(task.frozen)} title={frozenNote(task.frozen)}>❄</span>}<PullChips pulls={task.prs} />
+        {total && <span className="worked" title={`${names[task.lane] ?? "In Progress"} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}`}>{total.text}</span>}
       </div>
       {task.parks?.map((p) => <div key={p.id} className="inc" title={`Parked by ${p.source}`}><span className="nw">⚡ incident</span> · <span className="nw">{p.id}</span></div>)}
       {links && links.length > 0 && <div className="uw"><span className="nw">⧗ waits on</span>{" "}{links.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span className="nw">{id}</span></Fragment>)}</div>}
@@ -282,15 +283,15 @@ const same = (a: unknown, b: unknown) => {
   }
   return false;
 };
-/** The clock only reaches a card through its machine line, its phase track and its session chip: the line's heat and age text, the track's heat and the chip's. */
-const stamp = (t: KanbanTask, now: number) =>
-  `${t.live ? `${now - t.live.at < HOT_S} ${ago(now - t.live.at)}` : ""} ${t.phase ? now - t.phase.at < HOT_S : ""} ${JSON.stringify(sessionChip(t, now))}`;
+/** The clock only reaches a card through its machine line, its phase track, its session chip and its total: the line's heat and age text, the track's heat and the two texts. */
+const stamp = (t: KanbanTask, now: number, roles: Roles) =>
+  `${workedTotal(t, now, roles.working)?.text ?? ""} ${t.live ? `${now - t.live.at < HOT_S} ${ago(now - t.live.at)}` : ""} ${t.phase ? now - t.phase.at < HOT_S : ""} ${JSON.stringify(sessionChip(t, now))}`;
 /**
  * A card redraws when something it shows changes. Its handlers are rebuilt on every board render yet act on the same task through stable stores,
  * so only whether one is set counts, and a tick of the clock redraws only the cards whose stamp text moved.
  */
 const BoardCard = memo(Card, (before, after) =>
-  stamp(before.task, before.now) === stamp(after.task, after.now) &&
+  stamp(before.task, before.now, before.roles) === stamp(after.task, after.now, after.roles) &&
   Object.keys({ ...before, ...after }).every((k) => {
     const key = k as keyof typeof before;
     if (key === "now") return true;

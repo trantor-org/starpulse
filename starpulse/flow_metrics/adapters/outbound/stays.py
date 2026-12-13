@@ -20,7 +20,7 @@ from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import machine_events, task_spend
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored"]
+__all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", *CLASSES, "compactions", "wte")
@@ -112,6 +112,30 @@ _POINTS = (
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     f"JOIN {task_spend.name} AS spent ON spent.machine_event_id = event.id ORDER BY asked.value, event.occurred_at"
 )
+
+
+#: Each task's closed Stays in one state of a machine, totalled in one statement. A row that repeats the state the task
+#: holds opens no Stay, so an open Stay is never counted in part.
+_IN_STATE = (
+    "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state, event.occurred_at AS at, event.seq, "
+    "lag(event.state) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_at, event.seq) AS held "
+    f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
+    f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
+    "WHERE event.state IS NOT NULL AND event.machine = :machine), "
+    "moved AS (SELECT asked, state, at, lead(at) OVER (PARTITION BY asked, task_id ORDER BY at, seq) AS left_at "
+    "FROM seen WHERE state IS NOT held) "
+    "SELECT asked, total(left_at - at), count(left_at) FROM moved WHERE state = :state GROUP BY asked"
+)
+
+
+def totals_in(engine: Engine, tasks: Iterable[str], machine: str, state: str | None) -> dict[str, dict[str, Any]]:
+    """The `seconds` and count of the closed `stays` each of `tasks` made in `state` on `machine`, zero for none."""
+    found = {task: {"seconds": 0.0, "stays": 0} for task in tasks}
+    params = {"tasks": json.dumps(list(found)), "machine": machine, "state": state}
+    with engine.connect() as db:
+        for task, seconds, count in db.exec_driver_sql(_IN_STATE, params):
+            found[task] = {"seconds": seconds, "stays": count}
+    return found
 
 
 def of_tasks(

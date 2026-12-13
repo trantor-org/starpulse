@@ -230,6 +230,13 @@ describe("the cards drawn from a snapshot", () => {
     expect(slimmed.definitionOfDone).toBeUndefined();
   });
 
+  it("carry the task's closed stays in the working lane", () => {
+    const snap = snapshot();
+    snap.flows[0].agents[0] = { ...snap.flows[0].agents[0], worked: { seconds: 10800, stays: 2 } };
+
+    expect(kanbanTasks(merge(snap)).find((t) => t.id === "PROJ-1")?.worked).toEqual({ seconds: 10800, stays: 2 });
+  });
+
   it("carry the milestone, model, effort, labels, pull requests and the machine that last placed the task", () => {
     const [t] = kanbanTasks(merge(snapshot())).filter((x) => x.id === "PROJ-1");
 

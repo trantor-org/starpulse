@@ -5,7 +5,7 @@
 # every machine row) for one task when it opens.
 
 fragment KanbanCard on Task {
-  id: key title state model effort impact urgency tier source assignee labels milestone { key } type dependencies { kind source task { key } criterion } workable created entered pauseReason
+  id: key title state model effort impact urgency tier source assignee labels milestone { key } type dependencies { kind source task { key } criterion } workable created entered worked { seconds stays } pauseReason
   prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
   previousLane
   sessionActivity { state last_turn_at }

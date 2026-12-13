@@ -4343,7 +4343,7 @@
           "graphql"
         ],
         "summary": "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
-        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  effort: String\n  profile: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  incident: Incident\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  waitingForRoom: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n}\n```",
+        "description": "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, `occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. The Query and Task types it serves:\n\n```graphql\ntype Query {\n  tasks(filter: TaskFilter = null, offset: Int! = 0, limit: Int = null): TaskPage!\n  task(id: ID!): Task\n  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage\n  pull(repo: String!, number: Int!): PullRequest\n  finished(ids: [ID!]!): [ID!]!\n  doneWithSource(source: String!): [ID!]!\n  board: Board!\n  scheduler: SchedulerRead!\n}\n\ntype Task {\n  id: ID!\n  uuid: ID!\n  key: String!\n  aliases: [String!]!\n  title: String!\n  state: String!\n  model: String\n  effort: String\n  profile: String\n  impact: String!\n  urgency: String!\n  tier: String!\n  source: String!\n  assignee: String\n  labels: [String!]!\n  milestone: Ref\n  type: String!\n  kind: String\n  size: Int\n  mode: String\n  dependencies: [Dependency!]!\n  incident: Incident\n  workable: Boolean!\n  created: Float!\n  entered: Float!\n  description: String!\n  prs: [PullRequest!]!\n  links: [TaskLink!]!\n  worked: Worked!\n  previousLane: String\n  lanePath: [LaneStep!]!\n  machinePath(machine: String!): MachinePath!\n  machineTasks: [MachineTask!]!\n  creation: Creation\n  planRevisions: Int!\n  machineStates: [TaskMachineState!]!\n  events(since: Float!): [MachineEvent!]!\n  stays(machine: String = null): [Stay!]!\n  moves: [Move!]!\n  spend: [SpendPhase!]\n  phase: String\n  substate: String\n  skill: TaskSkill\n  sessionActivity: SessionActivity\n  awaiting: Awaiting\n  waitingForRoom: Boolean\n  frozen: Frozen\n  resumeHeld: Boolean!\n  replyOwed: String\n  updatedAt: Float!\n  startCriteria: [JSON!]!\n  ask: JSON\n  follows: String!\n  released: JSON\n  criteria: [Criterion!]!\n  pauseReason: String!\n  readable: String!\n  record: JSON!\n  archived: Boolean!\n  finishedDependencies: [ID!]!\n  runs: [TaskRun!]!\n  sessions: [TaskSession!]!\n  spendSplits: [SpendSplit!]!\n}\n```",
         "operationId": "post_graphql",
         "requestBody": {
           "content": {
@@ -8674,6 +8674,10 @@
             },
             "type": "array"
           },
+          "worked": {
+            "$ref": "#/components/schemas/Worked",
+            "description": "The task's closed stays in the working lane, from its stored lane changes; add the time since `entered` while it is in that lane."
+          },
           "previousLane": {
             "anyOf": [
               {
@@ -8977,6 +8981,7 @@
           "description",
           "prs",
           "links",
+          "worked",
           "lanePath",
           "machinePath",
           "machineTasks",
@@ -18548,6 +18553,25 @@
           "history_s"
         ],
         "title": "WindowTooLong",
+        "type": "object"
+      },
+      "Worked": {
+        "description": "A task's closed stays in the working lane; the stay it is in now, if any, is not among them.",
+        "properties": {
+          "seconds": {
+            "description": "Their total length in seconds.",
+            "type": "number"
+          },
+          "stays": {
+            "description": "How many there are.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds",
+          "stays"
+        ],
+        "title": "Worked",
         "type": "object"
       },
       "WriteHook": {
