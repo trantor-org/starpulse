@@ -19,8 +19,8 @@ __all__ = [
 ]
 
 
-#: The no-break space `render` puts before a question of several sentences: it reads as a space, no one types it, and no
-#: option or question holds one.
+#: The no-break space `render` puts before a question of several sentences, and after both labels when a field holds
+#: one: it reads as a space, no one types it, and no field of an ask holds one.
 _GAP = "\u00a0"
 
 
@@ -30,10 +30,14 @@ def _one_line(text: str) -> str:
     return text
 
 
+def _part(text: str) -> str:
+    return _one_line(text).replace(_GAP, " ")
+
+
 def _option(text: str) -> str:
     if ";" in text:
         raise ValueError("must not hold `;`, which separates the options")
-    return _one_line(text).replace(_GAP, " ")
+    return _part(text)
 
 
 def _question(text: str) -> str:
@@ -44,6 +48,7 @@ def _question(text: str) -> str:
 
 
 _Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_one_line)]
+_Part = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_part)]
 _Option = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_option)]
 _Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1), AfterValidator(_question)]
 
@@ -53,8 +58,8 @@ class OperatorAsk(TypedDict):
     options (the first is the recommendation) and the one question only the operator can answer."""
 
     __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # pydantic reads it off a TypedDict
-    happened: _Line
-    blocker: _Line
+    happened: _Part
+    blocker: _Part
     options: Annotated[list[_Option], Field(min_length=2, max_length=5)]
     question: _Question
 
@@ -88,6 +93,8 @@ class OperatorAnswer(TypedDict):
 ASK = TypeAdapter(OperatorAsk)
 ANSWER = TypeAdapter(OperatorAnswer)
 _PARTS = re.compile(r"^(?P<happened>.*?)\bBlocker:(?P<blocker>.*?)\bOptions:(?P<rest>.*)$", re.DOTALL)
+#: The same cut at the labels `render` marked, which a field's own text cannot hold.
+_MARKED_PARTS = re.compile(_PARTS.pattern.replace(":", f":{_GAP}"), re.DOTALL)
 _LINK_URL = re.compile(r"\]\([^)]*\)")  # a link's URL may hold a `?`, never a sentence end
 _SENTENCE_END = re.compile(r"(?<=[.!])\s+")
 
@@ -95,7 +102,7 @@ _SENTENCE_END = re.compile(r"(?<=[.!])\s+")
 def from_text(text: str) -> dict[str, Any]:
     """The fields of the paragraph `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`, each one the text
     holds; a field it lacks is absent, so the shape refuses it by name."""
-    parts = _PARTS.match(text.strip())
+    parts = _MARKED_PARTS.match(text.strip()) or _PARTS.match(text.strip())
     if parts is None:
         return {"happened": text.strip()}
     rest = parts["rest"].strip()
@@ -121,11 +128,13 @@ def parse(text: str) -> OperatorAsk | None:
 
 def render(ask: OperatorAsk) -> str:
     """The paragraph the operator reads: `<what happened>. Blocker: <b>. Options: <a>; <b>. <Question>?`. A question
-    of more than one sentence follows a no-break space, where `from_text` cuts it from the options."""
+    of more than one sentence follows a no-break space, where `from_text` cuts it from the options. So do both labels
+    when a field holds one that `from_text` would otherwise cut at."""
     question = ask["question"]
     gap = _GAP if _SENTENCE_END.search(question) else " "
-    lead = f"{ask['happened'].rstrip('. ')}. Blocker: {ask['blocker'].rstrip('. ')}."
-    return f"{lead} Options: {'; '.join(ask['options'])}.{gap}{question}"
+    mark = _GAP if "Blocker:" in ask["happened"] or "Options:" in ask["blocker"] else " "
+    lead = f"{ask['happened'].rstrip('. ')}. Blocker:{mark}{ask['blocker'].rstrip('. ')}."
+    return f"{lead} Options:{mark}{'; '.join(ask['options'])}.{gap}{question}"
 
 
 def pause_reason(ask: OperatorAsk | None) -> str:
