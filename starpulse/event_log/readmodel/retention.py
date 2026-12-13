@@ -21,8 +21,6 @@ BY_UUID = {
     "machine_tasks": "task_id",
     "session_tasks": "task_id",
 }
-#: The tables that name a task by its key.
-BY_KEY = {"retired_tasks": "key"}
 
 
 def naming_task() -> dict[str, str]:
@@ -34,7 +32,7 @@ def naming_task() -> dict[str, str]:
         for key in held.foreign_keys
         if key.column.table is tasks and key.ondelete == "CASCADE"
     }
-    return cascading | BY_UUID | BY_KEY
+    return cascading | BY_UUID
 
 
 def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: float | None = None) -> int:
@@ -49,22 +47,16 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
     while True:
         with engine.begin() as db:
             db.exec_driver_sql("BEGIN IMMEDIATE")  # no task leaves Done between its choice and its delete
-            leaving = db.execute(
-                select(tasks.c.uuid.label("uuid"), tasks.c.id.label("key")).where(*gone).limit(_BATCH)
-            ).all()
-            uuids, keys = [row.uuid for row in leaving], [row.key for row in leaving]
+            uuids = db.execute(select(tasks.c.uuid.label("uuid")).where(*gone).limit(_BATCH)).scalars().all()
             owned = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
             for name, held in BY_UUID.items():
                 rows = table(name, column(held))
                 db.execute(delete(rows).where(rows.c[held].in_(uuids)))
-            for name, held in BY_KEY.items():
-                rows = table(name, column(held))
-                db.execute(delete(rows).where(rows.c[held].in_(keys)))
             db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
         for path in owned if root is not None else ():  # once the rows are gone: a file outlives a rolled-back delete
             (root / path).unlink(missing_ok=True)
-        pruned += len(leaving)
-        if len(leaving) < _BATCH:
+        pruned += len(uuids)
+        if len(uuids) < _BATCH:
             break
     with engine.begin() as db:
         linked = exists().where(task_links.c.pull_request_id == pull_requests.c.id)

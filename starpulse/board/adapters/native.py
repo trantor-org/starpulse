@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, get_args
 
 import yaml
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import item_uuid, native_docs, stored_milestones
@@ -43,7 +43,6 @@ from starpulse.board.adapters.native_scan import (
     _split,
     _strings,
     assigned_fields,
-    canonical_key,
     project_board,
     read_config,
 )
@@ -80,12 +79,10 @@ from starpulse.contracts.classification import ALLOWED, TaskType, profile_of
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
-from starpulse.event_log.readmodel import rows as task_rows
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
-from starpulse.event_log.start_criteria_block import RETIRED
 from starpulse.event_log.store import StaleVersion
-from starpulse.event_log.tables import milestones, pull_requests, retired_tasks, task_links
+from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
@@ -138,10 +135,6 @@ _HOOK_KEYS = frozenset(
     | {"released", "alive", "owned", "returned", "enqueued", "parked", "entered", "validate", "milestone_closed"}
     | {"entered_labels", "python_path"}
 )
-#: How many retired rows a scan reads at a time, so no more than a page of their text is in memory at once.
-_RETIRED_PAGE = 200
-#: A retired task's key, labelled: the table stores it as `key`, which a result row read by name would show.
-_RETIRED_KEY = retired_tasks.c.task.label("task")
 #: The stamps' format, read as UTC.
 _STAMP = "%Y-%m-%d %H:%M"
 _NOTES_END = re.compile(r"\s*<!-- SECTION:NOTES:END -->")
@@ -211,7 +204,7 @@ def _github_files(repo: str, number: int) -> list[str] | None:
     return None
 
 
-def _pull_of(retired: _Retired) -> Callable[[str, int, str | None], dict[str, Any] | None]:
+def _pull_of(store: _Store) -> Callable[[str, int, str | None], dict[str, Any] | None]:
     """A lookup of the stored pull request `(repository, number)` as `{state, draft, checks, threads, mergeable, body, files}`,
     None when the store holds none; `files` is None for a record saved before the store kept them. A board that has not started has no store.
     With `settle="mergeable"`, an open pull request whose stored `mergeable` is not `MERGEABLE` reads GitHub's answer instead: GitHub sends no
@@ -219,7 +212,7 @@ def _pull_of(retired: _Retired) -> Callable[[str, int, str | None], dict[str, An
     reads GitHub's listing instead: the pulls consumer can lag the pull request's first delivery. An unreadable GitHub leaves the stored value."""
 
     def read(repo: str, number: int, settle: str | None) -> dict[str, Any] | None:
-        if retired.engine is None:
+        if store.engine is None:
             return None
         columns = (
             pull_requests.c.state,
@@ -234,7 +227,7 @@ def _pull_of(retired: _Retired) -> Callable[[str, int, str | None], dict[str, An
             pull_requests.c.detail,
         )
         query = select(*columns).where(pull_requests.c.repo == repo, pull_requests.c.number == number)
-        with retired.engine.connect() as db:
+        with store.engine.connect() as db:
             row = db.execute(query).first()
         if row is None:
             return None
@@ -261,7 +254,7 @@ def _pull_of(retired: _Retired) -> Callable[[str, int, str | None], dict[str, An
 _CHANGE = re.compile(r"change:[^:]+:([^:]+/[^:]+):(\d+)")
 
 
-def _linked(retired: _Retired) -> Callable[[str], list[tuple[str, str, int]]]:
+def _linked(store: _Store) -> Callable[[str], list[tuple[str, str, int]]]:
     """A lookup of the pull requests the task of a UUID links, oldest first, as `(role, repository, number)`; a board that has not
     started has no store, so one it cannot read (repository `""`)."""
 
@@ -269,10 +262,10 @@ def _linked(retired: _Retired) -> Callable[[str], list[tuple[str, str, int]]]:
         if not uuid:
             return []
         if (
-            retired.engine is None
+            store.engine is None
         ):  # no store to read: not that none is linked, so one unreadable pull request holds ready back
             return [("delivers", "", 0)]
-        with retired.engine.connect() as db:
+        with store.engine.connect() as db:
             rows = db.execute(
                 select(task_links.c.role, task_links.c.ref)
                 .where(task_links.c.task_id == uuid, task_links.c.role.in_(("delivers", "cites")))
@@ -341,21 +334,18 @@ class _Shelf(NamedTuple):
     view: TaskView
     spelled: _Spelled
     done: str | None
-    retired: Callable[[str], bool]
     final: str | None = None
 
     def row(self, task: str) -> Row | None:
-        """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it,
-        and a retired one is off it until `restore` returns it."""
+        """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it
+        until `restore` returns it."""
         row = self.view.row(task)
-        if row is None or (row["archived"] and row["state_key"] != self.done) or self.retired(str(row["id"])):
-            return None
-        return row
+        return None if row is None or row["archived"] else row
 
     def absent(self, task: str) -> Written:
         """The refusal for a `task` a verb may not write."""
-        if (row := self.view.row(task)) is not None and self.retired(str(row["id"])):
-            return Written(False, f"{task} is retired; restore it first")
+        if (row := self.view.row(task)) is not None and row["archived"]:
+            return Written(False, f"{task} is archived; restore it first")
         return Written(False, f"{task} is not on the board")
 
     def text(self, row: Row) -> str:
@@ -1178,7 +1168,7 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> TaskCommenter:
     file form cannot name, or a task the board may not write."""
 
     def takes(row: Mapping[str, Any]) -> bool:
-        return not (row["archived"] and row["state_key"] != shelf.done) and not shelf.retired(row["key"])
+        return not row["archived"]  # an archived Done task keeps Done, so it still takes a comment
 
     def comment(task: str, text: str, actor: str = OPERATOR) -> Written | None:
         if len(text) > COMMENT_CAP or text.startswith((MERGE_EVIDENCE, HELD, FLAGGED)):
@@ -1256,193 +1246,33 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
     return archive
 
 
-class _Retired:
-    """The board's retired tasks, rows of the history store's `retired_tasks`, once `start` binds the store.
-
-    A board that has not started has no store: it reads no retired task and refuses to keep one. A task is matched by
-    its id in any case, as `_find` matches a file."""
+class _Store:
+    """The history store the board reads once `start` binds it: its pull requests and links. A board that has not started
+    has none."""
 
     def __init__(self) -> None:
         self.engine: Engine | None = None
-        self._highest: dict[str, tuple[tuple[int, float | None], int]] = {}
-
-    def rows(self, task: str = "", milestone: str = "") -> list[dict[str, str]]:
-        """The retired task `task` as `[{task, name, text}]`, empty when it is not retired; every one, by id, for "".
-        A `milestone` keeps only the tasks whose front matter names it."""
-        return list(self.each(task, milestone))
-
-    def each(self, task: str, milestone: str) -> Iterator[dict[str, str]]:
-        """The rows `rows` answers, by id, a page of them at a time."""
-        after = ""
-        while self.engine is not None:
-            query = (
-                select(_RETIRED_KEY, retired_tasks.c.name, retired_tasks.c.text)
-                .where(retired_tasks.c.task > after)
-                .order_by(retired_tasks.c.task)
-                .limit(_RETIRED_PAGE)
-            )
-            if task:
-                query = query.where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
-            if milestone:
-                query = query.where(
-                    retired_tasks.c.milestone_id
-                    == select(milestones.c.id).where(milestones.c.key == milestone).scalar_subquery()
-                )
-            with self.engine.connect() as db:
-                page = [dict(row._mapping) for row in db.execute(query)]
-            yield from ({**row, "legacy": RETIRED} for row in page)
-            if len(page) < _RETIRED_PAGE:
-                return
-            after = page[-1]["task"]
-
-    def text(self, task: str) -> str | None:
-        """The retired `task`'s file text, None when it is not retired. The id is looked up as spelled, upper-cased and
-        lower-cased, each a primary-key read, so asking for a task that is not retired reads no other row."""
-        if self.engine is None:
-            return None
-        spellings = {task, task.upper(), task.lower()}
-        query = select(retired_tasks.c.text).where(retired_tasks.c.task.in_(spellings)).limit(1)
-        with self.engine.connect() as db:
-            return db.execute(query).scalar()
-
-    def aliases(self) -> list[str]:
-        """The ids the retired tasks answer to besides their own: those their `aliases` front matter lists."""
-        if self.engine is None:
-            return []
-        query = select(retired_tasks.c.text).where(retired_tasks.c.text.contains("\naliases:"))
-        with self.engine.connect() as db:
-            texts = [row.text for row in db.execute(query)]
-        return [alias for text in texts for alias in _aliases(_split_record(text)[0])]
-
-    def texts(self) -> Iterator[str]:
-        """Every retired task's text, by id, a page of rows at a time, so no more than a page is held at once."""
-        return (text for _, text in self.pairs())
-
-    def pairs(self) -> Iterator[tuple[str, str]]:
-        """Every retired `(task, text)`, by id, a page of rows at a time."""
-        after = ""
-        while self.engine is not None:
-            query = (
-                select(_RETIRED_KEY, retired_tasks.c.text)
-                .where(retired_tasks.c.task > after)
-                .order_by(retired_tasks.c.task)
-                .limit(_RETIRED_PAGE)
-            )
-            with self.engine.connect() as db:
-                page = db.execute(query).all()
-            yield from ((row.task, row.text) for row in page)
-            if len(page) < _RETIRED_PAGE:
-                return
-            after = page[-1].task
-
-    def holds(self, task: str) -> bool:
-        """Whether `task` is retired."""
-        if self.engine is None:
-            return False
-        with self.engine.connect() as db:
-            return (
-                db.execute(
-                    select(retired_tasks.c.task).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
-                ).first()
-                is not None
-            )
-
-    def version(self) -> tuple[int, float | None]:
-        """The rows' count and newest `retired_at`, which a retire, an import or a restore moves."""
-        if self.engine is None:
-            return (0, None)
-        with self.engine.connect() as db:
-            return tuple(db.execute(select(func.count(), func.max(retired_tasks.c.retired_at))).one())
-
-    def highest(self, number: re.Pattern[str]) -> int:
-        """The highest number `number` matches among the retired ids and their aliases, 0 for none. It is read again only
-        once the rows' count or newest `retired_at` moved, as a retire or a restore moves them; reading the aliases
-        searches every retired text."""
-        if self.engine is None:
-            return 0
-        now = self.version()
-        held = self._highest.get(number.pattern)
-        if held is not None and held[0] == now:
-            return held[1]
-        newer = self._newer(held[0][1]) if held is not None and held[0][1] is not None else None
-        if held is not None and newer is not None and now[0] - held[0][0] == len(newer):
-            names = [name for task, text in newer for name in (task, *_aliases(_split_record(text)[0]))]
-            highest = held[1]  # the same rows plus these, so no retired id the last read saw is gone from the store
-        else:
-            names, highest = [*self.ids(), *self.aliases()], 0
-        matched = (number.fullmatch(task) for task in names)
-        highest = max([highest, *(int(found[1]) for found in matched if found)])
-        self._highest[number.pattern] = (now, highest)
-        return highest
-
-    def _newer(self, after: float) -> list[tuple[str, str]]:
-        """The `(task, text)` of each row retired after `after`, an indexed range read."""
-        if self.engine is None:
-            return []
-        query = select(_RETIRED_KEY, retired_tasks.c.text).where(retired_tasks.c.retired_at > after)
-        with self.engine.connect() as db:
-            return [(row.task, row.text) for row in db.execute(query)]
-
-    def ids(self) -> list[str]:
-        """Every retired task's id, handed over as one row: sqlite3 retakes the GIL for each row."""
-        if self.engine is None:
-            return []
-        with self.engine.connect() as db:
-            return str(db.execute(select(func.group_concat(retired_tasks.c.task, "\n"))).scalar() or "").splitlines()
-
-    def keep(self, task: str, name: str, text: str) -> str | None:
-        """Keep `task`'s file `name` with `text`: why it is refused (the board has not started, or `task` is retired
-        with other text), or None once it is kept. The same task with the same text is kept already."""
-        if self.engine is None:
-            return "the board keeps no retired tasks until it starts"
-        with self.engine.begin() as db:
-            held = db.execute(
-                select(retired_tasks.c.text).where(retired_tasks.c.task.in_({task, task.upper(), task.lower()}))
-            ).scalar()
-            if held is None:
-                front = _split_record(text)[0]
-                named = str(front.get("milestone") or "").strip()
-                milestone = (
-                    db.execute(select(milestones.c.id).where(milestones.c.key == named)).scalar() if named else None
-                )
-                stream = str(front.get("uuid") or "") or (task_rows.head(db, task) or (task,))[0]
-                db.execute(
-                    insert(retired_tasks).values(
-                        uuid=stream, task=task, name=name, text=text, retired_at=time.time(), milestone_id=milestone
-                    )
-                )
-        return None if held in (None, text) else f"{task} is already retired with other text"
-
-    def drop(self, task: str) -> None:
-        """Delete the retired `task`'s row, once it is back on the board."""
-        assert self.engine is not None  # a retired task was found
-        with self.engine.begin() as db:
-            db.execute(delete(retired_tasks).where(retired_tasks.c.task == task))
 
 
-def _retirer(shelf: _Shelf, retired: _Retired, roles: StateRoles, prefix: str) -> TaskRetirer:
-    """A board writer that takes a Done or archived task off the board into `retired`, with the text its History renders.
+def _retirer(shelf: _Shelf, roles: StateRoles) -> TaskRetirer:
+    """A board writer that settles a finished task: a Done task is archived, keeping Done, and an archived one is left as it is.
 
-    The task is archived first, so a write meeting the retire finds it off the board; a retire the store refuses leaves it archived."""
+    An open task is refused. The task's rows stay where they are, so a retire moves no text."""
 
     def retire(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None:
             return Written(False, f"{task} is not on the board")
-        status = str(row["state"] or "")
-        if not row["archived"] and not roles.has("done", row["state_key"]):
-            return Written(False, f"{task} is {status or 'without a status'}, neither Done nor archived")
-        key = canonical_key(prefix, str(row["id"]).strip())
-        if not row["archived"]:
-            appended(key, None, OPERATOR, head=row["version"])
-        if refused := retired.keep(key, f"{key}.md", shelf.text(row)):
-            return Written(False, refused)
+        if row["archived_at"] is None:
+            if not roles.has("done", row["state_key"]):
+                return Written(False, f"{task} is {row['state'] or 'without a status'}, neither Done nor archived")
+            appended(str(row["id"]), None, OPERATOR, head=row["version"])
         return Written(True, f"Retired task {task}")
 
     return retire
 
 
-def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], guard: Guard) -> TaskRestorer:
-    """A board writer that returns an archived or retired task to the board, in the State it was archived in.
+def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> TaskRestorer:
+    """A board writer that returns an archived task to the board, in the State it was archived in.
 
     When the active definition lacks that State, the task lands in the State its `migrations` entry names, and a State
     with no entry refuses the restore. A task on the board, or archived Done, which the board keeps readable, is refused."""
@@ -1463,28 +1293,20 @@ def _restorer(shelf: _Shelf, retired: _Retired, migrations: Mapping[str, str], g
     def enter(key: str, text: str, held: str, lane: str, head: int | None) -> Written:
         """`text` back on the board in `lane`: a lane other than the one it was held in is entered through the guard."""
         if lane == held:
-            appended(key, _record_of(text), OPERATOR, rehydrates=True, head=head)
+            appended(key, _record_of(text) | {"status": lane}, OPERATOR, rehydrates=True, head=head)
             return Written(True, "")
         was = _split_record(text)
         return _land(shelf, key, was, head, _stamped(shelf, was[0] | {"status": lane}), was[1], guard, OPERATOR)
 
     def restore(task: str, /) -> Written:
-        if kept := retired.rows(task):
-            held = str(_split(kept[0]["text"])[0].get("status") or "")
-            if (lane := landing(held)) is None:
-                return lacked(task, held)
-            landed = enter(kept[0]["task"], kept[0]["text"], held, lane, None)
-            if landed.ok:
-                retired.drop(kept[0]["task"])
-        else:
-            if (row := shelf.view.row(task)) is None:
-                return Written(False, f"{task} has no History and is not retired")
-            held = str(row["state"] or "")
-            if not row["archived"] or row["state_key"] == shelf.done:
-                return Written(False, f"{task} is already on the board")
-            if (lane := landing(held)) is None:
-                return lacked(task, held)
-            landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])
+        if (row := shelf.view.row(task)) is None:
+            return Written(False, f"{task} has no History")
+        if not row["archived"]:
+            return Written(False, f"{task} is already on the board")
+        held = str(row["previous"] or "")
+        if (lane := landing(held)) is None:
+            return lacked(task, held)
+        landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])
         return Written(True, f"Restored task {task}", warnings=landed.warnings) if landed.ok else landed
 
     return restore
@@ -1521,17 +1343,15 @@ class _Unheld(Exception):
     """The task file no longer holds the State a write judged."""
 
 
-def _reopener(shelf: _Shelf, roles: StateRoles, retired: _Retired, guard: Guard = Guard()) -> TaskReopener:
+def _reopener(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> TaskReopener:
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
     as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
-    Done, or is retired (restore returns it), is refused untouched."""
+    Done is refused untouched."""
     working = shelf.spelled.get(roles.working or "", "")
     ready_lane = shelf.spelled.get(roles.ready or "", "")
 
     def reopen(task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
         landing = ready_lane if ready else working
-        if retired.text(task) is not None:
-            return Written(False, f"{task} is retired; restore it before reopening it")
 
         def edit(frontmatter: dict, body: str) -> str:
             held = str(frontmatter.get("status") or "")
@@ -1562,9 +1382,9 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
     swept = shelf.spelled.swept
 
     def complete(task: str, /) -> Written:
-        if (row := shelf.view.row(task)) is None or shelf.retired(str(row["id"])):
+        if (row := shelf.view.row(task)) is None or row["archived"]:
             return shelf.absent(task)
-        if row["archived"]:
+        if row["archived_at"] is not None:
             return Written(False, f"{task} is already completed")
         frontmatter = _split(shelf.text(row))[0]
         status = str(frontmatter.get("status") or "")
@@ -1583,11 +1403,9 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
     return complete
 
 
-def _next_id(view: TaskView, prefix: str, retired: _Retired) -> str:
-    """`<prefix>-N` with N one past the highest on the board, its completed, archived and retired tasks included."""
-    number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.IGNORECASE)
-    highest = max(retired.highest(number), view.highest(prefix))
-    return f"{prefix}-{highest + 1}"
+def _next_id(view: TaskView, prefix: str) -> str:
+    """`<prefix>-N` with N one past the highest on the board, its completed and archived tasks included."""
+    return f"{prefix}-{view.highest(prefix) + 1}"
 
 
 #: The details `_new_task` writes itself; any other detail is set as `edit` sets that field.
@@ -1651,7 +1469,6 @@ def _allocating(root: Path) -> Iterator[None]:
 def _creator(
     shelf: _Shelf,
     config: BacklogConfig,
-    retired: _Retired,
     guard: Guard = Guard(),
     link: _Linker = _unlinked,
     cohort_milestone: bool = False,
@@ -1673,7 +1490,7 @@ def _creator(
             )
         with lock, _allocating(shelf.root):
             write_steps.step("lock")
-            task = _next_id(shelf.view, config.prefix, retired)
+            task = _next_id(shelf.view, config.prefix)
             write_steps.step("allocate")
             rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
             try:
@@ -1734,7 +1551,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         document = read_document(base / str(settings["machine"]))
         migrations = document.get("migrations", {})
         states = document.get("states", {})
-    retired = _Retired()
+    store = _Store()
     view = TaskView()
     matrix = settings.get("default_profiles", {})
 
@@ -1746,8 +1563,8 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     guard = Guard(
         governing,
         _state_from(view),
-        pull_of=_pull_of(retired),
-        linked=_linked(retired),
+        pull_of=_pull_of(store),
+        linked=_linked(store),
         types=get_args(TaskType),
         effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
         warn_actors=_warn_actors(settings),
@@ -1758,7 +1575,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
     def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
         spelled = _Spelled(roles, config.statuses)
         ready = spelled.get(roles.ready or "", "")
-        shelf = _Shelf(root, view, spelled, roles.done, retired.holds, roles.final)
+        shelf = _Shelf(root, view, spelled, roles.done, roles.final)
         gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders, key_of=roles.key_of)
 
         def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
@@ -1770,13 +1587,13 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             return _update(shelf, task, edit, gate, actor)
 
         def stored() -> Engine | None:
-            return retired.engine
+            return store.engine
 
         return {
             "writer": _writer(shelf, roles, gate),
             "assign": assign,
-            "create": _creator(shelf, config, retired, gate, link, bool(settings.get("cohort_milestone"))),
-            "prime": lambda: _next_id(view, config.prefix, retired),
+            "create": _creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))),
+            "prime": lambda: _next_id(view, config.prefix),
             "read": _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting),
             "read_archived": _served(view, docs_index, spelled, roles.done, archived=True),
             "one_row": view.one_row,
@@ -1785,10 +1602,10 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
             "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles)),
             "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True),
             "archive": _archiver(shelf, gate),
-            "restore": _restorer(shelf, retired, migrations, gate),
+            "restore": _restorer(shelf, migrations, gate),
+            "retire": _retirer(shelf, roles),
             "complete": _completer(shelf, roles, settings.get("complete_keep_labels"), gate),
-            "reopen": _reopener(shelf, roles, retired, gate),
-            "retire": _retirer(shelf, retired, roles, config.prefix),
+            "reopen": _reopener(shelf, roles, gate),
             "read_doc": native_docs.reader(root, docs_index),
             "docs": native_docs.lister(root, docs_index),
             "create_doc": native_docs.creator(root, docs_index),
@@ -1820,7 +1637,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         *,
         drawn: Mapping[str, dict] | None = None,
     ) -> None:
-        retired.engine = log.engine  # the retired tasks live in the view's history store
+        store.engine = log.engine  # the pull requests and links live in the view's history store
         docs_index.engine = log.engine
         history.attach(log.engine, drawn=drawn)
         governing.held = policy_store.current(log, started, load)  # a policy write governs with no reload
@@ -1829,7 +1646,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
                 log, dict(watched), lambda held: waits_of(held) if held is not None else {}
             )
         view.attach(log.engine)
-        prime()  # the first id read searches every retired text: no create waits on it
+        prime()  # the first id read searches every task id: no create waits on it
         if settings.get("complete_done"):
             for done_task in view.finished(made.roles.done):
                 complete(done_task)  # a Done task left on the board before a move completed it on landing
@@ -1864,7 +1681,7 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
         return land
 
-    reopen_milestone = stored_milestones.reopener(lambda: retired.engine, restore_doc)
+    reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
 
     def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
         def land(task: str, *rest: Any, **named: Any) -> Written:
@@ -1992,7 +1809,7 @@ def _served(
         if (row := view.row(task)) is None:
             return None
         lane = row["state_key"]
-        if not archived and row["archived"] and lane != done:
+        if not archived and row["archived"]:
             return None
         record = _record_from(row, spelled)
         record["documentation"] = [

@@ -104,7 +104,13 @@ class MachineStore:
         """Every Task with a State, archived ones included (a Task that only ever archived has none to carry)."""
         rows = ReadModel(self._engine).since(0, _EVERY_TASK)
         return [
-            LiveTask(row["id"], row["state_key"] or row["state"], row["version"], row["archived"], row["state"])
+            LiveTask(
+                row["id"],
+                row["state_key"] or row["state"],
+                row["version"],
+                row["archived_at"] is not None,
+                row["state"],
+            )
             for row in rows
             if row["state"]
         ]

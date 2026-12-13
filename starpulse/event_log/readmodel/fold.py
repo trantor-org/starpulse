@@ -46,8 +46,8 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
 _LEGACY_META = IDENTITY_KEYS | routing.ROUTED | {"frozen": "frozen"}
 #: The columns a create or an edit sets whole, beside the Task fields.
-_COPIED = ("assignee", "archived", "start_criteria", "ask", "criteria", "comments")
-_HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS))
+_COPIED = ("assignee", "start_criteria", "ask", "criteria", "comments")
+_HELD = frozenset((*OWN_FIELDS, *VALUE_FIELDS, *_COPIED, *IDENTITY_FIELDS, "archived"))
 
 
 class UnknownEvent(ValueError):
@@ -100,7 +100,9 @@ def _set(row: Row, values: dict[str, Any]) -> None:
     for name, value in values.items():
         if name not in _HELD:
             raise UnheldField(f"{row['id']}: {name!r} is not a Task field")
-        if name in CHECKED:
+        if name == "archived":  # an older import named the flag; the archive time stands for it
+            row["archived_at"] = (row["archived_at"] or row["updated_at"]) if value else None
+        elif name in CHECKED:
             row[name] = settled(name, value)
         elif name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
@@ -261,10 +263,28 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
     "Remapped": _remapped,
-    "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
-    "Rehydrated": lambda row, event: row.update(archived=False, archived_at=None),
+    "Archived": lambda row, event: row.update(archived_at=event.at),
+    "Rehydrated": lambda row, event: row.update(archived_at=None),
     "Migrated": _nothing,  # a stored History holds these, and the migration that restores criteria replays it
 }
+
+
+def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
+    """A Task's state alone says it is archived: an archived Task outside Done enters the final state, keeping its lane as
+    `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
+    role = states.role_of(states.resolve(None, row["state"]))
+    if event.type == "Rehydrated" and role == "final" and row["previous"]:
+        row.update(state=row["previous"], previous=row["state"], entered_at=event.at)
+    elif (
+        event.type != "Rehydrated"
+        and row["archived_at"] is not None
+        and role not in ("done", "final")
+        and (final := states.final_label())
+    ):
+        row.update(previous=row["state"], state=final, entered_at=event.at)
+    else:
+        return False
+    return True
 
 
 def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: StateIndex | None = None) -> Row:
@@ -283,8 +303,9 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     row = _blank(event) if row is None else row
     lane, held, was = row["state"], row["state_id"], row["previous"]
     rule(row, _known(event, strict=strict))
+    shifted = states is not None and _archive_state(row, event, states)
     if states is not None and row["state"] != lane:
-        key = event.payload.get("state_key")
+        key = None if shifted else event.payload.get("state_key")
         row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
         row["state_key"] = states.key_of_id(row["state_id"])
         if row["previous"] != was:
@@ -295,6 +316,8 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             ):  # its question is answered or moot; the description and comments keep the record. A park on a board fix
                 # keeps it in Waiting (the park edit already cleared any other), for the task actor to ask again
                 row["ask"] = None
+    if states is not None:  # derived like the keys, never stored: the state alone says a Task is archived
+        row["archived"] = states.role_of(row["state_id"]) == "final"
     row["version"] = event.version
     if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
         row["updated_at"] = event.at

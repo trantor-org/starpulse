@@ -3,7 +3,7 @@
 import logging
 import os
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from starpulse.board.adapters import project_machines
-from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.bindings import Watches, waits_of
+from starpulse.board.model.claims import assignee_of
 from starpulse.contracts.classification import profile_of, split_profile
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
@@ -197,26 +197,18 @@ class NativeScan:
         put: Callable[[BoardTask], None],
         moves: Mapping[str, Mapping[str, Move]] | None = None,
         retract: Callable[[str], None] = lambda _task: None,
-        retired: Callable[[bool], Iterable[str] | None] = lambda _force=False: None,
         refusal: Callable[[Mapping[str, Any], str, str], Mapping[str, Any] | None] = lambda *_: None,
         roles: StateRoles | None = None,
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
         statuses: tuple[str, ...] = (),
     ) -> None:
-        """`retired` streams the
-        text of every retired task, or answers None while that is unchanged since it last answered (a `True` argument
-        streams it regardless); a scan settles the ones in the done lane as completed, so a task depending on one is
-        not left waiting on a file that is gone. Only their ids are kept, never their text. `refusal` answers, from a task's front matter and body and a lane,
-        the update a rule that refuses the move there makes to it (`Move.actors` included), which the task's move to that
-        lane then carries."""
+        """`refusal` answers, from a task's front matter and body and a lane, the update a rule that refuses the move
+        there makes to it (`Move.actors` included), which the task's move to that lane then carries."""
         self.root = root.absolute()
         self.config = read_config(root, statuses)
         self._team = require_project(root, self.config)
         self._put = put
         self._retract = retract
-        self._retired = retired
-        self._settled_retired: set[str] = set()
-        self._retired_done: set[str] = set()
         self._refusal = refusal
         self._readable = readable
         self._moves = moves if moves is not None else board_moves(board_machine(self.config.statuses))
@@ -246,14 +238,9 @@ class NativeScan:
                 if self._seen.get(path) != fingerprint and self._place(path, settled, fingerprint):
                     touched.add(path)
         gone = self._seen.keys() - present
-        self._finish(gone, bool(touched))
-        return touched | gone
-
-    def _finish(self, gone: Iterable[str], changed: bool) -> None:
         for path in list(gone):
             self._forget(path)
-            changed = True
-        self._settle(changed)
+        return touched | gone
 
     def _place(self, path: str, settled: Literal["completed", "archived"] | None, fingerprint: tuple[int, int]) -> bool:
         """Publish the task `path` holds, listed with `fingerprint`; whether it was read."""
@@ -279,43 +266,7 @@ class NativeScan:
         task_id = self._ids.pop(gone, None)
         if task_id and task_id not in self._ids.values():
             self._retract(task_id)
-            self._settled_retired.discard(task_id)  # no longer on the board, so a retired copy is placed again
         del self._seen[gone]
-
-    def _settle(self, changed: bool) -> None:
-        """Settle the retired tasks again when their rows changed, or the board's files did and left one unsettled.
-
-        A file that leaves the board for the retired store is retracted with it, and a file back for a retired task
-        displaces it, so the text is streamed again then even when `retired` answers None (unchanged)."""
-        if (texts := self._retired(False)) is None and changed and self._retired_unsettled():
-            texts = self._retired(True)
-        if texts is not None:
-            self._settle_retired(texts)
-
-    def _retired_unsettled(self) -> bool:
-        """Whether a retired done task is unplaced though no file holds it, or placed though a file does."""
-        held = set(self._ids.values())
-        return bool(self._settled_retired & held or self._retired_done - self._settled_retired - held)
-
-    def _settle_retired(self, texts: Iterable[str]) -> None:
-        """Place each retired task in the done lane as completed, and retract one no longer kept.
-
-        A retired task that is not Done (archived before it was retired) stays unplaced, as it is once its file is
-        gone; one whose file is back (restored) is the scan's to place."""
-        placed: set[str] = set()
-        done: set[str] = set()
-        held = set(self._ids.values())
-        for text in texts:
-            task = self._task(self.root, text, "completed")
-            if task is None or task.lane != self._roles.done:
-                continue
-            done.add(task.id)
-            if task.id not in held:
-                self._put(task)
-                placed.add(task.id)
-        for task_id in self._settled_retired - placed - held:
-            self._retract(task_id)
-        self._settled_retired, self._retired_done = placed, done
 
     def _task(self, path: Path, text: str, settled: Literal["completed", "archived"] | None) -> BoardTask | None:
         frontmatter, body = _split(text)

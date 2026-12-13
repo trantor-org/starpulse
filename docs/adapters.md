@@ -43,13 +43,10 @@ API and the `board_query` of a task as markdown. Nothing writes under the board'
 the task's comments; a restore returns the task to the board's tasks and never replaces a task there.
 A move, edit or reopen out of Done returns a completed task to its lane, and a restore does the same for a
 task whose status already left Done, which the board would otherwise hold as archived.
-A retire takes a finished task off the
-board into the history store's `retired_tasks` table (migration 0017), one row per front matter `id` with
-the file's name and text byte for byte and its front matter `milestone` (indexed with the id, migration 0065), so a read
-by id or milestone probes an index; event-log pruning never touches it; a board keeps none until it starts,
-since the table is in the store it starts on. A new task numbers past every retired one, a transition rule's dependency
-condition reads the status its text holds, a scan settles one whose text is Done as completed (so `workable`, `is_done` and `waiting_on` count a dependency on it done, and an archived one whose text is not Done stays unplaced), and a restore returns it to the board and drops the row, never replacing a task there.
-A board that starts on a store gives each retired row with no History a `TaskImported` of its record and an `Archived`, once, so the retired task is in History before the table goes; retiring an archived task appends no second `Archived`.
+A task's state alone says it is archived: an archive moves a task that is not Done to the Board machine's final state, keeping the lane it left
+as `previous`, and a restore returns it there. A Done task that is archived keeps state Done; `archived_at` records the archive
+of both. A retire archives a finished Done task and leaves an archived one as it is, so the history store holds no copy of its text: the task's row stays in `tasks`.
+A new task numbers past every task the store holds, and a restore returns an archived task to the board without replacing one there.
 An import keeps a file a client held the same way, accepting the same text again and refusing other text under a
 kept number or a task still on the board.
 Every task write is one append to the task's History: an edit applies all its changes and every comment it carries (one text

@@ -281,15 +281,17 @@ def appended(
 
     def events(row: Record, revisions: Callable[[], int]) -> list[Event]:
         if after is None:
-            return [] if row["archived"] else _events({}, None, note)
+            return [] if row["archived_at"] is not None else _events({}, None, note)
         base = before if before is not None else _replayed(row)
         if write.moves and before is not None and task.casefold() == write.task.casefold():
             base = {
                 **before,
                 "status": _replayed(row)["status"],
             }  # an explicit move is judged against the History, not a file a hand edit already moved
+        if rehydrates and row["archived"]:  # the task comes back to the lane it was archived from
+            base = {**base, "status": row["previous"]}
         held = {"members": row["members"]}  # in the History alone, so no file to diff: a write that names none keeps it
-        found = ([("Rehydrated", {})] if rehydrates and row["archived"] else []) + _events(
+        found = ([("Rehydrated", {})] if rehydrates and row["archived_at"] is not None else []) + _events(
             {**base, **held}, {**held, **after}, note, history.key_of
         )
         if write.reason and revises_plan(
@@ -428,7 +430,7 @@ class TaskHistory:
     def settle(self, task: str, archived: bool) -> bool:
         """Append an `Archived`, or a `Rehydrated`, to `task`'s History when it replays the other way; whether it did."""
         row = self._row(task)
-        if row is None or row["archived"] == archived:
+        if row is None or (row["archived_at"] is not None) == archived:
             return False
         self._saved(task, row["version"], [self._new("Archived" if archived else "Rehydrated", {}, OPERATOR)])
         return True

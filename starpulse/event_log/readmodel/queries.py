@@ -1,6 +1,6 @@
 """The statements that read the Task tables: each is one index seek or one bounded index range, never a table scan.
 
-`ReadModel` runs them; the tests EXPLAIN them. Archived Tasks stay out of every live query by the `archived = 0`
+`ReadModel` runs them; the tests EXPLAIN them. Archived Tasks stay out of every live query by the `archived_at IS NULL`
 predicate the partial indexes carry, so the cost of a read follows the live board, not the whole History.
 """
 
@@ -16,7 +16,6 @@ from sqlalchemy import (
     and_,
     bindparam,
     exists,
-    false,
     func,
     literal_column,
     or_,
@@ -71,6 +70,11 @@ def _in_done(done: str, table: Any = tasks) -> ColumnElement[bool]:
 #: The key of the state a Task's `state_id` names and of its `previous_id`, null for a lane the machine lacks.
 STATE_KEY, PREVIOUS_KEY = _key_of(tasks.c.state_id, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
 
+#: Whether the Task holds a final state, which is all that says it is archived: an archived Done Task keeps Done.
+ARCHIVED = exists(
+    select(machine_states.c.id).where(machine_states.c.id == tasks.c.state_id, machine_states.c.role == "final")
+).label("archived")
+
 SUMMARY = (
     ID,
     tasks.c.seq,
@@ -85,7 +89,8 @@ SUMMARY = (
     tasks.c.assignee,
     tasks.c.previous,
     tasks.c.released,
-    tasks.c.archived,
+    ARCHIVED,
+    tasks.c.archived_at,
     tasks.c.labels,
     tasks.c.kind,
     tasks.c.size,
@@ -128,17 +133,17 @@ CARD_COLUMNS = frozenset(column.name for column in CARD)
 def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
-    The partial index `ix_tasks_live_set` on `(archived, state_id, updated_at)` serves it, so a Done Task
+    The partial index `ix_tasks_live_set` on `(state_id, updated_at)` serves it, so a Done Task
     changed before `since` costs the read nothing.
     """
     return and_(
-        tasks.c.archived == false(), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_at >= since)
+        tasks.c.archived_at.is_(None), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_at >= since)
     )
 
 
 def held_tasks() -> Select[Any, Any, str]:
     """The key and State of each unarchived Task, Done ones of any age included."""
-    return select(tasks.c.id.label("task"), tasks.c.state, STATE_KEY).where(tasks.c.archived == false())
+    return select(tasks.c.id.label("task"), tasks.c.state, STATE_KEY).where(tasks.c.archived_at.is_(None))
 
 
 def live_uuids(done: str, since: float) -> Select[Any]:
@@ -148,7 +153,7 @@ def live_uuids(done: str, since: float) -> Select[Any]:
 
 def held_done(done: str) -> Select[Any]:
     """The ids of unarchived Done Tasks of any age, in id order."""
-    return select(tasks.c.id).where(tasks.c.archived == false(), _in_done(done)).order_by(tasks.c.id)
+    return select(tasks.c.id).where(tasks.c.archived_at.is_(None), _in_done(done)).order_by(tasks.c.id)
 
 
 def done_with_source(source: str, done: str) -> Select[Any]:
@@ -174,7 +179,7 @@ def cited() -> Select[Any]:
         select(tasks.c.id)
         .distinct()
         .join(task_links, task_links.c.task_id == tasks.c.uuid)
-        .where(tasks.c.archived == false(), task_links.c.role.in_(("delivers", "cites")))
+        .where(tasks.c.archived_at.is_(None), task_links.c.role.in_(("delivers", "cites")))
         .order_by(tasks.c.id)
     )
 
@@ -197,7 +202,7 @@ def citers(refs: Collection[str], done: str | None = None) -> Select[Any]:
 
 def _cold(done: str, since: float) -> ColumnElement[bool]:
     return and_(
-        tasks.c.archived == false(),
+        tasks.c.archived_at.is_(None),
         _in_done(done),
         tasks.c.updated_at < since,
         tasks.c.milestone_id.is_not(None),
@@ -247,7 +252,7 @@ def unblocked(done: str) -> ColumnElement[bool]:
         .select_from(dependencies.join(target, target.c.uuid == dependencies.c.depends_on_task_id))
         .where(
             dependencies.c.task_id == tasks.c.uuid,
-            target.c.archived == false(),
+            target.c.archived_at.is_(None),
             target.c.state_id.is_not(state_named(done)),
         )
     )
@@ -262,7 +267,7 @@ def since(seq: int, limit: int) -> Select[Any]:
 def archived_count(milestone: str | None = None, label: str | None = None) -> Select[Any]:
     """How many Tasks are archived, of `milestone` and carrying `label` when given: one range of the archive index, which
     holds the labels, so a `label` alone reads no row of the table."""
-    query = select(func.count()).where(tasks.c.archived == true())
+    query = select(func.count()).where(tasks.c.archived_at.is_not(None))
     if label is not None:
         # `instr` picks the lists worth parsing far faster than `json_each` reads every one: a list carrying `label` holds
         # it quoted as it is, or holds a backslash, however its JSON writer escaped it
@@ -276,13 +281,13 @@ def archived_count(milestone: str | None = None, label: str | None = None) -> Se
 
 def archived_ids(since: float | None = None) -> Select[Any]:
     """The ids of every archived Task, or of those archived at or after `since`: one range of an archive index."""
-    query = select(tasks.c.id).where(tasks.c.archived == true())
+    query = select(tasks.c.id).where(tasks.c.archived_at.is_not(None))
     return query if since is None else query.where(tasks.c.archived_at >= since)
 
 
 def archived_since(since: float) -> Select[Any]:
     """How many Tasks were archived at or after `since`: one range of the archive-time index."""
-    return select(func.count()).where(tasks.c.archived == true(), tasks.c.archived_at >= since)
+    return select(func.count()).where(tasks.c.archived_at >= since)
 
 
 def settled_done(done: str, since: float, only: str | None = None) -> Select[Any]:
@@ -298,7 +303,7 @@ def settled_ids(done: str, since: float) -> Select[Any]:
 
 
 def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select[Any]:
-    query = select(*columns).where(tasks.c.archived == true(), tasks.c.archived_at >= since, _in_done(done))
+    query = select(*columns).where(tasks.c.archived_at >= since, _in_done(done))
     return query if only is None else query.where(tasks.c.id == only)
 
 

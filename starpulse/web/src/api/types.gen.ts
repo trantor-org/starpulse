@@ -2019,7 +2019,7 @@ export interface components {
             record: {
                 [key: string]: unknown;
             };
-            /** @description The task was archived: its record is read from the archive, off the board's lanes. */
+            /** @description The task holds the final Archived state, off the board's lanes. A Done task that was archived keeps Done, so it is not archived here. */
             archived: boolean;
             /** @description The `dependencies` of `record` a dependency no longer waits on: each task archived or Done of any age, as `finished` answers. */
             finishedDependencies: string[];

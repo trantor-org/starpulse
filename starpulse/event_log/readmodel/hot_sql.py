@@ -17,6 +17,7 @@ from sqlalchemy import JSON, Boolean, ColumnElement, Float
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY, dependency_keys
+from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import pull_requests, task_links
@@ -56,6 +57,8 @@ def _column(field: str, table: str = _T) -> str:
 
 def _named(field: str) -> str:
     """`_column`, selected under the field's name; a milestone as the key its id names, empty when the Task names none."""
+    if field == "archived":
+        return f'{ARCHIVED_SQL} AS "archived"'
     if field == "milestone":
         return f"coalesce({_milestone_key()}, '') AS \"milestone\""
     if field in ("state_key", "previous_key"):
@@ -73,13 +76,13 @@ def _q(text: str) -> str:
 #: that is neither archived nor done blocks it.
 _UNBLOCKED = (
     f'NOT EXISTS (SELECT 1 FROM "{dependencies.name}" JOIN {_T} AS target ON target."id" = "{dependencies.name}"."depends_on_task_id" '
-    f'WHERE "{dependencies.name}"."task_id" = {_column("uuid")} AND target."archived" = 0 AND (target."state_id" IS NOT {_DONE}))'
+    f'WHERE "{dependencies.name}"."task_id" = {_column("uuid")} AND target."archived_at" IS NULL AND (target."state_id" IS NOT {_DONE}))'
 )
 #: The live Tasks: unarchived, and either outside the done lanes or changed at or after the bound `since`. The partial
-#: index `ix_tasks_live_set` on `(archived, state_id, updated_at)` serves it.
-_LIVE = f'{_T}."archived" = 0 AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_at" >= :since)'
+#: index `ix_tasks_live_set` on `(state_id, updated_at)` serves it.
+_LIVE = f'{_T}."archived_at" IS NULL AND (({_T}."state_id" IS NOT {_DONE}) OR {_T}."updated_at" >= :since)'
 
-_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived" = 0 AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
+_READY = f'SELECT {_column("id")} FROM {_T} WHERE {_T}."archived_at" IS NULL AND {_T}."state_id" = {_state_id("state")} AND {_UNBLOCKED}'
 _READY_ONE = f"{_READY} AND {_column('id')} = :only ORDER BY {_column('id')}"
 _READY_ALL = f"{_READY} ORDER BY {_column('id')}"
 
@@ -99,7 +102,7 @@ LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WH
 def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
     """The ids among `ids` of Tasks archived or in a done lane, each one a primary-key seek: the SQL and its parameters."""
     params: dict[str, Any] = done_params(done)
-    settled = f"{_column('archived')} = 1 OR {_column('state_id')} = {_DONE}"
+    settled = f"{_column('archived_at')} IS NOT NULL OR {_column('state_id')} = {_DONE}"
     return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
 
 
@@ -306,7 +309,7 @@ def _card_row(shape: Shape, parts: bool, overrides: Mapping[str, str] = MappingP
     card = "json_object(" + ", ".join(f"{_q(key)}, {values[name]}" for key, name, _ in shape) + ")"
     columns = [_column("id")]
     if parts:
-        live = f"{_column('archived')} = 0"  # an archived card draws no lane's session or ask
+        live = f"{_column('archived_at')} IS NULL"  # an archived card draws no lane's session or ask
         attention = f"{live} AND {_column('state_id')} = {_state_id('attention')}"
         columns += [
             f"CASE WHEN {live} THEN coalesce({_key_of(_column('state_id'))}, '') END",  # null: archived
@@ -345,15 +348,15 @@ _DEPENDS = f'EXISTS (SELECT 1 FROM "{dependencies.name}" WHERE "task_id" = {_col
 _FINISHED = (
     f'SELECT json_group_array(target."key" ORDER BY d."n") FROM "{dependencies.name}" AS d '
     f'JOIN {_T} AS target ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} '
-    f'AND (target."archived" = 1 OR target."state_id" IS {_DONE})'
+    f'AND (target."archived_at" IS NOT NULL OR target."state_id" IS {_DONE})'
 )
 #: The Task-list fields written another way than a card's: an archived Task is never workable and draws no phase, a lane
 #: the machine lacks keeps its label, and a milestone is its key alone.
 _SUMMARY_JSON = {
     "state": f"coalesce({_key_of(_column('state_id'))}, {_column('state')})",
-    "phase": f"CASE WHEN {_column('archived')} = 0 THEN {_column('phase')} END",
-    "substate": f"CASE WHEN {_column('archived')} = 0 THEN {_column('substate')} END",
-    "workable": f"json(CASE WHEN {_column('archived')} = 0 AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
+    "phase": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_column('phase')} END",
+    "substate": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_column('substate')} END",
+    "workable": f"json(CASE WHEN {_column('archived_at')} IS NULL AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "milestone": _milestone_key(),
     "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",
     "rel": f"json_object('pull_requests', json({_column('prs')}))",
@@ -390,7 +393,7 @@ def _lowered(value: str, q: str) -> str:
 
 def _scope(selection: Selection) -> str:
     changed = "" if selection.finished is None else f" AND {_column('updated_at')} >= :finished"
-    archived = f"{_column('archived')} = 1{changed}"
+    archived = f"{_column('archived_at')} IS NOT NULL{changed}"
     if selection.archived:
         return archived
     if selection.archived is None and selection.ids is not None:
@@ -406,10 +409,10 @@ def _finished_sides(selection: Selection) -> list[str]:
     Task entered its lane no later than it last changed, so each side is one range of an index, never every row."""
     changed = f"{_column('updated_at')} >= :finished"
     done = (
-        f"{_column('archived')} = 0 AND {_column('state_id')} = {_DONE} "
+        f"{_column('archived_at')} IS NULL AND {_column('state_id')} = {_DONE} "
         f"AND {_column('updated_at')} >= :since AND {changed}"
     )
-    return [done] if selection.archived is False else [done, f"{_column('archived')} = 1 AND {changed}"]
+    return [done] if selection.archived is False else [done, f"{_column('archived_at')} IS NOT NULL AND {changed}"]
 
 
 def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
@@ -448,7 +451,7 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         params["q"] = q.lower()
     if selection.pull is not None:  # someone typed it, so it matches in either case; only unarchived Tasks cite
         where.append(
-            f'{_column("archived")} = 0 AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
+            f'{_column("archived_at")} IS NULL AND {_column("uuid")} IN (SELECT "task_id" FROM "{task_links.name}" '
             "WHERE lower(\"ref\") = :pull AND \"role\" IN ('delivers', 'cites'))"
         )
         params["pull"] = selection.pull.lower()
@@ -556,7 +559,7 @@ def archived(
     reads on only until that many match past the earlier ones; a read of every one breaks a tie by id. They come as
     one JSON array in one row: `sqlite3` gives up the GIL at every step, and a server's busy threads hand it back late."""
     params: dict[str, Any] = {}
-    where = [f"{_column('archived')} = 1"]
+    where = [f"{_column('archived_at')} IS NOT NULL"]
     if milestone is not None:
         where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
         params["milestone"] = milestone

@@ -578,13 +578,13 @@ folds them again, and only a migration changes them. Nothing rebuilds a row, and
   writes one row; a fold does not load a Task's comments. The JSON `comments` column on
   `tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
   dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.
-- Partial indexes `WHERE archived = 0` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
+- Partial indexes `WHERE archived_at IS NULL` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
   whatever the archive holds. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents` (migration
   0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
-  `ix_tasks_live_set` on `(archived, state, updated_at)`, migration 0043), `held_tasks()`,
+  `ix_tasks_live_set` on `(archived_at, state_id, updated_at)`), `held_tasks()`,
   `ready(state, done)` (live Tasks in `state` whose every dependency is in `done`; a dependency with no row blocks) and
   `since(seq, limit)` (the delta: rows changed after a cursor, archived included). Each statement is a SQLAlchemy `Select`
   in `readmodel.queries`; its test asserts the plan uses an index and has no table scan.

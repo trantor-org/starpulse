@@ -64,7 +64,8 @@ def task_hooks(
         case "Transitioned":
             return [_move(edges, key(payload["from"]), key(payload["to"]), payload.get("event"))]
         case "Archived":
-            return [crossing(key(before["state"]), shelf, "archived", True)]
+            held = key(before["state"])
+            return [crossing(key(before["previous"]) if held == shelf else held, shelf, "archived", True)]
         case "Rehydrated":
             return [crossing(shelf, key(after["state"]), "archived", False)]
         case "FieldsEdited":
