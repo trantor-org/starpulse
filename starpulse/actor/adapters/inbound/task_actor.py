@@ -1210,10 +1210,13 @@ class TaskActor:
         )
 
     def _resume_dropped(self, names: Sequence[str]) -> None:
-        """Resume each In Progress task a stop left owed its release hook or its session's revival."""
+        """Resume each In Progress task a stop left owed its release hook or its session's revival, and bound again the
+        start of a restart whose bound the stop lost."""
         memories = self._memories() if self._memories else None  # one read, not one per open task
         for name in names:
             kept = self._memory.of(name) if memories is None else memories.get(name) or {}
+            if "restarting" in kept:
+                self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
             if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
                 self._queue(name, lambda name=name: self.holder_ended(name))
 
@@ -2447,8 +2450,9 @@ class TaskActor:
         session (`unreachable`) resumes a task with no work left too: the settle has no one to nudge, and no later event
         comes. An end heard before any session started since the task's resume is the end that resume answered, replayed
         by each worker start's catch-up or sent twice by the harness: it is dropped, never counted as a second loss.
-        The stop of a restart is dropped the same way (`session_ended`).
-        An `unreachable` nudge after the one resume parks the task on the fault, never drops it.
+        The stop of a restart is dropped the same way (`session_ended`), as is a nudge that reaches no session before the
+        restarted one starts.
+        Any other `unreachable` nudge after the one resume parks the task on the fault, never drops it.
         A task that enters Needs attention with no holder (`lane_entered`) is resumed whatever its count or an earlier
         resume's start not yet heard: the move is a new loss of the holder, which neither answered."""
         with self._lock:
@@ -2467,6 +2471,8 @@ class TaskActor:
             if self._idle is None or agent.get("frozen"):
                 self._stop_waiting(name)
                 return
+            if unreachable and self._memory.has(name, "restarting"):
+                return  # the restart's client resumes it, and `_restart_unstarted` takes one that never does
             if wait_ended and name in self._awake:
                 return
             if parked and self.touch([TaskTouched(name, Trigger.ON_IDLE, "session ended")]):
@@ -2839,7 +2845,7 @@ class TaskActor:
             if self._session_live(name):
                 return
             self.session_ended(name, str(session))  # under the lock: a session starting between would lose its lease
-            self.holder_ended(name)
+            self.holder_ended(name, unreachable=True)  # resumed with no open work too: no nudge is left to do it
 
     def link_requested(self, ask: Mapping[str, Any]) -> None:
         """A session's `deliver` asked for a link (a `link-requested` entry's fields): write it only when the session named
