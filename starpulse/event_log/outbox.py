@@ -72,32 +72,34 @@ LATENCY = _Latency()
 
 
 def drain(log: EventLog, stream: Stream) -> None:
-    """Publish every row and delete the ones acked; raises when the stream or the store does not answer."""
+    """Publish every row in order and delete the ones the stream took or refused for good; raises when the stream or the
+    store does not answer."""
     while rows := pending_rows(log):
-        publish_rows(stream, rows, lambda ids: _delete(log, ids))
+        done: list[str] = []
+        try:
+            for row in rows:
+                try:
+                    _time(row, stream.publish(*_message(row)))
+                except Rejected:
+                    logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
+                done.append(row.id)
+        finally:
+            _delete(log, done)
         _keep_latency(log)
 
 
-def publish_rows(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str]], None]) -> None:
-    """Publish `rows` in order and pass the ids of those the stream took or refused for good to `remove`, even when one raises."""
-    done: list[str] = []
-    try:
-        for row in rows:
-            body = json.dumps(
-                {"id": row.seq, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
-            )
-            try:
-                stored = stream.publish(subject_of(row.stream), body.encode(), row.event_id)
-            except Rejected:
-                logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
-            else:
-                # A copy the stream already held is not timed, even after a publish whose ack was lost; a row an earlier
-                # release wrote has no time
-                if stored and row.at is not None:
-                    LATENCY.observe(max(time.time() - row.at, 0.0))
-            done.append(row.id)
-    finally:
-        remove(done)
+def _message(row: Row) -> tuple[str, bytes, str]:
+    body = json.dumps(
+        {"id": row.seq, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
+    )
+    return subject_of(row.stream), body.encode(), row.event_id
+
+
+def _time(row: Row, stored: bool) -> None:
+    # A copy the stream already held is not timed, even after a publish whose ack was lost; a row an earlier release
+    # wrote has no time
+    if stored and row.at is not None:
+        LATENCY.observe(max(time.time() - row.at, 0.0))
 
 
 def follow(log: EventLog, stream: Stream, stop: StopEvent) -> None:
@@ -125,11 +127,26 @@ def _delete(log: EventLog, ids: list[str]) -> None:
             db.execute(delete(event_outbox).where(event_outbox.c.id.in_(ids)))
 
 
+def _publish_burst(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str]], None]) -> None:
+    """Send `rows` together, time each as its ack arrives and pass the ids of those acked to `remove`, even when one raises."""
+    done: list[str] = []
+
+    def acked(n: int, stored: bool) -> None:
+        _time(rows[n], stored)
+        done.append(rows[n].id)
+
+    try:
+        stream.publish_all([_message(row) for row in rows], acked)
+    finally:
+        remove(done)
+
+
 def relay(log: EventLog, stream: Stream) -> None:
     """Publish the rows this process commits from a thread of its own, each right after its commit, never waiting in the writer.
 
-    The thread reads its rows by `event_id`, so a row rolled back (a savepoint) is never published; a publish that fails
-    leaves the row for `follow`'s drain. A second thread deletes the acked rows: a delete waits for the store's write lock,
+    The thread reads its rows by `event_id`, so a row rolled back (a savepoint) is never published. A burst is sent
+    without waiting for each ack, so its events do not wait on each other's; a commit made meanwhile waits for the burst.
+    A publish that fails leaves its row for `follow`'s drain. A second thread deletes the acked rows: a delete waits for the store's write lock,
     which would hold the next commit's publish behind it.
     """
     committed: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
@@ -148,9 +165,9 @@ def relay(log: EventLog, stream: Stream) -> None:
                             select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.seq)
                         )
                     )
-                publish_rows(stream, rows, acked.put)
+                _publish_burst(stream, rows, acked.put)
             except Exception as exc:  # the drain publishes what is left
-                logger.warning("event outbox: relay left %d event(s) for the drain: %s", len(ids), exc)
+                logger.warning("event outbox: relay left what failed of %d event(s) for the drain: %s", len(ids), exc)
 
     def remove() -> None:
         while True:

@@ -194,5 +194,17 @@ describe("Kept", () => {
     expect(surface("b").style.opacity).toBe("1");
   });
 
+  it("stays hidden when its page renders it again before choosing the view revealed over it", async () => {
+    const page = (label: string) => act(async () => root.render(<Kept name="a" on><span>{label}</span></Kept>));
+    await page("a");
+    await act(async () => void revealKept(null));
+
+    await page("a, redrawn");
+
+    expect(surface("a").style.opacity).toBe("0");
+    await act(async () => void revealKept("a"));
+    expect(surface("a").style.opacity).toBe("1");
+  });
+
   const wrapper = (text: string) => [...host.querySelectorAll<HTMLElement>(".kept")].find((k) => k.textContent?.startsWith(text))!;
 });

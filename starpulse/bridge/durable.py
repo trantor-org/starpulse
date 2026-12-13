@@ -149,6 +149,12 @@ class JetStreamStream:
         except MaxPayloadError as exc:
             raise Rejected(str(exc)) from exc
 
+    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, bool], None]) -> None:
+        try:
+            self._link.publish_all(messages, lambda n, ack: acked(n, not ack.duplicate))
+        except MaxPayloadError as exc:
+            raise Rejected(str(exc)) from exc
+
     def add(self, configs: Sequence[ConsumerConfig]) -> None:
         """Create `configs` now and again whenever the stream is declared; raises `Unavailable` when the server does not answer."""
         names = [config.durable_name for config in configs]
