@@ -432,13 +432,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   /** The next snapshot is read as a page load: the moves and the phase branches place everyone where it puts them, replaying nothing missed. */
   const resync = () => {
-    moves.resync(Date.now() / 1000);
+    moves.resync();
     resynced = true;
   };
   /** The moves and the phase branches place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
   const placeAsStands = () => {
     replace = true;
-    moves.resync(Date.now() / 1000);
+    moves.resync();
   };
   /** A hidden tab keeps its stream, so the HUD and the kanban stay current; only the canvas draws no frame, and on return it places what changed meanwhile as it stands. */
   const onVisibility = () => {

@@ -120,9 +120,11 @@ def main(argv: list[str] | None = None) -> None:
 
     def record(worker: str, code: int | None) -> None:
         store = database_url(config.database_url, args.config.parent if args.config else Path.cwd())
-        record_exit(store, os.environ[BOOT_ENV], worker, code)
-        if code is not None:
-            serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
+        try:
+            record_exit(store, os.environ[BOOT_ENV], worker, code)
+        finally:
+            if code is not None:  # a store the crash left unwritable must not hide it from a waiting deploy
+                serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
 
     supervisor = Supervisor(
         commands,

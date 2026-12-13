@@ -437,7 +437,8 @@ describe("the edge hit band", () => {
 // PROJ-1 sits in In Progress; machine:events placed it on the in-progress machine at 800, on triaging-cr-reviews at 900 and back on in-progress at 980.
 // `opened` steps, when given, reach the page after it loaded: they open triaging-cr-reviews again, and the sky is read at 1010.
 // The Board's In Progress state declares the exits the real board_links does: `review_recorded` fires REVIEW and `needs_attention` fires DEFER.
-const inProgressSky = (opened: [event: string, at: number][] = []) => {
+// `returned`, when given, is a step back into in-progress taken while the stream was down, read after the resync.
+const inProgressSky = (opened: [event: string, at: number][] = [], returned?: number) => {
   const placed = (state: string, steps: [event: string, at: number][]) => ({ id: "PROJ-1", title: "t", state, model: "", task: "PROJ-1", active: steps.at(-1)![1], trail: steps.map(([event, at]) => ({ state, event, at })) });
   const snap: Snapshot = {
     graphs: ["board", "in-progress", "triaging-cr-reviews"],
@@ -461,7 +462,11 @@ const inProgressSky = (opened: [event: string, at: number][] = []) => {
   const flows = snap.flows.map((f) => (f.name === "triaging-cr-reviews" ? { ...f, agents: [placed("fetch", [["OPEN", 900], ...opened])] } : f));
   const S = merge(laidOut({ ...snap, flows }));
   moves.observe(S, 1010);
-  return { S, moves, W: 1920, H: 1080, T: 1010 };
+  if (returned === undefined) return { S, moves, W: 1920, H: 1080, T: 1010 };
+  moves.resync();
+  const back = merge(laidOut({ ...snap, flows: flows.map((f) => (f.name === "in-progress" ? { ...f, agents: [placed("worktree_ready", [["WORKTREE", 800], ["BACK", 980], ["RETURN", returned]])] } : f)) }));
+  moves.observe(back, 1030);
+  return { S: back, moves, W: 1920, H: 1080, T: 1030 };
 };
 
 describe("the In Progress state level's machine ledger top", () => {
@@ -500,6 +505,12 @@ describe("the In Progress state level", () => {
 
     expect([700, 1000].map((t) => scene.hostAt!("PROJ-1", t))).toEqual(["in-progress", "in-progress"]);
     expect([1000, 1010].map((t) => moved.hostAt!("PROJ-1", t))).toEqual(["in-progress", "triaging-cr-reviews"]);
+  });
+
+  it("after a resync, puts a task where the new read finds it, not where a step played before it put it", () => {
+    const back = build(inProgressSky([["OPEN", 1005]], 1020), { kind: "state", id: "in_progress" });
+
+    expect(back.hostAt!("PROJ-1", 1030)).toBe("in-progress");
   });
 
   it("joins the primary and a skill machine by one path each way, rim to rim", () => {
