@@ -6,6 +6,7 @@ import { App } from "./App";
 import { BOARD_DRAWN } from "./shared/boardDrawn";
 import type { HudStore } from "./render/hud";
 import type { KanbanTask } from "./features/kanban/kanbanModel";
+import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 
 // the canvas renderer needs a browser's 2D context; this one only hands the test the store the page reads
@@ -49,7 +50,7 @@ afterEach(() => {
 describe("the page's first tree", () => {
   it("tells a first-time user how to create a task when the board is empty", () => {
     act(() => root.render(<App />));
-    act(() => held.store!.set({ tree: { states: ["To Do", "In Progress", "Done"], subs: {}, children: {} } }));
+    act(() => held.store!.set({ tree: { states: ["To Do", "In Progress", "Done"], subs: {}, children: {} }, dagData: { domains: [] } as unknown as DagData }));
     frame();
 
     const hint = host.querySelector('[aria-label="Get started"]')?.textContent ?? "";
@@ -57,6 +58,14 @@ describe("the page's first tree", () => {
     expect(hint).toContain("agent"); // an agent usually calls the board_create tool, and a person may use the Kanban's New task
     expect(hint).toContain("you can too");
     expect(hint).toContain("New task");
+  });
+
+  it("says nothing about an empty board while the first tree's cards are still loading", () => {
+    act(() => root.render(<App />));
+    act(() => held.store!.set({ tree: { states: ["To Do", "In Progress", "Done"], subs: {}, children: {} } }));
+    frame();
+
+    expect(mounted('[aria-label="Get started"]')).toBe(false);
   });
 
   it("opens the In Progress drill-in over the page for ?drill=TASK-N, and closing it drops the address's drill", async () => {
