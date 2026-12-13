@@ -804,10 +804,13 @@ export interface components {
         };
         /**
          * ApiError
-         * @description Every refusal: what went wrong. A 422 for a body its request model refuses also names that `model` and the
-         *     JSON `schema` a valid value of the refused field meets.
+         * @description Every refusal: its cause's `code` and what went wrong. A 422 for a body its request model refuses also names that
+         *     `model` and the JSON `schema` a valid value of the refused field meets.
          */
         ApiError: {
+            /** @default refused */
+            code: string;
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -861,6 +864,26 @@ export interface components {
             requested: boolean;
         };
         /**
+         * AskRepeated
+         * @description An ask the operator has already answered, with the answer's `evidence`.
+         */
+        AskRepeated: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "ask_repeated";
+            /** @default  */
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            evidence: string;
+        };
+        /**
          * Awaiting
          * @description The event the task actor awaits for a held working task, which the card draws in place of an idle session.
          */
@@ -878,6 +901,12 @@ export interface components {
          * @description A 502: a service the write relies on refused it.
          */
         BadGateway: {
+            /**
+             * @default bad_gateway
+             * @constant
+             */
+            code: "bad_gateway";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -891,6 +920,12 @@ export interface components {
          * @description A 400: a request the server cannot act on.
          */
         BadRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "bad_request";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -899,6 +934,8 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** BadRequestCauses */
+        BadRequestCauses: components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"] | components["schemas"]["MissingReason"];
         /**
          * Binding
          * @description A hook point, a condition and one outcome: an `action` the engine runs, or a `refuse` that stops the write before it lands.
@@ -1057,6 +1094,12 @@ export interface components {
          * @description A 409: a request the state of the board refuses.
          */
         Conflict: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "conflict";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -1065,6 +1108,8 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ConflictCauses */
+        ConflictCauses: components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"] | components["schemas"]["AskRepeated"];
         /**
          * ContractCheck
          * @description One check of the contract between the config and the machines' DAG cues.
@@ -1625,12 +1670,16 @@ export interface components {
         };
         /**
          * FieldFault
-         * @description One fault of a body: where it is, what is wrong, and the kind of fault.
+         * @description One fault of a body as Pydantic reports it: where it is, what is wrong, the kind of fault and its context.
          */
         FieldFault: {
             loc: (string | number)[];
             msg: string;
             type: string;
+            /** @default null */
+            ctx?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** FlowSnapshot */
         FlowSnapshot: {
@@ -1662,6 +1711,12 @@ export interface components {
          * @description A 403: a write from a source that may not write, or another web page.
          */
         Forbidden: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "forbidden";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -1706,6 +1761,9 @@ export interface components {
          * @description A 410: the stream position the client resumes from is no longer held, so it reads the collection again.
          */
         Gone: {
+            /** @constant */
+            code: "REREAD";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -1713,8 +1771,6 @@ export interface components {
             schema?: {
                 [key: string]: unknown;
             } | null;
-            /** @constant */
-            code: "REREAD";
         };
         /**
          * GraphBoard
@@ -2342,6 +2398,25 @@ export interface components {
             cites?: string[];
         };
         /**
+         * InvalidBody
+         * @description A 422: a body its request model refuses, worded by its first fault.
+         */
+        InvalidBody: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "invalid_body";
+            /** @default  */
+            error: string;
+            model: string;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            detail: components["schemas"]["FieldFault"][];
+        };
+        /**
          * Jobs
          * @description `GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
          *     domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
@@ -2826,6 +2901,25 @@ export interface components {
             results: (components["schemas"]["Accepted"] | components["schemas"]["SkillRefusal"] | components["schemas"]["BadRequest"] | components["schemas"]["StaleEdit"] | components["schemas"]["SkillConflict"] | components["schemas"]["Conflict"] | components["schemas"]["NotFound"] | components["schemas"]["Unprocessable"])[];
         };
         /**
+         * MissingReason
+         * @description A park on the operator with no reason.
+         */
+        MissingReason: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "missing_reason";
+            /** @default  */
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
          * Move
          * @description The verdict on moving a task to one column: allowed, or guarded by a declared rule.
          */
@@ -2858,10 +2952,37 @@ export interface components {
             warnings?: components["schemas"]["RuleBreak"][];
         };
         /**
+         * NotARecord
+         * @description A 404: `ref` names no `noun`, open or archived.
+         */
+        NotARecord: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "not_a_record";
+            /** @default  */
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            noun: string;
+            ref: string;
+        };
+        /**
          * NotFound
          * @description A 404: the record the route names does not exist.
          */
         NotFound: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "not_found";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -2870,11 +2991,19 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** NotFoundCauses */
+        NotFoundCauses: components["schemas"]["NotFound"] | components["schemas"]["NotARecord"] | components["schemas"]["NotOpen"];
         /**
          * NotLive
          * @description A dispatch refused because no harness confirms the session live: that session, which a caller may replace.
          */
         NotLive: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "not_live";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -2882,7 +3011,30 @@ export interface components {
             schema?: {
                 [key: string]: unknown;
             } | null;
+            /** @default null */
+            task?: string | null;
             not_live: string;
+        };
+        /**
+         * NotOpen
+         * @description A 404: `ref` names no open `noun`.
+         */
+        NotOpen: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "not_open";
+            /** @default  */
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            noun: string;
+            ref: string;
         };
         /**
          * Occurrence
@@ -3572,6 +3724,8 @@ export interface components {
              */
             workable_since?: number | null;
         };
+        /** ReadCauses */
+        ReadCauses: components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"] | components["schemas"]["MissingReason"] | components["schemas"]["Unauthorized"] | components["schemas"]["Forbidden"] | components["schemas"]["NotFound"] | components["schemas"]["NotARecord"] | components["schemas"]["NotOpen"] | components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"] | components["schemas"]["AskRepeated"] | components["schemas"]["TooLarge"] | components["schemas"]["UnsupportedMedia"] | components["schemas"]["Unprocessable"] | components["schemas"]["InvalidBody"] | components["schemas"]["UnknownField"] | components["schemas"]["WindowTooLong"];
         /**
          * ReadyComponent
          * @description One part of the server `/api/health` judges.
@@ -4091,6 +4245,12 @@ export interface components {
          * @description A 400 a skill satisfies.
          */
         SkillBadRequest: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "skill_needed";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -4107,6 +4267,12 @@ export interface components {
          * @description A 409 a skill satisfies.
          */
         SkillConflict: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "skill_conflict";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -4124,6 +4290,9 @@ export interface components {
          *     for duplicates also carries that search's record, which names the open candidates.
          */
         SkillRefusal: {
+            /** @default refused */
+            code: string;
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -4261,10 +4430,24 @@ export interface components {
             task: string;
         };
         /**
+         * StaleClient
+         * @description The commit a client older than the served release sent, "" when it sent none, and the release's.
+         */
+        StaleClient: {
+            client: string;
+            served: string;
+        };
+        /**
          * StaleEdit
          * @description An edit refused because a field changed since the page read it: those fields with their current values.
          */
         StaleEdit: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "stale_edit";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -4272,6 +4455,8 @@ export interface components {
             schema?: {
                 [key: string]: unknown;
             } | null;
+            /** @default null */
+            ident?: string | null;
             stale: string[];
             current: {
                 [key: string]: unknown;
@@ -4992,6 +5177,12 @@ export interface components {
          * @description A 413: a body over the limit of the route.
          */
         TooLarge: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "too_large";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5045,6 +5236,12 @@ export interface components {
          * @description A 401: a push whose bearer token is missing or wrong.
          */
         Unauthorized: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "unauthorized";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5058,6 +5255,12 @@ export interface components {
          * @description A 503: the board cannot take the write now; send it again after `Retry-After` seconds.
          */
         Unavailable: {
+            /**
+             * @default unavailable
+             * @constant
+             */
+            code: "unavailable";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5071,6 +5274,12 @@ export interface components {
          * @description A 501: a deployment that does not offer the route.
          */
         Unimplemented: {
+            /**
+             * @default unimplemented
+             * @constant
+             */
+            code: "unimplemented";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5080,10 +5289,39 @@ export interface components {
             } | null;
         };
         /**
+         * UnknownField
+         * @description A 422 for a key the route does not take: the key, those it `accepts`, and the client when it is a stale one.
+         */
+        UnknownField: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "unknown_field";
+            /** @default  */
+            error: string;
+            model: string;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            detail: components["schemas"]["FieldFault"][];
+            field: string;
+            accepts: string[];
+            /** @default null */
+            client_stale?: components["schemas"]["StaleClient"] | null;
+        };
+        /**
          * Unprocessable
          * @description A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.
          */
         Unprocessable: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "unprocessable";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5094,6 +5332,8 @@ export interface components {
             /** @default null */
             detail?: components["schemas"]["FieldFault"][] | null;
         };
+        /** UnprocessableCauses */
+        UnprocessableCauses: components["schemas"]["Unprocessable"] | components["schemas"]["InvalidBody"] | components["schemas"]["UnknownField"];
         /** UnresolvedThread */
         UnresolvedThread: {
             id: string;
@@ -5108,6 +5348,12 @@ export interface components {
          * @description A 415: a write whose content type is not JSON.
          */
         UnsupportedMedia: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "unsupported_media";
+            /** @default  */
             error: string;
             /** @default null */
             model?: string | null;
@@ -5164,6 +5410,26 @@ export interface components {
             query: string;
         };
         /**
+         * WindowTooLong
+         * @description A level or telemetry window longer than its history, with the history's length.
+         */
+        WindowTooLong: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "window_too_long";
+            /** @default  */
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            history_s: number;
+        };
+        /**
          * WriteHook
          * @description A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it
          *     (`create`); no key at all, or `write`, is every write. A state is a name, a label or a key.
@@ -5212,9 +5478,11 @@ export type ArchiveDocOp = components['schemas']['ArchiveDocOp'];
 export type ArchiveMachineOp = components['schemas']['ArchiveMachineOp'];
 export type ArchiveMilestoneOp = components['schemas']['ArchiveMilestoneOp'];
 export type Archived = components['schemas']['Archived'];
+export type AskRepeated = components['schemas']['AskRepeated'];
 export type Awaiting = components['schemas']['Awaiting'];
 export type BadGateway = components['schemas']['BadGateway'];
 export type BadRequest = components['schemas']['BadRequest'];
+export type BadRequestCauses = components['schemas']['BadRequestCauses'];
 export type Binding = components['schemas']['Binding'];
 export type Board = components['schemas']['Board'];
 export type BoardLevel = components['schemas']['BoardLevel'];
@@ -5231,6 +5499,7 @@ export type ClosePullRequestsAction = components['schemas']['ClosePullRequestsAc
 export type Completed = components['schemas']['Completed'];
 export type Condition = components['schemas']['Condition'];
 export type Conflict = components['schemas']['Conflict'];
+export type ConflictCauses = components['schemas']['ConflictCauses'];
 export type ContractCheck = components['schemas']['ContractCheck'];
 export type ContractReport = components['schemas']['ContractReport'];
 export type CreateDocOp = components['schemas']['CreateDocOp'];
@@ -5295,6 +5564,7 @@ export type HeldNext = components['schemas']['HeldNext'];
 export type HeldSkill = components['schemas']['HeldSkill'];
 export type Incident = components['schemas']['Incident'];
 export type IncidentRequest = components['schemas']['IncidentRequest'];
+export type InvalidBody = components['schemas']['InvalidBody'];
 export type Jobs = components['schemas']['Jobs'];
 export type JsonValue = components['schemas']['JsonValue'];
 export type LandedRequest = components['schemas']['LandedRequest'];
@@ -5331,9 +5601,13 @@ export type MilestonePatchRequest = components['schemas']['MilestonePatchRequest
 export type MilestoneRecord = components['schemas']['MilestoneRecord'];
 export type Milestones = components['schemas']['Milestones'];
 export type MilestonesBatched = components['schemas']['MilestonesBatched'];
+export type MissingReason = components['schemas']['MissingReason'];
 export type Move = components['schemas']['Move'];
+export type NotARecord = components['schemas']['NotARecord'];
 export type NotFound = components['schemas']['NotFound'];
+export type NotFoundCauses = components['schemas']['NotFoundCauses'];
 export type NotLive = components['schemas']['NotLive'];
+export type NotOpen = components['schemas']['NotOpen'];
 export type Occurrence = components['schemas']['Occurrence'];
 export type OccurrenceChange = components['schemas']['OccurrenceChange'];
 export type OccurrencePage = components['schemas']['OccurrencePage'];
@@ -5361,6 +5635,7 @@ export type PullRequestCard = components['schemas']['PullRequestCard'];
 export type PutMachineOp = components['schemas']['PutMachineOp'];
 export type QuietHours = components['schemas']['QuietHours'];
 export type RawTask = components['schemas']['RawTask'];
+export type ReadCauses = components['schemas']['ReadCauses'];
 export type ReadyComponent = components['schemas']['ReadyComponent'];
 export type ReadyReport = components['schemas']['ReadyReport'];
 export type RecentRun = components['schemas']['RecentRun'];
@@ -5401,6 +5676,7 @@ export type SkillRefusal = components['schemas']['SkillRefusal'];
 export type Snapshot = components['schemas']['Snapshot'];
 export type SpendPhase = components['schemas']['SpendPhase'];
 export type SpendSplit = components['schemas']['SpendSplit'];
+export type StaleClient = components['schemas']['StaleClient'];
 export type StaleEdit = components['schemas']['StaleEdit'];
 export type StartCriterion = components['schemas']['StartCriterion'];
 export type StartSessionAction = components['schemas']['StartSessionAction'];
@@ -5442,12 +5718,15 @@ export type TransitionHook = components['schemas']['TransitionHook'];
 export type Unauthorized = components['schemas']['Unauthorized'];
 export type Unavailable = components['schemas']['Unavailable'];
 export type Unimplemented = components['schemas']['Unimplemented'];
+export type UnknownField = components['schemas']['UnknownField'];
 export type Unprocessable = components['schemas']['Unprocessable'];
+export type UnprocessableCauses = components['schemas']['UnprocessableCauses'];
 export type UnresolvedThread = components['schemas']['UnresolvedThread'];
 export type UnsupportedMedia = components['schemas']['UnsupportedMedia'];
 export type Verdict = components['schemas']['Verdict'];
 export type ViewKeep = components['schemas']['ViewKeep'];
 export type ViewShown = components['schemas']['ViewShown'];
+export type WindowTooLong = components['schemas']['WindowTooLong'];
 export type WriteHook = components['schemas']['WriteHook'];
 export type Writer = components['schemas']['Writer'];
 export type $defs = Record<string, never>;
@@ -5546,7 +5825,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -5579,7 +5858,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -5606,7 +5885,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -5615,7 +5894,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -5642,7 +5921,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -5703,7 +5982,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -5744,7 +6023,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -5786,7 +6065,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -5819,7 +6098,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -5846,7 +6125,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -5855,7 +6134,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -5882,7 +6161,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -5945,7 +6224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -5972,7 +6251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -5981,7 +6260,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6008,7 +6287,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6068,7 +6347,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6095,7 +6374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6104,7 +6383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6131,7 +6410,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6194,7 +6473,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6221,7 +6500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6230,7 +6509,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6257,7 +6536,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6320,7 +6599,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6347,7 +6626,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6356,7 +6635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6383,7 +6662,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6443,7 +6722,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -6476,7 +6755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6503,7 +6782,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6512,7 +6791,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6539,7 +6818,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6597,7 +6876,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -6632,7 +6911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6659,7 +6938,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6668,7 +6947,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6695,7 +6974,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6753,7 +7032,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6780,7 +7059,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6789,7 +7068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6816,7 +7095,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -6876,7 +7155,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -6903,7 +7182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -6912,7 +7191,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -6939,7 +7218,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7000,7 +7279,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -7031,7 +7310,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -7066,7 +7345,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7093,7 +7372,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7102,7 +7381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7129,7 +7408,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7187,7 +7466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7214,7 +7493,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7223,7 +7502,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7250,7 +7529,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7310,7 +7589,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -7343,7 +7622,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7370,7 +7649,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7379,7 +7658,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7406,7 +7685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7464,7 +7743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -7495,7 +7774,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7522,7 +7801,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7531,7 +7810,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7558,7 +7837,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7620,7 +7899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7647,7 +7926,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7656,7 +7935,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7683,7 +7962,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7743,7 +8022,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7770,7 +8049,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7779,7 +8058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7806,7 +8085,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -7867,7 +8146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -7900,7 +8179,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -7927,7 +8206,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -7936,7 +8215,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -7963,7 +8242,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8021,7 +8300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8052,7 +8331,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8079,7 +8358,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8088,7 +8367,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8115,7 +8394,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8177,7 +8456,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8204,7 +8483,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8213,7 +8492,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8240,7 +8519,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8300,7 +8579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8327,7 +8606,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8336,7 +8615,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8363,7 +8642,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8421,7 +8700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8453,7 +8732,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8482,7 +8761,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8515,7 +8794,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8542,7 +8821,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8551,7 +8830,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8578,7 +8857,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8634,7 +8913,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8665,7 +8944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -8700,7 +8979,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8727,7 +9006,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8736,7 +9015,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8763,7 +9042,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8823,7 +9102,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -8850,7 +9129,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -8859,7 +9138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -8886,7 +9165,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -8944,7 +9223,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiError"];
+                    "application/json": components["schemas"]["ReadCauses"];
                 };
             };
         };
@@ -9014,7 +9293,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description The `from` position is no longer held: the error code is `REREAD`, and the client reads the task list again */
@@ -9050,7 +9329,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -9110,7 +9389,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -9137,7 +9416,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -9146,7 +9425,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -9173,7 +9452,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */
@@ -9234,7 +9513,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BadRequest"] | components["schemas"]["SkillBadRequest"];
+                    "application/json": components["schemas"]["BadRequestCauses"];
                 };
             };
             /** @description A refusal */
@@ -9261,7 +9540,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NotFound"];
+                    "application/json": components["schemas"]["NotFoundCauses"];
                 };
             };
             /** @description A refusal */
@@ -9270,7 +9549,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Conflict"] | components["schemas"]["SkillConflict"] | components["schemas"]["StaleEdit"] | components["schemas"]["NotLive"];
+                    "application/json": components["schemas"]["ConflictCauses"];
                 };
             };
             /** @description A refusal */
@@ -9297,7 +9576,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Unprocessable"];
+                    "application/json": components["schemas"]["UnprocessableCauses"];
                 };
             };
             /** @description A refusal */

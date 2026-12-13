@@ -330,8 +330,7 @@ async def _follow(
         follow = {"jobs": streams.job_changes, "scheduler": streams.scheduler_changes}.get(name, streams.task_changes)
         return await on_worker(request, lambda: follow(request, args["from"], render))
     except Refusal as gone:  # the 404 or 410 of a stream it cannot open, in GraphQL's own error shape
-        code = getattr(gone.model, "code", None)
-        error = {"message": gone.model.error, **({"extensions": {"code": code}} if code else {})}
+        error = {"message": gone.model.error, "extensions": {"code": gone.model.code}}
         return answer(request, encode("graphql", {"errors": [error]}), gone.status)
 
 

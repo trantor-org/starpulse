@@ -172,7 +172,7 @@ def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     stale = _stale() if fault["type"] == "extra_forbidden" else ""
     body = {
         "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}{stale}",
-        "detail": [{"loc": list(f["loc"]), "msg": f["msg"], "type": f["type"]} for f in faults],
+        "detail": faults,
         "model": error.title,
         **({"schema": _schema_at(model.model_json_schema(), fault["loc"])} if fault["loc"] else {}),
     }
