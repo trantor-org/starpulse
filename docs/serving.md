@@ -1408,7 +1408,7 @@ check that waits on time after the merge. A command that exits nonzero is logged
 
 A task the board itself strands, rather than one waiting on an operator's choice, goes to Needs attention with the failure as its reason, and the actor files no task and carries on with the others. The stranding cases are a start the scheduler could not make, a session that no
 session can resume, a session that keeps ending after its one resume, a holder's nudge that fails, and a task that left
-Waiting with no session started. A session's end is no second loss when the task's latest comment opens `Restart checkpoint`: a client that stops a holder to resume the same session posts it first. A resume or restart the board or the session-start service did not answer (`did not
+Waiting with no session started. A session's end is no second loss when the task's latest comment opens `Restart checkpoint`: a client that stops a holder to resume the same session posts it first. From that comment until the resumed session starts, the actor starts no session of its own for the task, a policy's `start_session` included, and a start that fails parks nothing; a checkpoint whose stop is never heard holds a resume only for the 300-second start bound. Neither does a start that fails while the task's holder runs and is at work. The ask of a task parked for a session that could not start is cleared, and the task returns to the working lane, as soon as its holder reports work (a prompt or a tool use; a dispatch alone is none). A resume or restart the board or the session-start service did not answer (`did not
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile.
 
