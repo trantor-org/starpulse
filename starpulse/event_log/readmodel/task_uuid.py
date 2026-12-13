@@ -2,6 +2,7 @@
 reader shows the key the task answers to now."""
 
 from collections.abc import Collection
+from functools import cache
 
 from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column, delete, func, select, table, update
 
@@ -48,6 +49,7 @@ def held(db: Connection, key: str) -> bool:
     return db.execute(select(tasks.c.uuid).where(tasks.c.uuid == of(key))).first() is not None
 
 
+@cache
 def _renames() -> tuple[Executable, ...]:
     """The statements that rename a task's key to its UUID in each table that names one, built once: building them
     costs more than running them."""
