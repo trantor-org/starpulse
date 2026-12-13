@@ -50,6 +50,9 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const canvas = frameOf<HTMLCanvasElement>("c"), tip = frameOf<HTMLDivElement>("tip"), panel = frameOf<HTMLDivElement>("panel");
   // the built-in theme goes on :root here, before the first paint; the server's choices follow as soon as it answers
   const admin = new AdminStore(), board = new BoardKeepStore(), store = new HudStore(), theme = new ThemeStore(applyTheme);
+  // the server wrote "Opens on" into the page, so a bare address does not wait for the settings read to draw
+  const filled = (globalThis as { __boot?: { opensOn: unknown } }).__boot;
+  if (filled) admin.adopt({ prefs: { opensOn: filled.opensOn } });
   void readSettings().then((held) => {
     if (!held) return;
     admin.adopt(held);

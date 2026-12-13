@@ -66,6 +66,19 @@ describe("the page's boot", () => {
     expect(mount).not.toHaveBeenCalled();
   });
 
+  it("starts a bare address's Star Map on the Opens on the server wrote into the page, without waiting for the settings read", async () => {
+    history.replaceState(null, "", "/");
+    vi.stubGlobal("__boot", { opensOn: "constellation" });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    const { boot } = await import("./boot");
+
+    boot(vi.fn());
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(made.calls).toHaveLength(1);
+  });
+
   it("rewrites a retired ?view=dags address to ?view=jobs before anything reads it", async () => {
     history.replaceState(null, "", "/?view=dags&demo");
     const { boot } = await import("./boot");

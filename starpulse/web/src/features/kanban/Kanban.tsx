@@ -820,7 +820,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     const timer = setTimeout(() => setToast(null), 4200);
     return () => clearTimeout(timer);
   }, [toast]);
-  const marksOf = (id: string): Marks => ({ saving: moved.pending[id]?.saving, refusal: moved.refused[id], claim: started.claiming[id], failed: started.failed[id] });
+  const marksOf = useCallback((id: string): Marks => ({ saving: moved.pending[id]?.saving, refusal: moved.refused[id], claim: started.claiming[id], failed: started.failed[id] }), [moved, started]);
   const lanes = useMemo(() => columnsOf(roles), [roles]);
   const drawn = drawBoard ? cards : NO_CARDS;
   const suggestions = useMemo(() => labelSuggestions(drawn, prefs.query, lanes), [drawn, prefs.query, lanes]);
@@ -964,6 +964,17 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   const [phoneLane, setPhoneLane] = useState<string | null>(null);
   const wanted = phoneLane ?? roles.working;
   const shownLane = view.columns.some((c) => c.id === wanted) ? wanted : view.columns[0]?.id;
+  // the same function until something the modal draws changes: the board renders again as its cover ends the card's hover, and that must not draw the modal
+  const drawModal = useCallback((task: KanbanTask) => {
+    const taskStack = stackOf(view, task.id);
+    return <Modal key={task.id} task={task} guarded={moves.guarded} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
+    milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
+    hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
+    move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
+    start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
+    dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
+    saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
+  }, [view, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, constellation, setPrefs, setArchiving, setToast, setEdited]);
   return (
     <main id="kb" className={compact ? "compact" : undefined}>
       <header><span className="title">Kanban</span><span className="count">{view.shown} open · {hud.doneCount} done</span></header>
@@ -1089,16 +1100,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
           start={() => answer("1")} manual={() => answer("2")} cancel={() => answer("Escape")} />
       )}
       {active && (
-        <ModalHost store={openTask} cards={cards} roles={roles} draw={(task) => {
-          const taskStack = stackOf(view, task.id);
-          return <Modal key={task.id} task={task} guarded={moves.guarded} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
-          milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
-          hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
-          move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
-          start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
-          dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
-          saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
-        }} />
+        <ModalHost store={openTask} cards={cards} roles={roles} draw={drawModal} />
       )}
       {active && archiveTask && (
         <ArchiveDialog key={archiveDialogKey(archiveTask.id)} task={archiveTask} roles={hud.roles} lane={hud.names[archiveTask.lane] ?? archiveTask.lane} close={() => setArchiving(null)}

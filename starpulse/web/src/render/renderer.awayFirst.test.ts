@@ -7,14 +7,24 @@ import { HudStore } from "./hud";
 
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
 const laid = vi.hoisted(() => ({ count: 0 }));
+const hudLoads = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn() };
   },
 }));
+vi.mock("./hudViews", async (actual) => {
+  const real = await actual<typeof import("./hudViews")>();
+  return {
+    get dagData() { return real.dagData; },
+    get withJobs() { return real.withJobs; },
+    get kanbanTasks() { return real.kanbanTasks; },
+    loadHudViews: () => { hudLoads.count++; return real.loadHudViews(); },
+  };
+});
 vi.mock("./fonts", () => ({
   loadFonts: () => Promise.resolve(),
   loadLateFonts: () => Promise.resolve(),
@@ -53,7 +63,8 @@ function stubContext(cv: HTMLCanvasElement) {
     },
     set: (_, p: string, v) => ((store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
-  vi.spyOn(cv, "getContext").mockReturnValue(cx);
+  // every canvas: a second frame at the same view keeps its still sky on one of its own
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
 }
 
 describe("a Star Map whose first snapshot arrives while another view is shown", () => {
@@ -61,6 +72,7 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     vi.useFakeTimers();
     push.handlers = null;
     laid.count = 0;
+    hudLoads.count = 0;
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
@@ -123,6 +135,27 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     r.openTask("TASK-1");
 
     expect(laid.count).toBe(1);
+    r.stop();
+  });
+
+  it("loads the Kanban and DAGs cards' code with an away-first snapshot, but leaves a Star Map's first snapshot to its paint", async () => {
+    const away = await open(true);
+    expect(hudLoads.count).toBeGreaterThan(0);
+    away.stop();
+
+    hudLoads.count = 0;
+    vi.resetModules();
+    const { renderer } = await import("./renderer");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.handlers!.snapshot(snap("ready", undefined, []));
+    expect(hudLoads.count).toBe(0);
+
+    r.show(false);
+    expect(hudLoads.count).toBe(1);
     r.stop();
   });
 });

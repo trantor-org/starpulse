@@ -31,7 +31,7 @@ export function boardFeed(hud: HudStore, prefs: () => AdminPrefs, keeps: () => B
     linked.lastAt = clockHm(sky!.now, prefs().clock);
     return composeHud(sky!, prefs().clock, linked);
   };
-  const heartbeat = () => sky && beatHud(hud, sky, moves.events, now(), prefs().clock);
+  const heartbeat = () => sky && beatHud(hud, sky, moves.events, now(), prefs().clock, moves.past);
   const publish = () =>
     publishLater(() => {
       const next = compose();

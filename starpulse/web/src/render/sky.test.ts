@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import { countText, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL, withLedgers } from "./sky";
+import { countText, HOUR, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL, withLedgers } from "./sky";
 import type { ActiveRun, Dag, Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -153,14 +153,14 @@ describe("the machine a task rides", () => {
 });
 
 describe("a machine's tasks", () => {
-  it("carry the Board's title, model, effort, labels and description beside the place the machine gave them", () => {
+  it("carry the Board's title, model, effort and labels beside the place the machine gave them", () => {
     const board = { ...task("PROJ-1", "in_progress"), title: "Draw tasks", model: "deep", effort: "low", labels: ["kind-execute"], dependencies: ["PROJ-0"], prs: ["https://github.com/o/r/pull/7"] };
     const S = merge(snap(1000, [board], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])]));
 
     const [t] = S.flows["in-progress"].agents;
 
-    expect([t.state, t.steps, t.title, t.model, t.effort, t.labels, t.dependencies, t.prs, t.description]).toEqual([
-      "worktree_ready", 1, "Draw tasks", "deep", "low", ["kind-execute"], ["PROJ-0"], ["https://github.com/o/r/pull/7"], "about PROJ-1",
+    expect([t.state, t.steps, t.title, t.model, t.effort, t.labels, t.dependencies, t.prs]).toEqual([
+      "worktree_ready", 1, "Draw tasks", "deep", "low", ["kind-execute"], ["PROJ-0"], ["https://github.com/o/r/pull/7"],
     ]);
   });
 
@@ -172,12 +172,24 @@ describe("a machine's tasks", () => {
 });
 
 describe("the moves", () => {
-  it("keeps a machine task's steps from before the page loaded at the time they happened", () => {
+  it("plays no step from before the page loaded, and keeps the last hour's for the Recent rail alone", () => {
     const m = new Moves();
 
-    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1005);
+    m.observe(merge(snap(30_000, [task("PROJ-1", "in_progress")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100], ["pr_opened", "PR_OPENED", 29_999]])])), 30_005);
 
-    expect(m.events.map((e) => [e.machine, e.task, e.at, e.from, e.to])).toEqual([["in-progress", "PROJ-1", 905, null, "worktree_ready"]]);
+    expect(m.events).toEqual([]);
+    expect(m.past.map((e) => [e.to, e.stamp])).toEqual([["pr_opened", 30_004]]);
+  });
+
+  it("places each task on the rows that arrive after the first draw, and plays none of their steps", () => {
+    const m = new Moves(), board = [task("PROJ-1", "in_progress")];
+    m.observe(merge({ ...snap(1000, board, []), rowsRead: false }), 1000);
+
+    m.observe(merge(snap(1000, board, [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 999]])])), 1001);
+
+    expect(m.placed["PROJ-1"]).toMatchObject({ flow: "in-progress", state: "worktree_ready" });
+    expect(m.events).toEqual([]);
+    expect(m.past.map((e) => e.at)).toEqual([999]);
   });
 
   it("plays each new step when it is seen, one travel after the last, so a burst between snapshots still draws", () => {
@@ -186,7 +198,7 @@ describe("the moves", () => {
 
     m.observe(merge(snap(1004, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002]])])), 1004);
 
-    expect(m.events.slice(1).map((e) => [e.at, e.from, e.to, e.event])).toEqual([
+    expect(m.events.map((e) => [e.at, e.from, e.to, e.event])).toEqual([
       [1004, "worktree_ready", "pr_opened", "PR_OPENED"],
       [1004 + TRAVEL, "pr_opened", "worktree_ready", "FIX"],
     ]);
@@ -202,22 +214,23 @@ describe("the moves", () => {
 
     m.observe(S, 1000);
     m.observe({ ...S }, 1001);
-    expect(reads).toBe(1);
+    expect(reads).toBe(1); // the page load reads it for the Recent rail, the same object never again
 
     const next = { ...agent, trail: [...trail!, { state: "pr_opened", event: "PR_OPENED", at: 1002 }] };
     m.observe({ ...S, now: 1004, flows: { ...S.flows, "in-progress": { ...S.flows["in-progress"], agents: [next] } } }, 1004);
-    expect(m.events.map((e) => e.to)).toEqual(["worktree_ready", "pr_opened"]);
+    expect(m.events.map((e) => e.to)).toEqual(["pr_opened"]);
   });
 
-  it("passes over a step older than the hour it plays without building its id", () => {
+  it("passes over the steps a replaced row already had without building their ids", () => {
     const m = new Moves();
-    const S = merge(snap(30_000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100], ["pr_opened", "PR_OPENED", 29_900]])]));
+    m.observe(merge(snap(30_000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100]])])), 30_000);
+    const S = merge(snap(30_000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 100], ["pr_opened", "PR_OPENED", 30_001]])]));
     const [old, recent] = S.flows["in-progress"].agents[0].trail!;
     let reads = 0;
     Object.defineProperty(old, "event", { get: () => (reads++, "WORKTREE_READY") });
     Object.defineProperty(recent, "event", { value: "PR_OPENED" });
 
-    m.observe(S, 30_000);
+    m.observe(S, 30_002);
 
     expect(reads).toBe(0);
     expect(m.events.map((e) => e.to)).toEqual(["pr_opened"]);
@@ -245,18 +258,15 @@ describe("the moves", () => {
     expect(m.flare["board-scheduler"]).toBe(1004);
   });
 
-  it("after a resync, places what changed while the page was away at the time it happened instead of queueing it to play", () => {
+  it("after a resync, plays nothing that changed while the page was away", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
     m.resync(1000);
     m.observe(merge(snap(3000, [task("PROJ-1", "in_progress")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 2000], ["worktree_ready", "FIX", 2100]])], "2026-09-30T21:00:00Z")), 3000);
 
-    expect(m.events.map((e) => [e.machine, e.at, e.to])).toEqual([
-      ["in-progress", 900, "worktree_ready"],
-      ["in-progress", 2000, "pr_opened"],
-      ["in-progress", 2100, "worktree_ready"],
-    ]);
+    expect(m.events).toEqual([]);
+    expect(m.past.map((e) => e.to)).toEqual(["worktree_ready", "pr_opened", "worktree_ready"]);
     expect(m.flare["board-scheduler"]).toBe(Date.parse("2026-09-30T21:00:00Z") / 1000);
   });
 
@@ -292,14 +302,15 @@ describe("the moves", () => {
     expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", to: "pr_opened" });
   });
 
-  it("after a resync, places a delta's steps at the time they happened, though a delta leaves the snapshot's clock behind", () => {
+  it("after a resync, plays the next step when the stream delivers it, though a delta leaves the snapshot's clock behind", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
     m.resync(1060);
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050]])])), 1060);
+    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050], ["worktree_ready", "FIX", 1070]])])), 1080);
 
-    expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", at: 1050 });
+    expect(m.events.map((e) => [e.event, e.at])).toEqual([["FIX", 1080]]);
   });
 
   it("keeps each fresh step's own time for the feed when a burst of them arrives together, while the sky queues them at the page's time", () => {
@@ -313,21 +324,24 @@ describe("the moves", () => {
     expect(fresh.every((e) => e.at >= 1600)).toBe(true);
   });
 
-  it("places a move by the clock offset the server's health gave, not by how old the snapshot was when it arrived", () => {
+  it("stamps a move by the clock offset the server's health gave, not by how old the snapshot was when it arrived", () => {
     const m = new Moves();
-    const stale = snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1030]])]);
+    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1140, -100); // the page's clock runs 100 s ahead of the server's
 
-    m.observe(merge(stale), 1140, -100); // the page's clock runs 100 s ahead of the server's
+    m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1030]])])), 1140, -100);
 
-    expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", at: 1130 });
+    expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", stamp: 1130 });
   });
 
   it("forgets moves older than an hour", () => {
     const m = new Moves();
+    m.observe(merge(snap(10000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 5000]])])), 10000);
+    m.observe(merge(snap(10000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 5000], ["pr_opened", "PR_OPENED", 10001]])])), 10001);
+    expect(m.events.map((e) => e.at)).toEqual([10001]);
 
-    m.observe(merge(snap(10000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 5000], ["pr_opened", "PR_OPENED", 9000]])])), 10000);
+    m.observe(merge(snap(10000 + HOUR + 2, [], [])), 10001 + HOUR + 1);
 
-    expect(m.events.map((e) => e.at)).toEqual([9000]);
+    expect(m.events).toEqual([]);
   });
 });
 
@@ -338,8 +352,7 @@ describe("a page opened while the server is still reading its board", () => {
 
     m.observe(merge(snap(1010, [task("PROJ-1", "in_progress"), task("PROJ-2", "review")], [placed("PROJ-1", [["worktree_ready", "START", 900], ["pr_opened", "PR_OPENED", 1005]])])), 1010);
 
-    expect(m.events.filter((e) => e.machine === "board")).toEqual([]);
-    expect(m.events.filter((e) => e.event === "PR_OPENED").map((e) => e.at)).toEqual([1005]);
+    expect(m.events).toEqual([]);
   });
 });
 

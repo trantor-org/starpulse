@@ -125,8 +125,14 @@ class MachineRegistry:
         validate(document)
         name = document["name"]
         compile_document(dict(document), Path(name))
-        mapping = document.get("migrations", {})
+        # A Task in a lane the active version lacks holds its label, so a version declaring that lane takes it back.
         live = [task for task in live if not task.archived]
+        states = document["states"]
+        names = state_rows.spelled_names(states)
+        held_labels = {
+            t.state: names[t.state.casefold()] for t in live if t.state not in states and t.state.casefold() in names
+        }
+        mapping = held_labels | document.get("migrations", {})
         with self._engine.begin() as db:
             if revision is not None:  # a write that changes nothing: SQLite locks out every writer from here to commit
                 own = machine_active.c.machine == name

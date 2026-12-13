@@ -1,13 +1,25 @@
 // @vitest-environment jsdom
-// The Star Map shows the sky as it stands when it is seen again: the phase branches drew no frame while the tab was hidden, another view was
+// The Star Map's first frame draws without the phase branches and DAG hangars, which come in the next. And it shows the sky as it stands when it is seen again: the phase branches drew no frame while the tab was hidden, another view was
 // shown or the stream dropped, so the first Board frame after places every dot where the sky now puts it instead of playing the steps it missed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
+// the board snapshot with phase tasks that transit.test.ts places
+import capture from "./fixtures/events-snapshot.json";
 import { HudStore } from "./hud";
+import type { Scene } from "./scene";
 
 const push = vi.hoisted(() => ({ opened: 0, closed: 0, handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
 const log = vi.hoisted(() => [] as string[]);
+const laid = vi.hoisted(() => ({ scene: null as Scene | null }));
+vi.mock("./scene", async (actual) => {
+  const real = await actual<typeof import("./scene")>();
+  return { ...real, build: (...a: Parameters<typeof real.build>) => (laid.scene = real.build(...a)) };
+});
+vi.mock("./dagTies", async (actual) => {
+  const real = await actual<typeof import("./dagTies")>();
+  return { ...real, boardTies: (...a: Parameters<typeof real.boardTies>) => (log.push("ties"), real.boardTies(...a)) };
+});
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
@@ -59,7 +71,8 @@ function stubContext(cv: HTMLCanvasElement) {
     },
     set: (_, p: string, v) => ((store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
-  vi.spyOn(cv, "getContext").mockReturnValue(cx);
+  // every canvas: a second frame at the same view keeps its still sky on one of its own
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
 }
 
 let hidden = false;
@@ -71,30 +84,63 @@ const setHidden = (on: boolean) => {
 const frames = async () => {
   log.length = 0;
   await vi.advanceTimersByTimeAsync(200);
-  return [...log];
+  return log.filter((e) => e !== "ties");
 };
 
-describe("the Star Map seen again", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    push.handlers = null;
-    push.opened = push.closed = 0;
-    hidden = false;
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
-    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
-    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
-    vi.stubGlobal("devicePixelRatio", 1);
-    vi.stubGlobal("innerWidth", 1400);
-    vi.stubGlobal("innerHeight", 900);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    document.body.innerHTML = "";
-  });
+beforeEach(() => {
+  vi.useFakeTimers();
+  push.handlers = null;
+  push.opened = push.closed = 0;
+  hidden = false;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
+  vi.stubGlobal("devicePixelRatio", 1);
+  vi.stubGlobal("innerWidth", 1400);
+  vi.stubGlobal("innerHeight", 900);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
 
+describe("the Star Map's first frame", () => {
+  it("draws without the phase branches and DAG hangars, whose tasks wait unseen, and adds them in the next frame", async () => {
+    const { renderer } = await import("./renderer");
+    const { ADMIN_DEFAULTS } = await import("../features/admin/adminPrefs");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    // the capture's In Progress rows are cleared, so its tasks ride the newest phase machine they hold
+    const snapshot = laidOut(structuredClone(capture) as unknown as Snapshot);
+    for (const f of snapshot.flows) {
+      if (f.name === "in-progress") f.agents = [];
+      if (f.name === "board") f.agents = f.agents.filter((a) => a.state === "in_progress");
+    }
+    const riders = () => laid.scene!.tasks.filter((k) => k.h);
+    let first = { log: [] as string[], alphas: [] as (number | undefined)[] };
+    const drawn = () => (first = { log: [...log], alphas: riders().map((k) => k.alpha) });
+    // motion off paces frames a second apart: the second one must not wait for that
+    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! }, () => ({ ...ADMIN_DEFAULTS, motion: false }), drawn);
+    r.start();
+    await vi.advanceTimersByTimeAsync(700);
+    log.length = 0;
+    push.handlers!.snapshot(snapshot);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(first.alphas.length).toBeGreaterThan(0);
+    expect(first.alphas.every((alpha) => alpha === 0)).toBe(true);
+    expect(first.log).not.toContain("place");
+    expect(first.log).not.toContain("ties");
+    expect(log).toContain("place");
+    expect(log).toContain("ties");
+    expect(riders().some((k) => k.alpha !== 0)).toBe(true);
+    r.stop();
+  });
+});
+
+describe("the Star Map seen again", () => {
   async function open() {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
@@ -185,9 +231,6 @@ describe("the Star Map seen again", () => {
 
   it("places what changed while another level was open as it stands on returning to the Board", async () => {
     const r = await open();
-    // a level change snapshots the canvas onto a fresh one, which draws with the same stub
-    const cx = (document.getElementById("c") as HTMLCanvasElement).getContext("2d")!;
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
     r.go([{ kind: "board" }, { kind: "state", id: "in_progress" }]);
     await frames();
     push.handlers!.snapshot(snap("in_progress"));
@@ -227,6 +270,24 @@ describe("the Star Map seen again", () => {
     const did = await frames();
     expect(did.indexOf("resync")).toBeGreaterThanOrEqual(0);
     expect(did.indexOf("resync")).toBeLessThan(did.indexOf("place"));
+    r.stop();
+  });
+
+  it("places the phase rows read after the first draw as they stand, not grown out and glided to", async () => {
+    const { renderer } = await import("./renderer");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.handlers!.snapshot({ ...snap("in_progress"), rowsRead: false });
+    await frames();
+    push.handlers!.snapshot({ ...snap("in_progress"), rowsRead: true });
+    const did = await frames();
+    expect(did.indexOf("resync")).toBeGreaterThanOrEqual(0);
+    expect(did.indexOf("resync")).toBeLessThan(did.indexOf("place"));
+    push.handlers!.snapshot({ ...snap("review"), rowsRead: true });
+    expect(await frames()).not.toContain("resync");
     r.stop();
   });
 

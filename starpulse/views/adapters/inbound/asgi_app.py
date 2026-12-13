@@ -10,6 +10,7 @@ import contextlib
 import functools
 import hashlib
 import ipaddress
+import json
 import logging
 import math
 import mimetypes
@@ -30,7 +31,7 @@ from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request as Incoming
-from starlette.responses import PlainTextResponse
+from starlette.responses import HTMLResponse, PlainTextResponse
 from starlette.responses import Response as Reply
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
@@ -53,6 +54,7 @@ from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.commands.guard import write_refusal
+from starpulse.views.application.commands.settings import opens_on
 from starpulse.views.model.encoding import encode
 from starpulse.views.ports.services import Services
 
@@ -120,6 +122,20 @@ def page_build(static: Path) -> str | None:
         return _build_id(str(index), index.stat().st_mtime_ns)
     except OSError:
         return None
+
+
+#: Where `index.html` takes what its head script would otherwise ask the server for before its first read.
+_BOOT = "<!--starpulse:boot-->"
+
+
+def _filled(index: Path, services: Services) -> str:
+    """The built page carrying `window.__boot`: Admin's "Opens on" and the queries of the views the page can open on."""
+    boot = {
+        "opensOn": opens_on(services.display),
+        "views": {name: services.views[name] for name in ("star-map", "kanban") if name in services.views},
+    }
+    written = json.dumps(boot).replace("<", "\\u003c")  # no text in it can close the script
+    return index.read_text(encoding="utf-8").replace(_BOOT, f"<script>window.__boot={written}</script>", 1)
 
 
 def build_gauge(static: Path) -> str:
@@ -364,6 +380,7 @@ class PageApp:
         self._mcp = mcp
         self._flows = flows
         self._files = _Build(directory=static, check_dir=False)
+        self._index = static / "index.html"
         self._workers = CapacityLimiter(REQUEST_THREADS)
         self._reserve = CapacityLimiter(RESERVE_THREADS)
         # a GraphQL query resolves its fields on many threads at once: on the pool above, a few of them would fill it and
@@ -606,7 +623,16 @@ class PageApp:
                 )
 
     async def _page(self, request: Incoming) -> Reply:
-        return await self._files.get_response("index.html", request.scope)
+        api: Api | None = request.app.state.api
+        if api is None or not self._index.is_file():
+            return await self._files.get_response("index.html", request.scope)
+        try:
+            page = await to_thread.run_sync(_filled, self._index, api.services, limiter=self._workers)
+        except (
+            OperationalError
+        ):  # a busy settings store: the page as built still loads, and asks for what this would carry
+            return await self._files.get_response("index.html", request.scope)
+        return HTMLResponse(page, headers={"Cache-Control": "no-cache"})  # what it carries changes between builds
 
     async def _flow(self, request: Incoming) -> Reply:
         flow = request.path_params["flow"]

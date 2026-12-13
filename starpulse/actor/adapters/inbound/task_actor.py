@@ -74,6 +74,7 @@ from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, Ho
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria, resolved
+from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.feed.views import LEAN_READS
@@ -569,7 +570,8 @@ class TaskActor:
         self._store = store
         self._edit = edit
         self._judge = judge
-        self._waits = waits
+        #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.
+        self._watches = waits
         #: The lane that waits on a pull request's end, whatever the board names it.
         self._review = feed.roles.review
         self._moves = moves
@@ -590,8 +592,6 @@ class TaskActor:
         #: next derivation that reads one settles it again, as its holder may never settle again. An archived task is
         #: never one: no derivation reads it, and each move of its kept session would end that session again.
         self._unread_settles: set[str] = set()
-        #: The lanes that wait on the service level expectation.
-        self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
         self._deadlines = Deadlines(self._derive_overdue, clock=wall)
         #: The one-shot timers a retry armed (`_later`), which `stop` cancels: none outlives the actor to run on a closed store.
@@ -638,10 +638,6 @@ class TaskActor:
         #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
         self._titles_linked: set[str] = set()
         self._alive = alive
-        #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
-        self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
-        #: The lanes that wait on a task's Start Criteria.
-        self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
         #: The event subjects each gated task waits on, and for each subject the tasks waiting on it.
         self._gates: dict[str, tuple[str, ...]] = {}
         self._until: dict[str, set[str]] = {}
@@ -670,8 +666,7 @@ class TaskActor:
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: When each task's closed-lane end last launched (`_ENDED`).
         self._ended: dict[str, float] = kept(log, _ENDED, dict)() if log is not None else {}
-        #: Digest of the waits, moves and sequences the checkpoint is valid under.
-        self._rules = _rules_digest(waits, moves, sequences)
+        self._adopt(dict(waits))
         #: The digest of the facts each task was last derived on, read back from the checkpoint; a task whose facts
         #: still digest to it needs no derivation at start.
         self._derived: dict[str, str] = self._restored_checkpoint()
@@ -958,7 +953,7 @@ class TaskActor:
             from starpulse.event_log import moments  # the server imports no database stack until a store opens
 
             moments.follow(self.policy_moment, self._log, stop)  # a moment raised from here on touches the actor
-        if self._timed_lanes or self._idle is not None or self._end is not None:
+        if self._timed_lanes or self._idle is not None or self._end is not None or isinstance(self._watches, Watches):
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
         if self._end is not None:
             for _ in range(_ENDERS):
@@ -1678,17 +1673,54 @@ class TaskActor:
                 touched |= self._pin_held
             self.touch(self._webhooks(touched, "pull requests projected"), observed)
 
+    def _adopt(self, waits: Mapping[str, Mapping[str, str]]) -> None:
+        """Derive on `waits` from here on."""
+        self._waits = waits
+        #: The lanes that wait on the service level expectation.
+        self._timed_lanes = {lane for lane, facts in waits.items() if "overdue" in facts}
+        #: The lanes that wait on their tasks' dependencies, whose derivation flags a wait nothing ends.
+        self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
+        #: The lanes that wait on a task's Start Criteria.
+        self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
+        #: Digest of the waits, moves and sequences the checkpoint is valid under.
+        self._rules = _rules_digest(waits, self._moves, self._sequences)
+
+    def _reread_watches(self) -> list[str]:
+        """Take the watches a policy write left, and name the open tasks to derive on them: none when unchanged.
+
+        Every settled digest goes with the old watches, so the start recovery derives a task not yet indexed."""
+        if isinstance(self._watches, Watches):
+            self._watches.reread()
+        waits = dict(self._watches)
+        if repr(waits) == repr(self._waits):  # a reorder changes which fact wins, which `==` would not see
+            return []
+        self._adopt(waits)
+        self._kept = {}  # the next save keeps the facts under these watches' digest
+        self._unsettle(list(self._derived))
+        return sorted(self._seen)
+
     def policy_written(self) -> None:
-        """Derive again the tasks whose move the board refused, as a policy write may have dropped the rule that did; the
-        server calls it once the board judges by the rules the write left."""
+        """Derive again, after a policy write, every open task when the watches changed, else the tasks whose move the
+        board refused, as the write may have dropped the rule that did; the server calls it once the board judges by the
+        rules the write left."""
         with self._pressing(), self._lock:
             exits = list(self._exit_refused)
             self._exit_refused.clear()
             for name in exits:
                 self._exit_phase(name)
-            for name in self._refused_moves:
-                self._tried.pop(name, None)  # a move is not sent twice on the same facts, and only the rules changed
-            self.touch(TaskTouched(name, Trigger.ON_POLICY_REVISED, "policy written") for name in self._refused_moves)
+            rewatched = self._reread_watches()
+            self._rederive(set(self._refused_moves).difference(rewatched))
+        for name in rewatched:  # the whole board, so one hold of the lock each, as the start recovery takes
+            self._yield()
+            with self._lock:
+                if agent := self._feed.task(name, lean=True):
+                    self._watch(name, agent)
+                    self._rederive([name])
+
+    def _rederive(self, names: Collection[str]) -> None:
+        for name in names:
+            self._tried.pop(name, None)  # a move is not sent twice on the same facts, and only the policy changed
+        self.touch(TaskTouched(name, Trigger.ON_POLICY_REVISED, "policy written") for name in names)
 
     def merge_received(self, received_at: float) -> None:
         """Re-derive the tasks whose pull requests changed, on the caller's thread: the merge webhook received at

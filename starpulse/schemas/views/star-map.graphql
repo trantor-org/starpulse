@@ -1,18 +1,14 @@
-# The Star Map view: the Kanban's card fields and every machine's task rows, which the map draws as stars on each flow,
+# The Star Map view: the card fields the first draw and a hover panel read, and every machine's task rows, which the map draws as stars on each flow,
 # for the first load and the changes after it. The page reads those rows once the cards are drawn, one StarMapRows query
-# after another, each a share of the tasks: all of them in one request would outlast a read's 50 ms budget. The drawer
-# reads the rest (criteria, readable, pauseReason, moves, spend) for one task when it opens.
+# after another, each a share of the tasks: all of them in one request would outlast a read's 50 ms budget. A click reads the rest
+# (description, tier, skill, criteria, pauseReason, moves, spend) for its one task.
 
 fragment StarMapCard on Task {
-  id: key title state model effort impact urgency tier source assignee labels milestone { key } type dependencies { task { key } criterion } workable created entered description
+  id: key title state model effort labels workable created entered assignee
+  dependencies { task { key } criterion }
   prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
-  previousLane
   sessionActivity { state last_turn_at }
-  awaiting { event pr }
-  waitingForRoom
   frozen { by at reason }
-  skill { name states current next { kind name } }
-  phase substate
 }
 
 fragment Settled on SettledTask { id state at created title model effort milestone labels }

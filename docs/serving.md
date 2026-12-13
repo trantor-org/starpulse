@@ -411,7 +411,7 @@ GET /api/policies/{name}
 PUT /api/policies/{name}
                    Write a policy whole, `{name, on, bindings}`, creating or replacing it; `on` false switches it off.
                    It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
-                   with no reload (watches are read at start). Every version is kept by its hash; nothing runs a
+                   and checks its watches with no reload. Every version is kept by its hash; nothing runs a
                    binding yet. A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
                    and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
@@ -501,7 +501,8 @@ included), and one active hash per machine in `machine_active`. Nothing prunes o
   active `board` version and stamps the Event's `definition_hash`, so each Event names the version that
   wrote it. It checks State existence only, not the legal From-To move.
 - A change that drops or renames a State holding live Tasks is accepted only with a top-level `migrations` map in the
-  machine file (`migrations: {doing: in_progress}`). `activate` then appends a `Remapped` Event to each affected Task and
+  machine file (`migrations: {doing: in_progress}`); a Task holding a lane the active version lacks, shown as a label or
+  alias the new version declares, is carried onto that State without one. `activate` then appends a `Remapped` Event to each affected Task and
   switches the active version in one transaction, each append checked against the Task's expected version: a Task that
   moved since it was read raises `StaleVersion` and rolls the whole change back.
 - Without a mapping the change is refused, naming the States and Task ids. A mapping names one target per State, so a

@@ -1,7 +1,9 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { READ_TIMEOUT_MS } from "../api/jobs";
 import kanban from "../../../schemas/views/kanban.graphql?raw";
+import starMap from "../../../schemas/views/star-map.graphql?raw";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -39,40 +41,100 @@ describe("index.html's first paint", () => {
 
 describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
-  const start = (search = "") => {
-    const win: { location: { search: string }; __earlyRecord?: { id: string; read: unknown }; __earlyRead?: { view: Promise<{ query: string }>; read: Promise<unknown> } } = { location: { search } };
+  const start = (search = "", { pathname = "/", hash = "", phone = false, opensOn = "constellation", filled = true } = {}) => {
+    const win: {
+      location: { search: string; pathname: string; hash: string };
+      matchMedia: (q: string) => { matches: boolean };
+      __boot?: { opensOn: string; views: Record<string, string> };
+      __earlyRecord?: { id: string; read: unknown };
+      __earlyRead?: { name: string; query: string; read: Promise<{ ok: boolean; json: () => Promise<unknown> }>; jobs?: Promise<{ ok: boolean; json: () => Promise<unknown> }> };
+    } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
+    if (filled) win.__boot = { opensOn, views: { kanban, "star-map": starMap } };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
+    const parsed: string[] = [];
+    const signals: Record<string, AbortSignal | null | undefined> = {};
     const fetched = (url: string, init: RequestInit) => {
+      signals[url] = init.signal;
       asked.push({ url, ...JSON.parse(String(init.body ?? "{}")) });
-      return url === "/api/views/kanban" ? Promise.resolve(Response.json({ name: "kanban", query: kanban })) : `read ${url}`;
+      return Promise.resolve({ ok: true, json: () => (parsed.push(url), Promise.resolve(`read ${url}`)) });
     };
     new Function("window", "fetch", inline[0])(win, fetched);
-    return { win, asked };
+    return { win, asked, parsed, signals };
   };
 
-  it("runs before the bundle's module script", () => {
+  it("runs before the bundle's module script, after the place the server writes the page's settings into", () => {
     expect(inline).toHaveLength(1);
     expect(page.indexOf("<script>")).toBeLessThan(page.indexOf('<script type="module"'));
+    expect(page.indexOf("<!--starpulse:boot-->")).toBeGreaterThan(-1);
+    expect(page.indexOf("<!--starpulse:boot-->")).toBeLessThan(page.indexOf("<script>"));
   });
 
-  it("asks for the Kanban's stored view while the bundle loads, then runs its query by name, and holds both answers for the stream", async () => {
+  it("asks for the Kanban's query by name while the bundle loads, as its one read, and holds it for the stream", async () => {
     const { win, asked } = start("?view=kanban");
+    const read = await win.__earlyRead!.read;
 
-    expect(await win.__earlyRead!.view).toEqual({ name: "kanban", query: kanban });
-    expect(await win.__earlyRead!.read).toBe("read /graphql");
-    expect(asked).toEqual([{ url: "/api/views/kanban" }, { url: "/graphql", query: kanban, operationName: "Kanban" }]);
+    expect([win.__earlyRead!.name, win.__earlyRead!.query, read.ok, await read.json()]).toEqual(["kanban", kanban, true, "read /graphql"]);
+    expect(asked).toEqual([{ url: "/graphql", query: kanban, operationName: "Kanban" }]);
   });
 
-  it("asks for the Board on every view, since the stream reads it whichever view opens", () => {
-    expect(start().asked).toEqual([{ url: "/api/views/kanban" }]);
+  it("parses the read's body as soon as it answers, while the bundle loads, so the stream finds it parsed", async () => {
+    const { win, parsed } = start("?view=kanban");
+
+    expect(parsed).toEqual([]);
+    await win.__earlyRead!.read;
+
+    expect(parsed).toEqual(["/graphql"]);
   });
 
-  it("asks for the record of the task the address names as well, and holds the answer for the boot", () => {
+  it("reads the Star Map for a bare address when the server wrote that the Admin opens on it", async () => {
+    const { win, asked } = start();
+
+    expect(win.__earlyRead!.name).toBe("star-map");
+    expect(asked).toEqual([{ url: "/graphql", query: starMap, operationName: "StarMap" }, { url: "/api/jobs" }]);
+  });
+
+  it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {
+    const star = start(), kan = start("?view=kanban");
+    const jobs = await star.win.__earlyRead!.jobs!;
+
+    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/jobs", ["/graphql", "/api/jobs"], undefined]);
+  });
+
+  it("gives the jobs read up at the limit a read of its own has, so one that never answers cannot hold the first draw", () => {
+    const limit = new AbortController().signal, timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit);
+
+    const { signals } = start();
+
+    expect([signals["/api/jobs"], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
+    timeout.mockRestore();
+  });
+
+  it.each([
+    ["the Admin opens on the Kanban", "", { opensOn: "kanban" }, "kanban"],
+    ["the address names Jobs", "?view=jobs", {}, "kanban"],
+    ["the page is phone width", "?view=constellation", { phone: true }, "kanban"],
+    ["the address is a retired per-graph one", "", { pathname: "/board", opensOn: "kanban" }, "star-map"],
+  ])("reads the view the page opens on when %s", async (_, search, where, view) => {
+    const { win, asked } = start(search, where);
+
+    expect(win.__earlyRead!.name).toBe(view);
+    expect(asked.map((a) => a.query).filter(Boolean)).toEqual([view === "kanban" ? kanban : starMap]);
+  });
+
+  it("starts no early read of a page the server did not fill, such as the development server's", () => {
+    const { win, asked } = start("", { filled: false });
+
+    expect(win.__earlyRead).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it("asks for the record of the task the address names as well, and holds the answer for the boot", async () => {
     const { win, asked } = start("?view=kanban&task=TASK-9");
+    const record = asked.find((a) => a.query === "query($id: ID!) { task(id: $id) { record } }");
 
-    expect(asked.map((a) => a.query)).toEqual([undefined, "query($id: ID!) { task(id: $id) { record } }"]);
-    expect(asked[1].variables).toEqual({ id: "TASK-9" });
-    expect(win.__earlyRecord).toEqual({ id: "TASK-9", read: "read /graphql" });
+    expect(record?.variables).toEqual({ id: "TASK-9" });
+    const held = (await win.__earlyRecord!.read) as { json: () => Promise<unknown> };
+    expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /graphql"]);
   });
 
   it("asks for no record when the address names no task", () => {
