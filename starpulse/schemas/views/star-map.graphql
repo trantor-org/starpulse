@@ -5,7 +5,7 @@
 
 fragment StarMapCard on Task {
   id: key title state model effort labels workable created entered assignee
-  dependencies { task { key } criterion }
+  dependencies { kind source task { key } criterion }
   prs { repo number state isDraft mergeable checks threads mergedAt mergeSha }
   sessionActivity { state last_turn_at }
   frozen { by at reason }

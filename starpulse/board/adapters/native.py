@@ -648,6 +648,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "duplicateResolution": str(frontmatter.get("duplicate_resolution") or ""),
         "dependencies": list(_strings(frontmatter.get("dependencies"))),
         "dependencyNeeds": list(_strings(frontmatter.get("dependency_needs"))),
+        "dependencyKinds": dict(frontmatter.get("dependency_kinds") or {}),
         "actorMemory": dict(frontmatter.get("actor_memory") or {}),
         "frozen": dict(frontmatter.get("frozen") or {}),
         "references": list(_strings(frontmatter.get("references"))),
@@ -713,6 +714,8 @@ _LISTS = {
 }
 #: The lists whose key a task file leaves out while it holds nothing.
 _OPTIONAL_LISTS = {"references", "documentation", "modified_files", "dependency_needs"}
+#: The front matter mappings, by the field a writer writes each under.
+_MARKS = {"actorMemory": "actor_memory", "dependencyKinds": "dependency_kinds"}
 
 
 def _text(field: str, value: Any) -> str:
@@ -862,12 +865,12 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         if (spelled.key_of(_text(field, value)) or "") not in spelled:
             raise ValueError(f"{value!r} is not a status of this board: {', '.join(spelled.values())}")
         frontmatter["status"] = spelled[spelled.key_of(_text(field, value)) or ""]
-    elif field == "actorMemory":
+    elif field in _MARKS:
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
-        frontmatter["actor_memory"] = value
+        frontmatter[_MARKS[field]] = value
         if not value:
-            del frontmatter["actor_memory"]
+            del frontmatter[_MARKS[field]]
     elif field == "members":
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")
@@ -972,6 +975,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "duplicateResolution": row["duplicate_resolution"],
         "dependencies": list(row["dependencies"]),
         "dependencyNeeds": list(row["dependency_needs"]),
+        "dependencyKinds": dict(row["dependency_kinds"]),
         "actorMemory": dict(row["actor_memory"]),
         "members": dict(row["members"]),
         "frozen": dict(row["frozen"] or {}),
@@ -1019,7 +1023,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", "actorMemory", "frozen", "startCriteria", "ask", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", *_LISTS):
         if record.get(field) and (
             field != "tier" or record[field] == OVERRIDE
         ):  # any other tier is derived, not stored
@@ -1123,7 +1127,10 @@ def _editor(
             held = guard.has_waiting(now) and target in {"", guard.waiting}
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
+            waited = set(_strings(frontmatter.get("dependencies")))
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
+            if "dependencies" in changes and "dependencyKinds" not in changes:
+                _unmark(frontmatter, waited - set(_strings(frontmatter.get("dependencies"))))
             if (
                 leaving and "ask" not in changes
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
@@ -1181,6 +1188,15 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> TaskCommenter:
         return history.commented(task, stored, actor, takes) if stored else None
 
     return comment
+
+
+def _unmark(frontmatter: dict, dropped: set[str]) -> None:
+    """A dependency an edit drops loses its kind; an archive's unlink leaves it, so the history keeps the park."""
+    marks = frontmatter.get("dependency_kinds") or {}
+    if kept := {name: mark for name, mark in marks.items() if name not in dropped}:
+        frontmatter["dependency_kinds"] = kept
+    else:
+        frontmatter.pop("dependency_kinds", None)
 
 
 def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[dict, str], str]:

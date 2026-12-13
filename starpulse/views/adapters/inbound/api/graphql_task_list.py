@@ -49,7 +49,9 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "aliases": ("aliases",),
     **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "links"), ()),
     # these resolvers read by the card's id alone
-    **dict.fromkeys(("machineTasks", "stays", "sessions", "record", "archived", "finishedDependencies"), ()),
+    **dict.fromkeys(
+        ("machineTasks", "stays", "sessions", "record", "archived", "finishedDependencies", "incident"), ()
+    ),
     **{name: (name,) for name in ("impact", "urgency", "source", "frozen", "kind", "size", "mode")},
     "tier": ("tier", "type", "kind"),
     "created": ("created_at",),
@@ -58,7 +60,8 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "description": ("description",),
     "pauseReason": ("description", "ask"),  # the detail a description reads draws it, from the ask
     **{name: (name,) for name in ("title", "assignee", "labels", "type")},
-    **{name: (name,) for name in ("milestone", "dependencies")},
+    "milestone": ("milestone",),
+    "dependencies": ("dependencies", "dependency_kinds"),
     "machineStates": ("entered_at",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
     **dict.fromkeys(("model", "effort", "profile"), ("model", "effort", "kind", "size")),

@@ -213,13 +213,33 @@ class Ref(_Api):
 class Dependency(_Api):
     """One thing a task waits on."""
 
-    kind: Literal["TASK", "OPERATOR"]
-    task: Ref | None = Field(None, description="The task waited on, when `kind` is `TASK`.")
+    kind: Literal["TASK", "INCIDENT", "OPERATOR"]
+    task: Ref | None = Field(
+        None, description="The task waited on, when `kind` is `TASK` or `INCIDENT`: an incident's owner."
+    )
     criterion: int | None = Field(
         None,
         description="The one acceptance criterion of `task` waited on, such as 2 for `TASK-5#2`; null for the whole task.",
     )
     question: str | None = Field(None, description="The question asked, when `kind` is `OPERATOR`.")
+    source: str | None = Field(
+        None, description="The incident's source, such as `incident.ci.wedged`, when `kind` is `INCIDENT`."
+    )
+
+
+class Incident(_Api):
+    """The incident a task owns, as the board stores it."""
+
+    source: str = Field(..., description="The incident's source, such as `incident.ci.wedged`.")
+    openedAt: float | None = Field(
+        None, description="Seconds since the epoch it opened; null on a record kept before the time was."
+    )
+    finders: list[str] = Field(..., description="The sessions that opened or joined it.")
+    kinds: list[str] = Field(..., description="The task kinds its scope reaches.")
+    areas: list[str] = Field(..., description="The areas its scope reaches, none for every area.")
+    failingPull: bool = Field(..., description="It holds only tasks whose pull request checks fail.")
+    fixPulls: list[str] = Field(..., description="The pages of the pull requests the owner delivers its fix through.")
+    parked: list[Ref] = Field(..., description="Every task it parked, oldest first, released ones included.")
 
 
 class TaskMachineState(_Api):
@@ -309,7 +329,12 @@ class GraphTask(_Api):
         None, description="The task's mode field, `attended` or `unattended`; null when it has none."
     )
     dependencies: list[Dependency] = Field(
-        ..., description="What the task waits on, in the order its record names them."
+        ...,
+        description="What the task waits on, in the order its record names them; an incident's park stays, last, after "
+        "its owner's archive removed the dependency.",
+    )
+    incident: Incident | None = Field(
+        None, description="The incident the task owns, null for none. It reaches an archived task as `record` does."
     )
     workable: bool
     created: float = Field(..., description="Seconds since the epoch the task was made.")

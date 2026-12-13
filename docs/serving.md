@@ -238,6 +238,10 @@ in the Ready, Waiting or In Progress lane on the owner (adding it to the task's 
 incident: a holder is told by the task's move on its consumer and by the comment, and a Ready or Waiting task learns of
 the incident without being dispatched. A Waiting task in reach that enters after the open is given the owner when its own
 wait clears, before it moves to In Progress. The actor releases each when the owner task is Done, as for any dependency.
+Each such dependency is marked with the kind `incident` and the incident's source (`dependencyKinds` on the task's
+record, `Dependency.kind` `INCIDENT` and `source` in the API), and the owner's record lists the tasks it parked;
+`Task.incident` answers that record with the owner's fix pull requests. The card and the task view name the owner from the
+mark, which stays after the owner is archived and is dropped when an edit drops the dependency.
 The owner, a task the owner depends on, a task a finder holds (unless the open is `failing_pull` and that task's own pull request fails), an In Progress task no session holds and a task in Review
 or Needs attention never wait, except a Needs attention task the actor parked itself for a holder idle after its nudge:
 a join, or any unfinished dependency, moves it to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open incidents whose scope

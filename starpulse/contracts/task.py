@@ -14,7 +14,7 @@ from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
-from starpulse.contracts.task_events import FrozenEdit, MemberKindSize, StartCriteria
+from starpulse.contracts.task_events import DependencyMark, FrozenEdit, MemberKindSize, StartCriteria
 from starpulse.contracts.tiers import Override
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
@@ -70,6 +70,7 @@ class Task(BaseModel):
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
+    dependency_kinds: dict[str, DependencyMark]
     references: list[str]
     documentation: list[str]
     modified_files: list[str]
@@ -106,6 +107,7 @@ _WRITE = {
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",
+    "dependencyKinds": "dependency_kinds",
     "modifiedFiles": "modified_files",
     "acceptanceCriteria": "acceptance_criteria",
     "definitionOfDone": "definition_of_done",

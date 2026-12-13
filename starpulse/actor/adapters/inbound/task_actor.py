@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
-from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model import TaskTouched, Trigger, derivation, incident_park
 from starpulse.actor.model.derivation import (
     ATTENTION_QUESTION,
     DEFAULT_ASK,
@@ -100,6 +100,7 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, start_intents, start_requests, usage_limits
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
+from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.event_log.kept_text import kept
 from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.harness_telemetry.model.harness import WOKE
@@ -363,10 +364,6 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 # The sessions an incident's record names as working its fault; an older record names its first finder only.
-def _finders(incident: Mapping[str, Any]) -> Sequence[str]:
-    return incident.get("finders") or [incident["finder"]]
-
-
 def _view(
     agent: Mapping[str, Any],
 ) -> tuple[
@@ -2803,7 +2800,7 @@ class TaskActor:
         return [
             owner
             for owner in self.covering(name)
-            if not any(same_session(holder, each) for each in _finders(self._memory.of(owner)[INCIDENT_LABEL]))
+            if not any(same_session(holder, each) for each in finders_of(self._memory.of(owner)[INCIDENT_LABEL]))
         ]
 
     def _park_on_covering(self, name: str) -> bool:
@@ -2817,19 +2814,29 @@ class TaskActor:
             owners = [owner for owner in self._covering_blockers(name) if owner not in waits]
             if not owners:
                 return False
+            sources = {owner: self._memory.of(owner)[INCIDENT_LABEL]["source"] for owner in owners}
             written = self._apply(
                 name,
-                {"dependencies": [*waits, *owners]},
+                incident_park.changes(waits, self._dependency_kinds(name), sources),
                 "Waiting on "
-                + ", ".join(
-                    f"{owner}: {self._memory.of(owner)[INCIDENT_LABEL]['source']} reaches this task" for owner in owners
-                )
+                + ", ".join(f"{owner}: {source} reaches this task" for owner, source in sources.items())
                 + "; released when each is Done.",
             )
+            if written.ok:
+                for owner in owners:
+                    self._record_parked(owner, [name])
             self._unsettled = (
                 self._unsettled or written.transient
             )  # a locked board: the next pass judges the start anew
             return written.ok or written.transient
+
+    def _dependency_kinds(self, name: str) -> Mapping[str, Any]:
+        return (self._read(name) or {}).get("dependencyKinds") or {}
+
+    def _record_parked(self, owner: str, names: Iterable[str]) -> None:
+        # under the lock: a memory write replaces the task's whole record
+        if incident := self._memory.of(owner).get(INCIDENT_LABEL):
+            self._memory.keep(owner, **{INCIDENT_LABEL: incident_park.with_parked(incident, list(names))})
 
     def _redispatch(self, name: str, session: str, rebind: bool) -> None:
         """The retry of a dispatch whose write the board refused as locked: it runs again from the task and session as they
@@ -3022,15 +3029,15 @@ class TaskActor:
                 )
                 return True
             kept = recorded or scope
-            # a session that joins works the fault too; `_finders` reads a row asked before rows listed `finders`
-            if joined := [each for each in _finders(row) if each not in _finders(kept)]:
-                kept = {**kept, "finders": [*_finders(kept), *joined]}
+            # a session that joins works the fault too; `finders_of` reads a row asked before rows listed `finders`
+            if joined := [each for each in finders_of(row) if each not in finders_of(kept)]:
+                kept = {**kept, "finders": [*finders_of(kept), *joined]}
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if cites := row.get("cites"):
                 self._cite_owner(owner, cites)
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
                 self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
-            finders = set(_finders(kept))
+            finders = set(finders_of(kept))
             stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
             parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
         # a join publishes only when it parked a task, and then names those holders alone, unless no publish of the
@@ -3059,7 +3066,9 @@ class TaskActor:
             logger.exception("task actor: the incident %s was not published", source)
             return not locked
         if not kept.get("published"):
-            self._memory.keep(owner, **{INCIDENT_LABEL: {**kept, "published": True}})
+            with self._lock:  # the park above added to the record `kept` was read from
+                recorded = self._memory.of(owner).get(INCIDENT_LABEL) or kept
+                self._memory.keep(owner, **{INCIDENT_LABEL: {**recorded, "published": True}})
         return not locked
 
     def _cite_owner(self, owner: str, refs: Sequence[str]) -> None:
@@ -3097,10 +3106,13 @@ class TaskActor:
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
-            written = self._apply(name, {"dependencies": [*waits, owner]}, comment, again=self.incidents_requested)
+            changes = incident_park.changes(waits, self._dependency_kinds(name), {owner: source})
+            written = self._apply(name, changes, comment, again=self.incidents_requested)
             if written.ok:
                 parked[name] = holder
             locked = locked or written.transient
+        if parked:
+            self._record_parked(owner, parked)
         return parked, locked
 
     def start_failed(self, only: str = "") -> None:

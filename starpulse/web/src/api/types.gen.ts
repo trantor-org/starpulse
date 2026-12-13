@@ -491,6 +491,7 @@ export interface paths {
          *       size: Int
          *       mode: String
          *       dependencies: [Dependency!]!
+         *       incident: Incident
          *       workable: Boolean!
          *       created: Float!
          *       entered: Float!
@@ -1263,9 +1264,9 @@ export interface components {
          */
         Dependency: {
             /** @enum {string} */
-            kind: "TASK" | "OPERATOR";
+            kind: "TASK" | "INCIDENT" | "OPERATOR";
             /**
-             * @description The task waited on, when `kind` is `TASK`.
+             * @description The task waited on, when `kind` is `TASK` or `INCIDENT`: an incident's owner.
              * @default null
              */
             task?: components["schemas"]["Ref"] | null;
@@ -1279,6 +1280,20 @@ export interface components {
              * @default null
              */
             question?: string | null;
+            /**
+             * @description The incident's source, such as `incident.ci.wedged`, when `kind` is `INCIDENT`.
+             * @default null
+             */
+            source?: string | null;
+        };
+        /**
+         * DependencyMark
+         * @description What tells one of a task's dependencies from a plain one: an incident's park, with the incident's source.
+         */
+        DependencyMark: {
+            /** @constant */
+            kind: "incident";
+            source: string;
         };
         /** Dispatched */
         Dispatched: {
@@ -1499,6 +1514,9 @@ export interface components {
             labels?: string[];
             dependencies?: string[];
             dependencyNeeds?: string[];
+            dependencyKinds?: {
+                [key: string]: components["schemas"]["DependencyMark"];
+            };
             references?: string[];
             modifiedFiles?: string[];
             acceptanceCriteria?: components["schemas"]["ChecklistItem"][];
@@ -1802,8 +1820,13 @@ export interface components {
              * @default null
              */
             mode?: string | null;
-            /** @description What the task waits on, in the order its record names them. */
+            /** @description What the task waits on, in the order its record names them; an incident's park stays, last, after its owner's archive removed the dependency. */
             dependencies: components["schemas"]["Dependency"][];
+            /**
+             * @description The incident the task owns, null for none. It reaches an archived task as `record` does.
+             * @default null
+             */
+            incident?: components["schemas"]["Incident"] | null;
             workable: boolean;
             /** @description Seconds since the epoch the task was made. */
             created: number;
@@ -2163,6 +2186,31 @@ export interface components {
              * @default null
              */
             next?: components["schemas"]["HeldNext"] | null;
+        };
+        /**
+         * Incident
+         * @description The incident a task owns, as the board stores it.
+         */
+        Incident: {
+            /** @description The incident's source, such as `incident.ci.wedged`. */
+            source: string;
+            /**
+             * @description Seconds since the epoch it opened; null on a record kept before the time was.
+             * @default null
+             */
+            openedAt?: number | null;
+            /** @description The sessions that opened or joined it. */
+            finders: string[];
+            /** @description The task kinds its scope reaches. */
+            kinds: string[];
+            /** @description The areas its scope reaches, none for every area. */
+            areas: string[];
+            /** @description It holds only tasks whose pull request checks fail. */
+            failingPull: boolean;
+            /** @description The pages of the pull requests the owner delivers its fix through. */
+            fixPulls: string[];
+            /** @description Every task it parked, oldest first, released ones included. */
+            parked: components["schemas"]["Ref"][];
         };
         /**
          * IncidentRequest
@@ -4319,6 +4367,9 @@ export interface components {
             labels?: string[];
             dependencies?: string[];
             dependencyNeeds?: string[];
+            dependencyKinds?: {
+                [key: string]: components["schemas"]["DependencyMark"];
+            };
             references?: string[];
             modifiedFiles?: string[];
             acceptanceCriteria?: components["schemas"]["ChecklistItem"][];
@@ -4974,6 +5025,7 @@ export type Creation = components['schemas']['Creation'];
 export type Cue = components['schemas']['Cue'];
 export type DagBody = components['schemas']['DagBody'];
 export type Dependency = components['schemas']['Dependency'];
+export type DependencyMark = components['schemas']['DependencyMark'];
 export type Dispatched = components['schemas']['Dispatched'];
 export type DocBase = components['schemas']['DocBase'];
 export type DocBatchRequest = components['schemas']['DocBatchRequest'];
@@ -5021,6 +5073,7 @@ export type Harnesses = components['schemas']['Harnesses'];
 export type HarnessesRequest = components['schemas']['HarnessesRequest'];
 export type HeldNext = components['schemas']['HeldNext'];
 export type HeldSkill = components['schemas']['HeldSkill'];
+export type Incident = components['schemas']['Incident'];
 export type IncidentRequest = components['schemas']['IncidentRequest'];
 export type Jobs = components['schemas']['Jobs'];
 export type JsonValue = components['schemas']['JsonValue'];

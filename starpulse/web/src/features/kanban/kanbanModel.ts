@@ -4,7 +4,7 @@ import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
 import type { TaskRecord } from "./taskViewModel";
 import type { Option } from "../../shared/ChoiceMenu";
-import type { Frozen, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
+import type { Frozen, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 
@@ -39,6 +39,8 @@ export interface KanbanTask {
   model?: string;
   effort?: string;
   dependencies: string[];
+  /** The dependencies an incident parked the task on, an archived owner's included. */
+  parks?: IncidentPark[];
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
   prs: Pull[];
@@ -85,6 +87,7 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   labels: record.labels,
   milestone: record.milestone,
   dependencies: record.dependencies,
+  parks: Object.entries(record.dependencyKinds ?? {}).map(([id, { source }]) => ({ id, source })),
 });
 
 /** What the operator chose to filter, fold or hide; each change returns a new value. */
@@ -415,7 +418,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
   return sky.board.agents.filter((a) => a.state !== roles.done || !a.entered || a.entered >= since).map((a) => {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
-      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies,
+      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks,
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,

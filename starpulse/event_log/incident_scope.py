@@ -6,7 +6,7 @@ every selector the type declares, any one of its `kinds` (the task's `kind` fiel
 """
 
 import re
-from collections.abc import Callable, Container, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,6 +30,11 @@ class Reach:
         return (not self.kinds or agent.get("kind") in self.kinds) and (
             not self.areas or any(f"area-{area}" in labels for area in self.areas)
         )
+
+
+def finders(incident: Mapping[str, Any]) -> list[str]:
+    """The sessions that opened or joined the incident; a record kept before joins were names its one `finder`."""
+    return incident.get("finders") or [incident["finder"]]
 
 
 def chosen(kinds: list[str] | None, areas: list[str] | None, default: Reach | None) -> Reach | None:

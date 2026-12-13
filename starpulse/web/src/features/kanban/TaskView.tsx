@@ -11,9 +11,10 @@ import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail } from "./spend";
-import type { Pull, Roles } from "../../api";
+import type { Incident, Pull, Roles } from "../../api";
+import { taskQuery } from "../../api/taskQuery";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, INCIDENT_LABEL, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
   type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
@@ -196,6 +197,44 @@ function PullRows({ task }: { task: KanbanTask }) {
   );
 }
 
+/** A pull request's name that breaks only after its owner, its number never stranded from the arrow. */
+function FixName({ name }: { name: string }) {
+  const at = name.indexOf("/") + 1;
+  return <>{name.slice(0, at)}<wbr /><span className="nw">{name.slice(at)} ↗</span></>;
+}
+
+/** The incident the task owns, read when its dialog opens: what it holds and every task it parked, uncapped. */
+function IncidentSection({ task, tasks, names, roles, open }: { task: string; tasks: KanbanTask[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
+  const [read, setRead] = useState<{ task: string; incident: Incident } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void taskQuery<{ incident: Incident | null }>(task, "incident { source openedAt finders kinds areas failingPull fixPulls parked { key } }")
+      .catch(() => null)
+      .then((found) => { if (current && found?.incident) setRead({ task, incident: found.incident }); });
+    return () => { current = false; };
+  }, [task]);
+  if (read?.task !== task) return null;
+  const { source, openedAt, finders, kinds, areas, failingPull, fixPulls, parked } = read.incident;
+  const row = depRow(new Map(tasks.map((t) => [t.id, t])));
+  const scope = [kinds.join(", ") || "every kind", areas.join(", ") || "every area", ...(failingPull ? ["failing pull requests only"] : [])].join(" · ");
+  const field = (name: string, value: ReactNode) => <tr><td>{name}</td><td>{value}</td></tr>;
+  return (
+    <RailSection name="Incident">
+      <table className="props"><tbody>
+        {field("source", source)}
+        {field("opened", openedAt ? fmtAt(openedAt) : "—")}
+        {field("finders", finders.map((s) => sessionNickname(s) ?? s).join(", "))}
+        {field("scope", scope)}
+        {field("fix", fixPulls.length ? fixPulls.map((url) => <div key={url}><a href={url} target="_blank" rel="noopener"><FixName name={pullName(url)} /></a></div>) : "no pull request yet")}
+      </tbody></table>
+      {parked.length > 0 && <div className="deps">
+        <div className="lb">Parked · {parked.length}</div>
+        <Box><DepRows rows={parked.map((ref) => row(ref.key))} names={names} roles={roles} open={open} /></Box>
+      </div>}
+    </RailSection>
+  );
+}
+
 /** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, and only one with no such record is off the board. */
 function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
   const [read, setRead] = useState<KanbanTask | null | undefined>(undefined);
@@ -206,7 +245,7 @@ function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<str
     });
     return () => { current = false; };
   }, [id, roles]);
-  if (read) return <DepRows rows={[{ id, title: read.title, lane: read.lane }]} names={names} roles={roles} open={open} />;
+  if (read) return <DepRows rows={[{ id, title: read.title, lane: read.lane, owner: read.labels?.includes(INCIDENT_LABEL) }]} names={names} roles={roles} open={open} />;
   return <div className="dep off"><span className="id">{id}</span><span className="tt">{read === null && "not on the board"}</span></div>;
 }
 
@@ -215,7 +254,7 @@ function DepRows({ rows, names, roles, open }: { rows: DepRow[]; names: Record<s
   return rows.map((r) => r.lane === null ? (
     <OffBoardDep key={r.id} id={r.id} names={names} roles={roles} open={open} />
   ) : (
-    <button key={r.id} className="dep" onClick={() => open(r.id)}><span className="id">{r.id}</span><span className="tt">{r.title}</span><LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small /></button>
+    <button key={r.id} className="dep" onClick={() => open(r.id)}><span className="id">{r.id}</span><span className="tt">{r.owner && "⚡ "}{r.title}</span><LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small /></button>
   ));
 }
 
@@ -475,6 +514,7 @@ export function TaskView(p: TaskViewProps) {
     </div>
   );
   const deps = dependencyRows(p.tasks, p.task, p.record?.follows ?? "");
+  const listed = deps.parkedBy.length + deps.dependsOn.length + deps.holds.length + deps.follows.length;
   const offered = [...columnsOf(roles), ...(roles.done ? [roles.done] : [])].filter((c) => c in p.task.moves).map((c) => {
     const verdict = asOperator(p.task.moves[c]);
     return { to: c, text: names[c] ?? c, allowed: verdict.allowed, reason: verdict.reason ?? "", breaks: warnsOf(p.task, c).length };
@@ -557,8 +597,13 @@ export function TaskView(p: TaskViewProps) {
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
       <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} open={p.open} /></RailSection>
-      {deps.dependsOn.length + deps.holds.length + deps.follows.length > 0 && <RailSection name="Dependencies" count={deps.dependsOn.length + deps.holds.length + deps.follows.length + deps.more}>
+      {p.task.labels.includes(INCIDENT_LABEL) && <IncidentSection task={p.task.id} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
+      {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
         <div className="deps">
+          {deps.parkedBy.map((park) => <Fragment key={park.id}>
+            <div className="lb">⚡ Parked by {park.source}</div>
+            <Box><DepRows rows={[park]} names={names} roles={roles} open={p.open} /></Box>
+          </Fragment>)}
           {deps.dependsOn.length > 0 && <>
             <div className="lb">Depends on</div>
             <Box><DepRows rows={deps.dependsOn} names={names} roles={roles} open={p.open} /></Box>

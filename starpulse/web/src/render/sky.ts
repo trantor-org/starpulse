@@ -91,7 +91,7 @@ const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions:
 /** A machine's task with what the Board knows of it (title, model, effort, labels, dependencies, pull requests) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
   const b = board.get(a.task ?? a.id);
-  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, prs: b.prs, runs: b.runs } : a;
+  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, incident_parks: b.incident_parks, prs: b.prs, runs: b.runs } : a;
 };
 
 /**

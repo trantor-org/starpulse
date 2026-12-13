@@ -49,6 +49,7 @@ class _Record(TypedDict, total=False):
     duplicateResolution: str
     dependencies: list[str]
     dependencyNeeds: list[str]
+    dependencyKinds: dict[str, JsonValue]
     actorMemory: dict[str, JsonValue]
     frozen: dict[str, JsonValue]
     members: dict[str, JsonValue]

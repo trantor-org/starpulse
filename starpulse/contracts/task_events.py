@@ -11,7 +11,16 @@ from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_rows import CriterionKind
 
-__all__ = ["PAYLOADS", "FrozenEdit", "FrozenRequest", "MemberKindSize", "StartCriteria", "StartCriterion", "TaskFields"]
+__all__ = [
+    "PAYLOADS",
+    "DependencyMark",
+    "FrozenEdit",
+    "FrozenRequest",
+    "MemberKindSize",
+    "StartCriteria",
+    "StartCriterion",
+    "TaskFields",
+]
 
 _STRICT = ConfigDict(extra="forbid")
 
@@ -40,6 +49,14 @@ class MemberKindSize(TypedDict):
     kind: str
     size: str
     split: NotRequired[str]
+
+
+class DependencyMark(TypedDict):
+    """What tells one of a task's dependencies from a plain one: an incident's park, with the incident's source."""
+
+    __pydantic_config__ = _STRICT  # type: ignore[misc]  # ty: ignore[invalid-typed-dict-statement]
+    kind: Literal["incident"]
+    source: str
 
 
 class Meta(TypedDict, total=False):
@@ -173,6 +190,7 @@ class TaskFields(TypedDict, total=False):
     duplicate_search: str
     duplicate_resolution: str
     dependency_needs: list[str]
+    dependency_kinds: dict[str, DependencyMark]
     actor_memory: dict[str, JsonValue]
     members: dict[str, JsonValue]
     aliases: list[str]

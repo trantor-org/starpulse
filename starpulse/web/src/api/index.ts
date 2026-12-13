@@ -19,8 +19,10 @@ export interface TrailStep {
 /** `T` with its `K` field typed `V`. */
 type With<T, K extends keyof T, V> = { [P in keyof T]: P extends K ? V : T[P] };
 
+/** A dependency an incident parked the task on: the owner waited on and the incident's source. */
+export interface IncidentPark { id: string; source: string }
 /** A task as the page holds it: the wire's with its trail decoded, plus `today`, set only on a dot the page draws for a day's arrival. */
-export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean };
+export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[] };
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
