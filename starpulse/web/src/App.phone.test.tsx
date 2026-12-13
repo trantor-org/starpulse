@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { HudStore } from "./render/hud";
 import { BOARD_DRAWN } from "./shared/boardDrawn";
+import type { DagData } from "./features/dags/dagsModel";
 
 // the page's boot holds a renderer that draws on a 2D context; this one records the calls the page makes on it
 const boot = vi.hoisted(() => ({ held: null as object | null, calls: [] as string[] }));
@@ -38,7 +39,7 @@ const type = (input: HTMLInputElement, value: string) =>
 const mount = async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
   const store = new HudStore();
-  store.set({ tree: { states: ["ready"], subs: {}, children: {} }, states: [{ id: "ready", name: "Ready", count: 2 }] });
+  store.set({ tree: { states: ["ready"], subs: {}, children: {} }, states: [{ id: "ready", name: "Ready", count: 2 }], dagData: { domains: [] } as unknown as DagData });
   boot.held = {
     store,
     canvas: document.createElement("canvas"),

@@ -95,6 +95,29 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     r.stop();
   });
 
+  it("fills an empty board's cards and dagData after the Star Map's first paint, so it can say it is empty", async () => {
+    vi.resetModules(); // an earlier test's load of the views would fill them without any paint
+    const { renderer } = await import("./renderer");
+    const hud = new HudStore();
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    // the Star Map's frames draw on further canvases of their own too
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cv.getContext("2d") as never);
+    const r = renderer(cv, hud, { tip: document.getElementById("tip") as HTMLElement, panel: document.getElementById("panel") as HTMLElement }, undefined, vi.fn());
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+
+    push.snapshot!(snap([]));
+
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+      expect(hud.get().dagData).not.toBeNull();
+    });
+    expect(hud.get().cards).toEqual([]);
+    r.stop();
+  });
+
   it("keeps the runs feed error out of the header line", async () => {
     const { renderer } = await import("./renderer");
     const hud = new HudStore();
