@@ -59,7 +59,11 @@ directory. The nightly's `coverage-map` job, whether the run was green or red (a
 map frozen behind it goes stale), combines it
 and `ci/coverage_map.py build` writes `<sha>.json` and `latest.json` (`{sha, collected, tests: {node id: [files]}, functions: {file: {function: [positions in tests]}}}`) to
 `$STARPULSE_COVERAGE_MAP_DIR`, default `~/.cache/starpulse-ci/coverage-map` of the CI runner user, which the
-Woodpecker `python` pipeline mounts for its `scope` step. A parametrized case with no context of its own takes its function's files; a
+Woodpecker `python` pipeline mounts for its `scope` step. `ci/refresh_map.py --sha SHA`, run after each merge to main, brings `latest.json` to the new tip between nightlies: it selects the tests
+the commits since the map's sha reach, runs those under coverage and lays the result onto the map (`coverage_map.onto`),
+never narrowing an entry, which only the nightly's full run does. A change that selects no test moves the map to the tip
+without a run, no map (or a sha git cannot diff) runs the whole suite, a run with failing tests still publishes, and a run
+pytest could not finish publishes nothing. It writes no `<sha>.json`. A parametrized case with no context of its own takes its function's files; a
 collected test with no files is left out. `uv run python ci/coverage_map.py latest` prints the newest map's sha and how
 many collected tests it names; it exits 1 before the first nightly published one. `build` publishes nothing and exits 1
 when the map names under 90% of the collected tests (a run that crashed outright uploaded no data). `ci/coverage_map.py check MODULE...` then fails the job when a source module (each `starpulse` package, and `ci`) has no file any test in the newest map ran, a test file or conftest not counting, so every module's misses trace to a test. The select step

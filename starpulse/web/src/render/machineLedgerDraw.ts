@@ -153,7 +153,7 @@ export function machineLedger(dc: DrawCtx, d: Drawing, io: LedgerIO): Ledger {
     // the template's own name and what it holds, then the machines entered from it, over the spine under the header
     cx.letterSpacing = "0.6px";
     text(fitText(top.machine, mw, name * 1.08), mx, top.metaT + 4 + name * 0.6, name * 1.08, rgba(LABEL, 0.9), "left", 400);
-    text(fitText(`template · ${top.nodes.length} states · ${flow?.agents.length ?? 0} tasks`, mw, sub), mx, top.metaT + 6 + name * 1.3 + sub * 0.6, sub, rgba(MUTED, 0.7), "left", 300);
+    text(fitText(`template · ${top.nodes.length} states · ${top.held} tasks`, mw, sub), mx, top.metaT + 6 + name * 1.3 + sub * 0.6, sub, rgba(MUTED, 0.7), "left", 300);
     const count = (ink: number) => text(fitText(`${top.total} machine${top.total === 1 ? "" : "s"}${top.task ? ` holding ${top.task}` : stuck ? ` · ${stuck} stuck` : " · newest first"}`, mw, sub), mx, top.hdrB - sub, sub, rgba(MUTED, ink), "left", 300);
     count(0.6);
     cx.letterSpacing = "0px";
