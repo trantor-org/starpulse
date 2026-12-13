@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.cli import doctor
         from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
+        from starpulse.runtime.config import discover
         from starpulse.runtime.hold import LISTEN_FD_ENV, announce_ready
         from starpulse.views.bin import api_worker
 
@@ -127,6 +128,7 @@ def main(argv: list[str] | None = None) -> None:
             intake_metrics=intake_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
+            discover=discover,
             listen_fd_env=LISTEN_FD_ENV,
         )
         try:
@@ -150,10 +152,9 @@ def main(argv: list[str] | None = None) -> None:
         path = discover(args.config)
         try:
             config = load(path)
-            base = args.config.parent if args.config else Path.cwd()
             names = contexts_of(config)
             return run_contexts(
-                config, path, names, StopEvent(), base=base, child=args.context,
+                config, path, names, StopEvent(), child=args.context,
                 go=go_event(os.environ), prepared=lambda: announce_ready(os.environ),
             )  # fmt: skip
         except (OSError, ValueError) as exc:
@@ -230,13 +231,14 @@ def main(argv: list[str] | None = None) -> None:
         if boot := os.environ.get(BOOT_ENV):
             stamp(log, "pulls", boot)
 
+    path = discover(args.config)
     return pulls_worker.main(
         argv,
         parser,
         **loader,
         worker_board=worker_board,
         history_store=history_store,
-        start_delivery=partial(start_delivery, base=args.config.parent if args.config else Path.cwd()),
+        start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
         github_intake=partial(github_intake, listening=handed_socket(GITHUB_FD_ENV)),
         buckets=buckets.both,
         relay=event_relay.start,

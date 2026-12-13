@@ -15,7 +15,7 @@ from _thread import interrupt_main
 from pathlib import Path
 
 from starpulse.runtime import serve_events, wiring
-from starpulse.runtime.config import Config, rehearsing
+from starpulse.runtime.config import Config, discover, rehearsing
 from starpulse.runtime.hold import (
     BOOT_ENV,
     CLAUDE_CODE_FD_ENV,
@@ -60,11 +60,10 @@ def stay_until_stopped() -> None:
         os.close(wake)
 
 
-def forget_old_starts(config: Config, args: argparse.Namespace) -> None:
+def forget_old_starts(config: Config, base: Path) -> None:
     """Drop the context stamps of the image this one re-executed from; a store it cannot reach is logged, and the page
     then reads the old image's contexts as started until the new ones stamp again."""
 
-    base = args.config.parent if args.config else Path.cwd()
     try:
         forget_starts(database_url(config.database_url, base), os.environ[BOOT_ENV])
     except Exception:
@@ -91,12 +90,14 @@ def main(argv: list[str] | None = None) -> None:
     # whose stamps are still true
     os.environ[BOOT_ENV] = boot_token(os.environ, adopted)
     os.environ[RESTARTED_ENV] = serve_events.restarted(os.environ, adopted)
+    path = discover(args.config)
+    base = path.parent if path else Path.cwd()
     if adopted and "contexts" not in adopted:
-        forget_old_starts(config, args)
+        forget_old_starts(config, base)
     wiring.prepare(parser, args, config)
     commands = {
         **worker_commands(args.config),
-        **bridge_commands(config, args.config),
+        **bridge_commands(config, path),
     }
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
@@ -119,7 +120,7 @@ def main(argv: list[str] | None = None) -> None:
         interrupt_main()  # wakes `stay_until_stopped`, which stops the other children
 
     def record(worker: str, code: int | None) -> None:
-        store = database_url(config.database_url, args.config.parent if args.config else Path.cwd())
+        store = database_url(config.database_url, base)
         try:
             record_exit(store, os.environ[BOOT_ENV], worker, code)
         finally:

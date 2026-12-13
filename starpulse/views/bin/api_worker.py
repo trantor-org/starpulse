@@ -118,6 +118,7 @@ class Host:
     probes: Any
     static: Path
     listen_fd_env: str
+    discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
@@ -153,7 +154,8 @@ def serve_page(
     tracing.configure(os.environ)
     guard.writers = config.writers
     producer_tokens, opted_in = ready
-    base = args.config.parent if args.config else Path.cwd()
+    path = host.discover(args.config)
+    base = path.parent if path else Path.cwd()
     board_dir = base / str(config.board.get("path", DEFAULT_PATH))
     port = listening.getsockname()[1]
     # Every reader keeps its own cursor over the one event log, so a second copy on another port sees every entry too.
