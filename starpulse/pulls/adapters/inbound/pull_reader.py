@@ -97,7 +97,7 @@ class PullReader:
         #: The versions whose conflict was confirmed against GitHub's head.
         self._head_read: set[tuple[str, Version]] = set()
         self._reading: set[tuple[str, Version]] = set()
-        #: The pull requests whose end was read once.
+        #: The pull requests whose end this process asked about; `endRead` in a record's detail is the answer "open".
         self._ended_read: set[str] = set()
 
     @property
@@ -148,8 +148,9 @@ class PullReader:
                 self._settled[url] = (held[0], None, 0.0)
                 self._unanswered.pop((url, held[0]), None)
             return record
-        self._read_ended(url, record["repo"], record["number"])
         detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
+        if not detail.get("endRead"):
+            self._read_ended(url, record["repo"], record["number"])
         version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
         settled = self._settled.get(url, ((), None, 0.0))
         if detail.get("mergeableAt") == list(version) and record["mergeable"] in JUDGED:
@@ -299,9 +300,9 @@ class PullReader:
         ).start()
 
     def _read_ended(self, url: str, repo: str, number: int) -> None:
-        """Once per pull request, read on a thread of its own whether GitHub reports it merged or closed, and store that: a
-        pull request linked after its end gets no delivery of it, and its stored open record would wait on checks that
-        never come. A failed read is tried again after `RETRY_S`."""
+        """Once per pull request, read on a thread of its own whether GitHub reports it merged or closed, and store the
+        answer: a pull request linked after its end gets no delivery of it, and its stored open record would wait on
+        checks that never come. A failed read is tried again after `RETRY_S`."""
         if self._live_pull is None or url in self._ended_read:
             return
         self._ended_read.add(url)
@@ -319,6 +320,7 @@ class PullReader:
             self._retry_ended(url)
             return False
         if pull.get("state", "open") == "open" and not pull.get("merged"):
+            self._store_open(repo, number)
             return False
 
         def store() -> bool:
@@ -330,6 +332,19 @@ class PullReader:
 
         self._hand_in(url, "ended read", store)
         return True
+
+    def _store_open(self, repo: str, number: int) -> None:
+        # stored, so a worker a restart or reload replaced does not ask about every open pull request again
+        def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
+            detail = current and current["state"] == "OPEN" and current.get("detail")
+            if not current or not detail or detail.get("endRead"):
+                return None
+            return current | {"detail": detail | {"endRead": True}}
+
+        try:
+            self._store.amend(repo, number, change)
+        except Exception:
+            logger.exception("task actor: cannot store that %s#%s is open", repo, number)
 
     def _retry_ended(self, url: str) -> None:
         # no PR event may follow to derive again, so the retry derives on its own
