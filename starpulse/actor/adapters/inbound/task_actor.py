@@ -119,6 +119,7 @@ if TYPE_CHECKING:  # annotation only: the pull store and the event log open the 
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
+lazy from starpulse.contracts import operator_ask
 lazy from starpulse.sessions.capacity import HEADROOM
 lazy from starpulse.sessions.identity import same_session
 
@@ -192,6 +193,7 @@ _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the ha
 _SETTLED = "SESSION_SETTLED"
 _STOPPED = "SESSION_STOPPED"
 _PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
+_AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it works: a dispatch is only sent to one
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
 #: The touch causes that name a source; any other cause names a task or a subject, so its trigger is the source.
@@ -578,6 +580,10 @@ class TaskActor:
         #: The holders last seen at work by the raw tail, not the read model, whose fold can lag a settle the tail reads;
         #: only the index, before the tail is read, seeds it from the harness row (`_mid_turn`).
         self._awake: set[str] = set()
+        #: The tasks whose session last reported work of its own (`_AT_WORK`), so a failed start parks none of them.
+        self._at_work: set[str] = set()
+        #: The tasks holding the ask of a failed start (`start_ask`), so only their sessions' events read the board for it.
+        self._start_asked: set[str] = set()
         self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
         #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
         self._quiet: dict[str, float] = {}
@@ -1081,6 +1087,7 @@ class TaskActor:
                     "dispatch never started",
                     "Start one by hand or rescope?",
                     ("start a session on it by hand", "rescope the task"),
+                    unstarted=True,
                 )
                 return
         self._send_restart(name)
@@ -1108,6 +1115,8 @@ class TaskActor:
                         continue
                     if self._mid_turn(agent["id"]):  # before any settle runs: `_awake` is empty until the tail is read
                         self._awake.add(agent["id"])
+                    if self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
+                        self._at_work.add(agent["id"])
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
@@ -1361,7 +1370,10 @@ class TaskActor:
         for url in self._seen.get(name, ("", (), (), ()))[2]:
             self._by_pr.get(url, set()).discard(name)
         self._seen[name] = _view(agent)
-        left = (self._memory.of(name) if memory is None else memory).get("lane_entered", [""])[0]
+        memory = self._memory.of(name) if memory is None else memory
+        if "start_ask" in memory:
+            self._start_asked.add(name)
+        left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
                 self._end_entered(name, agent["state"])
@@ -2220,10 +2232,12 @@ class TaskActor:
             nudged = (working and self._memory.of(name).get("nudged")) or 0.0
             return max(nudged, self._ended.get(name, 0.0)) >= at
 
-    def _mid_turn(self, name: str) -> bool:
+    def _mid_turn(
+        self, name: str, woken: frozenset[str] = WOKE, passed: frozenset[str] = frozenset({_STOPPED})
+    ) -> bool:
         # a stop apart, as `follow_holder_idle` reads it: a reply exported mid-turn stops too, and a real end settles
         trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
-        return next((step["event"] for step in reversed(trail) if step["event"] != _STOPPED), "") in WOKE
+        return next((step["event"] for step in reversed(trail) if step["event"] not in passed), "") in woken
 
     def session_moved(self, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
@@ -2246,6 +2260,10 @@ class TaskActor:
             if event in WOKE and name not in self._awake:
                 self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
             (self._awake.add if event in WOKE else self._awake.discard)(name)
+            if event != DISPATCHED:  # a session sent to the task says nothing of the one at work
+                (self._at_work.add if event in _AT_WORK else self._at_work.discard)(name)
+            if event in _AT_WORK:
+                self._lift_start_ask(name)
             if event in _PROMPTED:
                 self._settles.pop(name, None)
                 self._turns[name] = self._turns.get(name, 0) + 1
@@ -2260,6 +2278,34 @@ class TaskActor:
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
+
+    def _lift_start_ask(self, name: str) -> None:
+        """Clear the ask of a start that failed, now that the task's holder is at work: it needs no operator answer, and
+        a task parked on it returns to In Progress. An ask that replaced it is kept."""
+        if name not in self._start_asked or not (asked := self._memory.of(name).get("start_ask")):
+            return
+        agent = self._feed.task(name, lean=True)
+        attention, working = self._feed.roles.attention, self._feed.roles.working
+        if (
+            agent is None
+            or working is None
+            or agent["state"] not in (attention, working)
+            or derivation.question(agent) != asked
+        ):
+            return
+        cleared: dict[str, Any] = {"needsAttention": "", "ask": None}
+        comment = "The start that failed no longer matters: its holder is at work."
+        if agent["state"] == working:
+            written = self._apply(name, cleared, comment)
+            if not written.ok:  # the holder's next step tries again
+                logger.warning("task actor: the start ask of %s was not cleared: %s", name, written.output)
+                return
+        elif not (event := self._event_into(attention, working, "RESUME")) or not self._write(
+            name, working, comment, self._clock(), agent["state"], cleared, event=event, wake=False
+        ):
+            return
+        self._start_asked.discard(name)
+        self._memory.keep(name, start_ask=None)
 
     def _stop_looped(self, name: str, turn: int) -> None:
         """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
@@ -2507,7 +2553,11 @@ class TaskActor:
             if self._idle is None or agent.get("frozen"):
                 self._stop_waiting(name)
                 return
-            if unreachable and self._memory.has(name, "restarting"):
+            holder = str((self._read(name) or {}).get("assignee") or "")
+            unheard = holder and not self._memory.has(name, "restarting")  # no stop of a restart was heard yet
+            if unheard and (checkpoint := self._restart_checkpoint(name, agent)):
+                self._restart_began(name, holder, checkpoint)  # bounded: a client may never stop the session
+            if self._memory.has(name, "restarting"):
                 return  # the restart's client resumes it, and `_restart_unstarted` takes one that never does
             if wait_ended and name in self._awake:
                 return
@@ -2596,6 +2646,11 @@ class TaskActor:
         latest = (self._comments(agent) or [""])[-1]
         spent = self._memory.of(name).get("restart_spent")
         return latest if latest.startswith(RESTART_CHECKPOINT) and latest != spent else None
+
+    def _under_restart(self, name: str, agent: dict[str, Any]) -> bool:
+        """Whether a client is stopping and resuming the task's holder: its checkpoint is posted and no stop heard yet,
+        or its stop is heard and no session started. The actor then starts no session of its own."""
+        return self._memory.has(name, "restarting") or self._restart_checkpoint(name, agent) is not None
 
     def _resume(self, name: str, again: Callable[[], None], before: str = "") -> bool | None:
         """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
@@ -2869,8 +2924,7 @@ class TaskActor:
                 return
             agent = self._feed.task(name, lean=True)
             if agent is not None and (checkpoint := self._restart_checkpoint(name, agent)):
-                self._memory.keep(name, resumes=None, resumed=True, restarting=session, restart_spent=checkpoint)
-                self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
+                self._restart_began(name, session, checkpoint)
                 return
             if derivation.closed_lane(self._port, name, self._end_lanes) is None:
                 written = Written(True, name)  # a hibernated or lost session's task still names it
@@ -2880,6 +2934,12 @@ class TaskActor:
             self._hold(name, None)
         else:
             logger.warning("task actor: the lease of %s on %s was not ended: %s", session, name, written.output)
+
+    def _restart_began(self, name: str, session: str, checkpoint: str) -> None:
+        """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
+        lost."""
+        self._memory.keep(name, resumes=None, resumed=True, restarting=session, restart_spent=checkpoint)
+        self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
 
     def _restart_unstarted(self, name: str) -> None:
         """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost."""
@@ -3327,8 +3387,8 @@ class TaskActor:
         with self._lock:
             now = self._feed.task(name, lean=True)
             asked = self._memory.of(name).get("policy_start")
-        if now is None or not asked or now.get("frozen") or self._alive(name):
-            self._policy_done(name)  # the task left, or a live session holds it: nothing to start
+        if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name, now):
+            self._policy_done(name)  # the task left, a live session holds it or a restart resumes it: nothing to start
             return
         roles = self._feed.roles
         if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
@@ -3669,15 +3729,17 @@ class TaskActor:
         ask: str = DEFAULT_ASK,
         options: Sequence[str] = DEFAULT_OPTIONS,
         again: Callable[[], None] | None = None,
+        unstarted: bool = False,
     ) -> bool:
         """Park `name` in Needs attention; False only when the board's lock held the write up. `again` retries it; with
-        none, the park itself is tried again while the task stays in its lane, a derive being no retry of an event's park."""
+        none, the park itself is tried again while the task stays in its lane, a derive being no retry of an event's park.
+        The ask of an `unstarted` park, one for a session that could not start, is kept: the holder at work lifts it."""
         agent = self._feed.task(name, lean=True)
         attention = self._feed.roles.attention
         if agent is None or attention is None:
             return True
         lane, explicit, entered = agent["state"], again is not None, derivation.entered(agent)
-        again = again or (lambda: self._attend_again(name, (lane, entered), why, what, ask, options))
+        again = again or (lambda: self._attend_again(name, (lane, entered), why, what, ask, options, unstarted))
         conflicting = derivation.pr_conflicting(self._port, agent)
         reason = attention_reason(
             f"{name} {what}",
@@ -3691,6 +3753,11 @@ class TaskActor:
             reason,
             again=again,
         )
+        if written.ok and unstarted:
+            # the ask as the board stores it, so a later ask that replaces it is told apart
+            asked = operator_ask.parse(reason) or operator_ask.fallback_ask(reason)
+            self._memory.keep(name, start_ask=operator_ask.render(asked))
+            self._start_asked.add(name)
         if not written.ok and not written.transient:
             self._unmoved(name, f"{name} {what}: {why}: not parked: {written.output}")
         longest = max(LOCK_BACKOFF_S, default=None)
@@ -3709,7 +3776,13 @@ class TaskActor:
     ) -> bool:
         """Park `name`, whose session could not start: in Waiting on the next StarPulse deploy when the board was at
         fault, so a fix resumes it on its own; otherwise, or when the board refuses that park, in Needs attention with
-        `asking`'s question and options. False only when the board's lock held the write up."""
+        `asking`'s question and options. A task whose holder is under restart, or live and at work, is not parked: the
+        failed start was a competing one. False only when the board's lock held the write up."""
+        agent = self._feed.task(name, lean=True)
+        at_work = name in self._at_work and self._port.alive(name) is True
+        if agent is not None and (at_work or self._under_restart(name, agent)):
+            logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
+            return True
         waiting = self._feed.roles.waiting
         if board_fault and self._deployed and waiting is not None:
             event = {"id": self._deployed, "kind": "event", "subject": self._deployed}
@@ -3722,16 +3795,23 @@ class TaskActor:
             if written.ok or written.transient:
                 return written.ok
         ask, options = asking
-        return self._attend(name, why, what, ask, options, again=again)
+        return self._attend(name, why, what, ask, options, again=again, unstarted=True)
 
     def _attend_again(
-        self, name: str, visit: tuple[str, float], why: str, what: str, ask: str, options: Sequence[str]
+        self,
+        name: str,
+        visit: tuple[str, float],
+        why: str,
+        what: str,
+        ask: str,
+        options: Sequence[str],
+        unstarted: bool = False,
     ) -> None:
         """Retry a park the board's lock held up, while the task is still in the visit (lane and entry time) it began in."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is not None and (agent["state"], derivation.entered(agent)) == visit:
-                self._attend(name, why, what, ask, options)
+                self._attend(name, why, what, ask, options, unstarted=unstarted)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
         name = data["id"]
@@ -3877,6 +3957,7 @@ class TaskActor:
         event: str = "",
         answer: str = "",
         session: str = "",
+        wake: bool = True,
     ) -> bool:
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
@@ -3926,7 +4007,9 @@ class TaskActor:
                 self._queue(name, lambda: self._send_launch(name))
             elif answer:
                 self._queue(name, lambda: self._follow_answer(name, answer))
-            elif target == roles.working and source != roles.waiting:  # a Waiting holder hibernated: it needs a start
+            elif (
+                wake and target == roles.working and source != roles.waiting
+            ):  # a Waiting holder hibernated: it needs a start
                 self._notice(
                     self._returned,
                     name,
@@ -4015,14 +4098,18 @@ class TaskActor:
     def _fault_event(self, lane: str) -> str | None:
         """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it
         for `lane`, else the first event the machine draws from `lane` into its attention state, whatever it calls it."""
-        if (lane, "ACTOR_FAULT") in self._moves:
-            return "ACTOR_FAULT"
-        attention = self._feed.roles.attention
+        return self._event_into(lane, self._feed.roles.attention, "ACTOR_FAULT")
+
+    def _event_into(self, lane: str | None, target: str | None, named: str) -> str | None:
+        """The event that moves a task of `lane` to `target`: `named` when the machine names it for `lane`, else the
+        first one it draws, whatever it calls it."""
+        if (lane, named) in self._moves:
+            return named
         return next(
             (
                 event
                 for (source, event), to in self._moves.items()
-                if source == lane and to == attention and ":" not in event
+                if source == lane and to == target and ":" not in event
             ),
             None,
         )
@@ -4170,6 +4257,7 @@ class TaskActor:
                 "left Waiting but no session started",
                 "Start a session on it?",
                 ("start it by hand", "rescope the task"),
+                unstarted=True,
             )
 
     def _hold_for_repair(self, name: str, refusal: str) -> None:

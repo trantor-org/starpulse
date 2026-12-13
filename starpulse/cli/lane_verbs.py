@@ -14,12 +14,21 @@ from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import ApiTool
 from starpulse.contracts.operator_ask import OperatorAsk, render
 
-__all__ = ["verb_tools"]
+__all__ = ["PATTERN_RULES", "verb_tools"]
 
 _PATH = "/api/tasks/{task}"
 _TEXT = {"type": "string", "pattern": r"\S"}
 _CRITERIA = "query Criteria($id: ID!) { task(id: $id) { record } }"
 _LINE = {"type": "string", "pattern": r"^[^\n]*\S[^\n]*$"}
+_OPTION = {"type": "string", "pattern": r"^[^;\n]*[^;\s][^;\n]*$"}
+_QUESTION = {"type": "string", "pattern": r"^[^\n]*\?$"}
+#: What a refusal says an argument missing each pattern must do.
+PATTERN_RULES = {
+    _TEXT["pattern"]: "must not be blank",
+    _LINE["pattern"]: "must be one non-blank line",
+    _OPTION["pattern"]: "must be one non-blank line without `;`",
+    _QUESTION["pattern"]: "must be one line ending in `?`",
+}
 _CHOICE = re.compile(r"\A\W*(archive|redeliver|wait)\b", re.IGNORECASE)
 
 
@@ -122,10 +131,10 @@ def verb_tools(held: bool) -> list[ApiTool]:
                     "type": "array",
                     "minItems": 2,
                     "maxItems": 5,
-                    "items": {"type": "string", "pattern": r"^[^;\n]*[^;\s][^;\n]*$"},
+                    "items": _OPTION,
                     "description": "the operator's choices, the recommendation first; none holds `;`",
                 },
-                "question": {"type": "string", "pattern": r"^[^\n]*\?$", "description": "the question, ending in `?`"},
+                "question": {**_QUESTION, "description": "the question, ending in `?`"},
             },
             ["happened", "blocker", "options", "question"],
             _ask,

@@ -47,6 +47,7 @@ lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
+lazy from starpulse.cli.lane_verbs import PATTERN_RULES
 lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
@@ -399,7 +400,7 @@ def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
     argument = ".".join(str(key) for key in error.path)
     match error.validator:
         case "pattern":
-            return f"{argument} must not be blank"
+            return f"{argument} {PATTERN_RULES.get(error.validator_value, error.message)}"
         case "type" if not argument:
             return "arguments must be an object"
         case "type":
