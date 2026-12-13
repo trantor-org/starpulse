@@ -17,7 +17,7 @@ def key_of(name: str) -> str:
 
 
 class KvCursors:
-    """One `Cursor` for each name, as `SqlCursors` kept them in `github_reconcile_state`."""
+    """One `Cursor` for each name."""
 
     def __init__(self, bucket: Values) -> None:
         self._bucket = bucket

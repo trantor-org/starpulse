@@ -28,10 +28,8 @@ __all__ = ["GitHub", "GitHubConfigError", "HeadCheck", "parse_github"]
 
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _CONSUMER = re.compile(r"[a-z][a-z0-9-]*")
-#: `inbox_files` was the old inbox databases `migrate` copied; a stored row may still name it, and it is read for nothing.
 _KEYS = {
     "secret_env",
-    "inbox_files",
     "organisation",
     "repositories",
     "max_body_bytes",
