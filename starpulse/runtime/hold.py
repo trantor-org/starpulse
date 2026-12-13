@@ -67,6 +67,12 @@ RESTARTED_ENV = "STARPULSE_RESTARTED"
 #: image before the contexts could be handed over wrote a bare `<pid>:<descriptor>`, the Page API's.
 ADOPT_ENV = "STARPULSE_ADOPT"
 
+#: Set beside `ADOPT_ENV` to `<pid>=<stamp>` for each handed child a reload leaves running: what it was started on, so
+#: the next image replaces it once its release names something else. It has a variable of its own because an older image a
+#: rollback execs into skips an `ADOPT_ENV` part it cannot parse, and would start a second server. That image never
+#: clears it, so a stamp names its pid and none applies to a child started since.
+KEPT_ENV = "STARPULSE_KEPT"
+
 #: The child a bare `<pid>:<descriptor>` in `ADOPT_ENV` names.
 PAGE_API = "api"
 
@@ -79,9 +85,10 @@ class Adopted:
     A re-executed process keeps its pid and so its children: a child of `serve` is waited for by pid, and `fd` is the
     write end of the stdin pipe it exits on, which stays open across the exec."""
 
-    def __init__(self, pid: int, fd: int) -> None:
+    def __init__(self, pid: int, fd: int, stamp: str | None = None) -> None:
         self.pid = pid
         self.fd = fd
+        self.stamp = stamp  # `KEPT_ENV`'s for it: None when the previous image replaced it rather than kept it
         self.returncode: int | None = None
 
     def poll(self) -> int | None:
@@ -141,9 +148,10 @@ def boot_token(environ: MutableMapping[str, str], adopted: Mapping[str, Adopted]
 
 
 def adopted_from_env(environ: MutableMapping[str, str]) -> dict[str, Adopted]:
-    """The children the previous image handed over (`ADOPT_ENV`) by name, consuming the variable; empty when it named
-    none. A part that is no `<pid>:<descriptor>` is skipped."""
+    """The children the previous image handed over (`ADOPT_ENV`) by name, each with its `KEPT_ENV` stamp, consuming
+    both variables; empty when it named none. A part that is no `<pid>:<descriptor>` is skipped."""
     handed = environ.pop(ADOPT_ENV, None) or ""
+    stamps = dict(part.partition("=")[::2] for part in (environ.pop(KEPT_ENV, None) or "").split(","))
     adopted = {}
     for part in handed.split(","):
         name, _, ids = part.rpartition("=")
@@ -151,7 +159,7 @@ def adopted_from_env(environ: MutableMapping[str, str]) -> dict[str, Adopted]:
             pid, fd = (int(number) for number in ids.split(":"))
         except ValueError:
             continue
-        adopted[name or PAGE_API] = Adopted(pid, fd)
+        adopted[name or PAGE_API] = Adopted(pid, fd, stamps.get(str(pid)))
     return adopted
 
 

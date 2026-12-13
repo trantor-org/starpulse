@@ -10,6 +10,7 @@ that digest is refused, never fetched over. The child imports StarPulse only for
 import argparse
 import hashlib
 import io
+import json
 import os
 import platform
 import signal
@@ -21,7 +22,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -203,6 +204,15 @@ def bridge_commands(config: object, config_path: Path | None) -> dict[str, list[
     store = Path(bridge.store_dir) if bridge.store_dir else base / DEFAULT_STORE
 
     return {CHILD: [launch.interpreter(), "-m", __name__, "--port", str(bridge.port), "--store-dir", str(store)]}
+
+
+def runs_on(command: Sequence[str]) -> str:
+    """A digest of what the `nats` child `command` starts runs on: the pinned server version, the child's flags and the
+    config file the server reads. A reload keeps the running server while this is unchanged. The interpreter is left
+    out, as each release has its own."""
+    config_file = os.environ.get(CONFIG_ENV)
+    read = Path(config_file).read_bytes() if config_file and Path(config_file).is_file() else b""
+    return hashlib.sha256(json.dumps([VERSION, *command[1:]]).encode() + read).hexdigest()
 
 
 @contextmanager

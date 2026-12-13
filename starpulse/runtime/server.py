@@ -26,7 +26,7 @@ from starpulse.runtime.hold import (
     boot_token,
 )
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
-from starpulse.runtime.nats_server import CHILD, bridge_commands
+from starpulse.runtime.nats_server import CHILD, bridge_commands, runs_on
 from starpulse.runtime.supervisor import Supervisor, worker_commands
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
@@ -129,6 +129,9 @@ def main(argv: list[str] | None = None) -> None:
         sockets={"api": listening} if "api" in commands else {},
         held=held,
         standby={"contexts", "pulls"},
+        keeps={
+            CHILD: runs_on(commands[CHILD])
+        },  # a restart of it kept every replacement waiting on JetStream's restore
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
         control=None if rehearsing() else config.reload_port,  # a rehearsal must not take the live endpoint
         limits=config.worker_memory,

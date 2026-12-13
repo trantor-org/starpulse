@@ -16,6 +16,7 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
+    true,
     union_all,
 )
 
@@ -200,8 +201,11 @@ class ReadModel:
         }
 
     def aliased(self) -> dict[str, str]:
-        """The Task id behind each alias a Task lists, archived Tasks included."""
-        return {alias: item["id"] for item in self._summaries(queries.titled()) for alias in item["aliases"]}
+        """The Task id behind each alias a Task lists, archived Tasks included, from `ix_tasks_aliased`: reading them off
+        the wide task rows took 4 s of the Page API's start."""
+        listed = select(tasks.c.id, _ALIASES.c.value).join_from(tasks, _ALIASES, true()).where(_ALIASED)
+        with self._reading() as db:
+            return {alias: task for task, alias in db.execute(listed)}
 
     def alias_names(self) -> list[str]:
         """Every alias a Task lists, archived Tasks included, from `ix_tasks_aliased`: reading them off the wide
