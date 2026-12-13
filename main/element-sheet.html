@@ -351,7 +351,7 @@ body.drilling #crumb { visibility: hidden; }
 #kb .foot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: calc(10px * var(--fs)); color: var(--muted); }
 #kb .lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--slate) 10%, transparent); color: var(--slate); line-height: 15px; }
 #kb .lab.nh { background: color-mix(in srgb, var(--fail) 14%, transparent); color: var(--fail-text); }
-#kb .who { margin-left: auto; display: flex; align-items: center; gap: 4px; } #kb .who i { width: 6px; height: 6px; border-radius: 50%; }
+#kb .who, #kb .agent { margin-left: auto; display: flex; align-items: center; gap: 4px; } #kb .agent i { width: 6px; height: 6px; border-radius: 50%; } #kb .agent + .who { margin-left: 4px; }
 #kb .dep { color: var(--run); }
 #kb .holds { color: var(--hold); font-weight: 600; }
 #kb .col .heldby { flex: none; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 6px 10px; font-size: calc(10.5px * var(--fs)); border-bottom: 1px solid color-mix(in srgb, var(--hold) 18%, transparent); background: color-mix(in srgb, var(--hold) 5%, transparent); }
