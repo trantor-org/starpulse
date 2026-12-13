@@ -14,7 +14,7 @@ import yaml
 
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.claims import assignee_of
-from starpulse.board.model.bindings import waits_of
+from starpulse.board.model.bindings import Watches, waits_of
 from starpulse.contracts.classification import profile_of
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
@@ -427,7 +427,7 @@ def project_board(
     board_file = base / str(settings["machine"]) if "machine" in settings else None
     if board_file:
         compiled, drawn, cues = _machine(
-            board_file, config, waits_of(rows) if (rows := settings.get("policy_rows")) is not None else {}
+            board_file, config, Watches(waits_of(rows) if (rows := settings.get("policy_rows")) is not None else {})
         )
     else:
         compiled, drawn, cues = None, board_machine(config.statuses), []

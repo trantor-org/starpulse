@@ -1,7 +1,7 @@
 // The Star Map's phase machines (Round 22, concept H): a machine is drawn only while a task uses it, as a branch that grows out of its sun's hub ring,
 // takes the first free arc and retracts once no task needs it. A task rides the lines: hub, branch, station, and the Board's curves between suns.
 import { hits as overlaps, type Block } from "../features/level/machineLedger";
-import { bez, dotR, textW, type BEdge, type Body, type Galaxy, type Pt, type Scene } from "./scene";
+import { bez, binKey, binPoint, dotR, textW, type Bins, type Body, type Galaxy, type Pt, type Scene } from "./scene";
 import { LABEL, MACHINE, MOON, MUTED, PHASE, SUBM, rgba, tierColor, type DrawCtx, type Drawing } from "./draw";
 import { glideTime } from "./sky";
 import { fitLevel } from "./zoom";
@@ -144,34 +144,45 @@ function spots(b: Branch, g: Galaxy, th: number, lane: number, angs: number[]): 
   for (let i = 0; i <= m; i++) spoke.push({ x: p.x + ((q.x - p.x) * i) / m, y: p.y + ((q.y - p.y) * i) / m });
   return { st, spoke };
 }
+/** Whether `p` lies within CLEAR of a sample in `qs`, binned CLEAR square: a spot is checked against the nine bins round it rather than every sample. */
+function near(p: Pt, qs: Bins) {
+  const i = Math.floor(p.x / CLEAR), j = Math.floor(p.y / CLEAR);
+  for (let u = -1; u <= 1; u++)
+    for (let v = -1; v <= 1; v++)
+      for (const q of qs.get(binKey(i + u, j + v)) ?? []) if ((p.x - q.x) ** 2 + (p.y - q.y) ** 2 < CLEAR * CLEAR) return true;
+  return false;
+}
+/** The Board's curves sampled within `reach` of `sun`, all of them and those docked at it, and the fitted view; each is worked out once a frame. */
+let curves = new Map<string, { all: Bins; docked: Bins; v: ReturnType<typeof fitLevel>; view: Box }>();
+function curvesNear(sc: Scene, sun: string, reach: number) {
+  const key = `${sun}|${reach}`, got = curves.get(key);
+  if (got) return got;
+  const g = sc.galaxies[sun], all: Bins = new Map(), docked: Bins = new Map();
+  for (const e of sc.bEdges) {
+    if (!e.p0 || !e.c || !e.p1) continue;
+    const to = e.source === sun || e.target === sun ? [all, docked] : [all];
+    for (let i = 0; i <= 64; i++) {
+      const q = bez(e.p0, e.c, e.p1, i / 64);
+      if (Math.hypot(q.x - g.x, q.y - g.y) >= reach) continue;
+      for (const m of to) binPoint(m, q, CLEAR);
+    }
+  }
+  // the sky the fitted view shows: the scene keeps the canvas's shape, so fitting it to its own size frames what the canvas does
+  const v = fitLevel(sc, sc.w, sc.h), view: Box = { x0: -v.x / v.k + BOX, y0: -v.y / v.k + BOX, x1: (sc.w - v.x) / v.k - BOX, y1: (sc.h - v.y) / v.k - BOX };
+  const made = { all, docked, v, view };
+  curves.set(key, made);
+  return made;
+}
 /** Where `b` may be placed: the lowest lane whose stations stay CLEAR of the Board's curves, whose spoke runs along none leaving this sun, whose
  *  line stays off every printed state and hangar name, and whose arc is clear of the sun's other branches. A ring-1 branch stays as near its
  *  preferred angle as it can; a ring-2 branch runs straight out from its parent's station and turns square onto its lane, either way round. */
 function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => false) {
   const g = sc.galaxies[b.sun];
   const base = b.ring === 1 ? 0 : branches.get(b.parent!)!.lane + 1, reach = rad(g, base + LANES + 1) + CLEAR;
-  const sample = (e: BEdge, n = 64) => Array.from({ length: n + 1 }, (_, i) => bez(e.p0!, e.c!, e.p1!, i / n)).filter((q) => Math.hypot(q.x - g.x, q.y - g.y) < reach);
-  const drawn = sc.bEdges.filter((e) => e.p0 && e.c && e.p1), all = drawn.flatMap((e) => sample(e));
-  const docked = drawn.filter((e) => e.source === b.sun || e.target === b.sun).flatMap((e) => sample(e));
-  // the samples binned CLEAR square, so a spot is checked against the nine bins round it rather than every sample
-  const bins = (qs: Pt[]) => {
-    const m = new Map<string, Pt[]>();
-    for (const q of qs) {
-      const k = `${Math.floor(q.x / CLEAR)},${Math.floor(q.y / CLEAR)}`;
-      m.set(k, m.get(k) ?? []).get(k)!.push(q);
-    }
-    return m;
-  };
-  const near = new Map([all, docked].map((qs) => [qs, bins(qs)]));
-  const close = (p: Pt, qs: Pt[]) => {
-    const [i, j] = [Math.floor(p.x / CLEAR), Math.floor(p.y / CLEAR)];
-    return [-1, 0, 1].some((u) => [-1, 0, 1].some((v) => near.get(qs)!.get(`${i + u},${j + v}`)?.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < CLEAR)));
-  };
+  const { all, docked, v, view } = curvesNear(sc, b.sun, reach);
   // a spoke crossing a curve is near it for a few samples; one running along it, or leaving the hub on top of it, is near for most
-  // the sky the fitted view shows: the scene keeps the canvas's shape, so fitting it to its own size frames what the canvas does
-  const v = fitLevel(sc, sc.w, sc.h), view: Box = { x0: -v.x / v.k + BOX, y0: -v.y / v.k + BOX, x1: (sc.w - v.x) / v.k - BOX, y1: (sc.h - v.y) / v.k - BOX };
   const off = (ps: Pt[]) => ps.some((p) => !inBox(p, view, 0));
-  const onCurve = ({ st, spoke }: { st: Pt[]; spoke: Pt[] }) => st.some((p) => close(p, all)) || (b.ring === 1 && close(spoke[0], docked)) || spoke.filter((p) => close(p, docked)).length * 4 > 3 * CLEAR;
+  const onCurve = ({ st, spoke }: { st: Pt[]; spoke: Pt[] }) => st.some((p) => near(p, all)) || (b.ring === 1 && near(spoke[0], docked)) || spoke.filter((p) => near(p, docked)).length * 4 > 3 * CLEAR;
   // a sub-machine keeps off the name its parent prints at its end, which drawBranches sets down first
   const par = b.parent ? branches.get(b.parent) : undefined, tag: Box[] = [];
   if (par && par.route.length) {
@@ -195,7 +206,7 @@ function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => fals
     const r = rad(g, lane), step = stepAt(g, lane), angs = [th];
     for (let s = 1; s < b.steps.length; s++) {
       let a = angs[s - 1] + dir * step;
-      for (let n = 0; n < step / NUDGE && close(at(g, r, a, ""), all); n++) a += dir * NUDGE;
+      for (let n = 0; n < step / NUDGE && near(at(g, r, a, ""), all); n++) a += dir * NUDGE;
       angs.push(a);
     }
     return angs;
@@ -204,10 +215,11 @@ function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => fals
    *  line over a name (2), set a station on a name (3) and then leave the fitted view (4); null where its arc meets another branch's, or it gives
    *  up more than `most`. */
   const place = (th: number, lane: number, dir: 1 | -1, most: Loose = 4): { angs: number[]; loose: Loose } | null => {
-    const angs = walk(th, lane, dir), sp = spots(b, g, th, lane, angs), mine = claims(b, th, lane, dir, angs);
     // a sub-machine stays out past its parent's lane, which may have moved since it was placed
-    const line = track(sp, lane);
-    if (lane < base || hit(mine, others) || hit(mine.slice(0, 1), sibs)) return null;
+    if (lane < base) return null;
+    const angs = walk(th, lane, dir), mine = claims(b, th, lane, dir, angs);
+    if (hit(mine, others) || hit(mine.slice(0, 1), sibs)) return null;
+    const sp = spots(b, g, th, lane, angs), line = track(sp, lane);
     // the costliest give first, so a place that gives up more than `most` is dropped at the first check it fails
     for (const [i, gives] of [() => off([...sp.st, ...line]), () => sp.st.some(named), () => line.some(named), () => onCurve(sp)].entries()) {
       const loose = (4 - i) as Loose;
@@ -454,6 +466,7 @@ export function resyncBranches() {
 export function placeBranches(sc: Scene, now: number): boolean {
   const dt = Math.min(0.1, Math.max(0, now - lastNow)), tasks = sc.tasks.filter((k) => !k.today && sc.galaxies[(k.host as Galaxy).id] === k.host);
   lastNow = now;
+  curves = new Map();
   let busy = false;
   for (const b of branches.values()) b.alive = false;
   const want = new Map<string, { b: Branch; j: number }>(), dots: Body[] = [];

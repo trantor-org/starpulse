@@ -20,13 +20,14 @@ const SUBSCRIPTION = `subscription ($from: Int!) { jobs(from: $from) { jobs { ${
 /** How long the one read may take, its body included, before it rejects and the connection reads again. */
 export const READ_TIMEOUT_MS = 30_000;
 
-/** Every job on one page: a first page holding fewer than its `total` is asked again for that many. */
-export async function readJobs(get: Post = apiFetch): Promise<Jobs | null> {
-  const read = async (query: string) => {
-    const resp = await get(`/api/jobs${query}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+/** Every job on one page: a first page holding fewer than its `total` is asked again for that many. `ahead` is a first page already asked for. */
+export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Response, "ok" | "json">>): Promise<Jobs | null> {
+  const read = async (query: string, asked?: Promise<Pick<Response, "ok" | "json">>) => {
+    const resp = await (asked ?? get(`/api/jobs${query}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) }));
     return resp.ok ? ((await resp.json()) as Jobs) : null;
   };
-  const first = await read("");
+  // the first page may be the one index.html's head already asked for: it fails like any read, and the retry asks for itself
+  const first = await read("", ahead);
   return first && first.total > first.items.length ? read(`?limit=${first.total}`) : first;
 }
 

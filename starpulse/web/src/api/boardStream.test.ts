@@ -108,10 +108,10 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const asked: string[] = [];
-    const win: { location: { search: string }; __earlyRead?: unknown } = { location: { search: "?view=kanban" } };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: { views: { kanban } } };
     new Function("window", "fetch", head)(win, (url: string, init: RequestInit) => {
       asked.push(url === "/graphql" ? JSON.parse(String(init.body)).operationName : url);
-      return Promise.resolve(url === "/graphql" ? Response.json({ data: READ }) : Response.json({ name: "kanban", query: kanban }));
+      return Promise.resolve(Response.json({ data: READ }));
     });
     vi.stubGlobal("__earlyRead", win.__earlyRead);
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
@@ -119,12 +119,43 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([asked, s.seen.filter((q) => q === "read" || q.startsWith("/api/views")), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/views/kanban", "Kanban"], [], ["TASK-1:ready"], true]);
+    expect([asked, s.seen.filter((q) => q === "read" || q.startsWith("/api/views")), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["Kanban"], [], ["TASK-1:ready"], true]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
     await vi.advanceTimersByTimeAsync(0);
     expect(s.reads()).toBe(1);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["takes the head's read of the view it opens", "star-map", 0],
+    ["asks for its own read when the head read another view", "kanban", 1],
+  ])("on the Star Map, %s", async (_, headView, reads) => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    vi.stubGlobal("__earlyRead", { name: headView, query: kanban, read: Promise.resolve(Response.json({ data: READ })) });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([s.seen.filter((q) => q === "read").length, lanes(skies.at(-1)!)]).toEqual([reads, ["TASK-1:ready"]]);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
+  it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    vi.stubGlobal("__earlyRead", { name: "star-map", query: kanban, read: Promise.resolve(Response.json({ data: READ })), jobs: Promise.resolve(Response.json(JOBS)) });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([s.seen.filter((q) => q === "/api/jobs").length, lanes(skies.at(-1)!)]).toEqual([0, ["TASK-1:ready"]]);
     stream.close();
     vi.unstubAllGlobals();
   });
@@ -147,6 +178,24 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect([harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["TASK-1"], true]);
+    stream.close();
+  });
+
+  it("marks the sky it hands ahead of the rows as not holding them, and the one after them as holding them", async () => {
+    const s = server(withHarness);
+    s.control.holdRows = true;
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(skies.at(-1)!.rowsRead).toBe(false);
+
+    s.control.holdRows = false;
+    s.release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(skies.at(-1)!.rowsRead).toBe(true);
     stream.close();
   });
 
@@ -189,7 +238,7 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started never answers", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { view: Promise.resolve({ query: kanban }), read: new Promise<Response>(() => {}) });
+    vi.stubGlobal("__earlyRead", { name: "kanban", query: kanban, read: new Promise<Response>(() => {}) });
     // the native timeout signal ignores the fake clock
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
@@ -206,7 +255,7 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started answers but never finishes its body", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", query: kanban, read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
@@ -314,7 +363,7 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("asks for a task's milestone and dependencies by key, and holds them on its card as keys, `#N` naming a criterion waited on", async () => {
+  it("asks for a task's dependencies by key and not the fields the first draw never reads, and holds a milestone it is sent and the dependencies on its card as keys, `#N` naming a criterion waited on", async () => {
     const queries: string[] = [];
     const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [{ task: { key: "TASK-5" }, criterion: null }, { task: { key: "TASK-6" }, criterion: 2 }] };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
@@ -327,7 +376,8 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
     for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:")))
-      expect(q).toContain("milestone { key } type dependencies { task { key } criterion }");
+      expect(q).toContain("dependencies { task { key } criterion }");
+    for (const q of queries.filter((q) => q.startsWith("query { tasks"))) for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(q).not.toContain(unused);
     const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
     expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2"]]);
     stream.close();

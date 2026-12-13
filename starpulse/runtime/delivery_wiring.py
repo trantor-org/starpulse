@@ -446,8 +446,9 @@ def start_delivery(
         )
         # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
         follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
-        # its board judges by the written rules at once, so the write only has to wake the actor
-        log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow")
+        # its board judges by the written rules at once, so the write only has to wake the actor, which takes the watches
+        # then; once at the start too, for a write made after the board read them
+        log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow", catch_up=True)
         actor.start(stop)
         follow_holder_idle(
             actor.holder_settled,

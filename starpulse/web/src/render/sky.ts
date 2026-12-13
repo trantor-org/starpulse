@@ -41,6 +41,8 @@ export interface Sky {
   dags: Dag[];
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
+  /** Whether the view's phase-machine rows are in: false on the sky the page draws ahead of them. */
+  rowsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
   pools: Pool[];
   dagBy: Record<string, Dag>;
@@ -86,10 +88,10 @@ export interface Sky {
 
 const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [] }, agents: [] };
 
-/** A machine's task with what the Board knows of it (title, model, labels, dependencies, pull requests, description) laid over the machine's own place for it. */
+/** A machine's task with what the Board knows of it (title, model, effort, labels, dependencies, pull requests) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
   const b = board.get(a.task ?? a.id);
-  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, prs: b.prs, runs: b.runs, description: b.description } : a;
+  return b ? { ...a, title: b.title, model: b.model || a.model, effort: b.effort, labels: b.labels, dependencies: b.dependencies, prs: b.prs, runs: b.runs } : a;
 };
 
 /**
@@ -190,6 +192,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     board,
     dags: snap.dags,
     jobsRead: snap.jobsRead !== false,
+    rowsRead: snap.rowsRead !== false,
     pools: snap.pools ?? [],
     dagBy: Object.fromEntries(snap.dags.map((d) => [d.name, d])),
     writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),
@@ -263,9 +266,9 @@ export interface StepMove extends StepRing {
 }
 
 /**
- * The moves the page plays, on the page's clock. A step from before the page
- * loaded keeps the time it happened; a step the stream first delivers plays then, and a
- * burst of steps between two snapshots plays one travel apart, so each still draws.
+ * The moves the page plays, on the page's clock: only a step taken while the page is open, played when the stream delivers it, and a
+ * burst of steps between two snapshots one travel apart, so each still draws. A page load or a resync draws each task where it is now
+ * and plays nothing taken before it; the last hour's such steps are only listed, in `past`.
  */
 export class Moves {
   events: Move[] = [];
@@ -273,6 +276,10 @@ export class Moves {
   flare: Record<string, number> = {};
   /** The rings the steps of DAG glyphs are showing, on the page's clock: a run entering a step, or ending in it. */
   rings: StepMove[] = [];
+  /** The last hour's steps from before a page load or resync, in time order: the Recent rail lists them, and nothing draws or plays them. */
+  past: Move[] = [];
+  /** Where the last page load or resync found each task: the machine it last moved in and its state there. Not a move: nothing plays from it. */
+  placed: Sky["latest"] = {};
   private seen = new Set<string>();
   /** The agents whose trails `seen` already holds: a delta replaces only the agents it changes, so the rest are not read again. */
   private scanned = new WeakSet<object>();
@@ -282,9 +289,8 @@ export class Moves {
   private clock = { now: NaN, off: 0 };
 
   /**
-   * Read the next sky as a page load: what changed since the last one is placed at the time it happened, not queued to play. Board moves
-   * carry no time of their own, so the ones from before are dropped and each task stands where the next sky puts it; a move still queued
-   * to play after `now` is dropped too, and every task's queue starts afresh.
+   * Read the next sky as a page load: each task stands where it puts it and nothing that changed since the last one plays; a move still
+   * queued to play after `now` is dropped, and every task's queue starts afresh.
    */
   resync(now: number) {
     this.prev = null;
@@ -300,21 +306,35 @@ export class Moves {
       if (m.at >= t - HOUR) this.events.push(m);
       this.last[key] = Math.max(this.last[key] ?? -Infinity, m.at);
     };
-    const horizon = t - HOUR - off;
     // a move waits for the task's last one to land, but never more than one travel: a burst shows its latest state, not a replay
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
+    // a load, and the phase rows arriving after its first draw, show where the sky already stands: nothing in them plays
+    const loading = !prev || (!prev.rowsRead && S.rowsRead), horizon = t - HOUR - off;
+    if (loading) this.placed = S.latest;
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;
+      let was: Map<string, RawTask> | undefined;
       for (const s of f.agents) {
         if (this.scanned.has(s)) continue;
         this.scanned.add(s);
+        if (loading) {
+          (s.trail ?? []).forEach((st, i, trail) => {
+            const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
+            if (st.at < horizon || this.seen.has(id)) return;
+            this.seen.add(id);
+            this.past.push({ machine: f.name, task: s.id, at: st.at + off, stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : null });
+          });
+          continue;
+        }
+        // a row a change replaced plays the steps after the last one the page held for it; a new row, those since the last sky
+        const before = (was ??= new Map((prev.flows[f.name]?.agents ?? []).map((a) => [a.id, a]))).get(s.id);
+        const since = before ? (before.trail?.at(-1)?.at ?? before.active ?? prev.now) : prev.now;
         (s.trail ?? []).forEach((st, i, trail) => {
-          const fresh = prev !== null && st.at > prev.now;
-          if (!fresh && st.at < horizon) return; // past the hour it plays, and too old to hold a task's queue back
+          if (st.at <= since) return;
           const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
           if (this.seen.has(id)) return;
           this.seen.add(id);
-          add({ machine: f.name, task: s.id, at: fresh ? queue(s.id) : st.at + off, stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : null }, s.id);
+          add({ machine: f.name, task: s.id, at: queue(s.id), stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : (before?.state ?? null) }, s.id);
         });
       }
     }
@@ -337,6 +357,7 @@ export class Moves {
     this.rings = this.rings.filter((r) => t - r.at < RING);
     if (prev) for (const d of S.dags) for (const r of stepRings(prev.dagBy[d.name], d)) this.rings.push({ dag: d.name, ...r, at: t });
     this.events = this.events.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
+    this.past = this.past.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
     this.prev = S;
   }
 }

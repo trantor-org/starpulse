@@ -18,8 +18,11 @@ uv run --group bench python bench/page_latency.py http://127.0.0.1:8766
 uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --no-page --json .tmp/latency.json
 ```
 
+The `board after its first read` row runs from the later of the board's read answering and the page's code (its module script and preloads) arriving, to the drawn frame: a read that ends while the code still loads is waiting on the network, not on the page.
+
 `--assets DIR` draws the page from a local build while its `/api` requests still go to the URL, so a branch's page
-change is timed against a live server's data before it ships:
+change is timed against a live server's data before it ships. The local build's page takes the `window.__boot`
+the server wrote into its own:
 
 ```sh
 pnpm --dir starpulse/web exec vite build --outDir "$PWD/.tmp/page-build" --emptyOutDir

@@ -70,20 +70,20 @@ interface GqlPull {
   mergedAt: string | null;
   mergeSha: string | null;
 }
-type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "impact" | "urgency" | "tier" | "source" | "assignee" | "labels" | "type" | "workable" | "description" | "skill" | "awaiting" | "frozen"> & {
-  /** Asked by the Kanban's view alone, as `description` is by the Star Map's. */
+type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "assignee" | "labels" | "frozen"> & Partial<Pick<RawTask, "impact" | "urgency" | "tier" | "source" | "type" | "workable" | "description" | "skill" | "awaiting">> & {
+  /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
   pauseReason?: string;
   model: string | null;
   effort: string | null;
-  milestone: { key: string } | null;
+  milestone?: { key: string } | null;
   dependencies: { task: { key: string } | null; criterion: number | null }[];
   prs: GqlPull[];
-  previousLane: string | null;
+  previousLane?: string | null;
   sessionActivity: RawTask["session_activity"];
-  waitingForRoom: boolean | null;
+  waitingForRoom?: boolean | null;
   startCriteria?: RawTask["start_criteria"];
-  phase: string | null;
-  substate: string | null;
+  phase?: string | null;
+  substate?: string | null;
 };
 type GqlSettled = Omit<Settled, "model" | "effort"> & { id: string; model: string | null; effort: string | null };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
@@ -151,6 +151,8 @@ interface Held {
   pins: LedgerRow[];
   /** Whether the jobs were read: a page that never asked for them holds none, which is no empty list of jobs. */
   jobsRead: boolean;
+  /** Whether the view's rows reads are in: the sky handed ahead of them holds no task's phase-machine row yet. */
+  rowsRead: boolean;
 }
 
 const hold = (read: Read, jobs: Jobs | null): Held => {
@@ -159,7 +161,7 @@ const hold = (read: Read, jobs: Jobs | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, dags: [], domains: [], cues: [], pools: [], error: null,
-    strip: null, pins: [], jobsRead: false,
+    strip: null, pins: [], jobsRead: false, rowsRead: true,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -253,13 +255,14 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     layout: held.layout,
     dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    mergeStrip: held.strip, mergePins: held.pins, jobsRead: held.jobsRead, reading, now,
+    mergeStrip: held.strip, mergePins: held.pins, jobsRead: held.jobsRead, rowsRead: held.rowsRead, reading, now,
   };
 }
 
-/** The Kanban's reads index.html's head started while the bundle loaded (its stored view, then that view's query): the first connection takes them once, and every later one asks for itself. */
-function takeEarlyRead(): { view: Promise<{ query: string }>; read: Promise<Response> } | undefined {
-  const w = globalThis as { __earlyRead?: { view: Promise<{ query: string }>; read: Promise<Response> } };
+/** The reads index.html's head started while the bundle loaded (the name of the view it chose, that view's query, then its read): the first connection takes them once, and every later one asks for itself. */
+type EarlyRead = { name: string; query: string; read: Promise<Pick<Response, "ok" | "json">>; jobs?: Promise<Pick<Response, "ok" | "json">> };
+function takeEarlyRead(): EarlyRead | undefined {
+  const w = globalThis as { __earlyRead?: EarlyRead };
   const early = w.__earlyRead;
   delete w.__earlyRead;
   return early;
@@ -410,17 +413,17 @@ export function openStream(
     late.catch(() => {});
     const query = (operationName: string) => post("/graphql", { method: "POST", body: JSON.stringify({ query: doc.document, operationName }), signal: limit });
     /** A query's data, given up on at `limit`. */
-    const dataOf = async <T>(asked: Promise<Response>): Promise<T> => {
+    const dataOf = async <T>(asked: Promise<Pick<Response, "ok" | "json">>): Promise<T> => {
       const resp = await Promise.race([asked, late]);
       const data = resp.ok ? ((await Promise.race([resp.json(), late])) as { data?: T }).data : undefined;
       if (!data) throw new Error("the board's read failed");
       return data;
     };
     try {
-      const jobsRead = asked.jobs ? readJobs(post) : null;
+      const jobsRead = asked.jobs ? readJobs(post, early?.jobs) : null;
       jobsRead?.catch(() => {});
-      const ahead = name === "kanban" ? early : undefined;
-      doc = views.get(name) ?? documentOf((await (ahead ? Promise.race([ahead.view, late]) : readView(name, post, limit))).query);
+      const ahead = early?.name === name ? early : undefined;
+      doc = views.get(name) ?? documentOf(ahead ? ahead.query : (await readView(name, post, limit)).query);
       views.set(name, doc);
       read = await dataOf<Read>(ahead ? ahead.read : query(doc.query));
       if (jobsRead) jobs = await jobsRead.catch(() => null);
@@ -436,6 +439,7 @@ export function openStream(
     if (asked.jobs && !jobs) return end();
     held = hold(read, jobs);
     if (doc.rows.length) {
+      held.rowsRead = false;
       // a page with nothing drawn paints its cards ahead of the rows; one holding a Board keeps it until they are in
       if (!shown) {
         fresh = true;
@@ -450,6 +454,7 @@ export function openStream(
         }
         if (over) return;
       }
+      held.rowsRead = true;
     }
     [fresh, attempts] = [true, 0];
     const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));

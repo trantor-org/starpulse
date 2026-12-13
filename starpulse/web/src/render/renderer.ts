@@ -476,11 +476,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     clock: (offset: number) => void (skew = offset),
   };
   function apply(next: Snapshot) {
-    const first = !S;
+    const first = !S, rowsWere = S?.rowsRead;
     snap = next;
     T = Date.now() / 1000;
     kept = keeps();
     S = { ...merge(next), keeps: kept, ledgers: ledgerRows };
+    // the phase rows read after the first draw are the sky as it stands: its branches show as they are, not grown out with their tasks gliding on
+    if (rowsWere === false && S.rowsRead) replace = true;
     for (const d of S.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
     moves.observe(S, T, skew);
     if (resynced) [resynced, replace] = [false, true];
@@ -495,14 +497,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     if (first) unlaid = true;
     relay.request();
-    if (first) {
-      // Away-first open (Kanban/DAGs) never paints the canvas, so HUD cards/dagData cannot wait on first paint.
-      void loadHudViews().then(() => { if (!stopped) publish(); });
-    }
+    // Away-first open (Kanban/DAGs) never paints the canvas, so HUD cards/dagData cannot wait on first paint; a Star Map first open loads them after its paint.
+    if (first && away) void loadHudViews().then(() => { if (!stopped) publish(); });
     publish();
     paintFan();
     paintMerge();
-    if (!away) loop.wake();
+    // the first snapshot draws in the next frame, never after the pace a running DAG alone or motion off sets
+    if (!away) loop.wake(first);
   }
   /** Holds the rows of the one Ledger that is open and follows it: opening another closes the stream of the last and drops its rows, and the page shows a loading state until the first page arrives. */
   function watchLedger(event: string | null) {
@@ -554,7 +555,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
   function heartbeat() {
-    if (S) beatHud(hud, S, EVENTS(), T, prefs().clock);
+    if (S) beatHud(hud, S, EVENTS(), T, prefs().clock, moves.past);
   }
 
   // ---- motion: every orbiting body is placed from the clock each frame ----
@@ -594,11 +595,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     // the phase branches draw only on the Board: one shown again after it drew no frame stands as the sky now puts it
     if (board && replace) resyncBranches();
     replace = !board;
-    gliding = board && placeBranches(sc, performance.now() / 1000);
+    if (shown) gliding = board && placeBranches(sc, performance.now() / 1000);
+    else for (const k of sc.tasks) if (k.h) k.alpha = 0; // a phase task rides its branch, so it waits unseen for it
     liveTasks = new Set(EVENTS().filter((e) => e.task && e.at <= T && T - e.at < TRAVEL).map((e) => e.task!));
   }
   /** A phase branch is still growing, retracting or gliding a dot, so the next frame is needed. */
   let gliding = false;
+  /** Frames that drew a level, counted to 2: the first, the page's first paint, leaves out the phase branches and DAG hangars; the second adds them. */
+  let shown = 0;
 
   // where an orbiting task was at page time tt
   const orbitAt = (k: Body, tt: number): Pt => {
@@ -1040,7 +1044,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const tieCache = new WeakMap<Scene, Ties>();
   function ties(): Ties | null {
     const sc = scene;
-    if (!sc || !S || level().kind !== "board") return null;
+    if (!shown || !sc || !S || level().kind !== "board") return null;
     const u = 1 / fit.k, ts = (prefs().scale / 100) * (sc.labelScale ?? 1);
     let t = tieCache.get(sc);
     if (!t || t.u !== u || t.ts !== ts) tieCache.set(sc, (t = boardTies(sc, S, u, ts)));
@@ -1137,7 +1141,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
   let wash = { w: 0, h: 0 };
-  let shown1 = false;
   const frame = (now: number) => {
     if (away) return; // the canvas is hidden behind another view
     // The ambient clock (orbits, twinkle, dash drift) advances only across frames drawn back to back, so it freezes at rest and resumes where it stopped.
@@ -1213,8 +1216,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         } else if (q >= 1) trans = null;
       }
     }
-    if (scene && !trans && onDrawn && !shown1) {
-      shown1 = true;
+    if (scene && !trans && shown < 2 && ++shown === 1 && onDrawn) {
       onDrawn();
       extrasCancel ??= prefetchBoardExtras();
       const afterPaint = () => {
@@ -1231,7 +1233,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans });
   /** Eased by the frame itself, whatever the DAGs do. */
-  const easing = () => grown.growing() || !!mled?.sliding || !!foldDrawing?.scrolling() || railMoving || gliding || SIM;
+  const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || !!foldDrawing?.scrolling() || railMoving || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */
   const busy = () => !away && !!S && (animating(motion()) || easing());
   /** A running DAG is all that moves, so its frames wait `RUN_MS` instead of redrawing at the display's rate. */
@@ -1243,7 +1245,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   // with Motion off the loop idles at one frame a second, except for a moment after any input
   let lastInput = -Infinity;
-  const loop = frameLoop({ draw: frame, animating: busy, idle: settle, request: (cb) => ((requestedAt = performance.now()), requestAnimationFrame(cb)), pace: () => framePace(prefs().motion, performance.now() - lastInput, runsAlone()) });
+  const loop = frameLoop({ draw: frame, animating: busy, idle: settle, request: (cb) => ((requestedAt = performance.now()), requestAnimationFrame(cb)), pace: () => (shown === 1 ? 0 : framePace(prefs().motion, performance.now() - lastInput, runsAlone())) });
   /** Every input that can change what the canvas shows wakes it; the handlers run first, so the frame sees their result. */
   const wakers: [EventTarget, string][] = [
     [window, "resize"], [window, "mousemove"], [window, "mouseup"], [window, "keydown"], [document, "visibilitychange"],
@@ -1348,6 +1350,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     show(on) {
       const back = on && away;
       away = !on;
+      if (away && S) void loadHudViews().then(() => { if (!stopped) publish(); });
       if (back) trans = null;
       relay.show(on);
       if (!back) return;

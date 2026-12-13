@@ -5,7 +5,7 @@
 //   cue   — a Board event cues the DAG (the snapshot's `cues`)
 import { pathLedger, type Fold } from "./levels";
 import type { Source } from "../features/level/ledger";
-import { bez, sample, type BEdge, type Curve, type Pt, type Scene } from "./scene";
+import { bez, binKey, binPoint, sample, type BEdge, type Bins, type Curve, type Pt, type Scene } from "./scene";
 import { PULSE, TRAVEL, type Move, type Sky } from "./sky";
 
 export type TieKind = "write" | "cue";
@@ -127,7 +127,7 @@ export function boardTies(sc: Scene, sky: Sky, u: number, ts = 1): Ties {
   for (const t of all.filter((t) => t.primary)) byState.set(t.primary!.state, [...(byState.get(t.primary!.state) ?? []), t]);
   const pivots: Pivot[] = [];
   // the Board's paths as points 4 px apart, which a hangar's name keeps off
-  const paths = sc.bEdges.flatMap((e) => (e.p0 && e.c && e.p1 ? sample(e as Curve, Math.ceil((Math.hypot(e.c.x - e.p0.x, e.c.y - e.p0.y) + Math.hypot(e.p1.x - e.c.x, e.p1.y - e.c.y)) / (4 * u))) : []));
+  const paths = pointsIn(sc.bEdges.flatMap((e) => (e.p0 && e.c && e.p1 ? sample(e as Curve, Math.ceil((Math.hypot(e.c.x - e.p0.x, e.c.y - e.p0.y) + Math.hypot(e.p1.x - e.c.x, e.p1.y - e.c.y)) / (4 * u))) : [])), 32 * u);
   for (const [state, os] of byState) pivots.push(place(sc, state, os, pivots, u, ts, paths));
   return { pivots, u, ts };
 }
@@ -176,6 +176,18 @@ type Dir = "down" | "up" | "left" | "right";
 const outward = (dx: number, dy: number): Dir => (Math.abs(dy) >= Math.abs(dx) * 0.8 ? (dy > 0 ? "down" : "up") : dx > 0 ? "right" : "left");
 /** A box and how heavily an overlap with it counts. */
 type Box = [number, number, number, number, number];
+type Count = (x0: number, y0: number, x1: number, y1: number) => number;
+/** How many of `ps` lie strictly inside a box, read from a grid of `cell`-sized buckets so a box looks at only the buckets it covers. */
+function pointsIn(ps: Pt[], cell: number): Count {
+  const grid: Bins = new Map();
+  for (const p of ps) binPoint(grid, p, cell);
+  return (x0, y0, x1, y1) => {
+    let n = 0;
+    for (let i = Math.floor(x0 / cell); i <= Math.floor(x1 / cell); i++)
+      for (let j = Math.floor(y0 / cell); j <= Math.floor(y1 / cell); j++) for (const p of grid.get(binKey(i, j)) ?? []) if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) n++;
+    return n;
+  };
+}
 /** The area two boxes share, weighted by `b`'s. */
 export const over = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])) * b[4];
 
@@ -205,7 +217,7 @@ export function obstacles(sc: Scene, placed: Pivot[], u: number, ts: number, sta
 /** A state's DAGs orbit it just outside its ring, each turned toward the transition it docks by and spread so no two touch, clear of every name
  *  the ring crosses; then the hangar's name goes beside them, off every sun and the Board's `paths`, and the group turns round the ring (up to 90°)
  *  until the name fits, or up to 180° when a path crosses it at each nearer spot. */
-function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: number, ts: number, paths: Pt[]): Pivot {
+function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: number, ts: number, paths: Count): Pivot {
   const g = sc.galaxies[state], gs = Object.values(sc.galaxies), R0 = Math.max(g.R, g.visR), name = widest(orbs), tall = (nameLines(orbs).length - 1) * 13 * u * ts;
   const c: Pt = { x: g.x, y: g.y }, orbit = Math.max(R0, g.moonR) + 16 * u;
   const bare = obstacles(sc, placed, u, ts);
@@ -261,7 +273,7 @@ function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: nu
       for (const dir of [out, "right", "left", "down", "up"].filter((d, i, l) => l.indexOf(d) === i) as Dir[]) {
         const [lab, align] = at[dir], box = boxOf(lab, align, name, u, ts, tall);
         // a point of a path under the name counts as the 4 px of a 6 px line it stands for
-        const lines = paths.filter((p) => p.x > box[0] - g3 && p.x < box[2] + g3 && p.y > box[1] - g3 && p.y < box[3] + g3).length * 24 * u * u;
+        const lines = paths(box[0] - g3, box[1] - g3, box[2] + g3, box[3] + g3) * 24 * u * u;
         const suns = across(box);
         const s = [...bare, ...own].reduce((n, o) => n + over([...box, 1], o), 0) + lines + suns * 1e8 + (box[0] < x0 || box[2] > x1 ? 1e9 : 0);
         if (!pick || (s < pick.s && (k <= 15 || lines === 0 || suns < pick.suns))) pick = { s, lines, suns, as, lab, align, box };

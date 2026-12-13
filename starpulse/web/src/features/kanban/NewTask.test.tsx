@@ -30,6 +30,40 @@ describe("the New task form", () => {
     expect(options("Effort")).toEqual(["", "low", "medium", "high", "xhigh", "max"]);
   });
 
+  it("lays out like the task view: the sections in order in the main column, the properties in the rail", () => {
+    const [main, rail] = draw().split('<div class="tvcol tvrail">');
+    const at = ["Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Acceptance criterion #1"]
+      .map((label) => main.indexOf(`aria-label="${label}"`));
+
+    expect(main).toContain('<div class="tvcol tvleft">');
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    for (const field of ["Assignee", "Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
+      expect(rail).toContain(`aria-label="${field}"`);
+    }
+  });
+
+  it("shows a refusal above the columns, where no scroll hides it", () => {
+    const html = draw({ refused: "the board is read-only" });
+
+    expect(html.indexOf("the board is read-only")).toBeLessThan(html.indexOf('class="tvbody"'));
+  });
+
+  it("heads the dialog as the task view does: the lane line and actions in one row above the title", () => {
+    const html = draw();
+    const meta = html.indexOf('class="tvmeta"');
+
+    expect(meta).toBeGreaterThan(-1);
+    expect(html.indexOf("Lands in To Do")).toBeGreaterThan(meta);
+    expect(html.indexOf('class="acts"')).toBeLessThan(html.indexOf('aria-label="Title"'));
+  });
+
+  it("closes from the header's actions, so the close mark covers no field", () => {
+    const acts = draw().split('<div class="acts">')[1].split("</div>")[0];
+
+    expect(acts).toContain('aria-label="Close"');
+  });
+
   it("suggests the board's assignees and milestones", () => {
     const html = draw();
 

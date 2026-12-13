@@ -49,7 +49,7 @@ from starpulse.board.adapters.native_scan import (
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, revises_plan
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
-from starpulse.board.model.bindings import Policy, guards_of
+from starpulse.board.model.bindings import Policy, Watches, guards_of, waits_of
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import DEPENDENCY_REMOVED
@@ -1796,6 +1796,10 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
         docs_index.engine = log.engine
         history.attach(log.engine, drawn=drawn)
         governing.held = policy_store.current(log, started, load)  # a policy write governs with no reload
+        if isinstance(watched := made.waits, Watches):  # a board with no machine file watches nothing
+            watched.read = policy_store.current(
+                log, dict(watched), lambda held: waits_of(held) if held is not None else {}
+            )
         view.attach(log.engine)
         prime()  # the first id read searches every retired text: no create waits on it
         if settings.get("complete_done"):

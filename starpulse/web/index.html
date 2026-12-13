@@ -5,23 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StarPulse</title>
 <link rel="icon" href="data:,">
+<!--starpulse:boot-->
 <script>
 (function () {
-  // The Board's first read, asked for now so it runs while the bundle loads: the Kanban's stored view (GET /api/views/kanban), then the query it holds.
-  // src/api/stream.ts's first connection takes both answers over instead of asking again, and reads the change cursor from the query's.
+  // The Board's first read, asked for now so it runs while the bundle loads: the query of the stored view the page opens on. The server writes
+  // that query and the Admin's "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
+  // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
+  // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answer over instead of asking again, and reads
+  // the change cursor from it. A page no server filled, as the development server's, asks for nothing here.
   var headers = { "X-StarPulse-Client": "web", "content-type": "application/json" };
-  var view = fetch("/api/views/kanban", { headers: headers }).then(function (r) { return r.json(); });
-  var read = view.then(function (v) {
-    return fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: v.query, operationName: /^\s*query\s+(\w+)/m.exec(v.query)[1] }) });
-  });
-  view.catch(function () {});
-  read.catch(function () {});
-  window.__earlyRead = { view: view, read: read };
+  var boot = window.__boot;
+  if (boot) {
+    var where = window.location, named = new URLSearchParams(where.search).get("view");
+    var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
+    var phone = !!(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+    var chosen = named !== null ? named : retired ? "constellation" : boot.opensOn;
+    var name = !phone && chosen !== "kanban" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
+    var query = boot.views[name];
+    // Each body is parsed as it ends, while the bundle loads, so the stream finds data and not bytes: the answer is the Response's ok and its parsed body.
+    var parsed = function (resp) {
+      var body = resp.json();
+      body.catch(function () {});
+      return { ok: resp.ok, json: function () { return body; } };
+    };
+    var read = fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: query, operationName: /^\s*query\s+(\w+)/m.exec(query)[1] }) }).then(parsed);
+    read.catch(function () {});
+    window.__earlyRead = { name: name, query: query, read: read };
+    // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
+    if (name === "star-map") {
+      // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), so one that never answers fails and is asked again
+      window.__earlyRead.jobs = fetch("/api/jobs", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
+      window.__earlyRead.jobs.catch(function () {});
+    }
+  }
   // A task the address names: its record is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over.
-  var query = new URLSearchParams(window.location.search), task = query.get("task");
+  var task = new URLSearchParams(window.location.search).get("task");
   if (task) window.__earlyRecord = { id: task, read: fetch("/graphql", {
-    method: "POST", headers: { "X-StarPulse-Client": "web", "content-type": "application/json" },
+    method: "POST", headers: headers,
     body: JSON.stringify({ query: "query($id: ID!) { task(id: $id) { record } }", variables: { id: task } }),
   }) };
 })();

@@ -13,7 +13,7 @@ vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
     push.snapshot = handlers.snapshot;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -50,7 +50,8 @@ function stubContext(cv: HTMLCanvasElement) {
     },
     set: (_, p: string, v) => ((store[p] = v), true),
   }) as unknown as CanvasRenderingContext2D;
-  vi.spyOn(cv, "getContext").mockReturnValue(cx);
+  // every canvas: a second frame at the same view keeps its still sky on one of its own
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
 }
 
 describe("the phone view bar mounting after the Board's first layout", () => {

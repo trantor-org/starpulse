@@ -304,6 +304,9 @@ describe("opening a task's modal", () => {
     expect(TaskView).not.toHaveBeenCalled();
     await rest();
     expect(TaskView).not.toHaveBeenCalled();
+    // the modal now covers the card, so the browser ends its hover: a board render that changes nothing the modal shows
+    leave(cardOf("TASK-1"));
+    expect(TaskView).not.toHaveBeenCalled();
   });
 
   it("draws a rested card's modal before its record lands, and fills it when the record lands after the click", async () => {

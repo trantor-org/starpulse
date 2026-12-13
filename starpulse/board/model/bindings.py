@@ -5,7 +5,7 @@ reads the bindings of the governing policies into the `Policy` a board is handed
 `rules.load` and the task actor's scan read.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +16,7 @@ __all__ = [
     "Policy",
     "PolicyRule",
     "Watch",
+    "Watches",
     "guards_of",
     "policy_of",
     "rule",
@@ -133,6 +134,31 @@ def waits_of(policy: Policy) -> dict[str, dict[str, str]]:
     for watch in sorted(policy.watches, key=lambda w: (w.lane, w.position)):
         waits.setdefault(watch.lane, {})[watch.fact] = watch.event
     return waits
+
+
+class Watches(Mapping[str, Mapping[str, str]]):
+    """The lanes' watched facts as `reread` last found them; a board replaces `read` once it has an event log.
+
+    A reread swaps the whole table, so a reader on another thread iterates one version of it."""
+
+    def __init__(self, held: Mapping[str, Mapping[str, str]]) -> None:
+        self._held = held
+        self.read: Callable[[], Mapping[str, Mapping[str, str]]] = lambda: held
+
+    def reread(self) -> None:
+        self._held = self.read()
+
+    def __getitem__(self, lane: str) -> Mapping[str, str]:
+        return self._held[lane]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._held)
+
+    def __len__(self) -> int:
+        return len(self._held)
+
+    def items(self) -> ItemsView[str, Mapping[str, str]]:
+        return self._held.items()  # one version's pairs, though a reread lands as they are read
 
 
 def documents(policy: Policy) -> list[dict[str, Any]]:

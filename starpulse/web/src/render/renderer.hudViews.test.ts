@@ -11,7 +11,7 @@ vi.mock("../api/stream", async (original) => ({
   openStream: (handlers: { snapshot: (s: Snapshot) => void; build: (id: string) => void }) => {
     push.snapshot = handlers.snapshot;
     push.build = handlers.build;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({

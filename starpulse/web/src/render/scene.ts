@@ -28,6 +28,14 @@ export interface Pt {
   x: number;
   y: number;
 }
+/** Points grouped by the `cell`-sized square each lies in, so a search looks only at the squares it reaches. */
+export type Bins = Map<number, Pt[]>;
+export const binKey = (i: number, j: number) => (i + 32768) * 65536 + j + 32768;
+export function binPoint(bins: Bins, p: Pt, cell: number) {
+  const k = binKey(Math.floor(p.x / cell), Math.floor(p.y / cell)), held = bins.get(k);
+  if (held) held.push(p);
+  else bins.set(k, [p]);
+}
 export interface Curve {
   p0: Pt;
   c: Pt;
@@ -807,11 +815,12 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
         return p.chain;
       });
       scene.planets.push(pivot, ...moons, ...chains);
-      // a task orbits the deepest body drawn that it is in: the sub-state its latest event left it in, else the moon of the skill machine it works,
-      // else the primary. It gets a place on each body it visits in the hour and hops between them as its session moves
+      // a task orbits the deepest body drawn that it is in: the sub-state its latest move left it in, else the moon of the skill machine it works,
+      // else the primary. Before any move it stands where the page found it; it gets a place on each body it visits and hops between them as it moves
       const rawHostAt = (id: string, t: number) => {
-        const e = EVENTS.findLast((e) => e.task === id && e.at <= t && subs.includes(e.machine));
-        return e && e.machine !== subs[0] && S.child[e.machine]?.[e.to] ? `${e.machine}>${e.to}` : e?.machine || subs[0];
+        const e = EVENTS.findLast((e) => e.task === id && e.at <= t && subs.includes(e.machine)), p = moves.placed[id];
+        const at = e ? { machine: e.machine, to: e.to } : p && subs.includes(p.flow) ? { machine: p.flow, to: p.state } : null;
+        return at && at.machine !== subs[0] && S.child[at.machine]?.[at.to] ? `${at.machine}>${at.to}` : at?.machine || subs[0];
       };
       // a task in a hidden machine orbits the pager node standing in for it
       const shown = (name: string) => pg.pagers.find((pager) => pager.hidden.includes(name.split(">")[0]))?.title ?? name;

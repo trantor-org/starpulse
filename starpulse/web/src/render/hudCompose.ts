@@ -75,8 +75,9 @@ export function writeHud(hud: HudStore, next: Partial<HudState>) {
 const held = new Map<string, string>();
 
 /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
-export function beatHud(hud: HudStore, sky: Sky, events: Move[], now: number, clock: ClockMode) {
-  const feed: FeedLine[] = feedOf(events, now, heldTasks(sky.board, held)).map((l) => ({ ...l, time: clockHm(l.at, clock) }));
+export function beatHud(hud: HudStore, sky: Sky, events: Move[], now: number, clock: ClockMode, past: Move[] = []) {
+  const listed = past.length ? [...past, ...events].sort((a, b) => a.at - b.at) : events; // `past` is listed, never counted as moving
+  const feed: FeedLine[] = feedOf(listed, now, heldTasks(sky.board, held)).map((l) => ({ ...l, time: clockHm(l.at, clock) }));
   const moving = [...new Set(events.filter((e) => e.from && e.at <= now && now - e.at < TRAVEL).map((e) => e.machine))].sort();
   const shown = hud.get();
   if (feed.map((f) => f.key + f.at + f.time).join() !== shown.feed.map((f) => f.key + f.at + f.time).join()) hud.set({ feed });

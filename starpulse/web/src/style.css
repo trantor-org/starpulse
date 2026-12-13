@@ -570,6 +570,9 @@ body.drilling #crumb { visibility: hidden; }
 #kbm .tv textarea.fv.title { font-size: calc(16px * var(--fs)); font-weight: 500; padding: 1px 8px; margin-bottom: 2px; color: var(--ink); }
 #kbm .newtaskform { outline: none; }
 #kbm .newtaskform input.fv.title { font-size: calc(16px * var(--fs)); font-weight: 500; padding: 4px 8px; margin-bottom: 4px; }
+/* The rail stacks each label above its field, as the task view's open Details does, so a placeholder fits at 150% text. */
+#kbm .newtaskform .tvrail :is(.props, .props tbody, .props tr, .props td) { display: block; width: 100%; padding-right: 0; }
+#kbm .newtaskform .tvrail .props tr { margin-bottom: 6px; } #kbm .newtaskform .tvrail .props td:first-child { padding: 0 0 2px; font-size: calc(10.5px * var(--fs)); }
 #kbm .newtaskform .item .n { color: var(--dim); font-size: calc(11px * var(--fs)); }
 #kbm .tv select.fv { appearance: none; width: auto; min-width: 240px; padding-right: 26px; -webkit-text-fill-color: var(--ink); }
 #kbm .tvrail select.fv { min-width: 0; width: calc(100% + 9px); }
@@ -703,6 +706,8 @@ body.drilling #crumb { visibility: hidden; }
   #kbm .tvbody { display: flex; flex-direction: column; }
   #kbm .tvbody .tvcol { overflow: visible; flex: none; }
   #kbm .tvrail { order: -1; border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  /* A new task has no live state to keep on top: its properties follow the sections, the order Tab takes them. */
+  #kbm .newtaskform .tvrail { order: 0; border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
 }
 
 /* Drag and moves, from the approved mockup: a press that travels lifts the card, legal columns light and the rest dim,

@@ -435,9 +435,10 @@ describe("the edge hit band", () => {
 });
 
 // PROJ-1 sits in In Progress; machine:events placed it on the in-progress machine at 800, on triaging-cr-reviews at 900 and back on in-progress at 980.
+// `opened` steps, when given, reach the page after it loaded: they open triaging-cr-reviews again, and the sky is read at 1010.
 // The Board's In Progress state declares the exits the real board_links does: `review_recorded` fires REVIEW and `needs_attention` fires DEFER.
-const inProgressSky = () => {
-  const placed = (state: string, steps: [event: string, at: number][]) => ({ id: "PROJ-1", title: "t", state, model: "", task: "PROJ-1", trail: steps.map(([event, at]) => ({ state, event, at })) });
+const inProgressSky = (opened: [event: string, at: number][] = []) => {
+  const placed = (state: string, steps: [event: string, at: number][]) => ({ id: "PROJ-1", title: "t", state, model: "", task: "PROJ-1", active: steps.at(-1)![1], trail: steps.map(([event, at]) => ({ state, event, at })) });
   const snap: Snapshot = {
     graphs: ["board", "in-progress", "triaging-cr-reviews"],
     flows: [
@@ -454,9 +455,13 @@ const inProgressSky = () => {
     ],
     dags: [], domains: [], settled: {}, error: null, now: 1000,
   };
-  const S = merge(laidOut(snap)), moves = new Moves();
-  moves.observe(S, 1000);
-  return { S, moves, W: 1920, H: 1080, T: 1000 };
+  const moves = new Moves();
+  moves.observe(merge(laidOut(snap)), 1000);
+  if (!opened.length) return { S: merge(laidOut(snap)), moves, W: 1920, H: 1080, T: 1000 };
+  const flows = snap.flows.map((f) => (f.name === "triaging-cr-reviews" ? { ...f, agents: [placed("fetch", [["OPEN", 900], ...opened])] } : f));
+  const S = merge(laidOut({ ...snap, flows }));
+  moves.observe(S, 1010);
+  return { S, moves, W: 1920, H: 1080, T: 1010 };
 };
 
 describe("the In Progress state level's machine ledger top", () => {
@@ -490,8 +495,11 @@ describe("the In Progress state level's machine ledger top", () => {
 describe("the In Progress state level", () => {
   const sky = inProgressSky(), scene = build(sky, { kind: "state", id: "in_progress" });
 
-  it("puts a task on the machine it last moved in, the primary before and after", () => {
-    expect([700, 850, 950, 990].map((t) => scene.hostAt!("PROJ-1", t))).toEqual(["in-progress", "in-progress", "triaging-cr-reviews", "in-progress"]);
+  it("puts a task where the page found it until it moves, then on the machine it moved in", () => {
+    const moved = build(inProgressSky([["OPEN", 1005]]), { kind: "state", id: "in_progress" });
+
+    expect([700, 1000].map((t) => scene.hostAt!("PROJ-1", t))).toEqual(["in-progress", "in-progress"]);
+    expect([1000, 1010].map((t) => moved.hostAt!("PROJ-1", t))).toEqual(["in-progress", "triaging-cr-reviews"]);
   });
 
   it("joins the primary and a skill machine by one path each way, rim to rim", () => {
@@ -744,11 +752,11 @@ describe("the state level's tasks", () => {
   };
   const hostsOf = (scene: Scene, id: string) => scene.tasks.filter((t) => t.id === id).map((t) => t.host.name);
 
-  it("orbit the deepest body drawn: a sub-state, else the machine's moon, else the primary, with a place on each body visited in the hour", () => {
+  it("orbit the deepest body drawn: a sub-state, else the machine's moon, else the primary, with a place where the page found them and on each body visited since", () => {
     const scene = level();
 
     expect(["PROJ-1", "PROJ-2", "PROJ-3"].map((id) => scene.hostAt!(id, 1000))).toEqual(["in-progress", "skill-00>reading", "skill-01"]);
-    expect([hostsOf(scene, "PROJ-1"), hostsOf(scene, "PROJ-2"), hostsOf(scene, "PROJ-3")]).toEqual([["in-progress"], ["in-progress", "skill-00>reading"], ["in-progress", "skill-01"]]);
+    expect([hostsOf(scene, "PROJ-1"), hostsOf(scene, "PROJ-2"), hostsOf(scene, "PROJ-3")]).toEqual([["in-progress"], ["skill-00", "skill-00>reading"], ["in-progress", "skill-01"]]);
   });
 
   it("widen a row to the orbits of the body they sit on", () => {
@@ -1036,10 +1044,12 @@ describe("a sun's size", () => {
 });
 
 describe("a task's trail on a state level", () => {
-  it("lists each body the task moved to in the events, in order, naming the primary's state while it is on the primary", () => {
-    const scene = build(inProgressSky(), { kind: "state", id: "in_progress" });
+  it("lists each body the task moved to while the page was open, in order, and none from before it loaded", () => {
+    expect(build(inProgressSky(), { kind: "state", id: "in_progress" }).hostTrail!("PROJ-1")).toEqual([]);
 
-    expect(scene.hostTrail!("PROJ-1")).toEqual([{ at: 800, host: "in-progress#worktree_ready" }, { at: 900, host: "triaging-cr-reviews" }, { at: 980, host: "in-progress#worktree_ready" }]);
+    const scene = build(inProgressSky([["OPEN", 1005]]), { kind: "state", id: "in_progress" });
+
+    expect(scene.hostTrail!("PROJ-1")).toEqual([{ at: 1010, host: "triaging-cr-reviews" }]);
   });
 });
 

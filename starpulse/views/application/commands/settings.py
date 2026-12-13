@@ -74,6 +74,11 @@ def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, Board]:
     )
 
 
+def opens_on(store: DisplaySettings | None) -> str:
+    """The view a bare address of the page opens, as Admin keeps it."""
+    return (_kept(store)[0] if store is not None else Prefs()).opensOn
+
+
 def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
     pauses = runtime.served_status().get("pauses") or []
     return {p["harness"]: datetime.fromtimestamp(p["until"], UTC).isoformat().replace("+00:00", "Z") for p in pauses}
