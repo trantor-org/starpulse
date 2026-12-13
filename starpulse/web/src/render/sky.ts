@@ -289,18 +289,20 @@ export class Moves {
   private clock = { now: NaN, off: 0 };
 
   /**
-   * Read the next sky as a page load: each task stands where it puts it and nothing that changed since the last one plays; a move still
-   * queued to play after `now` is dropped, and every task's queue starts afresh.
+   * Read the next sky as a page load: each task stands where it puts it and nothing that changed since the last one plays. Every step
+   * delivered so far, one still queued to play too, is only listed in `past` at its own time, and every task's queue starts afresh.
    */
-  resync(now: number) {
+  resync() {
+    if (this.prev) this.placed = this.prev.latest; // a hidden tab may get no new snapshot for a while
+    for (const e of this.events) if (e.machine !== "board") this.past.push({ ...e, at: e.stamp! });
+    this.events = [];
     this.prev = null;
     this.last = {};
-    this.events = this.events.filter((e) => e.machine !== "board" && e.at <= now);
   }
 
   /** `skew` is the server's clock less the page's, from its health; with none yet, the snapshot's own `now` stands in for the server's clock. */
   observe(S: Sky, t: number, skew: number | null = null) {
-    if (this.prev?.reading) this.resync(t); // the Board the server finished reading is placed as a page load, not moved onto from a partial one
+    if (this.prev?.reading) this.resync(); // the Board the server finished reading is placed as a page load, not moved onto from a partial one
     if (S.now !== this.clock.now) this.clock = { now: S.now, off: t - S.now };
     const off = skew === null ? this.clock.off : -skew, prev = this.prev, add = (m: Move, key: string) => {
       if (m.at >= t - HOUR) this.events.push(m);

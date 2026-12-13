@@ -380,7 +380,9 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:")))
       expect(q).toContain("dependencies { kind source task { key } criterion }");
-    for (const q of queries.filter((q) => q.startsWith("query { tasks"))) for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(q).not.toContain(unused);
+    // the card's fragment alone: the rest of the posted view document reads milestones and skills of its own
+    const selected = /^fragment StarMapCard[\s\S]*?\n\}/m.exec(queries.find((q) => q.includes("fragment StarMapCard"))!)![0];
+    for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(selected).not.toContain(unused);
     const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
     expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
     expect(card.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);

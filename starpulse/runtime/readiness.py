@@ -11,6 +11,7 @@ the `contexts` child, whose stamps stay true. A re-exec hands over every child, 
 unless a child had died before it. A server started without `serve` has no token and checks no context.
 """
 
+import os
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -19,12 +20,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.event_log import lock_holders
 from starpulse.event_log.migrate import StoreNotMigrated
+from starpulse.runtime.hold import RESTARTED_ENV
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
 
-#: The worker state of one boot (`ready:<boot>`) holds, by context, the boot token that context started under.
+#: The worker state of one boot (`ready:<boot>`) holds, by context, the restart time (`hold.RESTARTED_ENV`) that context
+#: started under: a reload keeps the boot token, so only this tells its replacements from the contexts they replace.
 READY_STATE = "ready"
 
 
@@ -61,7 +64,7 @@ WRITER = "board"
 
 def stamp(log: EventLog, context: str, boot: str) -> None:
     """Record that `context` started in the boot `boot`."""
-    log.put_state_entry(_row(boot), context, boot)
+    log.put_state_entry(_row(boot), context, os.environ.get(RESTARTED_ENV, boot))
 
 
 def _part(ready: bool, detail: str) -> dict[str, Any]:
@@ -78,14 +81,14 @@ def _store(log: EventLog) -> dict[str, Any]:
     return _part(True, "opened at or past the schema head")
 
 
-def _started(log: EventLog, expected: Sequence[str], boot: str) -> list[str]:
-    """The contexts of `expected` that did not stamp `boot`."""
+def _started(log: EventLog, expected: Sequence[str], boot: str, restart: str | None) -> list[str]:
+    """The contexts of `expected` that did not stamp `boot`, or, with `restart`, not under that restart."""
     try:
         _, kept = log.state(_row(boot))
     except SQLAlchemyError:  # no `worker_state` table: the store component names why
         kept = None
     stamps = kept if isinstance(kept, dict) else {}
-    return [context for context in expected if context not in stamps]
+    return [c for c in expected if c not in stamps or (restart is not None and stamps[c] != restart)]
 
 
 def _crashed(log: EventLog, boot: str) -> list[str]:
@@ -101,18 +104,18 @@ def _crashed(log: EventLog, boot: str) -> list[str]:
 
 
 def readiness(
-    log: EventLog, feed: BoardFeed, contexts: Sequence[str], boot: str | None
+    log: EventLog, feed: BoardFeed, contexts: Sequence[str], boot: str | None, restart: str | None = None
 ) -> Callable[[], dict[str, Any]]:
     """The reader of the report `{ready, components}`, each component `{ready, detail}`; it reads, never writes.
 
     `contexts` is every context `serve` supervises, `boot` the token they stamp, or `None` when no `serve` started this
-    process."""
+    process. With `restart`, a context counts only once it started under that restart."""
 
     def report() -> dict[str, Any]:
         if boot is None:
             writer = contexts_part = _part(True, "not supervised")
         else:
-            missing = _started(log, contexts, boot)
+            missing = _started(log, contexts, boot, restart)
             writer = (
                 _part(False, "not started")
                 if WRITER in missing

@@ -28,7 +28,7 @@ from starpulse.runtime.memory import watch
 lazy from starpulse.runtime import event_relay, serve_events
 lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
 lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
-lazy from starpulse.runtime.hold import BOOT_ENV
+lazy from starpulse.runtime.hold import BOOT_ENV, RESTARTED_ENV
 lazy from starpulse.runtime.readiness import readiness
 lazy from starpulse.runtime.supervisor import worker_commands
 
@@ -66,11 +66,13 @@ def worker_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _readiness(log: Any, feed: Any, config: Any) -> Callable[[], dict[str, Any]]:
-    """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them."""
+def _readiness(log: Any, feed: Any, config: Any, restarted: bool = False) -> Callable[[], dict[str, Any]]:
+    """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them;
+    with `restarted`, of `serve.ready`, which counts only the contexts this restart started."""
 
     own = [] if rehearsing() else ["pulls"]
-    return readiness(log, feed, [*contexts_of(config), *own], os.environ.get(BOOT_ENV))
+    restart = os.environ.get(RESTARTED_ENV) if restarted else None
+    return readiness(log, feed, [*contexts_of(config), *own], os.environ.get(BOOT_ENV), restart)
 
 
 def main(argv: list[str] | None = None) -> None:

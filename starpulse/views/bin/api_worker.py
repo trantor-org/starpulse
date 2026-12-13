@@ -317,7 +317,8 @@ def serve_page(
 
     def serving() -> None:
         host.announce_ready(os.environ)
-        host.serve_ready(services.ready, config.bridge.port, config.bridge.board, stop)
+        fresh = host.readiness(log, feed, config, restarted=True)  # `/api/health` stays ready through a reload
+        host.serve_ready(fresh, config.bridge.port, config.bridge.board, stop)
 
     try:
         httpd = PageServer(

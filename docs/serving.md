@@ -119,7 +119,9 @@ document).
 A start publishes when that readiness first holds, so a deploy waits on an event instead of polling. `serve` notes the
 wall-clock time of its start, or of the `starpulse reload` that replaced its children, in `STARPULSE_RESTARTED`, which a
 re-exec that adopts the reload's children keeps. The api child publishes `starpulse.<board>.serve.ready`
-(`{restarted, ready}`) once its readiness report first reads ready, checking it every half second until then, and
+(`{restarted, ready}`) once its readiness report first reads ready, checking it every half second until then. That report
+counts only the contexts this restart started (each stamp holds `STARPULSE_RESTARTED`): a reload keeps the boot token, so
+`/api/health` stays ready on the replaced contexts' stamps while the event waits for the replacements. And
 `serve` publishes `starpulse.<board>.serve.crashed` (`{restarted, at, worker, code}`) when a worker exits non-zero soon
 after it started. Both go straight to the bridge's NATS server, so the board stream keeps them without the bridge
 context, and a publish the NATS child is not yet up for is tried once a second for a minute. A rehearsal publishes

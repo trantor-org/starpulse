@@ -702,6 +702,8 @@ class TaskActor:
         self._refused: dict[str, str] = {}
         #: The tasks with a refused move none has landed since, which the checkpoint keeps none of: a start derives them.
         self._refused_moves: set[str] = set()
+        #: Open tasks still to watch and derive on the watches a policy write left.
+        self._rewatch: set[str] = set()
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
         self._released_visit: set[str] = set()  # tasks released into the working lane and not yet out of it again
@@ -1682,19 +1684,19 @@ class TaskActor:
         #: Digest of the waits, moves and sequences the checkpoint is valid under.
         self._rules = _rules_digest(waits, self._moves, self._sequences)
 
-    def _reread_watches(self) -> list[str]:
-        """Take the watches a policy write left, and name the open tasks to derive on them: none when unchanged.
+    def _reread_watches(self) -> None:
+        """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged.
 
         Every settled digest goes with the old watches, so the start recovery derives a task not yet indexed."""
         if isinstance(self._watches, Watches):
             self._watches.reread()
         waits = dict(self._watches)
         if repr(waits) == repr(self._waits):  # a reorder changes which fact wins, which `==` would not see
-            return []
+            return
         self._adopt(waits)
+        self._rewatch.update(self._seen)
         self._kept = {}  # the next save keeps the facts under these watches' digest
         self._unsettle(list(self._derived))
-        return sorted(self._seen)
 
     def policy_written(self) -> None:
         """Derive again, after a policy write, every open task when the watches changed, else the tasks whose move the
@@ -1705,14 +1707,15 @@ class TaskActor:
             self._exit_refused.clear()
             for name in exits:
                 self._exit_phase(name)
-            rewatched = self._reread_watches()
-            self._rederive(set(self._refused_moves).difference(rewatched))
-        for name in rewatched:  # the whole board, so one hold of the lock each, as the start recovery takes
+            self._reread_watches()
+            self._rederive(set(self._refused_moves).difference(self._rewatch))
+        for name in sorted(self._rewatch):  # the whole board, so one hold of the lock each, as the start recovery takes
             self._yield()
             with self._lock:
                 if agent := self._feed.task(name, lean=True):
                     self._watch(name, agent)
                     self._rederive([name])
+                self._rewatch.discard(name)  # only once installed, so a raise leaves it for the retry
 
     def _rederive(self, names: Collection[str]) -> None:
         for name in names:

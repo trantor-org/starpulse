@@ -51,12 +51,12 @@ export function boardFeed(hud: HudStore, prefs: () => AdminPrefs, keeps: () => B
   const notes = linkHandlers(hud, linked, () => stopped);
   const connection = {
     snapshot: apply,
-    live: (on: boolean) => on || moves.resync(now()),
+    live: (on: boolean) => on || moves.resync(),
     ...notes,
     clock: (offset: number) => void (skew = offset),
   };
   // a hidden tab keeps its stream; on return the moves place everyone where the sky now puts them, replaying nothing missed
-  const onVisibility = () => document.hidden || moves.resync(now());
+  const onVisibility = () => document.hidden || moves.resync();
   return {
     start() {
       document.addEventListener("visibilitychange", onVisibility);

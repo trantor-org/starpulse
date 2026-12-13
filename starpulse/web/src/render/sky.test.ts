@@ -262,7 +262,7 @@ describe("the moves", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
-    m.resync(1000);
+    m.resync();
     m.observe(merge(snap(3000, [task("PROJ-1", "in_progress")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 2000], ["worktree_ready", "FIX", 2100]])], "2026-09-30T21:00:00Z")), 3000);
 
     expect(m.events).toEqual([]);
@@ -275,7 +275,7 @@ describe("the moves", () => {
     m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [])), 1000);
     m.observe(merge(snap(1004, [task("PROJ-1", "in_progress")], [])), 1004);
 
-    m.resync(1004);
+    m.resync();
     m.observe(merge(snap(3000, [task("PROJ-1", "review")], [])), 3000);
 
     expect(m.events.filter((e) => e.machine === "board")).toEqual([]);
@@ -295,18 +295,19 @@ describe("the moves", () => {
     m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
     m.observe(merge(snap(1000, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002]])])), 1002);
 
-    m.resync(1002);
+    m.resync();
     m.observe(merge(snap(1003, [task("PROJ-1", "ready")], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1001], ["worktree_ready", "FIX", 1002], ["pr_opened", "PR_OPENED", 1003]])])), 1003);
 
-    expect(m.events.filter((e) => e.at > 1003)).toEqual([]);
-    expect(m.events.at(-1)).toMatchObject({ event: "PR_OPENED", to: "pr_opened" });
+    expect(m.events).toEqual([]);
+    // the Recent rail still lists the steps, the queued one too, at the times they happened
+    expect(m.past.map((e) => [e.event, e.at])).toEqual([["WORKTREE_READY", 900], ["PR_OPENED", 1001], ["FIX", 1002], ["PR_OPENED", 1003]]);
   });
 
   it("after a resync, plays the next step when the stream delivers it, though a delta leaves the snapshot's clock behind", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);
 
-    m.resync(1060);
+    m.resync();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050]])])), 1060);
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900], ["pr_opened", "PR_OPENED", 1050], ["worktree_ready", "FIX", 1070]])])), 1080);
 
@@ -386,7 +387,7 @@ describe("the step rings a run raises", () => {
     m.observe(merge(withRuns(1004 + RING + 1, [entered("a", "push")])), 1004 + RING + 1);
     expect(m.rings).toEqual([]);
 
-    m.resync(2000);
+    m.resync();
     m.observe(merge(withRuns(2001, [entered("a", "lint")])), 2001);
     expect(m.rings).toEqual([]);
   });
