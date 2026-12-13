@@ -22,6 +22,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from ipaddress import IPv4Network, IPv6Network
+from itertools import combinations
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -481,17 +482,17 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def _distinct_listeners(config: Config) -> None:
-    """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included."""
+    """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included; `0.0.0.0` is
+    every host."""
     listeners = {"top level": (config.host, config.port), "reload_port": ("127.0.0.1", config.reload_port)}
     if config.github:
         listeners["github adapter"] = (config.github.host, config.github.port)
     if config.claude_code:
         listeners["claude_code adapter"] = (config.claude_code.host, config.claude_code.port)
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
-    seen: dict[tuple[str, int], str] = {}
-    for table, address in listeners.items():
-        if (first := seen.setdefault(address, table)) != table:
-            raise ConfigError(f"{first} and {table} both listen on {address[0]}:{address[1]}; give one another port")
+    for (first, (one, taken)), (table, (host, port)) in combinations(listeners.items(), 2):
+        if port == taken and (host == one or "0.0.0.0" in (host, one)):
+            raise ConfigError(f"{first} and {table} both listen on {host}:{port}; give one another port")
 
 
 def load(path: Path | None, *, adapters: bool = True) -> Config:

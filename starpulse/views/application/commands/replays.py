@@ -13,8 +13,8 @@ from typing import Any
 __all__ = ["Replays"]
 
 class Replays:
-    """The answer of each write run under a key, the oldest dropped past `kept`. A repeat that arrives while the
-    first still runs waits for it; a write that is refused raises and is not kept, so its repeat runs."""
+    """The answer of each write run under a key, the oldest answered one dropped past `kept`; a write still running is
+    never dropped. A repeat that arrives while the first still runs waits for it; a write that is refused raises and is not kept, so its repeat runs."""
 
     def __init__(self, kept: int = 512) -> None:
         self._kept = kept
@@ -29,8 +29,9 @@ class Replays:
             if held is None:
                 held = self._runs[key] = Future()
                 owner = True
-                while len(self._runs) > self._kept:
-                    self._runs.popitem(last=False)
+                answered = [kept for kept, run in self._runs.items() if run.done()]
+                for oldest in answered[: max(0, len(self._runs) - self._kept)]:
+                    del self._runs[oldest]
             else:
                 owner = False
         if not owner:

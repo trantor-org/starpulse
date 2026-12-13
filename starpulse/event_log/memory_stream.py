@@ -66,6 +66,8 @@ class MemoryStream:
     def __init__(self, consumers: Mapping[str, Sequence[str]] = {}) -> None:
         self.filters = {name: list(subjects) for name, subjects in consumers.items()}
         self.messages: list[Message] = []
+        # ids a repeat is refused for, acked or not, as in JetStream's duplicate window
+        self.published: set[str] = set()
         self.unacked: dict[str, list[Message]] = {name: [] for name in consumers}
         self.delivered = dict.fromkeys(consumers, 0)  # how many of a consumer's unacked messages its reader was handed
         self.down = False
@@ -81,8 +83,9 @@ class MemoryStream:
         if len(body) > self.max_body:
             raise Rejected("too large")
         with self.arrived:
-            if any(m.msg_id == msg_id for m in self.messages):
+            if msg_id in self.published:
                 return False
+            self.published.add(msg_id)
             message = Message(subject, body, msg_id, time.time())
             wanting = [n for n, filters in self.filters.items() if any(_matches(f, subject) for f in filters)]
             if not wanting:

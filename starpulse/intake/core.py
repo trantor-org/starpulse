@@ -34,13 +34,14 @@ class Running:
     def enable(self, adapter: Adapter) -> None:
         """Create `adapter`'s consumers, run them, then open its route. An adapter already enabled is replaced: its
         consumer threads are swapped and its durable consumers kept, so no delivery falls in a gap. Raises `Unavailable`
-        when the server does not answer, closing the route the replaced consumers served."""
+        when the server does not answer and `ValueError` for consumers it refuses, closing the route the replaced consumers
+        served."""
         with self._guard:
             self._end(adapter.name)
             stop = StopEvent()
             try:
                 threads = consume(self._url, self.intake, adapter, self._store, self._dead, self.metrics, stop)
-            except Unavailable:
+            except Unavailable, ValueError:
                 # its consumers are ended: a route left open would take POSTs nothing reads
                 self._routes.pop(adapter.name, None)
                 raise
