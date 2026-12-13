@@ -363,10 +363,14 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 Every write (POST /api/..., PUT /api/admin, PATCH /api/tasks/{id}) must be `Content-Type: application/json` (else 415) and carry
 no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
 It listens on --host, 127.0.0.1 by default.
-Every handler returns a model, and a refusal is one typed exception per status (`errors.Refusal`, built by `errors.refusal(status, body)`):
-400, 403, 404, 409 and 503, each answering `{"error": ...}` plus the fields its model names (`skill`, `holder`, `stale` with `current`),
-and the document lists each under its own status, so no schema stands under two. A body its request model refuses answers 422 with
-`{error, detail, model, schema}`, `detail` naming each faulty field (a string for an integer field is one); a request model stays strict, and
+Every handler returns a model, and a refusal is one typed class per cause in `contracts/api/dto/errors.py`, a subclass of
+its status's class. Its body is `{code, error}` plus the fields its cause names (`skill`, `noun` and `ref`, `stale` with
+`current`). Branch on `code`; `error` is the message for a reader, rendered from the fields. The document answers each
+status of more than one cause with a `oneOf` told apart by `code`, and lists each class under its own status, so no schema
+stands under two. A cause is raised as `Class(...).refused()`; `errors.refusal(status, body)` builds a site whose cause has
+no class yet, coded by its status. Until a site moves to its cause's class it answers
+that status code (`not_found`, `unprocessable`, ...), though the document already lists the cause, so a client handles both. A body its request model refuses answers 422 with `{code, error, detail, model, schema}`,
+`detail` naming each faulty field with Pydantic's `ctx` (a string for an integer field is one); a request model stays strict, and
 a refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
 2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents` and `POST /intake/grafana`, which queue everything they accept.
 

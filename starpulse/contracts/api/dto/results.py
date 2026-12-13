@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SerializeAsAny
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.errors import (
@@ -83,21 +83,24 @@ class Created(_Api):
 class TasksBatched(_Api):
     """A task batch's answer: for each op, in order, what its single route would answer."""
 
+    # `SerializeAsAny`: an op refused by a cause class keeps that cause's fields
     results: list[
-        Created
-        | Edited
-        | Archived
-        | Dispatched
-        | Parked
-        | FreezeRequested
-        | Restored
-        | Retired
-        | Completed
-        | Reopened
-        | StaleEdit
-        | NotLive
-        | SkillRefusal
-        | ApiError
+        SerializeAsAny[
+            Created
+            | Edited
+            | Archived
+            | Dispatched
+            | Parked
+            | FreezeRequested
+            | Restored
+            | Retired
+            | Completed
+            | Reopened
+            | StaleEdit
+            | NotLive
+            | SkillRefusal
+            | ApiError
+        ]
     ]
 
 
@@ -115,7 +118,7 @@ class MachineRetired(_Api):
 class MachinesBatched(_Api):
     """A machine batch's answer: for each op, in order, what its single route would answer."""
 
-    results: list[MachineAccepted | MachineRetired | NotFound | Conflict | Unprocessable]
+    results: list[SerializeAsAny[MachineAccepted | MachineRetired | NotFound | Conflict | Unprocessable]]
 
 
 class Started(_Api):
@@ -138,10 +141,10 @@ _ItemWritten = Accepted | SkillRefusal | BadRequest | StaleEdit | SkillConflict 
 class DocsBatched(_Api):
     """A doc batch's answer: for each op, in order, what its single route would answer."""
 
-    results: list[_ItemWritten]
+    results: list[SerializeAsAny[_ItemWritten]]
 
 
 class MilestonesBatched(_Api):
     """A milestone batch's answer: for each op, in order, what its single route would answer."""
 
-    results: list[_ItemWritten]
+    results: list[SerializeAsAny[_ItemWritten]]

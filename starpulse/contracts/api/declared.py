@@ -3,10 +3,10 @@
 import re
 import types
 import typing
-from collections.abc import Iterable
-from typing import Any, NamedTuple
+from collections.abc import Iterable, Sequence
+from typing import Annotated, Any, NamedTuple, Union
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, RootModel
 from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
@@ -51,6 +51,23 @@ from starpulse.contracts.api.dto.task_graph import (
 from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
+
+
+def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
+    """The body that is one of `models`, told apart by `code`: a component of its own, which every route names instead of
+    listing its causes again."""
+    if len(models) == 1:
+        return models[0]
+    union = Union[*models]  # ty: ignore[invalid-type-form]
+    return type(name, (RootModel[Annotated[union, Field(discriminator="code")]],), {})
+
+
+#: The body of each refusal status, and of a read's `4XX`, which any 4xx cause may answer.
+CAUSES = {status: _one_of(f"{models[0].__name__}Causes", models) for status, models in REFUSED.items()}
+READ_CAUSES = _one_of(
+    "ReadCauses",
+    [*(model for status, models in REFUSED.items() if status < 500 for model in models), WindowTooLong],
+)
 
 #: Where a document keeps the schema of the model named.
 REF = "#/components/schemas/{model}"
@@ -212,15 +229,14 @@ class _Generator(GenerateJsonSchema):
 _STREAMED = (Snapshot, Health, OccurrenceChange, SchedulerChange)
 
 
-def components(operations: Iterable[tuple[str, Op]]) -> dict[str, Any]:
-    """The component schemas of a document of `operations`, each a method and what it declares, and of the stream
+def components(operations: Iterable[Op]) -> dict[str, Any]:
+    """The component schemas of a document of `operations`, and of the stream
     bodies: a model a request takes as validation reads it, one only answered as it serializes."""
     requests: set[type[BaseModel]] = set()
-    answered: set[type[BaseModel]] = set(_STREAMED)
-    refusals = [model for models in REFUSED.values() for model in models]
-    for method, op in operations:
+    answered: set[type[BaseModel]] = {*_STREAMED, *CAUSES.values(), READ_CAUSES}
+    for op in operations:
         requests.update(() if isinstance(op.request, str) else models_of(op.request))
-        answered.update(models_of(op.body), refusals if method != "GET" else (), (m for e in op.extra for m in e[3:]))
+        answered.update(models_of(op.body), (m for e in op.extra for m in e[3:]))
     _, defs = models_json_schema(
         [(m, "validation") for m in requests] + [(m, "serialization") for m in answered - requests],
         by_alias=True,

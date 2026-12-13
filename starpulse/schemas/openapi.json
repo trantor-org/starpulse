@@ -112,7 +112,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -151,15 +151,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Harnesses"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -189,7 +181,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -199,21 +191,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Harnesses"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -243,7 +221,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -309,7 +287,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -381,7 +359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -430,7 +408,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -557,15 +535,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Tasks"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -595,7 +565,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -605,21 +575,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Tasks"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -649,7 +605,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -720,15 +676,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Tasks Id Start"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -758,7 +706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -768,21 +716,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Tasks Id Start"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -812,7 +746,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -904,15 +838,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Tasks Batch"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -942,7 +868,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -952,21 +878,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Tasks Batch"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -996,7 +908,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -1083,15 +995,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Patch Api Tasks Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -1121,7 +1025,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -1131,21 +1035,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Patch Api Tasks Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -1175,7 +1065,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -1255,15 +1145,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Delete Api Tasks Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -1293,7 +1175,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -1303,21 +1185,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Delete Api Tasks Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -1347,7 +1215,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -1429,7 +1297,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -1484,15 +1352,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Machines"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -1522,7 +1382,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -1532,21 +1392,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Machines"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -1576,7 +1422,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -1647,7 +1493,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -1686,15 +1532,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Machines Name"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -1724,7 +1562,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -1734,21 +1572,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Machines Name"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -1778,7 +1602,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -1857,15 +1681,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Delete Api Machines Name"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -1895,7 +1711,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -1905,21 +1721,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Delete Api Machines Name"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -1949,7 +1751,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -2030,15 +1832,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Machines Batch"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -2068,7 +1862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -2078,21 +1872,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Machines Batch"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -2122,7 +1902,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -2183,7 +1963,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -2248,7 +2028,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -2287,15 +2067,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Policies Name"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -2325,7 +2097,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -2335,21 +2107,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Policies Name"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -2379,7 +2137,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -2458,15 +2216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Delete Api Policies Name"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -2496,7 +2246,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -2506,21 +2256,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Delete Api Policies Name"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -2550,7 +2286,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -2621,7 +2357,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -2676,15 +2412,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Milestones"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -2714,7 +2442,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -2724,21 +2452,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Milestones"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -2768,7 +2482,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -2839,7 +2553,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -2878,15 +2592,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Patch Api Milestones Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -2916,7 +2622,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -2926,21 +2632,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Patch Api Milestones Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -2970,7 +2662,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3049,15 +2741,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Delete Api Milestones Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -3087,7 +2771,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -3097,21 +2781,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Delete Api Milestones Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -3141,7 +2811,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3222,15 +2892,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Milestones Batch"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -3260,7 +2922,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -3270,21 +2932,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Milestones Batch"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -3314,7 +2962,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3375,7 +3023,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -3438,15 +3086,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Docs"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -3476,7 +3116,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -3486,21 +3126,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Docs"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -3530,7 +3156,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3601,7 +3227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -3640,15 +3266,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Patch Api Docs Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -3678,7 +3296,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -3688,21 +3306,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Patch Api Docs Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -3732,7 +3336,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3811,15 +3415,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Delete Api Docs Id"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -3849,7 +3445,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -3859,21 +3455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Delete Api Docs Id"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -3903,7 +3485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -3984,15 +3566,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Api Docs Batch"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -4022,7 +3596,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -4032,21 +3606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Api Docs Batch"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -4076,7 +3636,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -4137,7 +3697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4178,7 +3738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4227,7 +3787,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4266,15 +3826,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Admin"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -4304,7 +3856,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -4314,21 +3866,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Admin"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -4358,7 +3896,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -4419,7 +3957,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4450,7 +3988,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4489,15 +4027,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Admin Adapters Name"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -4527,7 +4057,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -4537,21 +4067,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Admin Adapters Name"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -4581,7 +4097,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -4672,15 +4188,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Put Api Incidents"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -4710,7 +4218,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -4720,21 +4228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Put Api Incidents"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -4764,7 +4258,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -4825,7 +4319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiError"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -4942,21 +4436,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Graphql"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -4976,7 +4456,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -5047,15 +4527,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Intake Grafana"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -5085,7 +4557,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -5095,21 +4567,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Intake Grafana"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -5139,7 +4597,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -5200,15 +4658,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/BadRequest"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillBadRequest"
-                    }
-                  ],
-                  "title": "Response 400 Post Intake Temporal Completion"
+                  "$ref": "#/components/schemas/BadRequestCauses"
                 }
               }
             }
@@ -5238,7 +4688,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotFound"
+                  "$ref": "#/components/schemas/NotFoundCauses"
                 }
               }
             }
@@ -5248,21 +4698,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Conflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SkillConflict"
-                    },
-                    {
-                      "$ref": "#/components/schemas/StaleEdit"
-                    },
-                    {
-                      "$ref": "#/components/schemas/NotLive"
-                    }
-                  ],
-                  "title": "Response 409 Post Intake Temporal Completion"
+                  "$ref": "#/components/schemas/ConflictCauses"
                 }
               }
             }
@@ -5292,7 +4728,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Unprocessable"
+                  "$ref": "#/components/schemas/UnprocessableCauses"
                 }
               }
             }
@@ -5749,9 +5185,14 @@
         "type": "object"
       },
       "ApiError": {
-        "description": "Every refusal: what went wrong. A 422 for a body its request model refuses also names that `model` and the\nJSON `schema` a valid value of the refused field meets.",
+        "description": "Every refusal: its cause's `code` and what went wrong. A 422 for a body its request model refuses also names that\n`model` and the JSON `schema` a valid value of the refused field meets.",
         "properties": {
+          "code": {
+            "default": "refused",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -5779,6 +5220,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "ApiError",
@@ -5858,6 +5300,53 @@
         "title": "Archived",
         "type": "object"
       },
+      "AskRepeated": {
+        "description": "An ask the operator has already answered, with the answer's `evidence`.",
+        "properties": {
+          "code": {
+            "const": "ask_repeated",
+            "default": "ask_repeated",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "evidence"
+        ],
+        "title": "AskRepeated",
+        "type": "object"
+      },
       "Awaiting": {
         "description": "The event the task actor awaits for a held working task, which the card draws in place of an idle session.",
         "properties": {
@@ -5887,7 +5376,13 @@
       "BadGateway": {
         "description": "A 502: a service the write relies on refused it.",
         "properties": {
+          "code": {
+            "const": "bad_gateway",
+            "default": "bad_gateway",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -5915,6 +5410,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "BadGateway",
@@ -5923,7 +5419,13 @@
       "BadRequest": {
         "description": "A 400: a request the server cannot act on.",
         "properties": {
+          "code": {
+            "const": "bad_request",
+            "default": "bad_request",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -5951,10 +5453,33 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "BadRequest",
         "type": "object"
+      },
+      "BadRequestCauses": {
+        "discriminator": {
+          "mapping": {
+            "bad_request": "#/components/schemas/BadRequest",
+            "missing_reason": "#/components/schemas/MissingReason",
+            "skill_needed": "#/components/schemas/SkillBadRequest"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BadRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SkillBadRequest"
+          },
+          {
+            "$ref": "#/components/schemas/MissingReason"
+          }
+        ],
+        "title": "BadRequestCauses"
       },
       "Binding": {
         "additionalProperties": false,
@@ -6447,7 +5972,13 @@
       "Conflict": {
         "description": "A 409: a request the state of the board refuses.",
         "properties": {
+          "code": {
+            "const": "conflict",
+            "default": "conflict",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -6475,10 +6006,41 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Conflict",
         "type": "object"
+      },
+      "ConflictCauses": {
+        "discriminator": {
+          "mapping": {
+            "ask_repeated": "#/components/schemas/AskRepeated",
+            "conflict": "#/components/schemas/Conflict",
+            "not_live": "#/components/schemas/NotLive",
+            "skill_conflict": "#/components/schemas/SkillConflict",
+            "stale_edit": "#/components/schemas/StaleEdit"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Conflict"
+          },
+          {
+            "$ref": "#/components/schemas/SkillConflict"
+          },
+          {
+            "$ref": "#/components/schemas/StaleEdit"
+          },
+          {
+            "$ref": "#/components/schemas/NotLive"
+          },
+          {
+            "$ref": "#/components/schemas/AskRepeated"
+          }
+        ],
+        "title": "ConflictCauses"
       },
       "ContractCheck": {
         "description": "One check of the contract between the config and the machines' DAG cues.",
@@ -8236,7 +7798,7 @@
         "type": "object"
       },
       "FieldFault": {
-        "description": "One fault of a body: where it is, what is wrong, and the kind of fault.",
+        "description": "One fault of a body as Pydantic reports it: where it is, what is wrong, the kind of fault and its context.",
         "properties": {
           "loc": {
             "items": {
@@ -8256,6 +7818,18 @@
           },
           "type": {
             "type": "string"
+          },
+          "ctx": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -8393,7 +7967,13 @@
       "Forbidden": {
         "description": "A 403: a write from a source that may not write, or another web page.",
         "properties": {
+          "code": {
+            "const": "forbidden",
+            "default": "forbidden",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -8421,6 +8001,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Forbidden",
@@ -8529,7 +8110,12 @@
       "Gone": {
         "description": "A 410: the stream position the client resumes from is no longer held, so it reads the collection again.",
         "properties": {
+          "code": {
+            "const": "REREAD",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -8554,15 +8140,11 @@
               }
             ],
             "default": null
-          },
-          "code": {
-            "const": "REREAD",
-            "type": "string"
           }
         },
         "required": [
-          "error",
-          "code"
+          "code",
+          "error"
         ],
         "title": "Gone",
         "type": "object"
@@ -10327,6 +9909,50 @@
         "title": "IncidentRequest",
         "type": "object"
       },
+      "InvalidBody": {
+        "description": "A 422: a body its request model refuses, worded by its first fault.",
+        "properties": {
+          "code": {
+            "const": "invalid_body",
+            "default": "invalid_body",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/FieldFault"
+            },
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "detail",
+          "error",
+          "model"
+        ],
+        "title": "InvalidBody",
+        "type": "object"
+      },
       "Jobs": {
         "description": "`GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the\ndomains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a\n`jobs` subscription from it carries every change after.",
         "properties": {
@@ -11731,6 +11357,49 @@
         "title": "MilestonesBatched",
         "type": "object"
       },
+      "MissingReason": {
+        "description": "A park on the operator with no reason.",
+        "properties": {
+          "code": {
+            "const": "missing_reason",
+            "default": "missing_reason",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "code",
+          "error"
+        ],
+        "title": "MissingReason",
+        "type": "object"
+      },
       "Move": {
         "additionalProperties": false,
         "description": "The verdict on moving a task to one column: allowed, or guarded by a declared rule.",
@@ -11779,10 +11448,67 @@
         "title": "Move",
         "type": "object"
       },
+      "NotARecord": {
+        "description": "A 404: `ref` names no `noun`, open or archived.",
+        "properties": {
+          "code": {
+            "const": "not_a_record",
+            "default": "not_a_record",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "noun": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "noun",
+          "ref"
+        ],
+        "title": "NotARecord",
+        "type": "object"
+      },
       "NotFound": {
         "description": "A 404: the record the route names does not exist.",
         "properties": {
+          "code": {
+            "const": "not_found",
+            "default": "not_found",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -11810,15 +11536,44 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "NotFound",
         "type": "object"
       },
+      "NotFoundCauses": {
+        "discriminator": {
+          "mapping": {
+            "not_a_record": "#/components/schemas/NotARecord",
+            "not_found": "#/components/schemas/NotFound",
+            "not_open": "#/components/schemas/NotOpen"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotFound"
+          },
+          {
+            "$ref": "#/components/schemas/NotARecord"
+          },
+          {
+            "$ref": "#/components/schemas/NotOpen"
+          }
+        ],
+        "title": "NotFoundCauses"
+      },
       "NotLive": {
         "description": "A dispatch refused because no harness confirms the session live: that session, which a caller may replace.",
         "properties": {
+          "code": {
+            "const": "not_live",
+            "default": "not_live",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -11837,6 +11592,17 @@
               {
                 "additionalProperties": true,
                 "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -11849,10 +11615,62 @@
           }
         },
         "required": [
+          "code",
           "error",
           "not_live"
         ],
         "title": "NotLive",
+        "type": "object"
+      },
+      "NotOpen": {
+        "description": "A 404: `ref` names no open `noun`.",
+        "properties": {
+          "code": {
+            "const": "not_open",
+            "default": "not_open",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "noun": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "noun",
+          "ref"
+        ],
+        "title": "NotOpen",
         "type": "object"
       },
       "Occurrence": {
@@ -13618,6 +13436,92 @@
         "title": "RawTask",
         "type": "object"
       },
+      "ReadCauses": {
+        "discriminator": {
+          "mapping": {
+            "ask_repeated": "#/components/schemas/AskRepeated",
+            "bad_request": "#/components/schemas/BadRequest",
+            "conflict": "#/components/schemas/Conflict",
+            "forbidden": "#/components/schemas/Forbidden",
+            "invalid_body": "#/components/schemas/InvalidBody",
+            "missing_reason": "#/components/schemas/MissingReason",
+            "not_a_record": "#/components/schemas/NotARecord",
+            "not_found": "#/components/schemas/NotFound",
+            "not_live": "#/components/schemas/NotLive",
+            "not_open": "#/components/schemas/NotOpen",
+            "skill_conflict": "#/components/schemas/SkillConflict",
+            "skill_needed": "#/components/schemas/SkillBadRequest",
+            "stale_edit": "#/components/schemas/StaleEdit",
+            "too_large": "#/components/schemas/TooLarge",
+            "unauthorized": "#/components/schemas/Unauthorized",
+            "unknown_field": "#/components/schemas/UnknownField",
+            "unprocessable": "#/components/schemas/Unprocessable",
+            "unsupported_media": "#/components/schemas/UnsupportedMedia",
+            "window_too_long": "#/components/schemas/WindowTooLong"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BadRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SkillBadRequest"
+          },
+          {
+            "$ref": "#/components/schemas/MissingReason"
+          },
+          {
+            "$ref": "#/components/schemas/Unauthorized"
+          },
+          {
+            "$ref": "#/components/schemas/Forbidden"
+          },
+          {
+            "$ref": "#/components/schemas/NotFound"
+          },
+          {
+            "$ref": "#/components/schemas/NotARecord"
+          },
+          {
+            "$ref": "#/components/schemas/NotOpen"
+          },
+          {
+            "$ref": "#/components/schemas/Conflict"
+          },
+          {
+            "$ref": "#/components/schemas/SkillConflict"
+          },
+          {
+            "$ref": "#/components/schemas/StaleEdit"
+          },
+          {
+            "$ref": "#/components/schemas/NotLive"
+          },
+          {
+            "$ref": "#/components/schemas/AskRepeated"
+          },
+          {
+            "$ref": "#/components/schemas/TooLarge"
+          },
+          {
+            "$ref": "#/components/schemas/UnsupportedMedia"
+          },
+          {
+            "$ref": "#/components/schemas/Unprocessable"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidBody"
+          },
+          {
+            "$ref": "#/components/schemas/UnknownField"
+          },
+          {
+            "$ref": "#/components/schemas/WindowTooLong"
+          }
+        ],
+        "title": "ReadCauses"
+      },
       "ReadyComponent": {
         "description": "One part of the server `/api/health` judges.",
         "properties": {
@@ -14958,7 +14862,13 @@
       "SkillBadRequest": {
         "description": "A 400 a skill satisfies.",
         "properties": {
+          "code": {
+            "const": "skill_needed",
+            "default": "skill_needed",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -15000,6 +14910,7 @@
           }
         },
         "required": [
+          "code",
           "error",
           "skill"
         ],
@@ -15009,7 +14920,13 @@
       "SkillConflict": {
         "description": "A 409 a skill satisfies.",
         "properties": {
+          "code": {
+            "const": "skill_conflict",
+            "default": "skill_conflict",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -15051,6 +14968,7 @@
           }
         },
         "required": [
+          "code",
           "error",
           "skill"
         ],
@@ -15060,7 +14978,12 @@
       "SkillRefusal": {
         "description": "A refusal a skill satisfies: the skill that produces what the guard needs. A refused create the server searched\nfor duplicates also carries that search's record, which names the open candidates.",
         "properties": {
+          "code": {
+            "default": "refused",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -15102,6 +15025,7 @@
           }
         },
         "required": [
+          "code",
           "error",
           "skill"
         ],
@@ -15492,10 +15416,33 @@
         "title": "SpendSplit",
         "type": "object"
       },
+      "StaleClient": {
+        "description": "The commit a client older than the served release sent, \"\" when it sent none, and the release's.",
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "served": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client",
+          "served"
+        ],
+        "title": "StaleClient",
+        "type": "object"
+      },
       "StaleEdit": {
         "description": "An edit refused because a field changed since the page read it: those fields with their current values.",
         "properties": {
+          "code": {
+            "const": "stale_edit",
+            "default": "stale_edit",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -15521,6 +15468,17 @@
             ],
             "default": null
           },
+          "ident": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "stale": {
             "items": {
               "type": "string"
@@ -15533,9 +15491,10 @@
           }
         },
         "required": [
+          "code",
+          "current",
           "error",
-          "stale",
-          "current"
+          "stale"
         ],
         "title": "StaleEdit",
         "type": "object"
@@ -17962,7 +17921,13 @@
       "TooLarge": {
         "description": "A 413: a body over the limit of the route.",
         "properties": {
+          "code": {
+            "const": "too_large",
+            "default": "too_large",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -17990,6 +17955,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "TooLarge",
@@ -18118,7 +18084,13 @@
       "Unauthorized": {
         "description": "A 401: a push whose bearer token is missing or wrong.",
         "properties": {
+          "code": {
+            "const": "unauthorized",
+            "default": "unauthorized",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -18146,6 +18118,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Unauthorized",
@@ -18154,7 +18127,13 @@
       "Unavailable": {
         "description": "A 503: the board cannot take the write now; send it again after `Retry-After` seconds.",
         "properties": {
+          "code": {
+            "const": "unavailable",
+            "default": "unavailable",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -18182,6 +18161,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Unavailable",
@@ -18190,7 +18170,13 @@
       "Unimplemented": {
         "description": "A 501: a deployment that does not offer the route.",
         "properties": {
+          "code": {
+            "const": "unimplemented",
+            "default": "unimplemented",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -18218,15 +18204,88 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Unimplemented",
         "type": "object"
       },
+      "UnknownField": {
+        "description": "A 422 for a key the route does not take: the key, those it `accepts`, and the client when it is a stale one.",
+        "properties": {
+          "code": {
+            "const": "unknown_field",
+            "default": "unknown_field",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/FieldFault"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "field": {
+            "type": "string"
+          },
+          "accepts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "client_stale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StaleClient"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "accepts",
+          "code",
+          "detail",
+          "error",
+          "field",
+          "model"
+        ],
+        "title": "UnknownField",
+        "type": "object"
+      },
       "Unprocessable": {
         "description": "A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`.",
         "properties": {
+          "code": {
+            "const": "unprocessable",
+            "default": "unprocessable",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -18268,10 +18327,33 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "Unprocessable",
         "type": "object"
+      },
+      "UnprocessableCauses": {
+        "discriminator": {
+          "mapping": {
+            "invalid_body": "#/components/schemas/InvalidBody",
+            "unknown_field": "#/components/schemas/UnknownField",
+            "unprocessable": "#/components/schemas/Unprocessable"
+          },
+          "propertyName": "code"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Unprocessable"
+          },
+          {
+            "$ref": "#/components/schemas/InvalidBody"
+          },
+          {
+            "$ref": "#/components/schemas/UnknownField"
+          }
+        ],
+        "title": "UnprocessableCauses"
       },
       "UnresolvedThread": {
         "properties": {
@@ -18300,7 +18382,13 @@
       "UnsupportedMedia": {
         "description": "A 415: a write whose content type is not JSON.",
         "properties": {
+          "code": {
+            "const": "unsupported_media",
+            "default": "unsupported_media",
+            "type": "string"
+          },
           "error": {
+            "default": "",
             "type": "string"
           },
           "model": {
@@ -18328,6 +18416,7 @@
           }
         },
         "required": [
+          "code",
           "error"
         ],
         "title": "UnsupportedMedia",
@@ -18412,6 +18501,53 @@
           "query"
         ],
         "title": "ViewShown",
+        "type": "object"
+      },
+      "WindowTooLong": {
+        "description": "A level or telemetry window longer than its history, with the history's length.",
+        "properties": {
+          "code": {
+            "const": "window_too_long",
+            "default": "window_too_long",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "history_s": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "error",
+          "history_s"
+        ],
+        "title": "WindowTooLong",
         "type": "object"
       },
       "WriteHook": {

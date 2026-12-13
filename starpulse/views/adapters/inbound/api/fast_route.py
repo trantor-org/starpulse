@@ -1,23 +1,29 @@
 """A route of the page's API as FastAPI serves and documents it: the Starlette endpoint of the table, its own middleware, and
 a HEAD answered as the GET it follows."""
 
-import functools
-import operator
 import re
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Union
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
-from starpulse.contracts.api.declared import REF, Op, components, models_of, parameters, tag
-from starpulse.contracts.api.dto.errors import REFUSED, ApiError
+from starpulse.contracts.api.declared import (
+    CAUSES,
+    READ_CAUSES,
+    REF,
+    Op,
+    components,
+    models_of,
+    parameters,
+    tag,
+)
+from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.views.adapters.inbound.api.table import Endpoint
 
 
@@ -34,16 +40,12 @@ def _shim(handler: Endpoint) -> Endpoint:
     return endpoint
 
 
-def _union(models: Sequence[type[BaseModel]]) -> Any:
-    return functools.reduce(operator.or_, models)
-
-
 def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
     """The `APIRoute` options that document `op`. None of them changes what the route reads or answers: its endpoint
     reads the request itself and returns a built response."""
     path = path.replace(":path}", "}")
     failed = [model for model in models_of(op.body) if issubclass(model, ApiError)]
-    answer = _union([model for model in models_of(op.body) if model not in failed])
+    answer = Union[*(model for model in models_of(op.body) if model not in failed)]  # ty: ignore[invalid-type-form]
     responses: dict[int | str, dict[str, Any]] = {}
     for status, media, description, *model in op.extra:
         declared = responses.setdefault(int(status), {"description": description})
@@ -52,10 +54,10 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         else:
             declared.setdefault("content", {})[media] = {"schema": {"type": "string"}}
     if method != "GET":  # one model of each status, so no schema stands under two
-        for status, bodies in REFUSED.items():
-            responses.setdefault(status, {"description": "A refusal"}).setdefault("model", _union(bodies))
+        for status, causes in CAUSES.items():
+            responses.setdefault(status, {"description": "A refusal"}).setdefault("model", causes)
     elif failed:
-        responses["4XX"] = {"description": "A refusal", "model": _union(failed)}
+        responses["4XX"] = {"description": "A refusal", "model": READ_CAUSES}
 
     extra: dict[str, Any] = {}
     if listed := parameters(path, op):
@@ -86,7 +88,7 @@ class DocumentedApp(FastAPI):
 
     def openapi(self) -> dict[str, Any]:
         document = super().openapi()
-        declared = [route.declared for route in self.routes if isinstance(route, FastRoute) and route.declared]
+        declared = [route.declared[1] for route in self.routes if isinstance(route, FastRoute) and route.declared]
         document["components"] = {"schemas": components(declared)}
         return document
 
