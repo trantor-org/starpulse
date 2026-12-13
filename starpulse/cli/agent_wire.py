@@ -42,7 +42,7 @@ class CliError(Exception):
 def session_harness(config: Path | None = None, transcripts: str | None = None) -> SessionHarness:
     """The harness adapter the config names, the default one's when there is no config; refused when the config is unreadable."""
     try:
-        return load(discover(config)).session_harness(transcripts)
+        return load(discover(config), adapters=False).session_harness(transcripts)
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
 

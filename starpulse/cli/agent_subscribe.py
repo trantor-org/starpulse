@@ -22,7 +22,7 @@ from starpulse.sessions.ports.notify import Registration
 def bridge(args: argparse.Namespace) -> Any:
     """The config's `[bridge]`, refused when the config is unreadable."""
     try:
-        config = load(discover(args.config))
+        config = load(discover(args.config), adapters=False)
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
     return config.bridge
@@ -49,7 +49,7 @@ def routed(session: str, config: Path | None = None) -> bool:
     session a claude.ai URL names; without one its events wait on the consumer and no turn starts."""
     found = discover(config)
     try:
-        settings = load(found)
+        settings = load(found, adapters=False)
         registry = _registry(found, settings.bridge.sessions_dir if found else None)
         local = settings.session_harness().local_id(session)
     except ConfigError, OSError, ValueError:
@@ -68,7 +68,7 @@ def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
         return False
     config = discover(args.config)
     try:
-        configured = load(config).bridge.sessions_dir if config else None
+        configured = load(config, adapters=False).bridge.sessions_dir if config else None
     except (ConfigError, OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
     _registry(config, configured).put(token(session), Registration(session, socket, secret, str(Path.cwd())))
