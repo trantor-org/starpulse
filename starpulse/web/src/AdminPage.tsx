@@ -5,7 +5,7 @@ import type { AdminStore } from "./features/admin/adminPrefs";
 import type { BoardKeepStore } from "./features/admin/boardKeep";
 import { ThemeCard } from "./features/admin/theme/ThemeCard";
 import type { ThemeStore } from "./features/admin/theme/themeStore";
-import { QuietHoursStore } from "./features/admin/quietHours";
+import { QuietHoursStore } from "./features/scheduler/quietHours";
 import { SchedulerCard } from "./features/scheduler/SchedulerCard";
 import { SchedulerStore } from "./features/scheduler/scheduler";
 

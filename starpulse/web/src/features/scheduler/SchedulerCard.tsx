@@ -5,7 +5,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { clockHm } from "../../shared/clock";
 import { useViewActive } from "../../shared/Kept";
-import type { QuietHoursStore } from "../admin/quietHours";
 import {
   level,
   type SchedulerState,
@@ -19,6 +18,7 @@ import {
   type CapacityLimit,
   type CapacityName,
 } from "./scheduler";
+import type { QuietHoursStore } from "./quietHours";
 
 const pct = (d: Dimension) => `${Math.min(100, (d.used / d.limit) * 100)}%`;
 

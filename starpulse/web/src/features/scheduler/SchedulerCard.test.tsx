@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SchedulerCard } from "./SchedulerCard";
 import { SchedulerStore } from "./scheduler";
-import { QuietHoursStore } from "../admin/quietHours";
+import { QuietHoursStore } from "./quietHours";
 
 const NOW = 10_000;
 const dims = (over: Record<string, number> = {}) =>
