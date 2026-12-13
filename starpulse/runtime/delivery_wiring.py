@@ -359,6 +359,7 @@ def start_delivery(
                 GitHubReader(
                     connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask")
                 ).pull,
+                identity.current().live,
             ),
             answer_start=lambda ask: answer_start(
                 ask,
