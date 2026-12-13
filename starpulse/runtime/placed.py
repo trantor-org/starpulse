@@ -28,6 +28,7 @@ from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, from_labels, settled
 from starpulse.contracts.task_keys import TaskKeys
+from starpulse.event_log import outbox
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
@@ -37,7 +38,7 @@ from starpulse.event_log.start_criteria_block import block_criteria
 from starpulse.event_log.store import EventStore, NewEvent
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_active, machine_versions
 from starpulse.event_log.store.state_rows import index as index_states
-from starpulse.event_log.tables import event_outbox, milestones
+from starpulse.event_log.tables import milestones
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -49,7 +50,7 @@ __all__ = ["Placed", "assembled"]
 KIND = "task"
 #: What `follow` wakes on: the rows a fold moves, and the outbox, where a machine event another process appended with no
 #: writer of this placer's waits for `place_logged` and moves no row.
-_WAKE = f"{FOLDED_ROWS}, (SELECT max(seq) FROM {event_outbox.name})"
+_WAKE = f"{FOLDED_ROWS}, {outbox.NEWEST}"
 _ROUTED = ("impact", "urgency", "tier")
 
 

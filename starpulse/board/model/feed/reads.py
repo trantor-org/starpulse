@@ -20,6 +20,7 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 class ReadMethods:
     _read_model: ReadModel
     _rows: Any  # the thread's held rows (`threading.local`), set by the feed
+    _machine_index: MachineIndex
 
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
         """The open Board task as the page draws it, or None when the Board holds no open task by that id, spelled as
@@ -320,7 +321,6 @@ class ReadMethods:
             return
         self._pinned.tasks = self._open_index.tasks()
         try:
-            self._machine_index.sync()
             yield
         finally:
             self._pinned.tasks = None
@@ -366,12 +366,7 @@ class ReadMethods:
         read from `machine_tasks`; none for a machine the feed does not draw."""
         if since is None:
             return self._read_model.machine_tasks(flow, since)
-        return self._machines().window(flow, since)
-
-    def _machines(self) -> MachineIndex:
-        if getattr(self._pinned, "tasks", None) is None:
-            self._machine_index.sync()
-        return self._machine_index
+        return self._machine_index.window(flow, since)
 
     def machine_task_ids(self, flow: str) -> list[str]:
         """The ids of the tasks `machine_tasks` holds for `flow`, read without their records."""
@@ -389,7 +384,18 @@ class ReadMethods:
 
     def machine_task(self, flow: str, task_id: str) -> dict | None:
         """The task as `flow`'s machine last placed it, or None when it has not been placed there."""
-        return self._machines().task(flow, task_id)
+        # outside a `one_read` a caller sees its own write, which the follower has not heard yet
+        if getattr(self._pinned, "tasks", None) is None:
+            return self._read_model.machine_task(flow, task_id)
+        return self._machine_index.task(flow, task_id)
+
+    def follow_machines(self) -> None:
+        """Hold the machine rows read, as the caller now passes `hold_machine_row` every row an event places."""
+        self._machine_index.follow()
+
+    def hold_machine_row(self, flow: str, task_id: str, agent: dict | None) -> None:
+        """Keep the row `flow`'s machine now has for `task_id`, None when it has none."""
+        self._machine_index.hold(flow, task_id, agent)
 
     def publish_move(self, flow: str, agent: dict) -> None:
         """Publish one machine row the Board child folded as a `move` delta; the feed places nothing itself."""

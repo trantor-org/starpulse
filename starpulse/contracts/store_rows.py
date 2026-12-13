@@ -79,7 +79,6 @@ class MachineTaskRow(_Row):
     trail: str
     step_data: list[JsonValue] | None
     active_at: float
-    seq: int
     task_id: str
 
 
@@ -112,3 +111,4 @@ class EventOutboxRow(_Row):
     event_id: str
     fields: dict[str, JsonValue]
     at: float | None
+    placed: bool | None

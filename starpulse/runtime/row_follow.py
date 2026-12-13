@@ -1,4 +1,4 @@
-"""Tell a feed's pages of each task and machine row that changed."""
+"""Tell a feed's pages of each task row that changed; a machine row's change is heard on `machine:events`."""
 
 import threading
 from typing import TYPE_CHECKING, Protocol
@@ -15,7 +15,7 @@ class _Feed(Protocol):
 
 
 def follow(feed: _Feed, stop: StopEvent, log: EventLog) -> threading.Thread:
-    """Run `feed.follow_read_model` on each change of a task or machine row, on a daemon thread until `stop`; a pass that
+    """Run `feed.follow_read_model` on each change of a task row, on a daemon thread until `stop`; a pass that
     raises is logged and run again."""
     thread = threading.Thread(
         target=log.run_on_wake,

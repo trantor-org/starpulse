@@ -6,10 +6,10 @@ from starpulse.event_log.store import metadata as store_metadata
 from starpulse.event_log.tables import metadata
 
 METADATA = [metadata, store_metadata]  # the read model's tables are in the first
-#: A column the release before this one still reads, so a later migration drops it (expand/contract).
-_LEGACY_COLUMN = ("tasks", "meta")
+#: Columns the release before this one still reads, so a later migration drops them (expand/contract).
+_LEGACY_COLUMNS = {("tasks", "meta"), ("machine_tasks", "seq")}
 
 
 def include_object(obj: object, name: str | None, *_: object) -> bool:
     table = getattr(obj, "table", None)
-    return (getattr(table, "name", None), name) != _LEGACY_COLUMN
+    return (getattr(table, "name", None), name) not in _LEGACY_COLUMNS

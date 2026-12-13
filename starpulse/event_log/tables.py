@@ -72,6 +72,7 @@ event_outbox = Table(
     Column("event_id", String, nullable=False, unique=True),
     Column("fields", JSON, nullable=False),
     Column("at", Float, nullable=True),  # when the event was appended; a row an earlier release wrote has none
+    Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
 )
 
 #: How far each reader of the log got: an integer position and, for a reader that rebuilds state, the snapshot it

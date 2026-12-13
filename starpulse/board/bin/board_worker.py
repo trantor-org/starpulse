@@ -98,7 +98,7 @@ def start(
     threading.Thread(
         target=held.run, args=(stop,), name="held-snapshot", daemon=True
     ).start()  # built whole, then folded
-    MachineDeltas(feed, model).follow(stop, log)  # a context sharing this feed hears each machine row as a `move`
+    MachineDeltas(feed, model, log).follow(stop)  # a context sharing this feed hears each machine row as a `move`
 
     follow(feed, stop, log)  # each row any process writes is drawn the moment it commits
     if go is not None:
