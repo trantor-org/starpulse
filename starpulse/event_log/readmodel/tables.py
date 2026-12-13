@@ -151,7 +151,7 @@ Index(
 #: One row per (machine, task): the state the task holds on that lifecycle machine, how many steps put it there, its
 #: newest steps and when the machine last placed it; the task's own details are read from the tasks table. `trail` is
 #: the JSON a list sends, each step's `state`, `event`, `at` and `id`; `step_data` holds what each step carried, in the
-#: same order, for the server's readers alone. `seq` is the `machine:events` position folded in, the cursor a `tasks` subscription resumes from.
+#: same order, for the server's readers alone.
 machine_tasks = Table(
     "machine_tasks",
     metadata,
@@ -162,12 +162,10 @@ machine_tasks = Table(
     Column("trail", Text, nullable=False),
     Column("step_data", JSON(none_as_null=True)),
     Column("active_at", Float, nullable=False),
-    Column("seq", Integer, nullable=False),
     #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
     Column("task_id", String, nullable=False),
     UniqueConstraint("machine", "task_id"),
     Index("ix_machine_tasks_machine_active", "machine", "active_at"),
-    Index("ix_machine_tasks_seq", "seq"),
     Index("ix_machine_tasks_active", "active_at"),
     Index("ix_machine_tasks_task_id", "task_id"),
 )

@@ -184,18 +184,20 @@ def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> 
     Raises ValueError as `assemble` does."""
     board, feed, model = _read_model_board(config, base, log)
     row_follow.follow(feed, stop, log)
-    MachineDeltas(feed, model).follow(stop, log)
+    MachineDeltas(feed, model, log).follow(stop)
     return board, feed
 
 
 def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[Board, BoardFeed]:
     """The board and feed of the Scheduler: every question is answered from the read model and nothing is folded here.
-    Its change deltas are polled from the read model by `scheduler.adapters.changes`, which ends with `stop`.
+    Its task deltas are polled from the read model by `scheduler.adapters.changes` and its machine-row deltas follow
+    `machine:events`; both end with `stop`.
     Raises ValueError as `assemble` does."""
     from starpulse.scheduler.adapters.changes import follow_changes
 
     board, feed, model = _read_model_board(config, base, log)
-    follow_changes(feed, MachineDeltas(feed, model), stop, log)
+    follow_changes(feed, stop, log)
+    MachineDeltas(feed, model, log).follow(stop)
     return board, feed
 
 

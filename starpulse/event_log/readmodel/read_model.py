@@ -48,7 +48,6 @@ _MACHINE_COLUMNS = (
     _mt.active_at,
     _mt.trail,
     _mt.step_data,
-    _mt.seq,
 )
 #: One task's row on a machine, built once: the history writer reads it in an append's transaction, under the write lock.
 _AGENT = select(*_MACHINE_COLUMNS).where(
@@ -360,7 +359,7 @@ class ReadModel:
 
     def machine_tasks(self, machine: str, since: float | None = None) -> list[dict[str, Any]]:
         """Each agent `machine` holds that it placed at or after `since` (None: every one), as the page draws it."""
-        return [agent for _, agent, _ in self._machine_rows(machine, since)]
+        return [agent for _, agent in self._machine_rows(machine, since)]
 
     def machine_task_ids(self, machine: str, since: float | None = None) -> list[str]:
         """The ids `machine` placed at or after `since` (None: every one), read without their records."""
@@ -414,7 +413,7 @@ class ReadModel:
         unarchived and not done, or done at or after `live_since`.
         """
         lanes: dict[str, list[dict[str, Any]]] = {}
-        for name, agent, _ in self._machine_rows(machine, since, keep_open, live_since, only_task, part):
+        for name, agent in self._machine_rows(machine, since, keep_open, live_since, only_task, part):
             lanes.setdefault(name, []).append(agent)
         return lanes
 
@@ -435,19 +434,6 @@ class ReadModel:
         with self._reading() as db:
             found = db.execute(statement.group_by(placed.c.machine)).all()
         return {name: (written, count) for name, written, count in found}
-
-    def machine_changes(self, seq: int, limit: int = 1000) -> list[tuple[str, dict[str, Any], int]]:
-        """Each machine row folded after stream position `seq`, oldest first, as (machine, agent, seq)."""
-        mt = machine_tasks.c
-        statement = select(*_MACHINE_COLUMNS).where(mt.seq > seq).order_by(mt.seq).limit(limit)
-        with self._reading() as db:
-            found = db.execute(statement).all()
-        return [(row.machine, agent_of(row.machine, row.task, row), row.seq) for row in found]
-
-    def machine_position(self) -> int:
-        """The stream position of the newest machine row; 0 when none has one."""
-        with self._reading() as db:
-            return db.execute(select(func.max(machine_tasks.c.seq))).scalar() or 0
 
     def _placed(
         self,
@@ -491,7 +477,7 @@ class ReadModel:
         live_since: float | None = None,
         only_task: str | None = None,
         part: tuple[int, int] | None = None,
-    ) -> list[tuple[str, dict[str, Any], int]]:
+    ) -> list[tuple[str, dict[str, Any]]]:
         statement = self._placed(machine, since, keep_open, live_since, only_task, part)
         if since is None:
             statement = statement.order_by(machine_tasks.c.machine, _MACHINE_COLUMNS[1])
@@ -500,7 +486,7 @@ class ReadModel:
         if since is not None:
             # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
             found = sorted(found, key=lambda row: row[:2])
-        return [(row.machine, agent_of(row.machine, row.task, row), row.seq) for row in found]
+        return [(row.machine, agent_of(row.machine, row.task, row)) for row in found]
 
     def _summaries(self, statement: Select[Any]) -> list[dict[str, Any]]:
         with self._reading() as db:

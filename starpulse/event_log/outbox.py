@@ -25,8 +25,10 @@ from starpulse.event_log.tables import event_outbox
 from starpulse.event_log.wake import StopEvent
 
 logger = logging.getLogger(__name__)
+#: The newest row's id: it names a row that a number cannot, since an emptied outbox numbers from the start again.
+NEWEST = f"(SELECT event_id FROM {event_outbox.name} ORDER BY seq DESC LIMIT 1)"
 #: Moves when a row is written or deleted, so the drain wakes for those and no other commit.
-SIGNAL = f"SELECT count(*), coalesce(max(seq), 0) FROM {event_outbox.name}"
+SIGNAL = f"SELECT count(*), {NEWEST} FROM {event_outbox.name}"
 _BATCH = 500
 #: Commit-to-ack seconds of each event this process published, kept in the log's state for the Page API (`outbox_metrics`).
 LATENCY_STATE = "outbox.latency."
