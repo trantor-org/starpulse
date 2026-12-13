@@ -2,7 +2,8 @@
 
 The service opens a session on the task's model and effort for the named harness and mode, and
 answers `{"task", "url"}` once the session has its bridge, waiting up to a minute for it; a 502 or 504 says why
-it could not. Its address is the config's `session_start_url`.
+it could not. A Resume
+of a task whose session another start is still booting answers `{"task", "deferred": true}`. Its address is the config's `session_start_url`.
 """
 
 import json
@@ -51,7 +52,8 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         request = urllib.request.Request(f"{base}/start/{task}{query}", method="POST")
         try:
             with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
-                session = json.load(response).get("url")
+                answer = json.load(response)
+                session = answer.get("url")
         except urllib.error.HTTPError as exc:
             # a 400 is the request the board built, a 5xx the service: neither is the task's
             board_fault = exc.code == 400 or exc.code >= 500
@@ -64,6 +66,8 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
                 f"the session-start service at {base} did not answer: {exc}", unanswered=not refused
             ) from exc
         if not isinstance(session, str) or not session:
+            if answer.get("deferred"):  # another start's session is booting: transient, so sent again, nothing parked
+                raise StartFailedError(f"{task} was not started: its session is still starting")
             raise StartFailedError(f"the session-start service at {base} named no session for {task}")
         return session
 
