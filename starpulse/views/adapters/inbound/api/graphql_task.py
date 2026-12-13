@@ -14,6 +14,7 @@ from graphql import (
 
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.adapters import Move
+from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 from starpulse.views.adapters.inbound.api.graphql_board import _runs
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
     _together,
@@ -73,7 +74,9 @@ _HISTORY_ONLY = _ID_ONLY | {"machineStates"}
 
 
 #: The fields the task's stored file answers alone, an archived task's too.
-_FILE_ONLY = frozenset({"id", "uuid", "key", "record", "archived", "entered", "finishedDependencies", "__typename"})
+_FILE_ONLY = frozenset(
+    {"id", "uuid", "key", "record", "archived", "entered", "finishedDependencies", "incident", "__typename"}
+)
 
 
 def _selects_only(info: GraphQLResolveInfo, names: frozenset[str]) -> bool:
@@ -301,13 +304,35 @@ def _milestone(agent: strawberry.Parent[dict]) -> dict | None:
 
 @task("dependencies")
 def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    """Each entry a task, or one criterion of it as `TASK-5#2` names it; a Needs attention hold is no entry yet."""
+    """Each entry a task, or one criterion of it as `TASK-5#2` names it, then each incident park whose dependency its
+    owner's archive removed; a Needs attention hold is no entry yet."""
+    marks, named = agent.get("dependency_kinds") or {}, agent["dependencies"]
     out = []
-    for entry in agent["dependencies"]:
+    for entry in (*named, *sorted(set(marks) - set(named))):
         key, _, criterion = entry.partition("#")
         number = int(criterion) if criterion.isdigit() else None
-        out.append({"kind": "TASK", "task": _ref(agent, key.strip()), "criterion": number, "question": None})
+        source = marks[entry]["source"] if entry in marks else None
+        kind = "TASK" if source is None else "INCIDENT"
+        task_ref = _ref(agent, key.strip())
+        out.append({"kind": kind, "task": task_ref, "criterion": number, "question": None, "source": source})
     return out
+
+
+@_reads_record("incident")
+async def _incident(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
+    record = (await _held_file(agent, info))["record"]
+    if not (held := (record.get("actorMemory") or {}).get(INCIDENT_LABEL)):
+        return None
+    return {
+        "source": held["source"],
+        "openedAt": held.get("at"),
+        "finders": finders(held),
+        "kinds": held.get("kinds", []),
+        "areas": held.get("areas", []),
+        "failingPull": held.get("failingPull", False),
+        "fixPulls": await _worker(info, info.context["feed"].delivered, agent["id"]),
+        "parked": [_ref(agent, name) for name in held.get("parked", [])],
+    }
 
 
 @task("waitingForRoom")

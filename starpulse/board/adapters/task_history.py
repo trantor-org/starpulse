@@ -65,7 +65,7 @@ _LISTS = (
     "dependencyNeeds",
     "aliases",
 )
-_MAPS = ("actorMemory", "members")
+_MAPS = ("actorMemory", "dependencyKinds", "members")
 #: The record's criteria lists, by the kind the fold keeps them under.
 _KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
 

@@ -357,7 +357,7 @@ body.drilling #crumb { visibility: hidden; }
 /* A Waiting stack or Done chain (approved mockup, starpulse#89). Folded, the top card is whole and one or two card edges peek below it; unstacked, the
    cards under it open downward in the column's flow, pushing what is below, joined by a spine. The rest sit in a grid row that grows
    from 0fr, so the unfold needs no measuring; folded they are hidden from the pointer and the tab order. */
-#kb .nw { white-space: nowrap; }
+#kb .nw, #kbm .tvrail .props .nw { white-space: nowrap; }
 #kb .stack { position: relative; flex: none; isolation: isolate; padding-bottom: var(--peek); transition: padding-bottom .26s cubic-bezier(.3,.7,.2,1); }
 #kb .stack.open { padding-bottom: 0; }
 #kb .stack > .edge { position: absolute; z-index: calc(-1 - var(--i)); height: 10px; left: calc((var(--i) + 1) * 6px); right: calc((var(--i) + 1) * 6px); bottom: calc(var(--peek) - (var(--i) + 1) * 5px);
@@ -374,7 +374,7 @@ body.drilling #crumb { visibility: hidden; }
 #kb .stack .restin > .card { margin-top: 0; transition: margin-left .26s; }
 #kb .stack .restin > .card:first-child { margin-top: 7px; }
 #kb .stack.open .restin > .card { margin-left: 12px; }
-#kb .card .uw { margin: -2px 0 4px; font-size: calc(10px * var(--fs)); color: var(--hold-text); }
+#kb .card .uw, #kb .card .inc { margin: -2px 0 4px; font-size: calc(10px * var(--fs)); color: var(--hold-text); }
 #kb .sk { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 9px; line-height: 15px; font-weight: 600; color: var(--hold-hi); background: color-mix(in srgb, var(--hold) 16%, transparent); border: 1px solid color-mix(in srgb, var(--hold) 45%, transparent); }
 #kb .sk svg { width: 1em; height: 1em; }
 /* A Waiting card's link to its blocker in another milestone (approved mockup, starpulse#89): a dashed badge in the footer that opens the blocker.

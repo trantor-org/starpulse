@@ -29,6 +29,7 @@ IDENTITY_KEYS = {
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",
+    "dependencyKinds": "dependency_kinds",
     "actorMemory": "actor_memory",
     "members": "members",
     "aliases": "aliases",
@@ -37,6 +38,7 @@ IDENTITY_KEYS = {
 #: Each of them blank: a text, a list or a map.
 IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
     "dependency_needs": [],
+    "dependency_kinds": {},
     "actor_memory": {},
     "members": {},
     "aliases": [],

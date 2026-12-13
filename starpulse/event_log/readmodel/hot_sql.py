@@ -212,16 +212,29 @@ def _card_milestone(shape: Shape) -> str:
 
 
 def _card_dependencies(shape: Shape) -> str:
-    text = "dependency.value"
-    fixed = {"kind": "'TASK'", "criterion": "NULL", "question": "NULL"}
+    """The dependencies as the `dependencies` resolver draws them: a marked one is an incident's, and a mark whose
+    dependency is gone is listed last."""
+    text, held, marks = "dependency.value", dependency_keys(_column("uuid")), _column("dependency_kinds")
+    source = f"(SELECT json_extract(mark.value, '$.source') FROM json_each({marks}) AS mark WHERE mark.key = {text})"
+    fixed = {
+        "kind": f"CASE WHEN {source} IS NULL THEN 'TASK' ELSE 'INCIDENT' END",
+        "criterion": "NULL",
+        "question": "NULL",
+        "source": source,
+    }
 
     def part(name: str, sub: Shape | None) -> str:
         return _card_ref(text, sub or ()) if name == "task" else fixed[name]
 
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
+    entries = (
+        f'SELECT named."value" AS "value", named."key" AS "n" FROM json_each({held}) AS named UNION ALL '
+        f'SELECT gone."key", 1000000 FROM json_each({marks}) AS gone '
+        f'WHERE gone."key" NOT IN (SELECT "value" FROM json_each({held}) AS still)'
+    )
     return (
-        f'json((SELECT json_group_array({item} ORDER BY dependency."key") '
-        f"FROM json_each({dependency_keys(_column('uuid'))}) AS dependency))"
+        f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '
+        f"FROM ({entries}) AS dependency))"
     )
 
 

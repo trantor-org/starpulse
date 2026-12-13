@@ -136,7 +136,9 @@ type Criterion {
 type Dependency {
   kind: DependencyKind!
 
-  """The task waited on, when `kind` is `TASK`."""
+  """
+  The task waited on, when `kind` is `TASK` or `INCIDENT`: an incident's owner.
+  """
   task: Ref
 
   """
@@ -146,12 +148,20 @@ type Dependency {
 
   """The question asked, when `kind` is `OPERATOR`."""
   question: String
+
+  """
+  The incident's source, such as `incident.ci.wedged`, when `kind` is `INCIDENT`.
+  """
+  source: String
 }
 
 """What a dependency waits on."""
 enum DependencyKind {
   """Another task, or one criterion of it."""
   TASK
+
+  """An incident's owner task, which the incident parked this one on."""
+  INCIDENT
 
   """
   The operator's answer to a question. None is served yet: the Needs attention hold is the task's lane and `pauseReason`.
@@ -197,6 +207,35 @@ type HeldNext {
 
   """The skill or operation the edge hands to."""
   name: String!
+}
+
+"""The incident a task owns, as the board stores it."""
+type Incident {
+  """The incident's source, such as `incident.ci.wedged`."""
+  source: String!
+
+  """
+  Seconds since the epoch it opened; null on a record kept before the time was.
+  """
+  openedAt: Float
+
+  """The sessions that opened or joined it."""
+  finders: [String!]!
+
+  """The task kinds its scope reaches."""
+  kinds: [String!]!
+
+  """The areas its scope reaches, none for every area."""
+  areas: [String!]!
+
+  """It holds only tasks whose pull request checks fail."""
+  failingPull: Boolean!
+
+  """The pages of the pull requests the owner delivers its fix through."""
+  fixPulls: [String!]!
+
+  """Every task it parked, oldest first, released ones included."""
+  parked: [Ref!]!
 }
 
 """
@@ -1356,8 +1395,15 @@ type Task {
   """
   mode: String
 
-  """What the task waits on, in the order its record names them."""
+  """
+  What the task waits on, in the order its record names them; an incident's park stays, last, after its owner's archive removed the dependency.
+  """
   dependencies: [Dependency!]!
+
+  """
+  The incident the task owns, null for none. It reaches an archived task as `record` does.
+  """
+  incident: Incident
   workable: Boolean!
 
   """Seconds since the epoch the task was made."""

@@ -15,7 +15,7 @@ const state = (id: string, initial = false, final = false) => ({ id, name: id, i
 const MACHINE = { name: "board", states: [state("ready", true), state("done", false, true)], transitions: [], submachines: [], launches: {}, writers: {} };
 const task = (id: string, state: string) => ({
   id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: null as { key: string } | null, type: "task",
-  dependencies: [] as { task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, pauseReason: "", prs: [], previousLane: null, criteria: [],
+  dependencies: [] as { kind: "TASK" | "INCIDENT"; source: string | null; task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, pauseReason: "", prs: [], previousLane: null, criteria: [],
   sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {
@@ -365,7 +365,10 @@ describe("openStream", () => {
 
   it("asks for a task's dependencies by key and not the fields the first draw never reads, and holds a milestone it is sent and the dependencies on its card as keys, `#N` naming a criterion waited on", async () => {
     const queries: string[] = [];
-    const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [{ task: { key: "TASK-5" }, criterion: null }, { task: { key: "TASK-6" }, criterion: 2 }] };
+    const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [
+      { kind: "TASK" as const, source: null, task: { key: "TASK-5" }, criterion: null }, { kind: "TASK" as const, source: null, task: { key: "TASK-6" }, criterion: 2 },
+      { kind: "INCIDENT" as const, source: "incident.ci.wedged", task: { key: "TASK-7" }, criterion: null },
+    ] };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => {
@@ -376,10 +379,11 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
     for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:")))
-      expect(q).toContain("dependencies { task { key } criterion }");
+      expect(q).toContain("dependencies { kind source task { key } criterion }");
     for (const q of queries.filter((q) => q.startsWith("query { tasks"))) for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(q).not.toContain(unused);
     const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
-    expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2"]]);
+    expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
+    expect(card.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
     stream.close();
   });
 

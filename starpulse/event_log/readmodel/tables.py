@@ -77,11 +77,13 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
-    #: A Task's creation answers, the dependency needs it holds, its actor's memory, its batch members and its aliases.
+    #: A Task's creation answers, the dependency needs and kinds it holds, its actor's memory, its batch members and its
+    #: aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
     Column("duplicate_resolution", Text, nullable=False, server_default=""),
     Column("dependency_needs", JSON, nullable=False, server_default="[]"),
+    Column("dependency_kinds", JSON, nullable=False, server_default="{}"),
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
     Column("members", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),

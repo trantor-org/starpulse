@@ -1,5 +1,5 @@
 // The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
-import type { CreateRequest } from "../../api/types.gen";
+import type { CreateRequest, DependencyMark } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { pageBuild } from "../../api/pageBuild";
@@ -42,6 +42,8 @@ export interface TaskRecord {
   /** The task's type (`story`); read-only, and absent from a record the board does not type. */
   type?: string;
   dependencies: string[];
+  /** Which dependencies are an incident's park, by the owner; read-only, and absent from a record the board marks none on. */
+  dependencyKinds?: Record<string, DependencyMark>;
   description: string;
   plan: string;
   notes: string;
@@ -535,17 +537,34 @@ export function taskBody(record: TaskRecord): Pick<TaskRecord, "description" | "
 /** How many of the tasks a task holds the rail lists before it counts the rest. */
 export const HOLDS_SHOWN = 6;
 
-/** One task the rail's Dependencies section names: its id, its title and lane, or null for both when it is not on the board. */
-export interface DepRow { id: string; title: string | null; lane: string | null }
+/** One task the rail's Dependencies section names: its id, its title and lane, or null for both when it is not on the board; `owner` when it owns an incident. */
+export interface DepRow { id: string; title: string | null; lane: string | null; owner?: boolean }
 
-/** What a task depends on, and the tasks that depend on it (the first six, with how many more follow). */
+/** The label a task carries while it owns an incident. */
+export const INCIDENT_LABEL = "incident";
+
+/** A task's row among `tasks`, one not among them left to be read from its record. */
+export function depRow(tasks: Map<string, KanbanTask>): (id: string) => DepRow {
+  return (id) => {
+    const found = tasks.get(id);
+    return { id, title: found?.title ?? null, lane: found?.lane ?? null, owner: found?.labels.includes(INCIDENT_LABEL) };
+  };
+}
+
+/** What a task depends on, the incidents that parked it, and the tasks that depend on it (the first six, with how many more follow). */
 export function dependencyRows(
   tasks: KanbanTask[], task: KanbanTask, follows = "",
-): { dependsOn: DepRow[]; holds: DepRow[]; follows: DepRow[]; more: number } {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const row = (id: string): DepRow => ({ id, title: byId.get(id)?.title ?? null, lane: byId.get(id)?.lane ?? null });
+): { parkedBy: (DepRow & { source: string })[]; dependsOn: DepRow[]; holds: DepRow[]; follows: DepRow[]; more: number } {
+  const row = depRow(new Map(tasks.map((t) => [t.id, t])));
   const held = tasks.filter((t) => t.dependencies.includes(task.id));
-  return { dependsOn: task.dependencies.map(row), follows: follows ? [row(follows)] : [], holds: held.slice(0, HOLDS_SHOWN).map((t) => row(t.id)), more: Math.max(0, held.length - HOLDS_SHOWN) };
+  const parks = task.parks ?? [], parked = new Set(parks.map((p) => p.id));
+  return {
+    parkedBy: parks.map((p) => ({ ...row(p.id), source: p.source })),
+    dependsOn: task.dependencies.filter((id) => !parked.has(id)).map(row),
+    follows: follows ? [row(follows)] : [],
+    holds: held.slice(0, HOLDS_SHOWN).map((t) => row(t.id)),
+    more: Math.max(0, held.length - HOLDS_SHOWN),
+  };
 }
 
 /** How many criteria are met. */

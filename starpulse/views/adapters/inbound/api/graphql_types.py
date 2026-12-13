@@ -29,6 +29,9 @@ DependencyKind = strawberry.enum(
         "DependencyKind",
         {
             "TASK": strawberry.enum_value("TASK", description="Another task, or one criterion of it."),
+            "INCIDENT": strawberry.enum_value(
+                "INCIDENT", description="An incident's owner task, which the incident parked this one on."
+            ),
             "OPERATOR": strawberry.enum_value(
                 "OPERATOR",
                 description="The operator's answer to a question. None is served yet: the Needs attention hold is the task's lane and `pauseReason`.",

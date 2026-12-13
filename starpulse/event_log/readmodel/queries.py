@@ -98,6 +98,7 @@ SUMMARY = (
     UUID,
     tasks.c.aliases,
     tasks.c.actor_memory,
+    tasks.c.dependency_kinds,
     tasks.c.model,
     tasks.c.effort,
     tasks.c.impact,

@@ -76,7 +76,7 @@ type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | 
   model: string | null;
   effort: string | null;
   milestone?: { key: string } | null;
-  dependencies: { task: { key: string } | null; criterion: number | null }[];
+  dependencies: { kind: "TASK" | "INCIDENT" | "OPERATOR"; source: string | null; task: { key: string } | null; criterion: number | null }[];
   prs: GqlPull[];
   previousLane?: string | null;
   sessionActivity: RawTask["session_activity"];
@@ -111,9 +111,15 @@ const pullOf = (p: GqlPull): Pull => ({
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
 const dependencyOf = ({ task, criterion }: GqlTask["dependencies"][number]) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
+/** The dependencies an incident's park made, none as undefined so a card without one holds nothing for it. */
+const parksOf = (dependencies: GqlTask["dependencies"]) => {
+  const parks = dependencies.filter((d) => d.kind === "INCIDENT").map((d) => ({ id: dependencyOf(d), source: d.source ?? "" }));
+  return parks.length ? parks : undefined;
+};
+
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
 const taskOf = ({ model, effort, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
-  ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), workable_since: t.workable ? t.entered : null,
+  ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
   previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
 });
 const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
