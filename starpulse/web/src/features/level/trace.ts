@@ -128,13 +128,15 @@ export interface Place {
 export interface Route {
   from: Place;
   to: Place;
-  curve: Curve;
+  curve: Lit;
   off: boolean;
   nums: number[];
   t0: number;
   t1: number;
   badge: Pt;
 }
+/** A hop's path; `shown` is the x range of it on screen, when it runs past the edge, so its numbers sit there. */
+export type Lit = Curve & { shown?: [number, number] };
 /** The time a visited state held the run, beside it. */
 export interface Pill {
   place: Place;
@@ -165,7 +167,7 @@ const SLIDE = [0.5, 0.4, 0.6, 0.32, 0.68, 0.25, 0.75, 0.18, 0.82];
  * reads as its own stroke), the time at each visited state on the side of it away from its name, and the spot for each route's numbers. `K` is
  * the zoom the level is drawn at: type and pads are a fixed size on screen.
  */
-export function layout(run: Run, places: Record<string, Place>, edgeOf: (from: string, to: string) => Curve | null, board: boolean, K: number): Layout {
+export function layout(run: Run, places: Record<string, Place>, edgeOf: (from: string, to: string) => Lit | null, board: boolean, K: number): Layout {
   const routes = new Map<string, Route>();
   for (const h of run.hops) {
     const a = places[h.from], b = places[h.to];
@@ -196,7 +198,8 @@ export function layout(run: Run, places: Record<string, Place>, edgeOf: (from: s
   for (const r of routes.values()) {
     const w = Math.max(16, textW(r.nums.join(" · "), 10.5) + 10) / K, h = 16 / K;
     const spots = SLIDE.map((t) => bez(r.curve.p0, r.curve.c, r.curve.p1, t));
-    r.badge = spots.find((q) => !clash(boxAt(q.x, q.y, w, h))) ?? spots[0];
+    const [lo, hi] = r.curve.shown ?? [-Infinity, Infinity], seen = spots.filter((q) => q.x >= lo && q.x <= hi);
+    r.badge = seen.find((q) => !clash(boxAt(q.x, q.y, w, h))) ?? seen[0] ?? spots[0];
     taken.push(boxAt(r.badge.x, r.badge.y, w, h));
   }
   const first = places[run.hops[0]?.from];

@@ -2,13 +2,13 @@
 // naming the source a mapped machine's level is observed from. It draws from the frame's context and primitives (draw.ts) and from what the
 // renderer owns (`TraceIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
 import { token } from "./palette";
-import { EXT, MACHINE, MOON, OFF, REVIEW, TRACE, rgba, tierColor, type Drawing, type DrawCtx, type Hover } from "./draw";
+import { EXT, MACHINE, MOON, MUTED, OFF, REVIEW, TRACE, rgba, tierColor, type Drawing, type DrawCtx, type Hover } from "./draw";
 import type { Level } from "./levels";
-import { bez, curveOf, stateR, type Curve, type Pt, type Scene } from "./scene";
+import { BOARD_COLOR, bez, curveOf, stateR, textW, type Pt, type Scene } from "./scene";
 import type { Sky } from "./sky";
 import { HOVER_RING, mix, routeOf, type RouteOf } from "./transit";
 import type { Target } from "../features/level/search";
-import { draws, layout as traceLayout, sessionRings, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
+import { draws, layout as traceLayout, sessionRings, type Lit, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
 
 /** What the renderer owns and the trace's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
 export interface TraceIO {
@@ -86,6 +86,17 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
   };
   const placesOf = (mode: Mode): Record<string, Place> => {
     const sc = io.scene!, { K } = dc;
+    // a state with no machine is a small sun; the states its Board paths run to and from stand off screen, at the paths' far ends
+    if (mode === "state" && sc.sun) {
+      const s = sc.sun, far = (id: string, p: Pt): [string, Place] => [id, { id, name: id, x: p.x, y: p.y, r: 0, R: 0, color: BOARD_COLOR[id] ?? MUTED, lab: p }];
+      return Object.fromEntries([
+        // a state no declared path joins to the sun still has its hop, drawn off-path from a spot beside the sun
+        ...io.S!.board.machine.states.map((q) => far(q.id, { x: s.x - s.R - 100, y: s.y + s.R })),
+        ...sc.entries.map((e) => far(e.source, e.p0!)),
+        ...sc.exits.map((e) => far(e.target, e.p1!)),
+        [s.id, { id: s.id, name: s.name, x: s.x, y: s.y, r: s.r, R: s.R, color: s.color!, lab: { x: s.x, y: s.y + s.r + 16 / K } }],
+      ]);
+    }
     // a state level's bodies: the primary's rim is its dark halo, a moon's or sub-state's its disc
     if (mode === "state") return Object.fromEntries(sc.planets.flatMap((p) => {
       const r = p.moon || p.subState ? p.R : p.R + 14, states = p.primary ? Object.values(p.states) : [];
@@ -103,8 +114,17 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
       return [m.id, { id: m.id, name: m.name, x: m.x, y: m.y, r, R: r + 12 / K, color: m.color, lab: m.lab ?? { x: m.x, y: m.y + r + 16 } }];
     }));
   };
-  const edgeOf = (mode: Mode) => (from: string, to: string): Curve | null => {
-    const sc = io.scene!;
+  const edgeOf = (mode: Mode) => (from: string, to: string): Lit | null => {
+    const sc = io.scene!, sun = mode === "state" ? sc.sun : null;
+    if (mode === "board" || sun) {
+      const e = (sun ? [...sc.entries, ...sc.exits] : sc.bEdges).find((q) => q.p0 && q.source === from && q.target === to);
+      if (!e) return null;
+      const curve = { p0: e.p0!, c: e.c!, p1: e.p1! };
+      if (!sun) return curve;
+      // a sun level's paths run off screen: their numbers stay between the sun and the name each carries just inside the edge
+      const past = (textW(e.lab!.name, 10.5) / 2 + 12) / dc.K;
+      return { ...curve, shown: to === sun.id ? [e.lab!.x + past, Infinity] : [-Infinity, e.lab!.x - past] };
+    }
     if (mode === "state") {
       // inside the primary, its machine's path; between bodies, the hop the level draws
       const [fa, fs] = from.split("#"), [ta, ts] = to.split("#");
@@ -114,10 +134,6 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
       }
       const h = sc.hops.find((q) => q.from === fa && q.to === ta);
       return h ? { p0: h.p0, c: h.c, p1: h.p1 } : null;
-    }
-    if (mode === "board") {
-      const e = sc.bEdges.find((q) => q.p0 && q.source === from && q.target === to);
-      return e ? { p0: e.p0!, c: e.c!, p1: e.p1! } : null;
     }
     const e = sc.mEdges.find((q) => q.a && q.b && q.source === from && q.target === to);
     return e ? curveOf(e.a!, e.b!) : null;
@@ -129,8 +145,11 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
     const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null).trace;
     if (!t || !S || !sc || !io.pinnable(t.subject)) return;
     const body = bodyOf(t.subject), mode = io.level().kind as Mode, board = mode === "board", run = io.runFor(t.subject);
-    if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.planets.length : sc.mEdges.length)) {
-      const { routes, pills, first } = traceLayout(run, placesOf(mode), edgeOf(mode), board, K), thick = 2.6 / Math.max(1, ZS);
+    if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.planets.length || sc.sun : sc.mEdges.length)) {
+      // a sun level draws only the Board paths in and out of its state, rim to rim as the Board's are
+      const sun = mode === "state" ? sc.sun : null;
+      const lit = sun ? { ...run, hops: run.hops.filter((h) => h.from === sun.id || h.to === sun.id), stay: Object.fromEntries(Object.entries(run.stay).filter(([id]) => id === sun.id)) } : run;
+      const { routes, pills, first } = traceLayout(lit, placesOf(mode), edgeOf(mode), board || !!sun, K), thick = 2.6 / Math.max(1, ZS);
       if (t.veil) {
         const m = cx.getTransform(), dpr = devicePixelRatio || 1;
         cx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -139,7 +158,8 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
         cx.setTransform(m);
       }
       for (const r of routes) {
-        const { p0, c, p1 } = r.curve, g = cx.createLinearGradient(r.from.x, r.from.y, r.to.x, r.to.y);
+        // on a sun level a neighbour both entering and leaving has one place for two paths, so the shading follows the path's own ends
+        const { p0, c, p1 } = r.curve, [s, t] = sun ? [p0, p1] : [r.from, r.to], g = cx.createLinearGradient(s.x, s.y, t.x, t.y);
         const a = 0.95;
         g.addColorStop(0, rgba(r.off ? OFF : r.from.color, a));
         g.addColorStop(1, rgba(r.off ? OFF : r.to.color, a));
