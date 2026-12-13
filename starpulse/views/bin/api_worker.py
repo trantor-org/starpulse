@@ -118,6 +118,8 @@ class Host:
     static: Path
     listen_fd_env: str
     relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
+    #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
+    serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
 
 
 def main(argv: list[str] | None, parser: argparse.ArgumentParser, *, host: Host) -> None:
@@ -313,6 +315,10 @@ def serve_page(
         changes.stopping()  # on a full stop the NATS server stops with this process: no read waits out its timeout
         snapshots.announce("restarting", {"at": time.time()})
 
+    def serving() -> None:
+        host.announce_ready(os.environ)
+        host.serve_ready(services.ready, config.bridge.port, config.bridge.board, stop)
+
     try:
         httpd = PageServer(
             app,
@@ -321,7 +327,7 @@ def serve_page(
             tls=config.tls,
             stopping=stopping,
             drain_s=DRAIN_S,
-            serving=lambda: host.announce_ready(os.environ),
+            serving=serving,
         )
         httpd.run()
     finally:

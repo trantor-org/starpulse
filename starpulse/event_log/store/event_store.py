@@ -185,6 +185,8 @@ class EventStore:
                 "payload": {"key": subject_id},
             }
             written, subject = [keyed, *({**row, "version": row["version"] + 1} for row in written)], minted
+        if not written:
+            return []
         if found is not None and not rows.swap_version(db, subject, expected, written[-1]["version"]):
             raise StaleVersion(f"{subject_id} moved past version {expected}")
         newest = rows.newest_seq(db)

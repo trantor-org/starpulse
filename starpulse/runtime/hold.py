@@ -57,6 +57,10 @@ GO_FD_ENV = "STARPULSE_GO_FD"
 #: Set by `serve` to one token per start before it starts a worker: each context stamps it once started (`readiness`).
 BOOT_ENV = "STARPULSE_BOOT"
 
+#: Set by `serve` to the wall-clock time of its start, or of the `starpulse reload` that replaced its children, which the
+#: `serve` events carry (`serve_events`).
+RESTARTED_ENV = "STARPULSE_RESTARTED"
+
 #: Set by a `serve` that re-executes to `<child>=<pid>:<descriptor>` for each child it hands over, comma separated: the
 #: Page API child it started beside the old one, and the `contexts` child when its code and config did not change, each
 #: with the write end of its stdin pipe. The next image adopts them in place of starting its own (`adopted_from_env`). An

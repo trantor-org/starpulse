@@ -261,6 +261,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "Remapped": _remapped,
     "Archived": lambda row, event: row.update(archived=True, archived_at=event.at),
     "Rehydrated": lambda row, event: row.update(archived=False, archived_at=None),
+    "Migrated": _nothing,  # a stored History holds these, and the migration that restores criteria replays it
 }
 
 

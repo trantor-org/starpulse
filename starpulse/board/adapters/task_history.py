@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import Engine
@@ -363,6 +363,7 @@ class TaskHistory:
         try:
             with engine.begin() as db:
                 db.exec_driver_sql("BEGIN IMMEDIATE")
+                newest = rows.newest_seq(db)
                 for task, memory in memories.items():
                     head = store.head_in(db, KIND, task)
                     row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
@@ -373,6 +374,8 @@ class TaskHistory:
                     written = store.append(KIND, task, head, [new], connection=db, fold=False)
                     appended += written
                     held[written[0].subject_id] = (row, seq)
+                # no append saved its row, so each was numbered from the same newest one: a paged reader would skip ties
+                appended = [replace(event, position=newest + place) for place, event in enumerate(appended, start=1)]
                 self._writer.write_memories(db, appended, held)
         except OSError, SQLAlchemyError, InvalidPayload, StaleVersion:
             return set(memories)

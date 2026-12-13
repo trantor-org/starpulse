@@ -205,9 +205,9 @@ class LaneTools:
             return None
         if old:
             error = best_match(Draft202012Validator(schema).iter_errors(arguments))
-            at = error.schema if "properties" in error.schema else schema
+            at = cast(Mapping[str, Any], error.schema if "properties" in error.schema else schema)
             where = name if at is schema else ".".join(str(key) for key in error.path)
-            refusal += f". {_OLD_LIST} {where} takes: {', '.join(cast(Mapping[str, Any], at)['properties'])}."
+            refusal += f". {_OLD_LIST} {where} takes: {', '.join(at.get('properties', {})) or 'no argument'}."
         return f"{name}: {refusal}"
 
     def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
