@@ -141,7 +141,7 @@ def main(
         config = load(path)
     except (OSError, ValueError) as exc:
         parser.exit(1, f"{path}: {exc}\n")
-    base = args.config.parent if args.config else Path.cwd()
+    base = path.parent if path else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
     relay(log, config)
     stop = StopEvent()
