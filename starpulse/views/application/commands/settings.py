@@ -109,37 +109,40 @@ def _patched_board(kept: Board, patch: Board | None) -> Board:
     )
 
 
+def _display(request: Admin, store: DisplaySettings) -> UiPreferences:
+    prefs, theme, board = _kept(store)
+    prefs, theme, board = (
+        _patched(prefs, request.prefs),
+        _patched(theme, request.theme),
+        _patched_board(board, request.board),
+    )
+    return checked(
+        UiPreferences,
+        lambda: UiPreferences(
+            scale=prefs.scale,
+            motion=prefs.motion,
+            opens_on=prefs.opensOn,
+            density=prefs.density,
+            clock=prefs.clock,
+            theme_pack=theme.pack,
+            theme_background=theme.background,
+            theme_imported=theme.imported,
+            starmap_keep=board.starmap.keep,
+            starmap_hours=board.starmap.hours,
+            kanban_keep=board.kanban.keep,
+            kanban_hours=board.kanban.hours,
+        ),
+    )
+
+
 def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
     named = request.model_fields_set
     if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
         raise refusal(400, {"error": _ADMIN_USAGE})
+    display = _display(request, store) if {"prefs", "theme", "board"} & named else None  # checked before any setter
     _set_scheduler(request, runtime)
-    if {"prefs", "theme", "board"} & named:
-        prefs, theme, board = _kept(store)
-        prefs, theme, board = (
-            _patched(prefs, request.prefs),
-            _patched(theme, request.theme),
-            _patched_board(board, request.board),
-        )
-        store.write(
-            checked(
-                UiPreferences,
-                lambda: UiPreferences(
-                    scale=prefs.scale,
-                    motion=prefs.motion,
-                    opens_on=prefs.opensOn,
-                    density=prefs.density,
-                    clock=prefs.clock,
-                    theme_pack=theme.pack,
-                    theme_background=theme.background,
-                    theme_imported=theme.imported,
-                    starmap_keep=board.starmap.keep,
-                    starmap_hours=board.starmap.hours,
-                    kanban_keep=board.kanban.keep,
-                    kanban_hours=board.kanban.hours,
-                ),
-            )
-        )
+    if display is not None:
+        store.write(display)
     return _state(runtime, store)
 
 
