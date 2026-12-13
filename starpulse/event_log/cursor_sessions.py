@@ -15,6 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from starpulse.event_log.claude_sessions import tail
+
 __all__ = [
     "DEFAULT_TRANSCRIPTS",
     "LIVE_WINDOW_S",
@@ -43,14 +45,6 @@ def transcript_path(root: Path, session: str) -> Path | None:
     return next(root.glob(f"*/agent-transcripts/{session}/{session}.jsonl"), None)
 
 
-def _tail(path: Path, size: int) -> list[str]:
-    with path.open("rb") as transcript:
-        start = max(0, path.stat().st_size - size)
-        transcript.seek(start)
-        lines = transcript.read().decode(errors="replace").splitlines()
-    return lines[1:] if start else lines  # a read from mid-file starts inside a line
-
-
 def _text(entry: dict[str, Any]) -> str:
     content = (entry.get("message") or {}).get("content")
     if isinstance(content, str):
@@ -66,7 +60,7 @@ def _ended(entry: dict[str, Any]) -> bool:
 
 
 def _last_turn(path: Path, *, size: int = TAIL_BYTES) -> dict[str, Any] | None:
-    for line in reversed(_tail(path, size)):
+    for line in reversed(tail(path, size)):
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:

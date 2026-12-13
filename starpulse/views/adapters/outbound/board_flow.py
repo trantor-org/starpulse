@@ -143,19 +143,24 @@ def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> d
     depths: dict[str, int | None] = {}
     walking: set[str] = set()
 
-    def depth(task: str) -> int | None:
+    def depth(task: str) -> tuple[int | None, set[str]]:
+        """The depth of `task`, and the walked cards a cycle below it came back to."""
         if task in depths:
-            return depths[task]
+            return depths[task], set()
         if task in walking:
-            return None
+            return None, {task}
         walking.add(task)
-        below = [found for dep in needs[task] if (found := depth(dep)) is not None]
+        below = [depth(dep) for dep in needs[task]]
         walking.discard(task)
-        depths[task] = (1 + max(below) if below else None) if needs[task] else 0
-        return depths[task]
+        reached = [found for found, _ in below if found is not None]
+        value = (1 + max(reached) if reached else None) if needs[task] else 0
+        cut: set[str] = set().union(*(back for _, back in below))
+        if not cut:  # a card on a cycle has a depth that depends on the path to it, so only the others are kept
+            depths[task] = value
+        return value, cut - {task}
 
     return {
-        card["id"]: found for card in cards if card["state"] == waiting and (found := depth(card["id"])) is not None
+        card["id"]: found for card in cards if card["state"] == waiting and (found := depth(card["id"])[0]) is not None
     }
 
 

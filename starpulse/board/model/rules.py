@@ -920,4 +920,5 @@ def readable_verdict(rules: Sequence[Rule], front: Mapping[str, Any], body: str)
 
     It judges the description, not a write, so no actor exempts it and a state a rule names does not narrow it."""
     record = Record(front, body)
-    return next((found for rule in rules if (found := _found(rule.require, record))), "")
+    readables = (rule.require for rule in rules if isinstance(rule.require, _Readable))
+    return next((found for require in readables if (found := require.broken(record))), "")

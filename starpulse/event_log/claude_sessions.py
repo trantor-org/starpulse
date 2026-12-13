@@ -92,11 +92,12 @@ def _ended(entry: dict[str, Any]) -> bool:
 
 
 def tail(path: Path, size: int) -> list[str]:
+    """The whole lines in the last `size` bytes of `path`."""
     with path.open("rb") as transcript:
         start = max(0, path.stat().st_size - size)
-        transcript.seek(start)
+        transcript.seek(max(0, start - 1))  # the byte before says whether `start` begins a line
         lines = transcript.read().decode(errors="replace").splitlines()
-    return lines[1:] if start else lines  # a read from mid-file starts inside a line
+    return lines[1:] if start else lines
 
 
 def _entries(folder: Path | str) -> list[os.DirEntry[str]]:
