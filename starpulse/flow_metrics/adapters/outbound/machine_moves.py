@@ -27,6 +27,18 @@ _counts: defaultdict[tuple[str, str], defaultdict[tuple[str, str, str], list[flo
 )
 
 
+#: Built once: `add` runs in a move's transaction, under the store's write lock.
+_INSERT = sqlite.insert(worker_state)
+_KEEP = _INSERT.on_conflict_do_update(
+    index_elements=[worker_state.c.name],
+    set_={
+        "state": _INSERT.excluded.state,
+        "version": worker_state.c.version + 1,
+        "updated_at": _INSERT.excluded.updated_at,
+    },
+)
+
+
 def add(db: Connection, machine: str, before: str, after: str, seconds: float) -> None:
     """Count one move of `machine` from `before` to `after` ('' when unknown), `seconds` after the one before, and keep
     this process's counts in `db`'s transaction."""
@@ -35,10 +47,4 @@ def add(db: Connection, machine: str, before: str, after: str, seconds: float) -
     cell[0] += 1
     cell[1] += max(seconds, 0.0)
     rows = [[*key, n, total] for key, (n, total) in counts.items()]
-    row = sqlite.insert(worker_state).values(name=PREFIX + ROLE, state=rows, version=1, updated_at=time.time())
-    db.execute(
-        row.on_conflict_do_update(
-            index_elements=[worker_state.c.name],
-            set_={"state": rows, "version": worker_state.c.version + 1, "updated_at": row.excluded.updated_at},
-        )
-    )
+    db.execute(_KEEP, {"name": PREFIX + ROLE, "state": rows, "version": 1, "updated_at": time.time()})

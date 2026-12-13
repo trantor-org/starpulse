@@ -8,19 +8,19 @@ machine's Stays hold every event of their time, so spend sums within one machine
 """
 
 import json
+import uuid
 from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sqlalchemy import Connection, Engine, select
-from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import machine_events, task_spend
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
-__all__ = ["compacted", "of_tasks", "overcounted", "spend", "stay_of", "stored"]
+__all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", *CLASSES, "compactions", "wte")
@@ -28,28 +28,39 @@ _TOTALS = ("steps", *CLASSES, "compactions", "wte")
 _POINT = ("model", "effort", *_TOTALS)
 
 
-def spend(db: Connection, steps: Iterable[Mapping[str, Any]]) -> None:
+def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, float]] = ()) -> None:
     """Add each of `steps`, a Model step naming its task, to the event the task was at at its time, under its model and
-    effort; a step before the task's first Stay is at no event and is dropped."""
-    for step in steps:
-        if (event := _at(db, step["task"], step["at"])) is None:
-            continue
-        tokens = step["tokens"]
-        _add(
-            db,
-            {"machine_event_id": event, "model": step["model"], "effort": step["effort"] or "", "steps": 1}
-            | {name: tokens[name] for name in CLASSES}
-            | {"compactions": 0, "wte": wte(tokens)},
-        )
+    effort, and count each of `compactions`, the (task, time) of one in a session billed to the task, under no model or
+    effort. One before the task's first Stay is at no event and is dropped.
+
+    The events are looked up first, then one statement writes every row: on a connection that commits each statement the
+    write lock is held only inside that insert, and none is taken when there is nothing to add."""
+    rows = [
+        _row(step["task"], step["at"], step["model"], step["effort"] or "", step["tokens"], 1, 0, wte(step["tokens"]))
+        for step in steps
+    ]
+    none = dict.fromkeys(CLASSES, 0)
+    rows += [_row(task, at, "", "", none, 0, 1, 0) for task, at in compactions]
+    if not rows:
+        return
+    events = db.exec_driver_sql(_AT, {"rows": json.dumps(rows)}).scalars().all()
+    held = [row | {"machine_event_id": event} for row, event in zip(rows, events, strict=True) if event is not None]
+    if held:
+        db.exec_driver_sql(_ADD, {"rows": json.dumps(held)})
 
 
-def compacted(db: Connection, task: str, times: Iterable[float]) -> None:
-    """Count each of `times`, a compaction of a session billed to `task`, at the event the task was at then, under no
-    model or effort; one before the task's first Stay is at no event and is dropped."""
-    for at in times:
-        if (event := _at(db, task, at)) is not None:
-            row = {"machine_event_id": event, "model": "", "effort": ""} | dict.fromkeys(_TOTALS, 0)
-            _add(db, row | {"compactions": 1})
+def _row(
+    task: str,
+    at: float,
+    model: str,
+    effort: str,
+    tokens: Mapping[str, int],
+    steps: int,
+    compactions: int,
+    weight: float,
+) -> dict[str, Any]:
+    counts = {"steps": steps, "compactions": compactions, "wte": weight} | {name: tokens[name] for name in CLASSES}
+    return {"id": str(uuid.uuid7()), "task": task, "at": at, "model": model, "effort": effort} | counts
 
 
 def overcounted(engine: Engine, task: str, before: float) -> bool:
@@ -65,22 +76,21 @@ def overcounted(engine: Engine, task: str, before: float) -> bool:
         return len(db.execute(held.distinct().limit(2)).all()) == 2
 
 
-def _at(db: Connection, task: str, at: float) -> str | None:
-    """The newest event of `task` that opens a Stay, at or before `at`."""
-    e = machine_events.c
-    held = (e.task_id == task_uuid.of(task), e.state.is_not(None), e.occurred_at <= at)
-    return db.execute(select(e.id).where(*held).order_by(e.occurred_at.desc(), e.seq.desc()).limit(1)).scalar()
-
-
-def _add(db: Connection, values: dict[str, Any]) -> None:
-    s = task_spend.c
-    row = sqlite.insert(task_spend).values(values)
-    db.execute(
-        row.on_conflict_do_update(
-            index_elements=[s.machine_event_id, s.model, s.effort],
-            set_={name: s[name] + row.excluded[name] for name in _TOTALS},
-        )
-    )
+#: The newest event of each row's task that opens a Stay, at or before the row's time, in the order of `:rows`.
+_AT = (
+    f"SELECT (SELECT event.id FROM {machine_events.name} AS event "
+    f"WHERE event.task_id = {task_uuid.stored_sql("json_extract(asked.value, '$.task')")} "
+    "AND event.state IS NOT NULL AND event.occurred_at <= json_extract(asked.value, '$.at') "
+    "ORDER BY event.occurred_at DESC, event.seq DESC LIMIT 1) FROM json_each(:rows) AS asked ORDER BY asked.key"
+)
+_COLUMNS = ("id", "machine_event_id", "model", "effort", *_TOTALS)
+#: Adds every row of `:rows`; `WHERE true` keeps SQLite from reading `ON CONFLICT` as a join's.
+_ADD = (
+    f"INSERT INTO {task_spend.name} ({', '.join(_COLUMNS)}) "
+    f"SELECT {', '.join(f"json_extract(value, '$.{name}')" for name in _COLUMNS)} FROM json_each(:rows) WHERE true "
+    "ON CONFLICT (machine_event_id, model, effort) DO UPDATE SET "
+    + ", ".join(f"{name} = {name} + excluded.{name}" for name in _TOTALS)
+)
 
 
 #: Each Stay of the tasks asked for, closed by the next event of its task on its machine (null while it is open).

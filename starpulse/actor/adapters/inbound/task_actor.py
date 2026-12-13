@@ -3512,7 +3512,9 @@ class TaskActor:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working:
                 return  # parked meanwhile: no wake
-            text = self._next_step(name, agent)
+            at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")
+            # leads the step, as a wake line cuts a long value: a step due again is not the words the session already heard
+            text = f"{at} nudge: {self._next_step(name, agent)}"
         if not self._holder(name) or self._port.alive(name) is False:
             raise HolderUnreachable(f"{name} is In Progress with no live session to receive its wake")
         if not self._wake_holder(name, HOLDER_RESUME, text):
@@ -3708,12 +3710,14 @@ class TaskActor:
     def _progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
         pull request; the harness machine's session events are the settles themselves, and a `HOLDER_RESUME` is the
-        resume itself, so they are none."""
+        resume itself, so they are none, nor is a placement it alone made."""
         name = agent["id"]
         placed = (
-            (machine, each["state"], self._last_step(each))
+            (machine, each["state"], at)
             for machine in sorted(self._feed.machines)
-            if machine not in (BOARD, HARNESS_MACHINE) and (each := self._feed.machine_task(machine, name))
+            if machine not in (BOARD, HARNESS_MACHINE)
+            and (each := self._feed.machine_task(machine, name))
+            and (at := self._last_step(each)) is not None
         )
         return (*placed, *sorted(self._heads(agent).items()))
 

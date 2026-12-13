@@ -153,6 +153,8 @@ def use_pool_role(role: str) -> None:
 
 _WORKER_VERSION = f'SELECT "version" FROM "{worker_state.name}" WHERE "name" = :name'
 _WORKER_STATE = f'SELECT "version", "state" FROM "{worker_state.name}" WHERE "name" = :name'
+#: A write of no row: it takes the write lock and leaves the -wal file and `data_version` as they were.
+_AWAIT_COMMIT = f'DELETE FROM "{event_outbox.name}" WHERE 0'
 
 
 class Entry(NamedTuple):
@@ -199,8 +201,7 @@ def _watch_commits(
                 # The watch fires on the write to the `-wal` file, before the writer publishes the commit in the shared
                 # index (a memory-mapped write the watch cannot see): taking the write lock waits for that commit to end.
                 # A baseline read after a failed check waits too, or it predates a commit the watch already announced.
-                connection.execute("BEGIN IMMEDIATE")
-                connection.execute("ROLLBACK")
+                _await_commit(connection)
             current = connection.execute("PRAGMA data_version").fetchone()[0]
             # after a failed check a commit may have landed before this baseline read: wake the readers once
             if not healthy or version is None or current != version:
@@ -232,6 +233,18 @@ def _watch_commits(
     os.close(ended)
     if watch is not None:
         watch.close()
+
+
+def _await_commit(connection: sqlite3.Connection) -> None:
+    """Take and drop the store's write lock, in one statement: SQLite holds it only inside the call, where the GIL is
+    released, so no other thread's Python runs while every writer waits. A store without the table yet takes two."""
+    try:
+        connection.execute(_AWAIT_COMMIT)
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("ROLLBACK")
 
 
 def _read_head(connection: sqlite3.Connection, log: EventLog) -> None:
@@ -866,6 +879,20 @@ _MARKED = f"coalesce((SELECT position FROM {checkpoints.name} WHERE name = '{_MA
 _HEAD = f"SELECT max(coalesce((SELECT max(seq) FROM {event_outbox.name}), 0), {_MARKED})"
 
 
+#: `insert_event`'s two writes, built once: every append runs them under the write lock, where building them costs more
+#: than running them.
+_INSERT_EVENT = (
+    sqlite.insert(event_outbox)
+    .values(seq=literal_column(f"(SELECT max(coalesce(max(seq), 0), {_MARKED}) + 1 FROM {event_outbox.name})"))
+    .on_conflict_do_nothing()
+    .returning(event_outbox.c.seq)
+)
+_MARK_INSERT = sqlite.insert(checkpoints).values(name=_MARK)
+_SAVE_MARK = _MARK_INSERT.on_conflict_do_update(
+    index_elements=[checkpoints.c.name], set_={"position": _MARK_INSERT.excluded.position}
+)
+
+
 def _scheduler_row(db: Connection) -> SchedulerSettings:
     row = db.execute(select(scheduler_settings).where(scheduler_settings.c.id == _ONE_ROW)).mappings().first()
     return (
@@ -879,22 +906,12 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     """Insert the outbox row of event `key` in `db`'s open transaction and return its cursor and whether this call inserted
     it; a row still holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts
     its event here lands with it or not at all."""
-    statement = (
-        sqlite.insert(event_outbox)
-        .values(
-            seq=literal_column(f"(SELECT max(coalesce(max(seq), 0), {_MARKED}) + 1 FROM {event_outbox.name})"),
-            stream=stream,
-            event_id=key,
-            fields=dict(fields),
-            at=time.time(),
-        )
-        .on_conflict_do_nothing()
-        .returning(event_outbox.c.seq)
-    )
-    if (cursor := db.execute(statement).scalar()) is None:  # in flight already, from this event's earlier append
+    values = {"stream": stream, "event_id": key, "fields": dict(fields), "at": time.time()}
+    if (
+        cursor := db.execute(_INSERT_EVENT, values).scalar()
+    ) is None:  # in flight already, from this event's earlier append
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
-    mark = sqlite.insert(checkpoints).values(name=_MARK, position=cursor, saved_at=time.time())
-    db.execute(mark.on_conflict_do_update(index_elements=[checkpoints.c.name], set_={"position": cursor}))
+    db.execute(_SAVE_MARK, {"position": cursor, "saved_at": time.time()})
     db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
     return cursor, True
 

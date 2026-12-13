@@ -6,7 +6,18 @@ from contextlib import contextmanager
 from typing import Any
 
 from pydantic_core import from_json, to_json
-from sqlalchemy import CompoundSelect, Connection, Engine, Select, func, literal_column, or_, select, union_all
+from sqlalchemy import (
+    CompoundSelect,
+    Connection,
+    Engine,
+    Select,
+    bindparam,
+    func,
+    literal_column,
+    or_,
+    select,
+    union_all,
+)
 
 from starpulse.contracts.classification import profile_of
 from starpulse.event_log import fixed_sql
@@ -37,6 +48,10 @@ _MACHINE_COLUMNS = (
     _mt.trail,
     _mt.step_data,
     _mt.seq,
+)
+#: One task's row on a machine, built once: the history writer reads it in an append's transaction, under the write lock.
+_AGENT = select(*_MACHINE_COLUMNS).where(
+    _mt.machine == bindparam("machine"), _mt.task_id == task_uuid.of(bindparam("task"))
 )
 
 
@@ -346,7 +361,9 @@ class ReadModel:
 
     def machine_task(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for `task`, or None when it places none."""
-        return next((agent for _, agent, _ in self._machine_rows(machine, None, only_task=task)), None)
+        with self._reading() as db:
+            row = db.execute(_AGENT, {"machine": machine, "task": task}).first()
+        return None if row is None else agent_of(row.machine, row.task, row)
 
     def newest_activity(self, machine: str, before: float) -> float | None:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
