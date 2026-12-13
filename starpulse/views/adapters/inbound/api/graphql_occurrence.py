@@ -1,4 +1,4 @@
-"""The `Occurrence` type's resolvers, and the `occurrences` query."""
+"""The `occurrences` query."""
 
 import strawberry
 from graphql import (
@@ -7,7 +7,6 @@ from graphql import (
 
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
     _worker,
-    occurrence,
     query,
 )
 
@@ -20,8 +19,3 @@ async def _occurrences(info: strawberry.Info, event: str, offset: int = 0, limit
     if offset < 0 or not 0 < limit <= _PAGE_LIMIT:
         raise GraphQLError(f"occurrences takes an offset of 0 or more and a limit from 1 to {_PAGE_LIMIT}")
     return await _worker(info, info.context["feed"].ledger_rows, event, offset, limit)
-
-
-@occurrence("child")
-def _child(row: strawberry.Parent[dict], info: strawberry.Info) -> bool:
-    return "appliedBy" in row

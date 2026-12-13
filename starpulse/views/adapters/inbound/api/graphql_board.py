@@ -12,8 +12,8 @@ from graphql import (
 )
 from pydantic_core import to_json
 
-from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.event_log.readmodel.hot_sql import Shape
+from starpulse.views.adapters.inbound.api.board import task_prefix
 from starpulse.views.adapters.inbound.api.graphql_runtime import _worker, board, query
 from starpulse.views.adapters.inbound.api.graphql_selection import (
     _list_selection,
@@ -21,7 +21,7 @@ from starpulse.views.adapters.inbound.api.graphql_selection import (
     _splice,
     _Unplain,
 )
-from starpulse.views.adapters.inbound.api.streams import scheduler_change
+from starpulse.views.adapters.inbound.api.scheduler import status_at
 from starpulse.views.model.board_layout import board_layout
 
 
@@ -30,8 +30,7 @@ async def _scheduler(info: strawberry.Info) -> dict:
     api = info.context["api"]
     if (scheduler := api.services.scheduler) is None:
         raise GraphQLError("this instance runs no scheduler")
-    position, status = await _worker(info, lambda: (api.snapshots.position(), scheduler.served_status()))
-    return {"position": position, "status": scheduler_change(status)}
+    return await _worker(info, status_at, api, scheduler)
 
 
 @query("board")
@@ -56,8 +55,7 @@ def _roles(info: strawberry.Info) -> dict:
 
 @board("taskPrefix")
 def _task_prefix(info: strawberry.Info) -> str:
-    keys = info.context["feed"].keys
-    return (keys.prefix if keys else "") or DEFAULT_PREFIX
+    return task_prefix(info.context["feed"])
 
 
 @board("layout")

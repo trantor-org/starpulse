@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The board's task prefix and state roles */
+        get: operations["get_api_board"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/doctor": {
         parameters: {
             query?: never;
@@ -49,6 +66,40 @@ export interface paths {
         get: operations["get_api_harnesses"];
         /** Change the tiers and any harness, naming only the harnesses that change */
         put: operations["put_api_harnesses"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A page of an event's ledger, newest first */
+        get: operations["get_api_occurrences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scheduler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The scheduler's status at a stream position */
+        get: operations["get_api_scheduler"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -909,6 +960,15 @@ export interface components {
             x: number;
             y: number;
         };
+        /**
+         * BoardRead
+         * @description What `GET /api/board` answers: the prefix of the board's task keys and which State plays which part.
+         */
+        BoardRead: {
+            /** @description The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it. */
+            taskPrefix: string;
+            roles: components["schemas"]["Roles"];
+        };
         /** BoardRoute */
         BoardRoute: {
             source: string;
@@ -1641,6 +1701,21 @@ export interface components {
             reason?: string | null;
         };
         /**
+         * Gone
+         * @description A 410: the stream position the client resumes from is no longer held, so it reads the collection again.
+         */
+        Gone: {
+            error: string;
+            /** @default null */
+            model?: string | null;
+            /** @default null */
+            schema?: {
+                [key: string]: unknown;
+            } | null;
+            /** @constant */
+            code: "REREAD";
+        };
+        /**
          * GraphBoard
          * @description What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job.
          */
@@ -2159,6 +2234,29 @@ export interface components {
             selected?: string | null;
             /** @default null */
             harnesses?: components["schemas"]["HarnessBodyRequest"][] | null;
+        };
+        /**
+         * Health
+         * @description What a page reads of the server: whether it can serve the board, which build it runs, whether it announced a restart.
+         */
+        Health: {
+            /** @description Each readiness component, as `GET /api/health` reports it. */
+            components: components["schemas"]["HealthComponent"][];
+            /**
+             * @description The build id the server runs, or null when it names none.
+             * @default null
+             */
+            build?: string | null;
+            /** @description True once the server announced it is restarting: the stream ends soon after. */
+            restarting: boolean;
+            /** @description The server's clock, in epoch seconds, when this event was made. */
+            at: number;
+        };
+        /** HealthComponent */
+        HealthComponent: {
+            name: string;
+            ready: boolean;
+            detail: string;
         };
         /** HeldNext */
         HeldNext: {
@@ -2810,6 +2908,22 @@ export interface components {
                 [key: string]: unknown;
             };
             pinned: boolean;
+        };
+        /**
+         * OccurrenceChange
+         * @description One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed.
+         */
+        OccurrenceChange: {
+            head: boolean;
+            rows: components["schemas"]["Occurrence"][];
+            more: boolean;
+            /**
+             * @description The merge ledger's strip, sent whole with each change; null on any other event.
+             * @default null
+             */
+            mergeStrip?: components["schemas"]["MergeStrip"] | null;
+            /** @description The merge ledger's pins, sent whole with each change; empty on any other event. */
+            mergePins: components["schemas"]["Occurrence"][];
         };
         /**
          * OccurrencePage
@@ -5004,6 +5118,7 @@ export type Board = components['schemas']['Board'];
 export type BoardLevel = components['schemas']['BoardLevel'];
 export type BoardPlace = components['schemas']['BoardPlace'];
 export type BoardPoint = components['schemas']['BoardPoint'];
+export type BoardRead = components['schemas']['BoardRead'];
 export type BoardRoute = components['schemas']['BoardRoute'];
 export type BoardSunLine = components['schemas']['BoardSunLine'];
 export type ChecklistItem = components['schemas']['ChecklistItem'];
@@ -5049,6 +5164,7 @@ export type FreezeRequested = components['schemas']['FreezeRequested'];
 export type Frozen = components['schemas']['Frozen'];
 export type FrozenEdit = components['schemas']['FrozenEdit'];
 export type FrozenRequest = components['schemas']['FrozenRequest'];
+export type Gone = components['schemas']['Gone'];
 export type GraphBoard = components['schemas']['GraphBoard'];
 export type GraphMachine = components['schemas']['GraphMachine'];
 export type GraphMachineEvent = components['schemas']['GraphMachineEvent'];
@@ -5071,6 +5187,8 @@ export type HarnessTier = components['schemas']['HarnessTier'];
 export type HarnessTierRequest = components['schemas']['HarnessTierRequest'];
 export type Harnesses = components['schemas']['Harnesses'];
 export type HarnessesRequest = components['schemas']['HarnessesRequest'];
+export type Health = components['schemas']['Health'];
+export type HealthComponent = components['schemas']['HealthComponent'];
 export type HeldNext = components['schemas']['HeldNext'];
 export type HeldSkill = components['schemas']['HeldSkill'];
 export type Incident = components['schemas']['Incident'];
@@ -5115,6 +5233,7 @@ export type Move = components['schemas']['Move'];
 export type NotFound = components['schemas']['NotFound'];
 export type NotLive = components['schemas']['NotLive'];
 export type Occurrence = components['schemas']['Occurrence'];
+export type OccurrenceChange = components['schemas']['OccurrenceChange'];
 export type OccurrencePage = components['schemas']['OccurrencePage'];
 export type OccurrencePull = components['schemas']['OccurrencePull'];
 export type OpenIncidentAction = components['schemas']['OpenIncidentAction'];
@@ -5226,6 +5345,26 @@ export type WriteHook = components['schemas']['WriteHook'];
 export type Writer = components['schemas']['Writer'];
 export type $defs = Record<string, never>;
 export interface operations {
+    get_api_board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardRead"];
+                };
+            };
+        };
+    };
     get_api_doctor: {
         parameters: {
             query?: never;
@@ -5255,13 +5394,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The readiness report; with `Accept: text/event-stream`: a `next` event holding a `Health` on connect, then one each time the components, build or restarting change */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ReadyReport"];
+                    "text/event-stream": string;
                 };
             };
             /** @description A component is not ready yet */
@@ -5423,6 +5563,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Unavailable"];
+                };
+            };
+        };
+    };
+    get_api_occurrences: {
+        parameters: {
+            query: {
+                event: string;
+                limit?: string;
+                offset?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page as JSON; with `Accept: text/event-stream`: one `next` event holding an `OccurrenceChange`, the newest page first (`head`), then each change to its rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OccurrencePage"];
+                    "text/event-stream": string;
+                };
+            };
+            /** @description A refusal */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_api_scheduler: {
+        parameters: {
+            query?: {
+                from?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The status as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a `SchedulerChange` for each status published after that position */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchedulerRead"];
+                    "text/event-stream": string;
+                };
+            };
+            /** @description The `from` position is no longer held: read the status again */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gone"];
+                };
+            };
+            /** @description A refusal */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

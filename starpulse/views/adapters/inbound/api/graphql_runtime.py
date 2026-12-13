@@ -12,14 +12,13 @@ from anyio import to_thread
 from starpulse.contracts.api.dto.task_graph import (
     GraphBoard,
     GraphTask,
-    Occurrence,
     PullRequest,
     TaskPage,
 )
 
 #: The resolver of each field a type answers, by the type's model: `Types` attaches them to the Strawberry fields.
 _RESOLVERS: dict[type, dict[str, Callable[..., Any]]] = {
-    model: {} for model in (GraphTask, TaskPage, Occurrence, PullRequest, GraphBoard)
+    model: {} for model in (GraphTask, TaskPage, PullRequest, GraphBoard)
 }
 _QUERY: dict[str, Callable[..., Any]] = {}
 
@@ -38,7 +37,6 @@ def _on(resolvers: dict[str, Callable[..., Any]]) -> Callable[[str], Callable[[A
 query = _on(_QUERY)
 task = _on(_RESOLVERS[GraphTask])
 task_list = _on(_RESOLVERS[TaskPage])
-occurrence = _on(_RESOLVERS[Occurrence])
 pull_request = _on(_RESOLVERS[PullRequest])
 board = _on(_RESOLVERS[GraphBoard])
 

@@ -282,6 +282,7 @@ def build(
                 "at": o.at,
                 "tasks": list(o.tasks),
                 **({"sha": o.sha, "pr": dict(o.pr)} if o.sha is not None and o.pr is not None else {}),
+                "child": o.child,
                 **({"appliedBy": o.applied_by} if o.child else {}),
                 **({"applies": applies[o.key]} if applies.get(o.key) else {}),
                 "runs": {dag: found[o.key] for dag, found in paired.items() if o.key in found},

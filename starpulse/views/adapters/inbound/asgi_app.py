@@ -347,7 +347,7 @@ class _Traced:
 
 class _Observed:
     """Observes each read of its route in `starpulse_request_duration_seconds`, from the request's arrival to the last
-    byte sent."""
+    byte sent; an event stream lasts as long as its client stays, so none is observed."""
 
     def __init__(self, app: ASGIApp, route: str, params: frozenset[str]) -> None:
         self.app, self._route, self._params = app, route, params
@@ -355,11 +355,20 @@ class _Observed:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         started = time.monotonic()
         client = next((value.decode("latin-1") for key, value in scope["headers"] if key == b"x-starpulse-client"), "")
+        streaming = False
+
+        async def answering(message: MutableMapping[str, Any]) -> None:
+            nonlocal streaming
+            if message["type"] == "http.response.start":
+                streaming = (b"content-type", b"text/event-stream") in message.get("headers", ())
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, answering)
         finally:
             seconds = time.monotonic() - started
-            request_durations.observe(self._route, self._params, scope.get("query_string", b""), client, seconds)
+            if not streaming:
+                request_durations.observe(self._route, self._params, scope.get("query_string", b""), client, seconds)
 
 
 class PageApp:

@@ -376,6 +376,17 @@ POST /graphql      the reads of `starpulse doctor` and of every client: they ask
 GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
+GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
+                   are `GET /api/machines`
+GET /api/occurrences?event=<event>
+                   {rows, more, total, mergeStrip, mergePins}: a page of the event's ledger (see The Ledger), newest first;
+                   `offset` (0) and `limit` (50, at most 100). 404 when no workflow is tied to the event, 422 for no event, an
+                   unknown parameter or a value out of range. With `Accept: text/event-stream`: `next` events, first the
+                   newest 20 rows (`head: true`), then the rows that change; it takes no position
+GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on
+                   a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
+                   for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
+                   the position is no longer held, on which the client reads the status again
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
@@ -397,7 +408,8 @@ GET /swagger       Swagger UI drawing that document (loads a pinned release from
 GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
-                   `starpulse rehearse` read it
+                   `starpulse rehearse` read it. With `Accept: text/event-stream`: `next` events holding
+                   `{components: [{name, ready, detail}], build, restarting, at}`, as the `health` subscription sends them
 GET /api/machines  {items, total}: a page of the store's active machines by name (it reads no machine file), each `{name, type, parents}`. The query is
                    `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
@@ -999,11 +1011,10 @@ history store's `ui_preferences` table, so they survive a restart and a new brow
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
 (`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PUT` with `{"prefs": {"clock": "12"}}` changes only
 the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
-`/api/scheduler` is gone: it answers 404.
-
-The scheduler's status is the GraphQL `scheduler` query on `POST /graphql`, `{ scheduler { position status { ... } } }`; the
-`scheduler` subscription follows it from `position`, one status for each the scheduler publishes, and every
-`PUT /api/admin` that changes a scheduler setting publishes one. `status` holds:
+The scheduler's status is `GET /api/scheduler`, `{position, status}`, and the GraphQL `scheduler` query on `POST /graphql`,
+`{ scheduler { position status { ... } } }`; the event stream of `GET /api/scheduler` and the `scheduler` subscription
+follow it from `position`, one status for each the scheduler publishes, and every `PUT /api/admin` that changes a
+scheduler setting publishes one. `status` holds:
 
 ```json
 {

@@ -40,7 +40,14 @@ from starpulse.contracts.api.dto.results import (
     Started,
     TasksBatched,
 )
-from starpulse.contracts.api.dto.snapshot import Snapshot
+from starpulse.contracts.api.dto.snapshot import BoardRead, Snapshot
+from starpulse.contracts.api.dto.task_graph import (
+    Health,
+    OccurrenceChange,
+    OccurrencePage,
+    SchedulerChange,
+    SchedulerRead,
+)
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
 
@@ -68,6 +75,12 @@ BODIES: dict[str, Any] = {
     "adapter": AdapterConfig | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
+    "board_read": BoardRead,
+    "occurrences": OccurrencePage | ApiError,
+    "occurrence_change": OccurrenceChange,
+    "scheduler": SchedulerRead | ApiError,
+    "scheduler_change": SchedulerChange,
+    "health_change": Health,
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
     "start": Started | ApiError,
@@ -146,6 +159,9 @@ TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
+    "occurrences": "The ledger's occurrences of an event",
+    "board": "The board's task prefix and state roles",
+    "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
     "policies": "Policies, each a named, versioned list of bindings",
     "milestones": "Milestones",
@@ -191,7 +207,7 @@ class _Generator(GenerateJsonSchema):
 
 
 #: The bodies only a stream sends, which no operation's schema names: the document holds them for the page's types.
-_STREAMED = (Snapshot,)
+_STREAMED = (Snapshot, Health, OccurrenceChange, SchedulerChange)
 
 
 def components(operations: Iterable[tuple[str, Op]]) -> dict[str, Any]:

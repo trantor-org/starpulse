@@ -1,6 +1,6 @@
 """The bodies a route answers with when it refuses."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -69,6 +69,12 @@ class NotLive(Conflict):
     """A dispatch refused because no harness confirms the session live: that session, which a caller may replace."""
 
     not_live: str
+
+
+class Gone(ApiError):
+    """A 410: the stream position the client resumes from is no longer held, so it reads the collection again."""
+
+    code: Literal["REREAD"]
 
 
 class TooLarge(ApiError):
