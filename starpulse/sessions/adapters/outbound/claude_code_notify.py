@@ -129,11 +129,14 @@ class ClaudeCodeNotifier:
         self._post, self._resume, self._alive, self._now = post, resume, alive, now
         self._delivered, self._refresh = delivered, refresh
         self._resumed: dict[str, float] = {}
+        self._posted: dict[str, set[Line]] = {}
 
     def notify(self, registration: Registration, lines: Sequence[Line]) -> bool:
         """Whether the events reached the session; an event that did not is delivered again. Only the newest event of
-        each subject is sent: an older one is superseded."""
-        lines = list({line.subject: line for line in lines}.values())
+        each subject is sent: an older one is superseded. A line posted before its batch failed is not sent again."""
+        newest = list({line.subject: line for line in lines}.values())
+        done = self._posted.get(registration.session, set())
+        lines = [line for line in newest if line not in done]
         live = self._alive(registration.session)
         if live and self._refresh and self._refresh(registration):
             live = self._alive(registration.session)
@@ -144,10 +147,12 @@ class ClaudeCodeNotifier:
                 posted.append(line)
         except OSError:
             self._delivered(registration.session, posted)
-            if live:
+            if live or not self._resume_once(registration, lines[len(posted) :]):
+                self._posted[registration.session] = done.union(posted)
                 return False
-            return self._resume_once(registration, lines[len(posted) :])
-        self._delivered(registration.session, posted)
+        else:
+            self._delivered(registration.session, posted)
+        self._posted[registration.session] = done.difference(newest)
         return True
 
     def _resume_once(self, registration: Registration, lines: Sequence[Line]) -> bool:

@@ -5,6 +5,7 @@ import json
 import math
 import threading
 from collections.abc import Collection, Mapping, Sequence
+from concurrent import interpreters
 from dataclasses import dataclass
 from typing import Any
 
@@ -484,14 +485,26 @@ def board_layout(
     machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
     """The Board laid out for each line count at each canvas shape (32:9, 9:4, 16:9, 4:3, 1:1), from the machines the page draws and the board's open lanes.
-    It is worked out once per version of them and held in memory; a caller during the work waits for it."""
+    It is worked out once per version of them and held in memory; a caller during the work waits for it.
+
+    The work runs in its own interpreter, under its own GIL: beside the Page API's start its search made every row the
+    start read wait for the GIL, which cost a reload 3 to 5 seconds."""
     board = _board_of(machines, lanes)
     key = hashlib.sha256(json.dumps(board.spec, sort_keys=True, default=str).encode()).hexdigest()
     with _computing:
         if key not in _held:
             _held.clear()
-            _held[key] = [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
+            apart = interpreters.create()
+            try:
+                _held[key] = apart.call(_levels, machines, lanes)
+            finally:
+                apart.close()
         return _held[key]
+
+
+def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None) -> list[dict[str, Any]]:
+    board = _board_of(machines, lanes)
+    return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
 __all__ = ["Board", "board_layout", "pick_rows"]
