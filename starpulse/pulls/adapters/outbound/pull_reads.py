@@ -2,15 +2,18 @@
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
 and `synchronize`, the commits behind its base on `synchronize` and on a `push` to the base, whether it merges on a
-`push` to the base that changed one of its files (once per head and base tip, so a redelivery reads none again), a base's required contexts on its first pull request and on each
-`repository_ruleset`. Each read but `mergeable` sends the stored ETag, so a 304
+`push` to the base that changed one of its files (once per head and base tip, so a redelivery reads only those still
+unanswered), a base's required contexts on its first pull request and on each `repository_ruleset`. Each read but
+`mergeable` sends the stored ETag, so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
-delivery on the queue's bounded backoff, except a push's compare GitHub answers 404: a retry gets the same answer, so the
+delivery on the queue's bounded backoff, as does a push after which GitHub has not said whether a pull request it moved
+merges. A push's compare GitHub answers 404 is the exception: a retry gets the same answer, so the
 pull request is read and, when GitHub reports it over, stored ended.
 """
 
 import json
 import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from operator import itemgetter
@@ -56,6 +59,9 @@ _PAGE = 100
 _FILES_PAGES = 30
 _RULE_PAGES = 5
 _HEADS = "refs/heads/"
+#: Seconds after a push to a base before a `MERGEABLE` answer counts: GitHub serves its answer from before the push until
+#: it has marked it out of date. A conflict counts at once.
+_MERGEABLE_SETTLE_S = 60.0
 #: GitHub lists at most 20 commits of a push: one with that many may have changed more paths than it names.
 _PUSH_COMMITS = 20
 
@@ -197,16 +203,24 @@ def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: st
 
 
 def _judged(
-    store: PullStore, reads: PullReads, record: dict[str, Any], tip: str, heard: Judged | None, ended: Ended
+    store: PullStore,
+    reads: PullReads,
+    record: dict[str, Any],
+    tip: str,
+    settled: bool,
+    heard: Judged | None,
+    ended: Ended,
 ) -> bool:
     """Store GitHub's answer whether `record` merges into the base at `tip`, with the head and tip it judged
-    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it. `heard`
-    is told the answer first, so a refusal leaves the record holding the old one and the read repeats. A record that
-    holds the answer for this head and tip is read no more."""
+    (`mergeableAt`), so the task actor takes it instead of asking again; False while GitHub still computes it, and for a
+    `MERGEABLE` read before the push is `settled`. `heard` is told the answer first, so a refusal leaves the record
+    holding the old one and the read repeats. A record that holds the answer for this head and tip is read no more."""
     judged = [record["headRefOid"], tip]
     if record["detail"].get("mergeableAt") == judged and record["mergeable"] in ("MERGEABLE", "CONFLICTING"):
         return True
     answer = reads.mergeable(record["repo"], record["number"], record["headRefOid"], partial(ended, record))
+    if answer == "MERGEABLE" and not settled:
+        return False
     if answer:
         if heard is not None:
             heard(record, answer, tip)
@@ -273,10 +287,13 @@ def refresh(
     burst: Sequence[Delivery] = (),
     heard: Judged | None = None,
     ended: Ended = lambda _record, _pull: None,
+    clock: Callable[[], float] = time.time,
 ) -> None:
-    """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` for a
-    pull request delivery whose head or base the record does not hold yet, so the queue retries it once the write lands; one
-    a later delivery superseded returns with no read. `burst` is the earlier pushes to the same branch that this one stands
+    """Make the reads `delivery` names and save what they returned in the pull requests' records. Raises `LookupError` so the
+    queue retries the delivery: for a pull request delivery whose head or base the record does not hold yet, and for a push
+    after which GitHub has not said whether a pull request it moved merges, a `MERGEABLE` read within
+    `_MERGEABLE_SETTLE_S` of the push not counting. A delivery a later one superseded returns with
+    no read. `burst` is the earlier pushes to the same branch that this one stands
     in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
     `heard` hears each mergeability a push read, before it is stored, and `ended` each open record GitHub reports over.
     A push redelivered after a newer one applied reads at the newer tip and rolls none back."""
@@ -327,13 +344,20 @@ def refresh(
             over.add(record["number"])
             ended(record, pull)
 
-        unjudged = [record for record in judged if not _judged(store, reads, record, tip, heard, end)]
+        def answered(record: dict[str, Any]) -> bool:
+            settled = clock() - newest[0] >= _MERGEABLE_SETTLE_S
+            return _judged(store, reads, record, tip, settled, heard, end)
+
+        unjudged = [record for record in judged if not answered(record)]
         for record in records:
             if record["number"] not in over:
                 _compared(store, reads, record, base, end)
-        for record in unjudged:  # the first read set GitHub computing, which the compares gave time to finish
-            if record["number"] not in over:
-                _judged(store, reads, record, tip, heard, end)
+        computing = [  # the first read set GitHub computing, which the compares gave time to finish
+            record for record in unjudged if record["number"] not in over and not answered(record)
+        ]
+        # no later event reads these again, so the queue delivers this push until GitHub has answered for each
+        if waiting := [f"#{record['number']}" for record in computing if record["number"] not in over]:
+            raise LookupError(f"{repository}: GitHub has not judged whether {', '.join(waiting)} merges into {base}")
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")
         default = (body.get("repository") or {}).get("default_branch")  # MainGreen reads it, open pull requests or none

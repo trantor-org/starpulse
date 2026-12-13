@@ -321,4 +321,4 @@ def read(
     def ended(record: Record, pull: Mapping[str, Any]) -> None:
         apply_merge(store, record["repo"], record["number"], pull, clock())
 
-    refresh(store, reads, delivery, clock(), burst, judged, ended)
+    refresh(store, reads, delivery, clock(), burst, judged, ended, clock)
