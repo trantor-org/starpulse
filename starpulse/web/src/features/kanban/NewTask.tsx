@@ -1,6 +1,6 @@
 // The Kanban toolbar's New task: a button that opens a form, laid out like the task view, for every field a new task takes;
 // the card lands in the board's starting lane.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EMPTY_DRAFT, createOutcome, newTaskKey, postCreate, refusedField, type NewTaskDraft } from "./newTaskModel";
 import { FIELD_VALUES, LEVELS, PRIORITIES } from "./taskViewModel";
 
@@ -40,9 +40,12 @@ export function NewTaskForm({ draft, busy, refused, lane, assignees, milestones,
   const setCriteria = (items: string[]) => change({ ...draft, acceptanceCriteria: items });
   const bad = refusedField(refused);
   const ready = !busy && !!draft.title.trim();
+  // the form's keys are heard only inside the dialog, and the disabled Create button drops the focus on a refused create
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (refused) dialog.current?.focus(); }, [refused]);
   return (
     <div id="kbm" onClick={(e) => e.target === e.currentTarget && cancel()}>
-      <div className="modal tv editing newtaskform" role="dialog" aria-label="New task" onKeyDown={(e) => {
+      <div className="modal tv editing newtaskform" role="dialog" aria-label="New task" ref={dialog} tabIndex={-1} onKeyDown={(e) => {
         const action = newTaskKey(e.key, e.ctrlKey || e.metaKey, busy);
         if (!action) return;
         e.preventDefault();

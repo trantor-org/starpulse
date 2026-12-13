@@ -1,0 +1,34 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubWrites } from "../../tests/taskViewFixtures";
+import { NewTaskAction } from "./NewTask";
+
+describe("the New task form's keys", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
+  const dialog = () => host.querySelector('[role="dialog"]');
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text))!;
+
+  it("closes on Escape after a refused create that had dropped the focus out of the form", async () => {
+    stubWrites(vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ error: "the board is read-only" }), { status: 409 })));
+    act(() => root.render(<NewTaskAction lane="To Do" assignees={[]} milestones={[]} created={() => {}} />));
+    act(() => button("+ New task").click());
+    const title = host.querySelector<HTMLInputElement>('input[aria-label="Title"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(title, "Write the docs");
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // a browser drops the focus to the body when the pressed Create button is disabled; jsdom keeps it, so drop it here
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => button("Create").click());
+    await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).toBeTruthy());
+
+    act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+
+    expect(dialog()).toBeNull();
+  });
+});
