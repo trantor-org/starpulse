@@ -14,6 +14,7 @@ from typing import Annotated, Any, Literal, Protocol, Self, get_args
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from starpulse.contracts.harness import Harness, SessionId
+from starpulse.contracts.store_values import RunStatus
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.contracts.tiers import DEFAULT_TIER, TIERS, Tier
 
@@ -310,10 +311,6 @@ class CloudEvent(BaseModel):
     def wire(self) -> dict[str, Any]:
         """The JSON object a producer posts: only the attributes the event sets."""
         return self.model_dump(mode="json", exclude_none=True)
-
-
-#: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
-RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
 
 
 #: How many outcomes a step's `last` holds at most.

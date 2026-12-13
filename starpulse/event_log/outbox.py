@@ -91,9 +91,7 @@ def drain(log: EventLog, stream: Stream) -> None:
 
 
 def _message(row: Row) -> tuple[str, bytes, str]:
-    body = json.dumps(
-        {"id": row.seq, "stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at}
-    )
+    body = json.dumps({"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at})
     return subject_of(row.stream), body.encode(), row.event_id
 
 

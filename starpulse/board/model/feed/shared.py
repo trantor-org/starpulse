@@ -2,11 +2,7 @@
 
 import logging
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Protocol
-
-if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from pydantic import BaseModel
-
+from typing import Any, Protocol
 
 #: Whether a restart resends this feed kind. Only `snapshot`: a reconnecting page needs the Board
 #: the replay built. Every other kind is a delta of that Board, so resending it would make consumers act twice.
@@ -65,11 +61,3 @@ class LaneRecorder(Protocol):
     ) -> bool | None:
         """Keep one lane change, and with it the lane `event` (the `board:lanes` fields) in the same transaction, the
         caller's `connection` when given; True when it wrote a row, False for a repeat of the task's last lane or a known id."""
-
-
-class BoardStore(Protocol):
-    """Where a feed keeps the Board it saved: the event log's `Checkpoints`, or any store that holds one per name."""
-
-    def load(self, name: str, model: type[BaseModel] | None = None) -> tuple[int | None, BaseModel | None]: ...
-
-    def save(self, name: str, position: int, model: BaseModel | None = None, *, conn: Any = None) -> None: ...

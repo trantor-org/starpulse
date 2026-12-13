@@ -1,4 +1,4 @@
-"""Outbound runs adapters, one module per scheduler."""
+"""Outbound runs adapters, one module per scheduler, and the store of the pushed jobs (`jobs`)."""
 
 from starpulse.contracts.adapters import RunStatus
 from starpulse.contracts.task_keys import TaskKeys, native_keys

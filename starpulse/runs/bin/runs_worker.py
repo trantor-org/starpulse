@@ -20,6 +20,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
+from starpulse.runs.adapters.outbound.jobs import Jobs
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
 from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
 from starpulse.runs.bin.blocks import RunsConfig, runs_built_blocks
@@ -60,7 +61,7 @@ def start(
     # An instance the config no longer names keeps its last report in the bucket until dropped here.
     for instance in drop_unnamed(state, {PUSHED_INSTANCE, *(i.name for i in config.runs)}):
         logger.warning("runs: dropped the kept workflows of %s: the config no longer names it", instance)
-    pushed = PushRuns(publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), RETENTION)
+    pushed = PushRuns(publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), RETENTION, store=Jobs(log.engine))
     pushed.drop_unconfigured({*(p.name for p in config.producers), *(i.name for i in config.runs)})
     publisher.on_listing(pushed.prune)
     for instance, adapter in adapters:

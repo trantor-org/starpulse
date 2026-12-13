@@ -11,10 +11,11 @@ from collections.abc import Iterable
 KINDS = ("durable", "derived", "ephemeral", "dead")
 CLASSES: dict[str, str] = {
     "adapter_config": "durable",
-    "checkpoints": "durable",
+    "checkpoints": "dead",
     "documents": "durable",
     "event_outbox": "ephemeral",
     "harness_config": "durable",
+    "jobs": "durable",
     "machine_active": "durable",
     "machine_events": "durable",
     "machine_states": "durable",
@@ -76,10 +77,10 @@ UNREAD_KEYS = {
 #: package names the script.
 READERS: dict[str, str] = {
     "adapter_config": "the adapters the Admin API configures and the config loader runs",
-    "checkpoints": "each log reader's resume position and each derived family's stamp",
     "documents": "the board's doc reads",
     "event_outbox": "the event log's publish to JetStream",
     "harness_config": "the harness config an operator kept",
+    "jobs": "the Jobs view's jobs that only a push reports",
     "machine_active": "the machine registry",
     "machine_events": "machine state, lane history, the board import and session delivery",
     "machine_states": "the machine record's state ids",

@@ -4,7 +4,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from starpulse.board.model.feed.shared import BoardStore, logger
+from starpulse.board.model.feed.shared import logger
 from starpulse.event_log import readers
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
@@ -50,7 +50,7 @@ class Followed(Protocol):
 class Resumable(Protocol):
     """A feed that keeps its state across restarts (`PushedRuns`), so it restores what it saved before it reads its stream."""
 
-    def resume(self, store: BoardStore, stream: str) -> int | None: ...
+    def resume(self) -> None: ...
 
     def keep_saved(self, stop: StopEvent, debounce: float = ...) -> None: ...
 
@@ -80,7 +80,7 @@ def follow(
         while not stop.is_set():
             try:
                 if isinstance(feed, Resumable):
-                    feed.resume(log.checkpoints, stream)
+                    feed.resume()
                 break
             except Exception as exc:  # the database is unreachable; the next attempt retries
                 logger.warning("StarPulse: cannot reach the event log for %s, retrying: %s", stream, exc)

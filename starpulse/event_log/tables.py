@@ -28,7 +28,7 @@ from sqlalchemy import (
 )
 
 from starpulse.contracts.doc_types import DocType
-from starpulse.contracts.store_values import Checks, Effort, Harness, LinkRole, Mergeable, PullState
+from starpulse.contracts.store_values import Checks, Effort, Harness, LinkRole, Mergeable, PullState, RunStatus
 
 metadata = MetaData()
 
@@ -75,8 +75,8 @@ event_outbox = Table(
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
 )
 
-#: How far each reader of the log got: an integer position and, for a reader that rebuilds state, the snapshot it
-#: rebuilds from. A snapshot the model cannot validate is not read; the reader replays from the log.
+#: Dead: each reader resumes from its JetStream consumer. It was how far each reader of the log got and, for a reader that
+#: rebuilt state, the snapshot it rebuilt from.
 checkpoints = Table(
     "checkpoints",
     metadata,
@@ -215,6 +215,23 @@ pull_requests = Table(
     one_of("pull_requests", "checks", get_args(Checks)),
     UniqueConstraint("repo", "number"),
     Index("ix_pull_requests_state", "state", "repo"),
+)
+
+#: The jobs no runs adapter can be asked about, by the instance that pushed them (empty for a bare push) and name: the
+#: last run and the steps it reported, so the Jobs view draws them after a restart.
+jobs = Table(
+    "jobs",
+    metadata,
+    uuid_id(),
+    Column("instance", String, nullable=False),
+    Column("name", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("run_id", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("finished_at", String, nullable=False),
+    Column("steps", JSON, nullable=False),
+    UniqueConstraint("instance", "name"),
+    one_of("jobs", "status", get_args(RunStatus)),
 )
 
 #: Each machine's events, a task's history until its task is deleted. `seq` is the order they were recorded in, which a

@@ -27,10 +27,12 @@ class Lag(NamedTuple):
 
 
 class Received(NamedTuple):
-    """A message a consumer was given: its body, and the call that acks it once the reader's write committed."""
+    """A message a consumer was given: its body, the call that acks it once the reader's write committed, and its
+    sequence in the stream, the entry's position."""
 
     body: bytes
     ack: Callable[[], None]
+    sequence: int
 
 
 class Inbox(Protocol):
@@ -63,5 +65,9 @@ class Stream(Protocol):
         ...
 
     def lag(self, consumer: str) -> Lag: ...
+
+    def last_sequence(self) -> int:
+        """The sequence of the newest message the stream took, 0 for none; raises `Unavailable`."""
+        ...
 
     def consumers(self) -> Sequence[str]: ...

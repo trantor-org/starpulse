@@ -21,12 +21,11 @@ logger = logging.getLogger(__name__)
 BATCH = 500
 
 
-def entry_of(body: bytes) -> Entry:
+def entry_of(body: bytes, sequence: int) -> Entry:
+    """The entry a message carries, numbered by its `sequence` in the stream."""
     message = json.loads(body)
-    # a message published before entries carried them has no `id` or `at`, and an outbox row from then has a null `at`
-    return Entry(
-        message.get("id", 0), message["stream"], message["event_id"], message["fields"], message.get("at") or 0.0
-    )
+    # a message published before entries carried it has no `at`, and an outbox row from then has a null `at`
+    return Entry(sequence, message["stream"], message["event_id"], message["fields"], message.get("at") or 0.0)
 
 
 class Reader:
@@ -53,7 +52,8 @@ class Reader:
                 self._held = self._batch(wait=False)
             if not self._held:
                 return
-            handle(entry_of(self._held[0].body))
+            held = self._held[0]
+            handle(entry_of(held.body, held.sequence))
             self._held.pop(0).ack()
 
     def catch_up_batches(self, handle: Callable[[list[Entry]], None]) -> None:
@@ -65,7 +65,7 @@ class Reader:
                 self._held = self._batch(wait=False)
             if not self._held:
                 return
-            handle([entry_of(received.body) for received in self._held])
+            handle([entry_of(received.body, received.sequence) for received in self._held])
             held, self._held = self._held, []
             for received in held:
                 received.ack()
@@ -128,7 +128,7 @@ class Reader:
         while batch := self._batch(wait=True):
             handled = 0
             for received in batch:
-                if not self._handle(handle, entry_of(received.body), stop, transient):
+                if not self._handle(handle, entry_of(received.body, received.sequence), stop, transient):
                     break
                 handled += 1
             self._summarize_failures()
@@ -166,6 +166,6 @@ class Reader:
         while batch := self._batch(wait=True):
             for received in batch:
                 taken = lambda entry, ack=received.ack: handle(entry, ack)  # noqa: E731
-                if not self._handle(taken, entry_of(received.body), stop, transient):
+                if not self._handle(taken, entry_of(received.body, received.sequence), stop, transient):
                     return
             self._summarize_failures()

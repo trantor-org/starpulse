@@ -1,21 +1,21 @@
 """How long each log follower has trailed the log, for `/metrics`: `starpulse_follower_lag_seconds{follower}`.
 
-The bridge's consumer acks each batch it published, so its
-lag is the age of the oldest entry it has not acked. The holder-idle follower keeps no cursor: it marks in the log's
-state the moment it began to trail and clears the mark when it caught up, and the Page API reads the age of the mark. A
-mark is written on a change only, never per entry. The bridge's delivery is a JetStream consumer: its lag is
-`starpulse_jetstream_consumer_*`, not a mark.
+A durable reader (`readers.DURABLE`) acks what it
+handled, so its lag is the age of the oldest entry its consumer has not acked. The holder-idle follower keeps no
+consumer: it marks in the log's state the moment it began to trail and clears the mark when it caught up, and the Page
+API reads the age of the mark. A mark is written on a change only, never per entry.
 """
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from prometheus_client import CollectorRegistry, Gauge, generate_latest
 
 from starpulse.event_log import readers
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept_text import kept_state
+from starpulse.event_log.stream import Lag
 
 STATE = "follower.lag"
 BRIDGE = "bridge"
@@ -61,9 +61,12 @@ class Behind:
             self._since, self._kept = since, True
 
 
-def metrics_of(log: EventLog, clock: Callable[[], float] = time.time) -> Callable[[], str]:
-    """`starpulse_follower_lag_seconds{follower}`: seconds the oldest entry the bridge's consumer has not acked has
-    waited, and the age of each marked follower's mark; 0 when caught up. Empty text when the stream cannot be read."""
+def metrics_of(
+    log: EventLog, clock: Callable[[], float] = time.time, others: Mapping[str, Callable[[], Lag]] | None = None
+) -> Callable[[], str]:
+    """`starpulse_follower_lag_seconds{follower}`: seconds the oldest entry each durable reader's consumer has not acked
+    has waited, the same of each of `others` (a reader of another stream), and the age of each marked follower's mark;
+    0 when caught up. Empty text when a stream cannot be read."""
     marks = kept_state(log, STATE)
 
     def read() -> str:
@@ -76,7 +79,10 @@ def metrics_of(log: EventLog, clock: Callable[[], float] = time.time) -> Callabl
         )
         now = clock()
         try:
-            lag.labels(BRIDGE).set(log.stream.lag(readers.BRIDGE).oldest_age if log.stream else 0.0)
+            for reader in readers.DURABLE:
+                lag.labels(reader).set(log.stream.lag(reader).oldest_age if log.stream else 0.0)
+            for reader, read_lag in (others or {}).items():
+                lag.labels(reader).set(read_lag().oldest_age)
         except Exception:
             logger.warning("follower lag was not read", exc_info=True)
             return ""

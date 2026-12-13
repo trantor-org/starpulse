@@ -63,7 +63,6 @@ from sqlalchemy.pool import NullPool
 
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log import fixed_sql
-from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.follower_wakes import STATE as WAKES_STATE
 from starpulse.event_log.follower_wakes import samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
@@ -71,7 +70,6 @@ from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value, state_version
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
-    checkpoints,
     event_outbox,
     harness_config,
     scheduler_settings,
@@ -205,17 +203,14 @@ def _watch_commits(
                 _await_commit(connection)
             current = connection.execute("PRAGMA data_version").fetchone()[0]
             # after a failed check a commit may have landed before this baseline read: wake the readers once
-            if not healthy or version is None or current != version:
-                _read_head(connection, owner)
-                if (signals := owner._signals) is not None:
-                    signals.probe(connection)
+            if (not healthy or version is None or current != version) and (signals := owner._signals) is not None:
+                signals.probe(connection)
             if not healthy or (version is not None and current != version):
                 owner._wake()
             version, healthy = current, True
         except sqlite3.Error as exc:  # the file is locked or gone: wake the readers to look, and look again later
             logger.debug("EventLog: data_version check failed: %s", exc)
             if healthy:
-                owner._forget_head()
                 if (signals := owner._signals) is not None:
                     signals.reset()
                 owner._wake()
@@ -246,14 +241,6 @@ def _await_commit(connection: sqlite3.Connection) -> None:
             raise
         connection.execute("BEGIN IMMEDIATE")
         connection.execute("ROLLBACK")
-
-
-def _read_head(connection: sqlite3.Connection, log: EventLog) -> None:
-    """Keep the events head on `log`, one read for every follower; a store without the table yet leaves it unknown."""
-    try:
-        log._observe_head(connection.execute(_HEAD).fetchone()[0])
-    except sqlite3.OperationalError:
-        log._forget_head()
 
 
 def _sqlite_wal(dbapi_connection: Any) -> None:
@@ -433,8 +420,6 @@ class EventLog:
         self._lock = threading.Lock()
         self._appended = threading.Condition()
         self._appends = 0
-        self._head: int | None = None  # the newest event id seen (0 for none), None while unknown
-        self._head_moved = threading.Condition()
         self._signals: Signals | None = None  # built by the first follower of a signal (`_signal_watch`)
         #: How often each follower woke, and whether the events head had moved.
         self.wakes = Wakes()
@@ -477,11 +462,6 @@ class EventLog:
         `commit` event fires before it). A rolled-back row is not in the outbox, and the relay reads before it publishes."""
         if (ids := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
             self.relay(ids)
-
-    @property
-    def checkpoints(self) -> Checkpoints:
-        """The table of how far each reader of this database got."""
-        return Checkpoints(self.engine)
 
     @contextmanager
     def holding(self, states: Collection[str] = ()) -> Iterator[None]:
@@ -733,29 +713,19 @@ class EventLog:
         except Exception as exc:  # fail open, see module docstring
             logger.warning("EventLog: append to %s failed (event dropped): %s", stream, exc)
             return None
-        if cursor is not None:
-            self._observe_head(cursor)
         self._wake()
         return cursor
 
     def committed(self) -> None:
         """Wake the readers of this process after a transaction of the store inserted an event row (`insert_event`)."""
-        try:
-            self._observe_head(self.head())
-        except Exception:  # the followers read the head themselves
-            self._forget_head()
         self._wake()
 
-    def _observe_head(self, head: int) -> None:
-        with self._head_moved:
-            if self._head is None or head > self._head:
-                self._head = head
-                self._head_moved.notify_all()
-
-    def _forget_head(self) -> None:
-        with self._head_moved:
-            self._head = None
-            self._head_moved.notify_all()
+    def _stream_head(self) -> int | None:
+        """The attached stream's newest sequence, None without a stream or while it does not answer."""
+        try:
+            return self.stream.last_sequence() if self.stream is not None else None
+        except Exception:  # noqa: BLE001 - the head only labels a wake
+            return None
 
     @property
     def appends(self) -> int:
@@ -786,13 +756,14 @@ class EventLog:
         commit that changed something else wakes it (a log with no file to watch wakes on every append). A step that
         raises is logged as `failure` and run again after `RETRY_DELAY`. `appends` is read before each step, so a
         commit that lands during it ends the next wait at once. Each wake is counted under the thread's name in
-        `wakes`."""
+        `wakes`, labelled by whether the stream's head moved: one read of the head per wake, its value the next wake's
+        baseline."""
         follower = threading.current_thread().name
         signal = signal if self._has_file() else None
+        head = self._stream_head()
         while not stop.is_set():
             try:
                 seen = self.appends if signal is None else self._signal_version(signal)
-                head = self._head
                 step()
             except Exception:
                 logger.exception(failure)
@@ -803,7 +774,10 @@ class EventLog:
                 self.wait_for_append(seen, stop)
             else:
                 self._signal_watch().wait(signal, seen, stop)
-            if not stop.is_set() and self.wakes.count(follower, self._head != head):
+            if stop.is_set():
+                break
+            before, head = head, self._stream_head()
+            if self.wakes.count(follower, head != before):
                 self._publish_wakes()
 
     def keep_wakes(self, child: str) -> None:
@@ -873,11 +847,6 @@ class EventLog:
             # adr-exempt: handshake
             baseline.wait(_SQLITE_BUSY_TIMEOUT)
 
-    def head(self) -> int:
-        """The cursor of the newest event ever appended, 0 for none; raises when the database does."""
-        with self.engine.connect() as db:
-            return db.execute(text(_HEAD)).scalar_one()
-
     def read(self, name: str, streams: Sequence[str], *, live: bool = False) -> Reader:
         """A reader called `name` of `streams` on the attached stream, the one way a reader outside this module comes by
         one. A durable reader (`readers.DURABLE`) resumes where its consumer last acked; a `live` one reads only what is
@@ -889,23 +858,15 @@ class EventLog:
 
 _OUTBOX_INFO = "outbox"
 _UNSTAMPED_INFO = "outbox.unstamped"
-#: The outbox row's cursor is its `seq`; a row is deleted at the ack, so the newest cursor ever handed out is kept here.
-_MARK = "event_outbox.head"
-_MARKED = f"coalesce((SELECT position FROM {checkpoints.name} WHERE name = '{_MARK}'), 0)"
-_HEAD = f"SELECT max(coalesce((SELECT max(seq) FROM {event_outbox.name}), 0), {_MARKED})"
 
 
-#: `insert_event`'s two writes, built once: every append runs them under the write lock, where building them costs more
-#: than running them.
+#: `insert_event`'s write, built once: every append runs it under the write lock, where building it costs more than
+#: running it.
 _INSERT_EVENT = (
     sqlite.insert(event_outbox)
-    .values(seq=literal_column(f"(SELECT max(coalesce(max(seq), 0), {_MARKED}) + 1 FROM {event_outbox.name})"))
+    .values(seq=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {event_outbox.name})"))
     .on_conflict_do_nothing()
     .returning(event_outbox.c.seq)
-)
-_MARK_INSERT = sqlite.insert(checkpoints).values(name=_MARK)
-_SAVE_MARK = _MARK_INSERT.on_conflict_do_update(
-    index_elements=[checkpoints.c.name], set_={"position": _MARK_INSERT.excluded.position}
 )
 
 
@@ -927,7 +888,6 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
         cursor := db.execute(_INSERT_EVENT, values).scalar()
     ) is None:  # in flight already, from this event's earlier append
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
-    db.execute(_SAVE_MARK, {"position": cursor, "saved_at": time.time()})
     db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
     db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
     return cursor, True
