@@ -9,6 +9,7 @@ __all__ = [
     "ANSWER",
     "AnswerChoice",
     "ASK",
+    "AUTOMATED_NOTICE",
     "OperatorAnswer",
     "OperatorAsk",
     "fallback_ask",
@@ -53,6 +54,16 @@ class OperatorAsk(TypedDict):
     question: _Question
 
 
+#: The resume prompt of `agent-cmd restart` opens with this; words that open with it are no operator answer.
+AUTOMATED_NOTICE = "This is an automated message, not the operator, and it answers no ask."
+
+
+def _typed(words: str) -> str:
+    if words.startswith(AUTOMATED_NOTICE):
+        raise ValueError("is an automated message, not the operator's words")
+    return words
+
+
 #: What an answer chooses: the first word of the words names an action, else `other`.
 AnswerChoice = Literal["archive", "redeliver", "wait", "other"]
 
@@ -64,7 +75,7 @@ class OperatorAnswer(TypedDict):
     is refused when the task no longer stores it, so an answer never meets a replacement ask."""
 
     citation: Annotated[_Line, StringConstraints(pattern=r"^[^()]*$")]  # the recorded line's parentheses delimit it
-    words: _Line
+    words: Annotated[_Line, AfterValidator(_typed)]
     choice: AnswerChoice
     ask: NotRequired[_Line]
 
