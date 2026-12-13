@@ -21,7 +21,8 @@ import re
 import subprocess
 import threading
 import uuid
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Hashable, Mapping, Sequence
+from concurrent.futures import Future
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple, cast
@@ -112,9 +113,10 @@ class LaneTools:
 
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
         """The name, description and input schema of each tool the held lane serves."""
+        lane = self._lane_of()
         return [
-            *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits()),
-            *((t.name, t.description, t.schema) for t in self._api(self._lane_of())),
+            *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits(lane)),
+            *((t.name, t.description, t.schema) for t in self._api(lane)),
             *((name, t.description, t.schema) for name, t in self._local.items()),
         ]
 
@@ -136,8 +138,7 @@ class LaneTools:
             text += f"\n\nThe skill bound to {lane}, {skill}:\n\n{self._skill_text(skill)}"
         return text
 
-    def _exits(self) -> list[dict[str, Any]]:
-        lane = self._lane_of()
+    def _exits(self, lane: str | None) -> list[dict[str, Any]]:
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
     def _call_api(self, name: str, arguments: object) -> tuple[str, bool, bool]:
@@ -147,7 +148,9 @@ class LaneTools:
         api = self._api(lane)
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
-            held = ", ".join([t["name"] for t in self._exits()] + [t.name for t in api] + list(self._local)) or "none"
+            held = (
+                ", ".join([t["name"] for t in self._exits(lane)] + [t.name for t in api] + list(self._local)) or "none"
+            )
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
             gone = f"{name} is not a tool {holder}; its tools: {held}"
             return f"{gone}. {_OLD_LIST}" if self._listed_before() else gone, True, False
@@ -214,7 +217,7 @@ class LaneTools:
                 return refusal, True, False
             document, error = local.call(dict(cast(Mapping[str, Any], arguments)))
             return json.dumps(document), error, False
-        tool = next((tool for tool in self._exits() if tool["name"] == name), None)
+        tool = next((tool for tool in self._exits(self._lane_of()) if tool["name"] == name), None)
         if tool is None:
             return self._call_api(name, arguments)
         refusal = _refused(tool["schema"], arguments)
@@ -598,23 +601,54 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> d
     return env
 
 
+class Reads:
+    """What every session of one server reads or builds alike, done once however many ask together and kept until the
+    service restarts, which alone changes what it serves. Callers that ask while a read is under way share its outcome;
+    one that fails or comes back empty is not kept, so the next caller reads again."""
+
+    def __init__(self) -> None:
+        self._kept: dict[Hashable, Future[Any]] = {}
+        self._finding = threading.Lock()
+
+    def once[T](self, key: Hashable, read: Callable[[], T]) -> T:
+        with self._finding:
+            pending = self._kept.get(key)
+            if first := pending is None:
+                pending = self._kept[key] = Future()
+        if first:
+            try:
+                pending.set_result(read())
+            except BaseException as exc:  # every waiter is told, or it would wait for good
+                pending.set_exception(exc)
+            if pending.exception() or not pending.result():
+                with self._finding:
+                    del self._kept[key]
+        return pending.result()
+
+
 def session_tools(
     base: str,
     caller: Caller,
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
+    reads: Reads | None = None,
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
     `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
-    API document is read, so a change to it is a change a session started before must restart to see."""
+    API document is read, so a change to it is a change a session started before must restart to see. `reads` holds what
+    the server's other sessions already read, the task prefix, that document and the tools built from it; the lane and the
+    checkout are the caller's own, read for it alone."""
+    reads = reads or Reads()
     if caller.worktree and not _is_checkout(caller.worktree):
         caller = caller._replace(worktree=None)
     environ = step_environment(caller, base, service)
     server = agent_wire.server_url(base, environ)
     root, task = caller.worktree, caller.task
     try:
-        prefix = agent_wire.graphql(server, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
+        prefix = reads.once(
+            "prefix", lambda: agent_wire.graphql(server, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
+        )
     except agent_wire.CliError:
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
         return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local, unread=True)
@@ -622,19 +656,25 @@ def session_tools(
         task = None  # a header that names no task of this board is a session on none
     elif task is not None:
         task = keys.canonical(task)
-    document: dict[str, Any] = {}
     board = board_tools.tools(server, environ)
     local = {**command_tools(root, task, environ), **board}
 
+    def read_document() -> dict[str, Any]:
+        document = agent_wire.get(server, "/api/openapi")[1] or {}
+        if not document.get("paths"):
+            return {}
+        every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
+        # the checkout's own text (`deliver` names its pull request template) is no change to what is served
+        kept = {**command_tools(None, None), **board}
+        served(fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())]))
+        return document
+
     def lane_api(lane: str | None) -> list[ApiTool]:
+        document = reads.once("document", read_document)
+        worked, held = lane is not None and lane not in _unworked(server), task is not None
         if not document:
-            document.update(agent_wire.get(server, "/api/openapi")[1] or {})
-            if document.get("paths"):
-                every = [(t.name, t.description, t.schema) for t in api_tools(document, True, held=False)]
-                # the checkout's own text (`deliver` names its pull request template) is no change to what is served
-                kept = {**command_tools(None, None), **board}
-                served(fingerprint([*every, *((name, t.description, t.schema) for name, t in kept.items())]))
-        return api_tools(document, lane is not None and lane not in _unworked(server), held=task is not None)
+            return api_tools(document, worked, held=held)
+        return reads.once((worked, held), lambda: api_tools(document, worked, held=held))
 
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
@@ -654,6 +694,7 @@ def session_tools(
 def mcp_app(served: Callable[[str], None] = lambda fingerprint: None) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `served` is told the fingerprint of the tools it serves."""
-    return shared_server(lambda caller, base: session_tools(base, caller, served=served)).http_app(
+    reads = Reads()
+    return shared_server(lambda caller, base: session_tools(base, caller, served=served, reads=reads)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )
