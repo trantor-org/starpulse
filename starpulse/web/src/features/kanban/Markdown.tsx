@@ -3,7 +3,6 @@ import DOMPurify from "dompurify";
 import { Marked, type Token } from "marked";
 import { createContext, memo, useContext, useState } from "react";
 import { taskIdPattern } from "../../api/taskPrefix";
-import { Diagram } from "./Diagram";
 import { CRITERIA_POINTER, opensByDefault, repoPath } from "./taskViewModel";
 
 /** Text with each task id (the board's prefix or PROP, then a number) drawn as a link that opens that task in this dialog. */
@@ -91,28 +90,19 @@ const converter = (base: string | null) => new Marked({
 
 const textOf = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
 
-/** A section's description, plan or notes as Markdown; with `diagrams`, a mermaid fence draws as the diagram it describes (a task's own text keeps it as code); with `folds`, each `##` heading is a collapsible section in a capped pane; with `drawn`, the `start_criteria` block is a pointer to the rail. */
+/** A section's description, plan or notes as Markdown; with `folds`, each `##` heading is a collapsible section in a capped pane; with `drawn`, the `start_criteria` block is a pointer to the rail. */
 // memo: the dialog draws again with every board read, and its text is parsed and sanitized only when what this draws changes
-export const Md = memo(function Md({ text, className = "md", drawn = false, diagrams = false, folds = false, open }: { text: string; className?: string; drawn?: boolean; diagrams?: boolean; folds?: boolean; open: (id: string) => void }) {
+export const Md = memo(function Md({ text, className = "md", drawn = false, folds = false, open }: { text: string; className?: string; drawn?: boolean; folds?: boolean; open: (id: string) => void }) {
   const marked = converter(useContext(RepoBase));
   const html = (tokens: Token[]) => DOMPurify.sanitize(marked.parser(tokens), { ADD_ATTR: ["target"] }).replace(/<table>[\s\S]*?<\/table>/g, '<div class="tbl">$&</div>').replace(/ align="right"/g, ' class="r"');
-  const draw = (tokens: Token[]) => {
-    const out: React.ReactNode[] = [];
-    let run: Token[] = [];
-    const flush = () => { if (run.length) out.push(<div key={out.length} dangerouslySetInnerHTML={{ __html: html(run) }} />); run = []; };
-    for (const t of tokens) {
-      if (diagrams && t.type === "code" && t.lang === "mermaid") { flush(); out.push(<Diagram key={out.length} source={t.text} />); } else run.push(t);
-    }
-    flush();
-    return out;
-  };
+  const block = (tokens: Token[]) => ({ __html: html(tokens) });
   const tokens = marked.lexer(text).filter((t) => t.type !== "space").map((t): Token => drawn && t.type === "code" && /^start_criteria:/m.test(t.text)
     ? { type: "html", raw: t.raw, text: `<p class="moved">${CRITERIA_POINTER}</p>`, block: true, pre: false } : t);
   const click = (e: React.MouseEvent) => {
     const id = (e.target as Element).closest<HTMLElement>("a[data-task]")?.dataset.task;
     if (id) { e.preventDefault(); open(id); }
   };
-  if (!folds) return <div className={className} onClick={click}>{draw(tokens)}</div>;
+  if (!folds) return <div className={className} onClick={click} dangerouslySetInnerHTML={block(tokens)} />;
   const parts: { name: string | null; tokens: Token[] }[] = [{ name: null, tokens: [] }];
   for (const t of tokens) {
     if (t.type === "heading" && t.depth === 2) parts.push({ name: t.text, tokens: [] }); else parts[parts.length - 1].tokens.push(t);
@@ -124,6 +114,6 @@ export const Md = memo(function Md({ text, className = "md", drawn = false, diag
     return cells.length ? cells.map(textOf).join(" · ") : textOf(body);
   };
   return <div className={className + " desc"} onClick={click}>{parts.filter((s) => s.name !== null || s.tokens.length).map((s, i) => s.name === null
-    ? <div key={i}>{draw(s.tokens)}</div>
-    : <Section key={i + s.name} name={s.name} gist={gist(s.tokens)} open={open}>{draw(s.tokens)}</Section>)}</div>;
+    ? <div key={i} dangerouslySetInnerHTML={block(s.tokens)} />
+    : <Section key={i + s.name} name={s.name} gist={gist(s.tokens)} open={open}><div dangerouslySetInnerHTML={block(s.tokens)} /></Section>)}</div>;
 });

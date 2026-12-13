@@ -102,11 +102,11 @@ describe("Md", () => {
     expect(dom(text).querySelector("p.moved")).toBeNull();
   });
 
-  it("draws a mermaid fence as a diagram only with diagrams, and as code otherwise", () => {
-    const text = "```mermaid\nflowchart LR\n  A --> B\n```";
+  it("draws a mermaid fence as an ordinary code block", () => {
+    const host = dom("```mermaid\nflowchart LR\n  A --> B\n```");
 
-    expect(dom(text, { diagrams: true }).textContent).toContain("Drawing diagram…");
-    expect(texts(dom(text), "figure.fence .lang")).toEqual(["mermaid"]);
+    expect(texts(host, "figure.fence .lang")).toEqual(["mermaid"]);
+    expect(host.querySelector("figure.fence pre")?.textContent).toContain("flowchart LR\n  A --> B");
   });
 
   it("links a file path in code into the task's repository only when it has one", () => {

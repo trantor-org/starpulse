@@ -1,13 +1,11 @@
 """The server of the page: Hypercorn serving `PageApp` on one socket, HTTP/1.1 and HTTP/2 on the same port.
 
 A cleartext port answers HTTP/1.1, and HTTP/2 to a client that opens with its preface (prior knowledge) or asks to
-upgrade; a TLS port negotiates `h2` or `http/1.1` through ALPN, and a QUIC socket at the same address answers HTTP/3,
-which every TCP response advertises through `alt-svc`.
+upgrade; a TLS port negotiates `h2` or `http/1.1` through ALPN. HTTP/3 comes from a proxy in front.
 """
 
 import asyncio
 import contextlib
-import importlib.util
 import logging
 import signal
 import socket
@@ -17,15 +15,11 @@ import threading
 import weakref
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from hypercorn.asyncio.run import worker_serve
 from hypercorn.asyncio.tcp_server import TCPServer
 from hypercorn.config import Config, Sockets
 from hypercorn.utils import wrap_app
-lazy from aioquic.h3.connection import FrameUnexpected
-lazy from aioquic.h3.exceptions import InvalidConnectionStateError, InvalidStreamStateError
-lazy from hypercorn.protocol.h3 import H3Protocol
 
 from starpulse.contracts.reads import BACKLOG
 from starpulse.views.adapters.inbound.asgi_app import PageApp
@@ -37,12 +31,6 @@ logger = logging.getLogger(__name__)
 #: backlog on every socket it serves, so a handed socket gets this number, not `BACKLOG`, or the unit's queue shrinks to 128.
 INHERITED_BACKLOG = 1024
 
-#: Seconds a client may keep using the `h3` alternative the `alt-svc` header offers before it asks again.
-ALT_SVC_MAX_AGE_S = 3600
-
-#: Seconds between the datagrams a stopping server sends its QUIC socket so Hypercorn's QUIC loop sees the stop.
-NUDGE_S = 0.05
-
 #: Seconds a stopping server waits for the requests it took, under the 10 s a supervisor allows before it kills a child.
 DRAIN_S = 8.0
 
@@ -53,37 +41,6 @@ SWITCH_INTERVAL_S = 0.0005
 
 #: Seconds a stopping server keeps a connection it took before the stop that has sent no request yet, under `DRAIN_S`.
 FIRST_REQUEST_S = 1.0
-
-
-def _survive_cancelled_streams() -> None:
-    """Make Hypercorn's HTTP/3 `stream_send` drop an event the client no longer takes, once per process.
-
-    A browser closing a tab sends RESET_STREAM and STOP_SENDING, after which aioquic refuses every write to the stream
-    (`ValueError`, `RuntimeError`, `FrameUnexpected`, `InvalidStreamStateError`), and a client that closed its
-    connection before the answer leaves every write refused (`InvalidConnectionStateError`). The refusal reaches the
-    app's `send`, and `_handle`'s `finally` then runs `send(None)`, which answers a stream still in its request state
-    with a 500 through the same `stream_send` and raises again outside the `try`. That second error leaves Hypercorn's
-    `TaskGroup`, which cancels `UDPServer.run`; `worker_serve` never awaits that task, so the QUIC socket stays bound
-    and answers nothing."""
-
-    send = H3Protocol.stream_send
-    if getattr(send, "drops_cancelled_streams", False):
-        return
-
-    async def stream_send(self: H3Protocol, event: Any) -> None:
-        try:
-            await send(self, event)
-        except (
-            FrameUnexpected,
-            InvalidConnectionStateError,
-            InvalidStreamStateError,
-            RuntimeError,
-            ValueError,
-        ) as refused:
-            logger.info("dropped %s for a cancelled HTTP/3 stream: %s", type(event).__name__, refused)
-
-    stream_send.drops_cancelled_streams = True  # type: ignore[attr-defined]
-    H3Protocol.stream_send = stream_send  # type: ignore[method-assign]
 
 
 def _tolerate_tls_close_race() -> None:
@@ -138,9 +95,8 @@ class PageServer:
     """Serves `app` on its own thread until `stop`.
 
     Given `listening`, it serves on that socket with backlog `INHERITED_BACKLOG`, and binds nothing; given
-    `tls` (a certificate and its key), it serves TLS on it and HTTP/3 on a UDP socket bound to the same address.
-    `stopping`, when set, is called once as the server stops
-    and before its streams end, so a page learns the server is restarting before it loses the stream. `serving`, when
+    `tls` (a certificate and its key), it serves TLS on it. `stopping`, when set, is called once as the server stops and
+    before its streams end, so a page learns the server is restarting before it loses the stream. `serving`, when
     set, is called once from the loop as the server accepts connections, so what it announces is true.
 
     A stopping server ends every open stream, finishes the requests taken (up to `drain_s` seconds) and closes.
@@ -177,20 +133,7 @@ class PageServer:
         self._config.errorlog = logging.getLogger("hypercorn.error")
         if tls is not None:
             self._config.certfile, self._config.keyfile = str(tls[0]), str(tls[1])
-        self._quic: socket.socket | None = None
-        if tls is None:
-            self._sockets = Sockets([], [self.socket], [])
-        elif importlib.util.find_spec("aioquic") is None:
-            # The free-threaded build installs no aioquic: its TLS port serves h2 and http/1.1 and advertises no `h3`.
-            self._sockets = Sockets([self.socket], [], [])
-        else:
-            self._quic = socket.socket(self.socket.family, socket.SOCK_DGRAM)
-            # A reload's replacement worker binds while the old one still holds the address.
-            self._quic.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            self._quic.bind(self.server_address)
-            self._config.alt_svc_headers = [f'h3=":{self.server_port}"; ma={ALT_SVC_MAX_AGE_S}']
-            _survive_cancelled_streams()
-            self._sockets = Sockets([self.socket], [], [self._quic])
+        self._sockets = Sockets([], [self.socket], []) if tls is None else Sockets([self.socket], [], [])
         #: Whether the Board writer serving this has folded the feed's changes; a serve that holds one sets it.
         self.folded: Callable[[float], bool] = lambda _timeout: True
         self._stopped = threading.Event()
@@ -228,8 +171,6 @@ class PageServer:
         if self._thread.ident is not None:
             self._thread.join()
         self.socket.close()
-        if self._quic is not None:
-            self._quic.close()
 
     def run(self) -> None:
         """Serve until Ctrl-C or `SIGTERM`, then stop."""
@@ -254,30 +195,12 @@ class PageServer:
         self._loop = asyncio.get_running_loop()
         if self._stopped.is_set():  # `stop` came before the loop did
             self._wake.set()
-        nudger = asyncio.create_task(self._nudge_quic())
-        try:
-            await worker_serve(
-                wrap_app(self.app, self._config.wsgi_max_body_size, "asgi"),
-                self._config,
-                sockets=self._sockets,
-                shutdown_trigger=self._wait_and_wind_down,
-            )
-        finally:
-            nudger.cancel()
-
-    async def _nudge_quic(self) -> None:
-        """Once stopping, send the QUIC socket a datagram Hypercorn drops: its QUIC loop checks for the stop only as a
-        datagram arrives, so an idle one would keep the server up for the whole drain."""
-        if self._quic is None:
-            return
-        assert self._wake is not None
-        await self._wake.wait()
-        while True:
-            # A replacement may share the address: the kernel picks the receiver by source port, so each takes a new one.
-            with socket.socket(self._quic.family, socket.SOCK_DGRAM) as nudge:
-                nudge.sendto(b"", self.server_address)
-            # adr-exempt: handshake
-            await asyncio.sleep(NUDGE_S)
+        await worker_serve(
+            wrap_app(self.app, self._config.wsgi_max_body_size, "asgi"),
+            self._config,
+            sockets=self._sockets,
+            shutdown_trigger=self._wait_and_wind_down,
+        )
 
     async def _wait_and_wind_down(self) -> None:
         assert self._wake is not None

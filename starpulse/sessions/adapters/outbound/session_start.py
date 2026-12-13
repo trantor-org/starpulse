@@ -43,7 +43,7 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         params: dict[str, str] = {"harness": harness, "mode": mode}
         if by:
             params["by"] = by
-        if verb != "Start":  # a verify session names its prompt verb and the model it runs on
+        if verb != "Start":  # the service assumes `Start`
             params["verb"] = verb
         params |= {name: value for name, value in (("model", model), ("effort", effort)) if value}
         if text:  # a Resume's first message: what the holder must do next

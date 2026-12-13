@@ -23,10 +23,12 @@ from starpulse.machine_engine.model.machine_definition import (
 from starpulse.machine_engine.model.machine_namespace import Definition, definition_of
 from starpulse.yaml_load import load_yaml
 
-__all__ = ["definition", "load_machine", "validate"]
+__all__ = ["DEFAULT_SLE", "definition", "load_machine", "validate"]
 
 SCHEMA = json.loads((Path(__file__).parents[2] / "schemas" / "machine.schema.json").read_text())
 _VALIDATOR = Draft202012Validator(SCHEMA)
+#: The `sle` of a state that declares none, as the schema publishes it.
+DEFAULT_SLE: Mapping[str, int] = SCHEMA["$defs"]["state"]["properties"]["sle"]["default"]
 
 
 def _schema_error(document: Any) -> ValidationError | None:

@@ -40,19 +40,10 @@ def wait(log: EventLog, task: str, row: dict[str, Any]) -> None:
     log.put_state_entry(WAITING, task, row)
 
 
-def pick(log: EventLog, task: str, at: float, prompt: str = "Start", model: str = "", effort: str = "") -> None:
+def pick(log: EventLog, task: str, at: float) -> None:
     """Hand the task actor the start of the task the scheduler picked: a `pick` start waiting from `at`, which the actor
-    sends once Sessions has room and no live session holds the task. `prompt` is the session's prompt verb (`Verify` for the verify lane) and `model` and `effort` what a verify session runs on."""
-    row = {
-        "verb": "pick",
-        "at": at,
-        "slot": True,
-        "dimension": "",
-        "prompt": prompt,
-        "model": model,
-        "effort": effort,
-    }
-    wait(log, task, row)
+    sends once Sessions has room and no live session holds the task."""
+    wait(log, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
 
 
 def stop_waiting(log: EventLog, task: str) -> None:

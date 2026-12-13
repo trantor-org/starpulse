@@ -27,8 +27,6 @@ class Repo:
     """The repository's name as its pull request links spell it (`<owner>/<name>`)."""
     path: str
     """Where the parent repository holds it as a submodule."""
-    applied_by: str
-    """How its merges are applied; only `pin-bump`."""
 
 
 @dataclass(frozen=True)

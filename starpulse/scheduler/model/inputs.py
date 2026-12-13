@@ -12,14 +12,18 @@ from starpulse.scheduler.model.harness_setting import DEFAULT
 STALE_S = 1800.0
 
 
-def points(task: Mapping[str, Any], unsized: int) -> int:
-    """A task's points: its `size` field, else `unsized`."""
-    return int(task.get("size") or unsized)
+#: The points a task with no `size` field counts as.
+UNSIZED_POINTS = 3
 
 
-def review_points(tasks: Iterable[Mapping[str, Any]], lane: str | None, unsized: int) -> int:
-    """The points of the Board tasks in `lane`, an unsized one counting `unsized`; no lane, no load."""
-    return sum(points(task, unsized) for task in tasks if task["state"] == lane)
+def points(task: Mapping[str, Any]) -> int:
+    """A task's points: its `size` field, else `UNSIZED_POINTS`."""
+    return int(task.get("size") or UNSIZED_POINTS)
+
+
+def review_points(tasks: Iterable[Mapping[str, Any]], lane: str | None) -> int:
+    """The points of the Board tasks in `lane`; no lane, no load."""
+    return sum(points(task) for task in tasks if task["state"] == lane)
 
 
 def sessions_held(tasks: Iterable[Mapping[str, Any]], working: str) -> int:

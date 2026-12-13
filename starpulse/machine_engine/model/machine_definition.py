@@ -159,6 +159,8 @@ class Compiled:
     """Each state's `priority`, zero when it declares none: the higher state wins a task its dependencies split."""
     policy: Mapping[str, Any] = field(default_factory=dict)
     """The machine's `policy`: who may do what to a task beyond its events' writers."""
+    sles: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    """The `sle` of each state that declares one."""
 
 
 def writers_of(machine: type[Machine]) -> Mapping[str, tuple[Writer, ...]]:
@@ -214,6 +216,7 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
         aliases=aliases,
         priorities=priorities,
         policy=document.get("policy", {}),
+        sles={name: state["sle"] for name, state in document["states"].items() if "sle" in state},
     )
 
 

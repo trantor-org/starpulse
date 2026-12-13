@@ -75,7 +75,7 @@ class Occurrence:
     """For a merge, the pull request as `{repo, number, url}`."""
     child: bool = False
     """The merge is in a repository the parent pins (`[[repos]]`): a pin bump applies it, not a run of its own."""
-    applied_by: str | None = None
+    applied_in: str | None = None
     """For a child merge, the key of the parent merge whose pin bump includes it; none while no bump has."""
 
 
@@ -274,8 +274,8 @@ def build(
         failed = {dag: failures(own, runs.get(dag, ()), keys(dag), resolves(event, dag), matched[dag]) for dag in dags}
         applies: dict[str, list[str]] = {}
         for c in occurrences:
-            if c.applied_by is not None:
-                applies.setdefault(c.applied_by, []).append(c.key)
+            if c.applied_in is not None:
+                applies.setdefault(c.applied_in, []).append(c.key)
         ledgers[event] = [
             {
                 "key": o.key,
@@ -283,7 +283,7 @@ def build(
                 "tasks": list(o.tasks),
                 **({"sha": o.sha, "pr": dict(o.pr)} if o.sha is not None and o.pr is not None else {}),
                 "child": o.child,
-                **({"appliedBy": o.applied_by} if o.child else {}),
+                **({"appliedBy": o.applied_in} if o.child else {}),
                 **({"applies": applies[o.key]} if applies.get(o.key) else {}),
                 "runs": {dag: found[o.key] for dag, found in paired.items() if o.key in found},
                 "fails": (fails := {dag: found[o.key] for dag, found in failed.items() if o.key in found}),

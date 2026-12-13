@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
 from starpulse.board.model.seam import HELD, LaneRequest
+from starpulse.machine_engine.adapters.machine_loader import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
 from starpulse.pulls.adapters.outbound.unfinished import work_left
 from starpulse.sessions.identity import same_session
@@ -33,6 +34,9 @@ class ActorFacts:
     @property
     def board_repo(self) -> str:
         return self._actor._board_repo
+
+    def sle(self, lane: str) -> Mapping[str, int]:
+        return self._actor._feed.roles.sles.get(lane, DEFAULT_SLE)
 
     def now(self) -> float:
         return self._actor._wall()

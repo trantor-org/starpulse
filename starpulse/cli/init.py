@@ -27,7 +27,6 @@ from starpulse.intake.catalog import CATALOG
 
 CONFIG = """\
 [board]
-type = "native"
 path = ".starpulse/board"
 machine = "board.yaml"
 

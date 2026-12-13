@@ -208,7 +208,6 @@ class RepoFile(_Table):
     path: str = Field(
         min_length=1, description="Where the parent holds the repository as a submodule: relative, inside the parent."
     )
-    applied_by: Literal["pin-bump"] = Field(description="How its merges are applied; only `pin-bump`.")
 
     @field_validator("path")
     @classmethod
@@ -471,7 +470,6 @@ class ConfigFile(_Table):
             )
         return memory
 
-    mode: Literal["ic"] = Field(default="ic", description="`ic`, the one value: one person on one machine.")
     host: str = Field(
         default="127.0.0.1",
         min_length=1,
@@ -603,9 +601,8 @@ class ConfigFile(_Table):
     board: dict[str, Any] = Field(
         default={},
         description=(
-            "The board: `type` is `native` (the only board, no outside module), and the rest of the table is that "
-            "board's settings, shown in the Board examples above. With no `[board]` table the view draws its own "
-            'Markdown board, `type = "native"`.'
+            "The native board's settings, shown in the Board examples above. With no `[board]` table the view draws "
+            "its own Markdown board."
         ),
     )
     level: dict[str, Any] | None = Field(

@@ -26,6 +26,9 @@ from starpulse.scheduler.model.sampler import Reading
 
 #: Percent of CPU and of memory one point at tier weight 1 is priced at.
 PERCENT_PER_UNIT = 1.0
+
+#: What a point costs on each agent tier.
+TIER_WEIGHTS = {"standard": 2, "deep": 4}
 #: Why a task whose `model` the policy does not weigh is refused: a session needs a model to run on.
 NO_PROFILE = "no agent profile"
 #: The refusal of a frozen task: no session starts for it until it is unfrozen, whatever room is left.
@@ -58,8 +61,8 @@ def demand(task: Mapping[str, Any], policy: Scheduler) -> dict[str, float]:
 
     A tier with no weight prices at the dearest, so a task of an unknown model never fits where a known one would not.
     """
-    size = points(task, policy.unsized_points)
-    percent = size * policy.tier_weights.get(tier_of(task), max(policy.tier_weights.values())) * PERCENT_PER_UNIT
+    size = points(task)
+    percent = size * TIER_WEIGHTS.get(tier_of(task), max(TIER_WEIGHTS.values())) * PERCENT_PER_UNIT
     return {"cpu": percent, "memory": percent, "sessions": 1, "review": size}
 
 
@@ -210,7 +213,7 @@ def decide(
 
     A frozen task is refused `FROZEN` and holds no room. A task an open incident holds
     (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
-    and holds no room; the owner and the tasks it depends on stay admissible, and a verify-lane pass holds none. A task whose model the policy's weights do not name is
+    and holds no room; the owner and the tasks it depends on stay admissible. A task whose model `TIER_WEIGHTS` does not name is
     refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task is priced against the headroom less the demand of every
     blocker that has a weighed model and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
@@ -243,10 +246,10 @@ def decide(
         if task.get("frozen"):
             blocked_by: str | None = FROZEN
             overfit = ()
-        elif lane != policy.verify_lane and (owner := _held_by(task, incidents, dependencies)):
+        elif owner := _held_by(task, incidents, dependencies):
             blocked_by = owner
             overfit = ()
-        elif tier_of(task) not in policy.tier_weights:
+        elif tier_of(task) not in TIER_WEIGHTS:
             blocked_by = NO_PROFILE
             overfit = ()
         else:

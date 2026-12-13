@@ -230,9 +230,7 @@ def build(
         policy.effective_limits,
         probe or LocalProbe(),
         sessions=lambda: sessions_held(feed.scheduled_tasks(), feed.roles.working),
-        review=lambda: review_points(
-            feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review), policy.unsized_points
-        ),
+        review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review)),
         on_crossing=crossed,
         clock=clock,
         remember=remember_sample,

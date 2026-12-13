@@ -66,12 +66,18 @@ class MachineTransition(_Request):
         return self
 
 
+class MachineSle(_Request):
+    days: Annotated[StrictInt, Field(ge=1)]
+    grace_days: Annotated[StrictInt, Field(ge=1)]
+
+
 class MachineState(_Request):
     initial: StrictBool | None = None
     final: StrictBool | None = None
     label: Text | None = None
     aliases: list[Text] | None = None
     priority: Annotated[StrictInt, Field(ge=0)] | None = None
+    sle: MachineSle | None = None
     role: Literal["ready", "working", "review", "attention", "done"] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
