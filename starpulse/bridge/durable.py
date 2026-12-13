@@ -3,7 +3,7 @@
 A consumer acknowledges each message explicitly, after its own write commits, so a crash redelivers rather than loses.
 The stream keeps a message until every consumer filtering its subject acked it (interest retention): a message no
 consumer filters is dropped on publish, so a consumer is created before the first publish. `MaxAge` is the backstop for
-a consumer that never acks. `lag` is what a consumer has not yet acked.
+a consumer that never acks. `lag` is what a consumer has not yet acked, aged from no earlier than the consumer's creation.
 """
 
 import asyncio
@@ -80,7 +80,8 @@ async def lag(js, stream: str, name: str) -> Lag:
             continue
         if raw.time is not None:
             oldest = min(oldest, raw.time.timestamp())
-    return Lag(pending, time.time() - oldest)
+    # A consumer created after a message was published has not held it since then.
+    return Lag(pending, time.time() - max(oldest, info.created.timestamp()))
 
 
 async def _add(js, stream: str, configs: Sequence[ConsumerConfig]) -> None:
