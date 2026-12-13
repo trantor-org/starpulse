@@ -53,6 +53,7 @@ LISTING_ROWS = 2000
 BODILESS_ROWS = 10 * LISTING_ROWS
 #: The most records (or absences) of point lookups of what only the database holds that a store keeps.
 LOOKUPS_KEPT = 1000
+MERGE_WEBHOOKS_KEPT = 1000
 #: The most pull requests one `cited` statement names, within SQLite's bound on a statement's variables.
 _KEYS_A_READ = 500
 
@@ -95,6 +96,8 @@ class PullStore:
         #: at every derivation. At most `LOOKUPS_KEPT`, the oldest dropped first.
         self._keep_lookups = False
         self._looked: dict[tuple[str, int, bool], list[dict[str, Any]]] = {}
+        #: When the first merge webhook of each pull request arrived, for the newest `MERGE_WEBHOOKS_KEPT` of them.
+        self._merge_webhooks: dict[tuple[str, int], float] = {}
         since = (datetime.now(UTC) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
         self._hold(
             select(pull_requests).where(or_(pull_requests.c.state == "OPEN", pull_requests.c.updated_at >= since))
@@ -158,6 +161,17 @@ class PullStore:
             self._notify()
             for announce in self._save_listeners:
                 announce(keys)
+
+    def note_merge_webhook(self, repo: str, number: int, received_at: float) -> None:
+        """Keep in memory when the pull request's first merge webhook arrived; call it before the merge is saved."""
+        with self._lock:
+            self._merge_webhooks.setdefault((repo, number), received_at)
+            while len(self._merge_webhooks) > MERGE_WEBHOOKS_KEPT:
+                del self._merge_webhooks[next(iter(self._merge_webhooks))]
+
+    def merge_webhook_at(self, repo: str, number: int) -> float | None:
+        """When the pull request's first merge webhook arrived, None when this process noted none."""
+        return self._merge_webhooks.get((repo, number))
 
     def amend(self, repo: str, number: int, change: Callable[[dict[str, Any] | None], dict[str, Any] | None]) -> bool:
         """Save what `change` returns from the record held now (None when there is none), and say whether it saved.

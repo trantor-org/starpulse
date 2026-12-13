@@ -178,14 +178,17 @@ def proof_prs(facts: TaskFacts, agent: Agent) -> list[str]:
     return agent["prs"]
 
 
-def merged_at(facts: TaskFacts, agent: Agent) -> float | None:
-    """When the latest of the pull requests that proved `agent`'s work merged."""
+def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, Any]] | None:
+    """The merge time and record of the latest of the pull requests that proved `agent`'s work."""
     merges = (
-        epoch(record["mergedAt"])
+        (at, record)
         for url in proof_prs(facts, agent)
-        if (record := facts.record(url)) and record["state"] == "MERGED" and record["mergedAt"]
+        if (record := facts.record(url))
+        and record["state"] == "MERGED"
+        and record["mergedAt"]
+        and (at := epoch(record["mergedAt"])) is not None
     )
-    return max((at for at in merges if at is not None), default=None)
+    return max(merges, key=lambda merge: merge[0], default=None)
 
 
 def owed(agent: Agent) -> list[tuple[int, str]]:
@@ -262,7 +265,8 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         parts.append(f"{part} ({link})")
     if not parts:
         return None
-    if before_work_floor(facts, agent, merged_at(facts, agent)):
+    merge = latest_merge(facts, agent)
+    if before_work_floor(facts, agent, merge[0] if merge else None):
         return None  # the merge predates the work floor: a reopened task's earlier delivery proves nothing
     # the board's guard wants the evidence to name every cited pull request: a reference is named as one, not proof
     if references := [url for url in agent["prs"] if url not in proved]:

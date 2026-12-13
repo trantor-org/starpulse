@@ -18,7 +18,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -42,6 +42,7 @@ __all__ = [
     "apply_merge",
     "handle",
     "head_moved",
+    "note_merges",
     "read",
 ]
 
@@ -202,17 +203,41 @@ def _main_checked(delivery: Delivery) -> bool:
         return False
 
 
+def _merge_commits(payload: Mapping[str, Any]) -> Iterator[tuple[int, str]]:
+    """The pull request and SHA of each commit in the push that GitHub's own merge of a pull request made."""
+    for commit in payload.get("commits", ()):
+        named = _NAMED.search(commit["message"].partition("\n")[0])
+        if named and commit["committer"].get("username") == _MERGER:
+            yield int(named[1]), commit["id"]
+
+
+def note_merges(store: PullStore, delivery: Delivery, received_at: float) -> None:
+    """Note the receipt of each merge a webhook reports, before any consumer of it writes that merge: the task move it
+    causes is timed from then, whichever thread lands it."""
+    if delivery.event == "push":
+        payload = json.loads(delivery.body)
+        default = (payload.get("repository") or {}).get("default_branch")
+        if payload.get("ref") != f"refs/heads/{default}":  # another branch's push carries main's earlier merges
+            return
+        numbers = [number for number, _ in _merge_commits(payload)]
+    elif (delivery.event, delivery.action) in URGENT:
+        pull = json.loads(delivery.body)["pull_request"]
+        numbers = [pull["number"]] if pull.get("merged") else []
+    else:
+        return
+    for number in numbers:
+        store.note_merge_webhook(delivery.repository, number, received_at)
+
+
 def _pushed_merges(store: PullStore, delivery: Delivery, payload: Mapping[str, Any], now: float) -> bool:
     """Mark merged each open pull request that GitHub's own commit, pushed to its base branch, names."""
     ref, pushed = str(payload.get("ref")), (payload.get("repository") or {}).get("pushed_at")
     if not ref.startswith("refs/heads/") or not isinstance(pushed, int | float):
         return False
     base, wrote = ref.removeprefix("refs/heads/"), False
-    for commit in payload.get("commits", ()):
-        named = _NAMED.search(commit["message"].partition("\n")[0])
-        if named and commit["committer"].get("username") == _MERGER:
-            pull = {"merged": True, "merged_at": iso_utc(pushed), "merge_commit_sha": commit["id"]}
-            wrote |= apply_merge(store, delivery.repository, int(named[1]), pull, now, base)
+    for number, sha in _merge_commits(payload):
+        pull = {"merged": True, "merged_at": iso_utc(pushed), "merge_commit_sha": sha}
+        wrote |= apply_merge(store, delivery.repository, number, pull, now, base)
     return wrote
 
 
@@ -318,6 +343,7 @@ def handle(
     `checked`; a merge is handed to `merged` as `consume` says."""
     merges = delivery.event == "push" or (delivery.event, delivery.action) in URGENT
     handover = partial(merged, received_at) if merged is not None and merges else None
+    note_merges(store, delivery, received_at)
     if checked is not None and _main_checked(delivery):
         checked()
         return True
