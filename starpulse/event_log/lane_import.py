@@ -39,15 +39,15 @@ def _change(line: dict) -> Change:
 def read(path: Path) -> list[Change]:
     """Every change in the JSONL file at `path`, in file order; `ValueError` names the file and line of one it cannot read."""
     changes: list[Change] = []
-    with path.open(encoding="utf-8") as lines:
+    with path.open("rb") as lines:
         for number, raw in enumerate(lines, 1):
             if not raw.strip():
                 continue
             try:
-                line = json.loads(raw)
+                line = json.loads(raw.decode("utf-8"))
                 if not isinstance(line, dict):
                     raise ValueError("the line is not a JSON object")
                 changes.append(_change(line))
-            except ValueError as error:  # JSONDecodeError is one
+            except ValueError as error:  # JSONDecodeError and UnicodeDecodeError are ones
                 raise ValueError(f"{path}:{number}: {error}") from error
     return changes

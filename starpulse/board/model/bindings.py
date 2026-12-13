@@ -166,11 +166,14 @@ def documents(policy: Policy) -> list[dict[str, Any]]:
     binding name suffixed by its count so a policy's bindings are named apart. A policy with no rule or no watch has no document for it."""
 
     def named(held: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        seen: dict[str, int] = {}
+        taken: set[str] = set()
         for each in held:
-            seen[each["name"]] = seen.get(each["name"], 0) + 1
-            if seen[each["name"]] > 1:
-                each["name"] = f"{each['name']}-{seen[each['name']]}"
+            name, count = each["name"], 1
+            while name in taken:
+                count += 1
+                name = f"{each['name']}-{count}"
+            taken.add(name)
+            each["name"] = name
         return held
 
     rules = named(

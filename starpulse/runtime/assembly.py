@@ -231,8 +231,9 @@ def write_history_with_events(configured: Path | None) -> None:
     `configured` is the `--config` it was started with. The config and the store are read at its first such append."""
 
     def build():
-        config = load(discover(configured))
-        base = configured.parent if configured else Path.cwd()
+        path = discover(configured)
+        config = load(path)
+        base = path.parent if path else Path.cwd()
         board, machines, *_ = declared(config, base)
         record = history_store(config, base, machines).write_machine
         place = MachinePlacer(machines, board.keys).write

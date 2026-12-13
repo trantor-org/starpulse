@@ -153,7 +153,7 @@ def announce_saves(store: PullStore, bucket: Bucket, stop: StopEvent) -> threadi
                 if keys:
                     with store.timings.time("announce"):
                         put(keys)
-                if stop.is_set() and not pending:
+                if stop.is_set() and not saved.is_set():  # keys a failed put left wait for no further save
                     return
         finally:
             stop.unlisten(saved.set)
