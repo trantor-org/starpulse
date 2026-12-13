@@ -37,6 +37,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from urllib.parse import quote
 
 from sqlalchemy import (
     ColumnElement,
@@ -83,7 +84,7 @@ from starpulse.event_log.watch import open_watch
 if TYPE_CHECKING:  # annotation only: the reader imports this module
     from starpulse.event_log.reader import Reader
 
-__all__ = ["Entry", "EventLog", "WAL_SIZE_LIMIT", "bound_wal", "store_engine"]
+__all__ = ["Entry", "EventLog", "WAL_SIZE_LIMIT", "bound_wal", "read_only_engine", "store_engine"]
 
 logger = logging.getLogger(__name__)
 
@@ -958,6 +959,11 @@ def _stamp_commit(db: Connection) -> None:
     event's publish latency and age never count its writer's transaction."""
     if ids := db.info.pop(_UNSTAMPED_INFO, None):
         db.execute(update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=time.time()))
+
+
+def read_only_engine(url: str) -> Engine:
+    """An engine that can only read the SQLite store at `url`: it sets no journal mode and needs no migration."""
+    return create_engine(f"sqlite:///file:{quote(str(make_url(url).database))}?mode=ro&uri=true")
 
 
 def unpooled_engine(engine: Engine) -> Engine:

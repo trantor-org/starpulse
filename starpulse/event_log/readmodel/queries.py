@@ -135,9 +135,9 @@ def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
     )
 
 
-def held_states() -> Select[Any]:
-    """The states unarchived Tasks hold, Done ones of any age included."""
-    return select(tasks.c.state).where(tasks.c.archived == false()).distinct()
+def held_tasks() -> Select[Any, Any, str]:
+    """The key and State of each unarchived Task, Done ones of any age included."""
+    return select(tasks.c.id.label("task"), tasks.c.state, STATE_KEY).where(tasks.c.archived == false())
 
 
 def live_uuids(done: str, since: float) -> Select[Any]:

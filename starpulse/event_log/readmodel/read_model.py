@@ -281,9 +281,10 @@ class ReadModel:
         with self._engine.begin() as db:
             card_fields.store_prs(db, prs)
 
-    def held_states(self) -> set[str]:
-        """The states unarchived Tasks hold, Done ones of any age included."""
-        return set(self._ids(queries.held_states()))
+    def held_tasks(self) -> list[tuple[str, str, str | None]]:
+        """The key, State label and State key of each unarchived Task, Done ones of any age included."""
+        with self._reading() as db:
+            return [(row.task, row.state, row.state_key) for row in db.execute(queries.held_tasks())]
 
     def held_done(self, done: str) -> list[str]:
         """The ids of unarchived Done Tasks of any age, in id order."""
