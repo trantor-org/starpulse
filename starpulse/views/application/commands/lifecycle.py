@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -52,6 +52,7 @@ def _lifecycle_edit(
     *,
     moves: bool = True,
     request: LaneRequest | None = None,
+    afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
 ) -> Parked:
     """Move `task` to `column` in one `edit` of the fields `plan` draws from its current record, as `who`.
 
@@ -62,7 +63,7 @@ def _lifecycle_edit(
     a `plan` that refuses raises its own. An edit the board accepts that leaves the task out of `column` is a 409
     naming the lane it is in, so no caller reports a move that did not happen.
     """
-    with EDIT_LOCK:
+    with EDIT_LOCK, afresh(task):  # `plan` builds whole fields, so it draws them from the record as it is now
         if (current := read(task)) is None:
             raise refusal(404, {"error": f"{task} has no record to read"})
         changes = {**({"status": column_status(column)} if moves else {}), **plan(current)}
@@ -311,7 +312,16 @@ def _not_parkable(feed: BoardFeed, task: str, state: str) -> Refusal:
 
 
 def park_task(
-    task: str, reason: str, value: Any, comment: str, who: Who, feed: BoardFeed, read: TaskReader, edit: TaskEditor
+    task: str,
+    reason: str,
+    value: Any,
+    comment: str,
+    who: Who,
+    feed: BoardFeed,
+    read: TaskReader,
+    edit: TaskEditor,
+    *,
+    afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
 ) -> Parked:
     """Request that the task actor park the In Progress `task` for `reason` (`untilTask`, `until` or `operator`), whose
     wait `value` names.
@@ -373,6 +383,7 @@ def park_task(
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _operators_ask(current, ask),
     }
+    moves = state == roles.ready
     return _lifecycle_edit(
-        feed, task, column, who, asked, read, edit, plans[reason], moves=state == roles.ready, request=request
+        feed, task, column, who, asked, read, edit, plans[reason], moves=moves, request=request, afresh=afresh
     )

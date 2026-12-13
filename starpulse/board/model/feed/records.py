@@ -68,7 +68,8 @@ class RecordsMixin:
         if self._lanes is None:
             return
         try:
-            if self._lane_change(task_id, lane, at, who)(None):
+            kind = "" if self._lane_log is None else str((self._read_model.task(task_id) or {}).get("type") or "")
+            if self._lane_change(task_id, lane, at, who, kind)(None):
                 self._lane_log.committed()
         except Exception as exc:  # the history is down; the task is placed and its change recorded then
             logger.warning("StarPulse: cannot record the lane change of %s: %s", task_id, exc)
@@ -84,8 +85,8 @@ class RecordsMixin:
             return
         logged: list[bool] = []
 
-        def recorder(task_id: str, lane: str, at: float) -> Callable[[Connection], bool]:
-            change = self._lane_change(task_id, lane, at, who)
+        def recorder(task_id: str, lane: str, at: float, kind: str) -> Callable[[Connection], bool]:
+            change = self._lane_change(task_id, lane, at, who, kind)
 
             def record(connection: Connection) -> bool:
                 logged.append(change(connection))
@@ -103,12 +104,11 @@ class RecordsMixin:
         return (self._keys.canonical(task_id) if self._keys else task_id), self._roles.key_of(lane) or lane
 
     def _lane_change(
-        self, task_id: str, lane: str, at: float, who: tuple[str, str, str]
+        self, task_id: str, lane: str, at: float, who: tuple[str, str, str], kind: str
     ) -> Callable[[Connection | None], bool]:
         """The record of `task_id`'s move to `lane` at `at` by `who`, run in a connection's transaction or its own; True
         when it logged a `lane_events` entry."""
         task_id, lane = self._lane_key(task_id, lane)
-        kind = "" if self._lane_log is None else str((self._read_model.task(task_id) or {}).get("type") or "")
         event = None if self._lane_log is None else lane_events.change(task_id, lane, at, *who, kind=kind)
         lanes = self._lanes
 

@@ -445,45 +445,36 @@ class TaskHistory:
         if store is None or engine is None:
             return
         recorder = lane_writes.recorder()
-        prepared: tuple[str, float, Callable[[Any], bool]] | None = (
-            None  # a move's lane record, made before a lock opens
-        )
         try:
-            while True:
-                lane = None
-                with engine.begin() as db:
-                    db.exec_driver_sql(
-                        "BEGIN IMMEDIATE"
-                    )  # the head, the row and the append are read and written under one lock
-                    held = store.head_in(db, KIND, task)
-                    if head is not None and held != head:
-                        raise StaleVersion(f"{task} moved from {head} to {held}")
-                    row, seq = None, 0
-                    if created is not None:
-                        if held:
-                            raise Refused(f"{task} already has a History")
-                        batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
-                    elif not held:
-                        raise Refused(f"{task} has no History, so it takes no write")
-                    else:
-                        row, seq = rows.load_at(db, task, with_comments=comments)
-                        assert row is not None
-                        batch = events(row, lambda: row["plan_revisions"])
-                    if not batch:
-                        return
-                    moved = next((str(payload["to"]) for kind, payload in batch if kind == "Transitioned"), None)
-                    if moved is not None and recorder is not None and (prepared is None or prepared[0] != moved):
-                        lane = moved  # the record reads the read model: made once the lock is released, then the write redone
-                    else:
-                        new = [self._new(kind, payload, actor) for kind, payload in batch]
-                        at, record = (prepared[1], prepared[2]) if prepared else (time.time(), None)
-                        appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False)
-                        self._writer.write(db, appended, row, seq)
-                        if record is not None:
-                            record(db)  # the move and its lane row land together, or neither does
-                        return
+            with engine.begin() as db:
+                db.exec_driver_sql(
+                    "BEGIN IMMEDIATE"
+                )  # the head, the row and the append are read and written under one lock
+                held = store.head_in(db, KIND, task)
+                if head is not None and held != head:
+                    raise StaleVersion(f"{task} moved from {head} to {held}")
+                row, seq, kind = None, 0, ""
+                if created is not None:
+                    if held:
+                        raise Refused(f"{task} already has a History")
+                    batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
+                elif not held:
+                    raise Refused(f"{task} has no History, so it takes no write")
+                else:
+                    row, seq = rows.load_at(db, task, with_comments=comments)
+                    assert row is not None
+                    kind = row["type"]
+                    batch = events(row, lambda: row["plan_revisions"])
+                if not batch:
+                    return
+                moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
+                new = [self._new(name, payload, actor) for name, payload in batch]
                 at = time.time()
-                prepared = (lane, at, recorder(task, lane, at))
+                record = None if moved is None or recorder is None else recorder(task, moved, at, kind or "")
+                appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False)
+                self._writer.write(db, appended, row, seq)
+                if record is not None:
+                    record(db)  # the move and its lane row land together, or neither does
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
 
