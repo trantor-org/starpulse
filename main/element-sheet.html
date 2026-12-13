@@ -364,7 +364,7 @@ body.drilling #crumb { visibility: hidden; }
 
 #kb .col h2 .cc { margin-left: 6px; color: var(--hold); font-weight: 600; letter-spacing: 0; line-height: 0; }
 
-#kb .nw { white-space: nowrap; }
+#kb .nw, #kbm .tvrail .props .nw { white-space: nowrap; }
 #kb .stack { position: relative; flex: none; isolation: isolate; padding-bottom: var(--peek); transition: padding-bottom .26s cubic-bezier(.3,.7,.2,1); }
 #kb .stack.open { padding-bottom: 0; }
 #kb .stack > .edge { position: absolute; z-index: calc(-1 - var(--i)); height: 10px; left: calc((var(--i) + 1) * 6px); right: calc((var(--i) + 1) * 6px); bottom: calc(var(--peek) - (var(--i) + 1) * 5px);
@@ -381,7 +381,7 @@ body.drilling #crumb { visibility: hidden; }
 #kb .stack .restin > .card { margin-top: 0; transition: margin-left .26s; }
 #kb .stack .restin > .card:first-child { margin-top: 7px; }
 #kb .stack.open .restin > .card { margin-left: 12px; }
-#kb .card .uw { margin: -2px 0 4px; font-size: calc(10px * var(--fs)); color: var(--hold-text); }
+#kb .card .uw, #kb .card .inc { margin: -2px 0 4px; font-size: calc(10px * var(--fs)); color: var(--hold-text); }
 #kb .sk { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 9px; line-height: 15px; font-weight: 600; color: var(--hold-hi); background: color-mix(in srgb, var(--hold) 16%, transparent); border: 1px solid color-mix(in srgb, var(--hold) 45%, transparent); }
 #kb .sk svg { width: 1em; height: 1em; }
 
@@ -709,9 +709,9 @@ body.drilling #crumb { visibility: hidden; }
   #kbm .modal.tv { width: calc(100vw - 24px); height: calc(100vh - 24px); }
   #kbm .tvbody { display: flex; flex-direction: column; }
   #kbm .tvbody .tvcol { overflow: visible; flex: none; }
-  #kbm .tvrail { order: -1; border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  #kbm .tvrail { border-left: 0; border-bottom: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
   
-  #kbm .newtaskform .tvrail { order: 0; border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
+  #kbm .newtaskform .tvrail { border-bottom: 0; border-top: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
 }
 
 
