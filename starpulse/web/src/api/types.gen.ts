@@ -4661,6 +4661,20 @@ export interface components {
             request_key?: string | null;
         };
         /**
+         * TaskChange
+         * @description One change to a Task on the Tasks stream.
+         */
+        TaskChange: {
+            /** @description The stream position of the change: `from` it resumes after this one. */
+            position: number;
+            /** @description The Task's key. */
+            id: string;
+            /** @description The machine event that moved the Task, null when none did. */
+            event: components["schemas"]["TaskEvent"] | null;
+            /** @description The Task as the list draws it now; null when `event` is set, or when the Task left the list. */
+            card: components["schemas"]["TaskSummary"] | null;
+        };
+        /**
          * TaskChangeHook
          * @description A change of a task's `field`, narrowed to the new `value`.
          */
@@ -4876,6 +4890,18 @@ export interface components {
              * @default null
              */
             request_key?: string | null;
+        };
+        /**
+         * TaskEvent
+         * @description The machine event that moved a Task.
+         */
+        TaskEvent: {
+            task: string;
+            machine: string;
+            event: string;
+            from: string;
+            to: string;
+            at: number;
         };
         /**
          * TaskLink
@@ -5126,6 +5152,8 @@ export interface components {
             items: components["schemas"]["TaskSummary"][];
             /** @description The `cursor` of the following page, null on the last. */
             next: string | null;
+            /** @description The stream position the page was read at: a stream `from` it carries each later change. */
+            position: number;
         };
         /**
          * TaskSummaryRel
@@ -5703,12 +5731,14 @@ export type Stuck = components['schemas']['Stuck'];
 export type Submachine = components['schemas']['Submachine'];
 export type TaskArchiveOp = components['schemas']['TaskArchiveOp'];
 export type TaskBatchRequest = components['schemas']['TaskBatchRequest'];
+export type TaskChange = components['schemas']['TaskChange'];
 export type TaskChangeHook = components['schemas']['TaskChangeHook'];
 export type TaskChanges = components['schemas']['TaskChanges'];
 export type TaskCount = components['schemas']['TaskCount'];
 export type TaskCreateOp = components['schemas']['TaskCreateOp'];
 export type TaskCriterion = components['schemas']['TaskCriterion'];
 export type TaskDeleteRequest = components['schemas']['TaskDeleteRequest'];
+export type TaskEvent = components['schemas']['TaskEvent'];
 export type TaskLink = components['schemas']['TaskLink'];
 export type TaskMachineState = components['schemas']['TaskMachineState'];
 export type TaskPage = components['schemas']['TaskPage'];
@@ -6049,6 +6079,7 @@ export interface operations {
                 assignee?: string;
                 cursor?: string;
                 doneWithinDays?: string;
+                from?: string;
                 ids?: string;
                 label?: string;
                 limit?: string;
@@ -6064,13 +6095,23 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a `TaskChange` for each change past that position to a Task the filters keep. `limit` and `cursor` are not read, and a Task an edit takes out of a filter is sent no change */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["TaskSummaryPage"] | components["schemas"]["TaskCount"];
+                    "text/event-stream": string;
+                };
+            };
+            /** @description The `from` position is no longer held: read the list again */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gone"];
                 };
             };
             /** @description A refusal */

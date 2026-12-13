@@ -395,14 +395,22 @@ GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) an
                    a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
                    for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
                    the position is no longer held, on which the client reads the status again
-GET /api/tasks     {items, next}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
+GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
                    record or history), in id order, and with `archived=true` newest first. The query names what every row must
                    hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,
                    case aside), `pull` (`owner/name#N`), `archived` and `doneWithinDays`, the Tasks that entered the Done lane
                    within that many days; `limit` (50 by default, at most 250) and `cursor`, a page's `next`, walk it.
                    `limit=0` answers only `{total}`. Any other parameter is 422. With no `archived` the list, and so its
                    total, holds the open Tasks and the Done ones changed in the last 24 hours, plus archived ones that
-                   `ids` or `doneWithinDays` names: an older Done Task is otherwise left out
+                   `ids` or `doneWithinDays` names: an older Done Task is otherwise left out. `position` is the stream position
+                   the page was read at; 503 when the Board's changes are unavailable. With `Accept: text/event-stream` and
+                   `from=<position>`: a `next` event holding `{position, id, event, card}` for each later change to a Task the
+                   filters keep. `event` is the machine event that moved it (`{task, machine, event, from, to, at}`), and then
+                   `card` is null; else `card` is the Task's Summary as it stands, a Board lane move included, and null when the
+                   Task left the list (archived). `from` a change's `position` resumes after it. `limit` and `cursor` are not
+                   read. A Task an edit takes out of a filter is sent nothing, so a filtered reader keeps its old card until it
+                   reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
+                   `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event

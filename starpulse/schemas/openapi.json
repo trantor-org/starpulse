@@ -386,7 +386,7 @@
         "operationId": "get_api_tasks",
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding a `TaskChange` for each change past that position to a Task the filters keep. `limit` and `cursor` are not read, and a Task an edit takes out of a filter is sent no change",
             "content": {
               "application/json": {
                 "schema": {
@@ -399,6 +399,21 @@
                     }
                   ],
                   "title": "Response Get Api Tasks"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The `from` position is no longer held: read the list again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gone"
                 }
               }
             }
@@ -441,6 +456,14 @@
           },
           {
             "name": "doneWithinDays",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
             "in": "query",
             "required": false,
             "schema": {
@@ -16061,6 +16084,49 @@
         "title": "TaskBatchRequest",
         "type": "object"
       },
+      "TaskChange": {
+        "description": "One change to a Task on the Tasks stream.",
+        "properties": {
+          "position": {
+            "description": "The stream position of the change: `from` it resumes after this one.",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The Task's key.",
+            "type": "string"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskEvent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The machine event that moved the Task, null when none did."
+          },
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Task as the list draws it now; null when `event` is set, or when the Task left the list."
+          }
+        },
+        "required": [
+          "position",
+          "id",
+          "event",
+          "card"
+        ],
+        "title": "TaskChange",
+        "type": "object"
+      },
       "TaskChangeHook": {
         "additionalProperties": false,
         "description": "A change of a task's `field`, narrowed to the new `value`.",
@@ -16996,6 +17062,39 @@
         "title": "TaskDeleteRequest",
         "type": "object"
       },
+      "TaskEvent": {
+        "description": "The machine event that moved a Task.",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "task",
+          "machine",
+          "event",
+          "from",
+          "to",
+          "at"
+        ],
+        "title": "TaskEvent",
+        "type": "object"
+      },
       "TaskLink": {
         "description": "One link a task holds, as stored.",
         "properties": {
@@ -17752,11 +17851,16 @@
               }
             ],
             "description": "The `cursor` of the following page, null on the last."
+          },
+          "position": {
+            "description": "The stream position the page was read at: a stream `from` it carries each later change.",
+            "type": "integer"
           }
         },
         "required": [
           "items",
-          "next"
+          "next",
+          "position"
         ],
         "title": "TaskSummaryPage",
         "type": "object"
