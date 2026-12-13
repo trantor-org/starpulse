@@ -1,7 +1,8 @@
 """A check or pull request delivery as the `pr-checks` events of its head: each check's report and the head's rollup.
 
 `HeadChecks.plan` reads what a delivery alone cannot say (the open pull requests of its commit, the base branch's
-required checks, every check posted on the head) and returns the events to publish. The required set is cached per
+required checks, every check posted on the head) and returns the events to publish. A head is also required to pass
+the checks `head_required` names for its branch. The base's required set is cached per
 base branch and read again on each `pull_request` delivery, so a ruleset is never polled. A head's pull requests and posted
 checks are read once, then kept current by the deliveries, and a delivery whose payload names only unlinked pull requests
 reads nothing. While GitHub's quota is spent no read is made. A head's rollup is published
@@ -20,7 +21,7 @@ from typing import Any
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.github.adapters.outbound.rest import RateLimited
-from starpulse.github.model.checks import Report, dict_of, report_of, rollup
+from starpulse.github.model.checks import HeadRequired, Report, dict_of, no_head_checks, report_of, rollup
 from starpulse.github.model.events import SOURCE
 from starpulse.github.ports.events import Head, Links, Published, Reader
 
@@ -79,17 +80,23 @@ def _moved_head(event: str, body: bytes) -> tuple[str, str, Head, str] | None:
         return None
     action, pull = payload.get("action"), dict_of(payload.get("pull_request"))
     repository = dict_of(payload.get("repository")).get("full_name")
-    sha, base, number = dict_of(pull.get("head")).get("sha"), dict_of(pull.get("base")).get("ref"), pull.get("number")
+    head, base, number = dict_of(pull.get("head")), dict_of(pull.get("base")).get("ref"), pull.get("number")
+    sha = head.get("sha")
     if event != "pull_request" or action not in _HEAD_MOVED or not (repository and sha and base and number):
         return None
-    return repository, sha, Head(number, base, bool(pull.get("draft"))), action
+    return repository, sha, Head(number, base, bool(pull.get("draft")), str(head.get("ref") or "")), action
 
 
 class HeadChecks:
     def __init__(
-        self, reader: Reader, clock: Callable[[], float] = time.time, published: Published = lambda *_: None
+        self,
+        reader: Reader,
+        clock: Callable[[], float] = time.time,
+        published: Published = lambda *_: None,
+        head_required: HeadRequired = no_head_checks,
     ) -> None:
         self._reader, self._clock, self._published = reader, clock, published
+        self._head_required = head_required
         self._limited_until = 0.0
         self._heads: dict[tuple[str, str], list[Head]] = {}
         self._results: dict[tuple[str, str], dict[str, str]] = {}
@@ -206,15 +213,15 @@ class HeadChecks:
         unlinked = bool(heads or (report is not None and report.pulls))
         bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
         required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
-        wanted = frozenset().union(
-            *required_by.values()
-        )  # the head's results are kept once for every pull request it heads
+        named = {head.number: self._head_required(repository, head.ref) for head in heads}
+        # the head's results are kept once for every pull request it heads
+        wanted = frozenset().union(*required_by.values(), *named.values())
         for head in heads:
             task = links.task_for(repository, head.number)
             if task is None:
                 continue
             unlinked = False
-            required = required_by[head.base]
+            required = required_by[head.base] | named[head.number]
             replaced = (
                 head.draft or self._pushed.get((repository, head.number), sha) != sha
             )  # a late check of a commit a push replaced

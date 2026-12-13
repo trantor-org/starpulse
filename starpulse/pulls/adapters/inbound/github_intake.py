@@ -142,4 +142,12 @@ class GitHubAdapter:
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
-            read(self._pulls, self._reads, delivery, self._clock(), self._clock, judged=self._conflicts)
+            read(
+                self._pulls,
+                self._reads,
+                delivery,
+                self._clock(),
+                self._clock,
+                judged=self._conflicts,
+                head_required=self._settings.required_of_head,
+            )

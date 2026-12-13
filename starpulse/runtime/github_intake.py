@@ -100,10 +100,18 @@ def _serve(
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
     checks = (
-        HeadChecks(GitHubReader(connect(token, caller="consumer")), published=partial(last_rollup, engine))
+        HeadChecks(
+            GitHubReader(connect(token, caller="consumer")),
+            published=partial(last_rollup, engine),
+            head_required=settings.required_of_head,
+        )
         if publishes_checks
         else None
     )
+
+    def kept(repository: str, base: str, head_ref: str) -> frozenset[str]:
+        return kept_required(cursors, repository, base) | settings.required_of_head(repository, head_ref)
+
     adapter = GitHubAdapter(
         settings,
         secret.encode(),
@@ -114,7 +122,7 @@ def _serve(
         checks=checks,
         merged=merged,
         checked=checked,
-        kept=partial(kept_required, cursors),
+        kept=kept,
     )
     try:
         running = core.start(

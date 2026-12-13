@@ -31,6 +31,7 @@ from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.installation_token import installation_token
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
+from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
 from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -108,12 +109,14 @@ def _forge() -> GitHubForge | None:
     )
 
 
-def _stranded_checks(pulls: PullStore, cursors: Cursors | None) -> Callable[[dict[str, Any]], None] | None:
+def _stranded_checks(
+    pulls: PullStore, cursors: Cursors | None, head_required: HeadRequired
+) -> Callable[[dict[str, Any]], None] | None:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         return None
     reader = _reader(cursors, token)
-    return lambda record: settle_checks(pulls, reader, record, time.time())
+    return lambda record: settle_checks(pulls, reader, record, time.time(), head_required)
 
 
 def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
@@ -412,7 +415,9 @@ def start_delivery(
                     caller="task_actor_ended",
                 )
             ).pull,
-            checks=_stranded_checks(pulls, reads_kept),
+            checks=_stranded_checks(
+                pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
+            ),
             advance=lambda machine, task, event: machine_events.publish(
                 machine, event, actor=ACTOR, task=task, log=log
             ),

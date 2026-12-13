@@ -58,6 +58,8 @@ class Head:
     number: int
     base: str
     draft: bool
+    ref: str = ""
+    """The head branch, empty when the read named none."""
 
 
 class Reader(Protocol):
