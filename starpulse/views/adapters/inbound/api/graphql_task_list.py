@@ -50,7 +50,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("moves", "spend", "spendSplits", "runs", "links"), ()),
     # these resolvers read by the card's id alone
     **dict.fromkeys(
-        ("machineTasks", "stays", "sessions", "record", "archived", "finishedDependencies", "incident"), ()
+        ("machineTasks", "stays", "worked", "sessions", "record", "archived", "finishedDependencies", "incident"), ()
     ),
     **{name: (name,) for name in ("impact", "urgency", "source", "frozen", "kind", "size", "mode")},
     "tier": ("tier", "type", "kind"),
@@ -254,15 +254,22 @@ def _written_sessions(api: Any, schema: GraphQLSchema, shape: Shape, keys: set[s
     return {key: to_json(_project(kind, pins, shape)).decode() for key, pins in _pins(api, keys).items()}
 
 
-#: The `Task` list fields the History answers for many task keys at once, which written cards take too: each as the
-#: JSON array of each key's.
+def _written_worked(api: Any, schema: GraphQLSchema, shape: Shape, keys: set[str]) -> dict[str, str]:
+    kind = get_named_type(_task_field_type(schema, "worked"))
+    found = api.history.worked(keys, api.feed.roles.working)
+    return {key: to_json(_project(kind, total, shape)).decode() for key, total in found.items()}
+
+
+#: The `Task` fields the History answers for many task keys at once, which written cards take too: each as the
+#: JSON of each key's.
 _HISTORY_LISTS: dict[str, Callable[[Any, GraphQLSchema, Shape, set[str]], dict[str, str]]] = {
     "sessions": _written_sessions,
     "stays": _written_stays,
+    "worked": _written_worked,
 }
 
 
-# The history list field `name` of each task in `ids`, as the JSON the executor answers its `shape` with.
+# The History field `name` of each task in `ids`, as the JSON the executor answers its `shape` with.
 def _history_list(api: Any, schema: GraphQLSchema, name: str, shape: Shape, ids: list[str]) -> dict[str, str]:
     keys = {task: _history_key(task, api.feed) for task in ids}
     found = _HISTORY_LISTS[name](api, schema, shape, set(keys.values()))

@@ -57,6 +57,8 @@ export interface KanbanTask {
   released: boolean;
   /** The freeze the task actor holds the task in, who asked and why; absent or null when the task runs free. */
   frozen?: Frozen | null;
+  /** The card's closed stays in the working lane; the one it is in now is `entered` until now. */
+  worked?: { seconds: number; stays: number } | null;
   /** What the holder session is doing, from the snapshot; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
@@ -245,6 +247,16 @@ export type SessionChip = { kind: "awaiting"; what: string } | { kind: "slot" } 
 const waitsOn = (a: RawTask, roles: Roles): string[] =>
   a.state === roles.waiting ? (a.start_criteria ?? []).filter((c) => c.kind === "event" && c.gate !== "stop" && !c.met).map((c) => (c.commit ? `${c.subject} @ ${c.commit.replace(/^([0-9a-f]{8})[0-9a-f]+$/, "$1")}` : c.subject)) : [];
 
+/** A span as its two largest units: `47m`, `2h 14m`, `1d 3h`. */
+const span = (seconds: number) => {
+  const m = Math.floor(Math.max(0, seconds) / 60), h = Math.floor(m / 60);
+  return h < 1 ? `${m}m` : h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+};
+
+/** A working card's time in its lane over every stay, the open one included, and how many stays; null for any other card. */
+export const workedTotal = (t: KanbanTask, now: number, working: string | null | undefined) =>
+  t.worked && t.entered && t.lane === working ? { text: span(t.worked.seconds + Math.max(0, now - t.entered)), stays: t.worked.stays + 1 } : null;
+
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   const a = t.sessionActivity;
   if (t.awaiting && a?.state !== "working") return { kind: "awaiting", what: `${t.awaiting.event}${t.awaiting.pr ? ` on #${t.awaiting.pr}` : ""}` };
@@ -421,7 +433,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks,
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      worked: a.worked, released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id) ?? storedPhase(sky.flows, a),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

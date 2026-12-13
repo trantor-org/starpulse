@@ -1424,6 +1424,11 @@ type Task {
   links: [TaskLink!]!
 
   """
+  The task's closed stays in the working lane, from its stored lane changes; add the time since `entered` while it is in that lane.
+  """
+  worked: Worked!
+
+  """
   The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.
   """
   previousLane: String
@@ -1771,4 +1776,15 @@ type UnresolvedThread {
 
   """Null for a deleted account."""
   author: String
+}
+
+"""
+A task's closed stays in the working lane; the stay it is in now, if any, is not among them.
+"""
+type Worked {
+  """Their total length in seconds."""
+  seconds: Float!
+
+  """How many there are."""
+  stays: Int!
 }

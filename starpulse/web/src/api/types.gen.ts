@@ -550,6 +550,7 @@ export interface paths {
          *       description: String!
          *       prs: [PullRequest!]!
          *       links: [TaskLink!]!
+         *       worked: Worked!
          *       previousLane: String
          *       lanePath: [LaneStep!]!
          *       machinePath(machine: String!): MachinePath!
@@ -1969,6 +1970,8 @@ export interface components {
             prs: components["schemas"]["PullRequest"][];
             /** @description Each link the task holds, whatever its role, oldest first, as the link table stores it. */
             links: components["schemas"]["TaskLink"][];
+            /** @description The task's closed stays in the working lane, from its stored lane changes; add the time since `entered` while it is in that lane. */
+            worked: components["schemas"]["Worked"];
             /**
              * @description The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.
              * @default null
@@ -5430,6 +5433,16 @@ export interface components {
             history_s: number;
         };
         /**
+         * Worked
+         * @description A task's closed stays in the working lane; the stay it is in now, if any, is not among them.
+         */
+        Worked: {
+            /** @description Their total length in seconds. */
+            seconds: number;
+            /** @description How many there are. */
+            stays: number;
+        };
+        /**
          * WriteHook
          * @description A write that lands a task in a state of `to`, leaves it in one with `while_`, takes it from one in `from_`, or creates it
          *     (`create`); no key at all, or `write`, is every write. A state is a name, a label or a key.
@@ -5727,6 +5740,7 @@ export type Verdict = components['schemas']['Verdict'];
 export type ViewKeep = components['schemas']['ViewKeep'];
 export type ViewShown = components['schemas']['ViewShown'];
 export type WindowTooLong = components['schemas']['WindowTooLong'];
+export type Worked = components['schemas']['Worked'];
 export type WriteHook = components['schemas']['WriteHook'];
 export type Writer = components['schemas']['Writer'];
 export type $defs = Record<string, never>;

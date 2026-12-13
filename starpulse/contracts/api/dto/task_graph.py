@@ -182,6 +182,13 @@ class Stay(_Api):
     )
 
 
+class Worked(_Api):
+    """A task's closed stays in the working lane; the stay it is in now, if any, is not among them."""
+
+    seconds: float = Field(..., description="Their total length in seconds.")
+    stays: int = Field(..., description="How many there are.")
+
+
 class TaskSession(_Api):
     """One session pinned to a task."""
 
@@ -345,6 +352,11 @@ class GraphTask(_Api):
     prs: list[PullRequest] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
     links: list[TaskLink] = Field(
         ..., description="Each link the task holds, whatever its role, oldest first, as the link table stores it."
+    )
+    worked: Worked = Field(
+        ...,
+        description="The task's closed stays in the working lane, from its stored lane changes; add the time since "
+        "`entered` while it is in that lane.",
     )
     previousLane: str | None = Field(
         None,

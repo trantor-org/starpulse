@@ -44,7 +44,7 @@ from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.flow_metrics.adapters.outbound.stays import stay_of
+from starpulse.flow_metrics.adapters.outbound.stays import stay_of, totals_in
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
@@ -468,6 +468,10 @@ class HistoryStore:
     def stays(self, tasks: Iterable[str], machine: str | None = None) -> dict[str, list[dict]]:
         """Each task's Stays on `machine`, or on every machine for None, oldest first, from their stored rows alone."""
         return task_stays(self.engine, tasks, machine)
+
+    def worked(self, tasks: Iterable[str], state: str | None) -> dict[str, dict]:
+        """Each task's closed Stays in the Board lane `state`, as their total `seconds` and count."""
+        return totals_in(self.engine, tasks, BOARD_MACHINE, state)
 
     #: The Stay a `stay_rows` row holds, as `stays` answers it.
     stay_of = staticmethod(stay_of)

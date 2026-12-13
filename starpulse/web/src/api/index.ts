@@ -1,5 +1,5 @@
 // The wire types are generated (types.gen.ts); this file only names what the page derives from them.
-import type { BoardLevel, DagBody, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step } from "./types.gen";
+import type { BoardLevel, DagBody, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, Worked } from "./types.gen";
 
 export * from "./types.gen";
 
@@ -22,7 +22,7 @@ type With<T, K extends keyof T, V> = { [P in keyof T]: P extends K ? V : T[P] };
 /** A dependency an incident parked the task on: the owner waited on and the incident's source. */
 export interface IncidentPark { id: string; source: string }
 /** A task as the page holds it: the wire's with its trail decoded, plus `today`, set only on a dot the page draws for a day's arrival. */
-export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[] };
+export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[]; worked?: Worked };
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */

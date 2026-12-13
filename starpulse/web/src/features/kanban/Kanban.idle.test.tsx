@@ -82,3 +82,43 @@ describe("a working card's footer holder", () => {
     expect(chip().textContent).toBe("agent-a");
   });
 });
+
+describe("a working card's total time in the lane", () => {
+  const MIN = 60, HOUR = 3600;
+  const t0 = new Date("2026-11-16T10:00:00Z").getTime() / 1000;
+  const on = (lane: string, seconds: number, stays: number, open: number): KanbanTask => ({ ...card("TASK-9"), lane, worked: { seconds, stays }, entered: t0 - open });
+  const shown = (t: KanbanTask) => show({ ...hud, cards: [t] });
+  const total = () => host.querySelector<HTMLElement>(".card[data-id=TASK-9] .top .worked");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(t0 * 1000);
+    act(() => root.unmount());
+    root = createRoot(host);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("adds the open stay to the closed ones, ticks it and counts it in the tooltip", () => {
+    shown(on("in_progress", 3 * HOUR, 2, 14 * MIN));
+    expect(total()?.textContent).toBe("3h 14m");
+    expect(total()?.title).toBe("In Progress 3h 14m in total over 3 stays");
+
+    act(() => void vi.advanceTimersByTime(MIN * 1000));
+    expect(total()?.textContent).toBe("3h 15m");
+  });
+
+  it.each([
+    [0, 47 * MIN, "47m"],
+    [HOUR, HOUR + 14 * MIN, "2h 14m"],
+    [26 * HOUR, HOUR, "1d 3h"],
+  ])("draws %i closed and %i open seconds in two units", (closed, open, text) => {
+    shown(on("in_progress", closed, closed ? 1 : 0, open));
+    expect(total()?.textContent).toBe(text);
+  });
+
+  it.each(["ready", "waiting", "review"])("draws none on a card in %s", (lane) => {
+    shown(on(lane, HOUR, 1, MIN));
+    expect(host.querySelector(".card[data-id=TASK-9]")).not.toBeNull();
+    expect(total()).toBeNull();
+  });
+});
