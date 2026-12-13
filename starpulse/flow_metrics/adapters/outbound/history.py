@@ -33,7 +33,6 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events
-from starpulse.event_log.checkpoints import Checkpoints
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
@@ -242,11 +241,6 @@ class HistoryStore:
     def _insert(self, table: Table):
         return sqlite.insert(table)
 
-    @property
-    def checkpoints(self) -> Checkpoints:
-        """How far each reader of the log got, so a restart resumes after the last entry it recorded."""
-        return Checkpoints(self.engine)
-
     def record_machine(self, entry_id: str, fields: Mapping[str, Any]) -> None:
         """Write one machine event in its own transaction."""
         with self.engine.begin() as db:
@@ -354,7 +348,6 @@ class HistoryStore:
         status: str,
         at: float,
         *,
-        cursor: int | None = None,
         event: Mapping[str, Any] | None = None,
         actor: str | None = None,
         connection: Connection | None = None,
@@ -364,16 +357,14 @@ class HistoryStore:
         neither is an event id or a move (task, lane, time) the store already holds: a second writer adds no row.
 
         A source's change (`<source>/<id>`) repeats only the last status of the same source's task: two sources may
-        key a task alike. `cursor`, the entry's id in the log, is saved in the same transaction, as is the lane `event`
-        (the `board:lanes` fields, under `event_id`) a change writes: both land or neither does. The row keeps the `actor`
-        that made the change, else the `event`'s. With `connection`, all of it joins the caller's transaction.
+        key a task alike. The lane `event` (the `board:lanes` fields, under `event_id`) a change writes is saved in the
+        same transaction: both land or neither does. The row keeps the `actor` that made the change, else the `event`'s.
+        With `connection`, all of it joins the caller's transaction.
         """
         with nullcontext(connection) if connection is not None else self.engine.begin() as db:
             written = self._fold_lane(db, event_id, task, status, at, actor or (event or {}).get("actor"))
             if written and event is not None:
                 insert_event(db, lane_events.STREAM, event, event_id)
-            if cursor is not None:
-                self.checkpoints.save(lane_events.STREAM, cursor, conn=db)
         return written
 
     def _fold_lane(

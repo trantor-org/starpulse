@@ -8,17 +8,15 @@ It moves what the inbox held to the stream, then removes it, in this order:
 3. Copies each `github_reconcile_state` row (cursor and ETag) into the `github-reads` bucket and reads it back equal.
 4. In one write transaction that first takes the write lock, checks that nothing new arrived, and drops
    `github_inbox`, `github_inbox_state` and `github_reconcile_state`; a delivery that lands later is refused by the
-   missing table, and GitHub redelivers it.
-5. Records `compact-requested`, which the 00:20 `starpulse compact` run (after the snapshot) takes as a reason to `VACUUM`
-   whatever the free ratio.
+   missing table, and GitHub redelivers it. The nightly `starpulse compact` returns the freed pages once they pass its
+   threshold.
 
 No fact table is written: the deliveries reach the consumers, which apply them as they apply any delivery. A store
 without the inbox tables is left alone, so a second run does nothing.
 """
 
 import logging
-import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import Connection, Engine, inspect, text
@@ -27,9 +25,8 @@ from starpulse.github.model.cursor import Cursor
 from starpulse.github.ports.cursor import Cursors
 from starpulse.intake import envelope
 from starpulse.intake.port import Delivery
-from starpulse.runtime.compact import COMPACT_REQUESTED
 
-__all__ = ["BEFORE_DROP", "COMPACT_REQUESTED", "Report", "cut_over", "holds_rows"]
+__all__ = ["BEFORE_DROP", "Report", "cut_over", "holds_rows"]
 
 log = logging.getLogger(__name__)
 
@@ -73,7 +70,6 @@ def cut_over(
     intake: Stream,
     cursors: Cursors,
     consumers: Mapping[str, Sequence[str]],
-    clock: Callable[[], float] = time.time,
 ) -> Report | None:
     """Run the cutover; `None` for a store with no inbox table. Raises `Unavailable` when the stream does not answer, and
     `RuntimeError` when a cursor reads back unequal, the store unchanged either way."""
@@ -92,13 +88,6 @@ def cut_over(
                 continue
             for table in TABLES:
                 db.execute(text(f"DROP TABLE IF EXISTS {table}"))
-            db.execute(
-                text(
-                    "INSERT INTO checkpoints (name, position, state, saved_at) VALUES (:n, 0, NULL, :t)"
-                    " ON CONFLICT (name) DO UPDATE SET saved_at = :t"
-                ),
-                {"n": COMPACT_REQUESTED, "t": clock()},
-            )
         log.info("github cutover: %d deliveries moved to the stream, %d cursors to the bucket", len(published), copied)
         return Report(len(published), copied)
 

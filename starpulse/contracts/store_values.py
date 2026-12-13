@@ -13,6 +13,7 @@ __all__ = [
     "Mergeable",
     "PolicyEnd",
     "PullState",
+    "RunStatus",
 ]
 
 #: The engine's five roles, and the `initial` and `final` a machine's state declares by its flags.
@@ -26,6 +27,8 @@ PullState = Literal["OPEN", "MERGED", "CLOSED"]
 Mergeable = Literal["MERGEABLE", "CONFLICTING", "UNKNOWN"]
 #: The required-check rollup of a pull request.
 Checks = Literal["pass", "pending", "failing", "none"]
+#: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
+RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.
 Effort = Literal["", "low", "medium", "high", "xhigh", "max"]
 

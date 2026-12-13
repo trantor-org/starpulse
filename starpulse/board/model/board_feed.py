@@ -39,7 +39,6 @@ from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
     PUSHED_INSTANCE,
     SAVE_DEBOUNCE,
-    BoardStore,
     LaneRecorder,
     entry_position,
     logger,
@@ -48,7 +47,6 @@ from starpulse.board.model.feed.summaries import SummaryMethods
 
 __all__ = [
     "BoardFeed",
-    "BoardStore",
     "FEED_EVENT_RESEND",
     "Followed",
     "InstanceRuns",

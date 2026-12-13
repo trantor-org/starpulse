@@ -35,6 +35,7 @@ from starpulse.board.adapters.display_settings import DisplaySettings, board_kee
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_metrics_of
 from starpulse.board.adapters.holder_idle import dispatcher
 from starpulse.board.adapters.native import DEFAULT_PATH
+from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests, served_tools
@@ -290,7 +291,9 @@ def serve_page(
         # the bridge runs in `starpulse worker contexts` and counts in its own registries; each scrape asks it
         bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board),
         machine_metrics=lambda: latest_only_exposition(log.engine),
-        follower_lag_metrics=follower_lag_metrics_of(log),
+        follower_lag_metrics=follower_lag_metrics_of(
+            log, others={down_incidents.CONSUMER: lambda: down_incidents.lag_of(log, config.bridge.board)}
+        ),
         skill_cost_metrics=skill_cost.metrics_of(log),
         slice_metrics=slice_metrics.metrics_of(log),
         board_flow_metrics=board_flow_text,

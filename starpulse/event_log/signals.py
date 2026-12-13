@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.tables import checkpoints, worker_state
+from starpulse.event_log.tables import worker_state
 from starpulse.event_log.wake import StopEvent
 
 
@@ -76,12 +76,6 @@ class Signals:
     def _notify(self) -> None:
         with self._moved:
             self._moved.notify_all()
-
-
-def checkpoint(name: str) -> str:
-    """The position of the checkpoint `name`: what a follower of another process's revision reads."""
-    quoted = name.replace("'", "''")
-    return f"SELECT position FROM {checkpoints.name} WHERE name = '{quoted}'"
 
 
 def state_version(name: str) -> str:

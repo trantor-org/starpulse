@@ -7,7 +7,7 @@ re-derives that task's waits and writes the first that holds through the board's
 The actor reads the board's rules and the machine's guards as facts first (`Board.judge`) and skips a move one does not
 hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
 task's facts change or the actor next starts: the board reads its rules and guards at start, and one that stopped
-refusing changes no fact of the task, so the checkpoint keeps no task with a refused move, and a refused phase exit is
+refusing changes no fact of the task, so no settled digest is kept for a task with a refused move, and a refused phase exit is
 not marked sent. A move to Done the board refuses (a Definition of Done item
 left open) is commented on the task as `Held from Done: <reason>`; the last item checked tries the move again. A release to Ready the board refuses (a
 declared guard or any other refusal) leaves the task in its lane with the refusal as a comment and no
@@ -32,10 +32,7 @@ Nothing derives a lane on a period. A task moves when a fact its lane watches ch
 lane or checked criteria, a pull request, an event it waits on, or its deadline. Each derivation of a task in a lane that
 waits on `deps_done` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
 holds no such task). A dependency Done or Archived is met. The start derivation reads every open
-task not unchanged since the actor's checkpoint once as recovery and logs each move it makes as a defect: a move the
-events should have made before it. The checkpoint (`CHECKPOINT`) keeps the digest of the facts each task was
-last derived on, saved while the actor runs and again on a clean stop; a start derives only the tasks whose digest
-differs, and every open task when no checkpoint is readable or the lanes' waits and moves changed since it.
+task once as recovery and logs each move it makes as a defect: a move the events should have made before it.
 """
 
 import hashlib
@@ -102,7 +99,7 @@ from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.event_log.kept_text import kept
-from starpulse.event_log.wake import StopEvent, save_on_change
+from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import WOKE
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge
@@ -231,17 +228,8 @@ _YIELD_S = 2.0
 #: Most seconds start recovery waits for a merge webhook that waits for the lock, a hang guard: a merge is rare and moves
 #: its task for an operator, so unlike steady traffic it is never outwaited.
 _MERGE_YIELD_S = 30.0
-#: The worker state holding the digest of the facts each task was last derived on, and of the waits and moves it was
-#: derived under, so a start derives only the tasks that changed since.
-CHECKPOINT = "pulls:task-actor"
-#: Bumped when a fact function reads something new or reads it differently, or a checkpoint comes to mean something
-#: else: a checkpoint of another revision is unread.
-_FACTS_REVISION = 9
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
-#: Seconds between two saves of the checkpoint while the actor runs.
-#: Seconds after a task's derived facts change before the checkpoint is saved.
-_CHECKPOINT_DEBOUNCE_S = 10.0
 _NOTICE_JOIN_S = 10.0
 #: Most notifier threads running board hooks at once: a released hook waits up to a minute on a session start, so a
 #: start recovery releasing many tasks serves this many of them at a time.
@@ -391,16 +379,6 @@ def _view(
         tuple(agent.get("delivered", ())),
         tuple(agent.get("references", ())),
     )
-
-
-def _rules_digest(
-    waits: Mapping[str, Mapping[str, str]], moves: Mapping[tuple[str, str], str], sequences: Mapping[str, Sequence[str]]
-) -> str:
-    """A digest of the lanes' waits, the moves and the phase sequences, which a checkpoint is valid under."""
-    drawn = [_FACTS_REVISION, waits, {f"{lane}|{event}": target for (lane, event), target in moves.items()}, sequences]
-    return hashlib.sha1(json.dumps(drawn, sort_keys=True, default=dict).encode(), usedforsecurity=False).hexdigest()[
-        :16
-    ]
 
 
 def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
@@ -670,14 +648,11 @@ class TaskActor:
         #: When each task's closed-lane end last launched (`_ENDED`).
         self._ended: dict[str, float] = kept(log, _ENDED, dict)() if log is not None else {}
         self._adopt(dict(waits))
-        #: The digest of the facts each task was last derived on, read back from the checkpoint; a task whose facts
-        #: still digest to it needs no derivation at start.
-        self._derived: dict[str, str] = self._restored_checkpoint()
-        self._kept: dict[str, str] = dict(self._derived)
-        #: Set when `_derived` changes, so the checkpoint saver writes it after a debounce.
-        self._derived_moved = threading.Event()
+        #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
+        #: derivation.
+        self._derived: dict[str, str] = {}
         #: Whether the derivation running now called a board hook, or could not settle (a transient write failure, a
-        #: hold it could not read), which keeps its digest out of the checkpoint.
+        #: hold it could not read), which keeps its digest out of `_derived`.
         self._hooked = False
         self._unsettled = False
         #: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
@@ -706,7 +681,7 @@ class TaskActor:
         self._lint_held: dict[str, tuple[Any, ...]] = {}
         #: The note of each task's standing Review refusal, until a change repairs it: the holder's resume carries it.
         self._refused: dict[str, str] = {}
-        #: The tasks with a refused move none has landed since, which the checkpoint keeps none of: a start derives them.
+        #: The tasks with a refused move none has landed since, which `_derived` keeps none of: the next touch derives them.
         self._refused_moves: set[str] = set()
         #: Open tasks still to watch and derive on the watches a policy write left.
         self._rewatch: set[str] = set()
@@ -950,10 +925,6 @@ class TaskActor:
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         threading.Thread(target=self._follow_store, args=(stop,), name="task-actor-store", daemon=True).start()
-        if self._log is not None:
-            threading.Thread(
-                target=self._keep_checkpoint, args=(stop,), name="task-actor-checkpoint", daemon=True
-            ).start()
         if self._policy is not None and self._log is not None:
             from starpulse.event_log import moments  # the server imports no database stack until a store opens
 
@@ -1120,7 +1091,6 @@ class TaskActor:
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
             open_ids = {agent["id"] for agent in tasks}
             self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
-            self._derived_moved.set()
         self.indexed.set()
         recovery = threading.Thread(
             target=self._recovered, args=(tasks, observed, stop), name="task-actor-recovery", daemon=True
@@ -1164,7 +1134,7 @@ class TaskActor:
 
     def _recover(self, tasks: Sequence[dict[str, Any]], observed: float, stop: StopEvent | None = None) -> None:
         """Move each Review task whose pull request merged, then send each phase's missed exit, then derive every other
-        open task whose facts differ from the checkpoint's (all of them when none is readable). A merge or a verdict that
+        open task. A merge or a verdict that
         landed while the actor was down is the move an operator waits on, so neither waits for the derive of the whole
         board, which takes minutes. Each task is handled under its own hold of the lock, so a store save or a task
         change is handled between two tasks instead of waiting for the pass to end."""
@@ -1203,10 +1173,9 @@ class TaskActor:
         self._exit_all(tasks, lambda done, total: report("exited the phases of", done, total), stop)
         settled = set(merged)
         derived += derive([name for name in names if name not in settled], len(merged))
-        self.checkpoint()
         self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
         logger.info(
-            "task actor: start recovery finished: %d tasks in %.1fs, %d unchanged since the checkpoint",
+            "task actor: start recovery finished: %d tasks in %.1fs, %d unchanged",
             derived,
             self._clock() - started,
             len(names) - derived,
@@ -1571,40 +1540,6 @@ class TaskActor:
         following = sequence[sequence.index(link["state"]) + 1 :][:1] if link["state"] in sequence else ()
         return link.get("routes", {}).get(following[0]) if following else None
 
-    def _restored_checkpoint(self) -> dict[str, str]:
-        """The digests the checkpoint kept, or none when it is missing, unreadable or taken under other waits and moves:
-        a start then derives every open task."""
-        if self._log is None:
-            return {}
-        try:
-            kept = self._log.checkpoints.held(CHECKPOINT)
-        except Exception:  # the actor runs without the checkpoint a read cannot give: a notice, never a refused start
-            logger.exception("task actor: cannot read the checkpoint")
-            return {}
-        if not isinstance(kept, dict) or kept.get("rules") != self._rules or not isinstance(kept.get("facts"), dict):
-            return {}
-        return {str(name): str(digest) for name, digest in kept["facts"].items()}
-
-    def checkpoint(self) -> None:
-        """Keep the digests of the facts each task was last derived on, when they changed since the last save."""
-        if self._log is None:
-            return
-        with self._lock:
-            facts = dict(self._derived)
-        if facts == self._kept:
-            return
-        try:
-            self._log.checkpoints.save(CHECKPOINT, 0, {"rules": self._rules, "facts": facts})
-        except Exception:  # the next save keeps it; a database error is a notice, not part of the derivation
-            logger.exception("task actor: cannot keep the checkpoint")
-            self._derived_moved.set()
-        else:
-            self._kept = facts
-
-    def _keep_checkpoint(self, stop: StopEvent) -> None:
-        """Save the checkpoint `_CHECKPOINT_DEBOUNCE_S` after its facts change, and once more on a stop."""
-        save_on_change(stop, self._derived_moved, self.checkpoint, _CHECKPOINT_DEBOUNCE_S)
-
     def _unchanged(self, name: str, known: Mapping[str, dict[str, Any]] | None = None) -> bool:
         """Whether the task's facts digest to what it was last derived on; when they do, arm its deadline, the one thing
         a derivation leaves in memory that nothing else rebuilds at start. `known` holds the tasks read in one batch, by
@@ -1640,14 +1575,12 @@ class TaskActor:
         return hashlib.sha1(repr(facts).encode(), usedforsecurity=False).hexdigest()[:16]
 
     def _unsettle(self, names: Iterable[str]) -> None:
-        """Drop the tasks' settled digests, so the next touch derives each, and the checkpoint keeps none of them."""
+        """Drop the tasks' settled digests, so the next touch derives each."""
         for name in names:
             self._derived.pop(name, None)
-        self._derived_moved.set()
 
     def _forget(self, name: str) -> None:
         self._derived.pop(name, None)
-        self._derived_moved.set()
         for url in self._seen.pop(name, ("", (), (), ()))[2]:
             self._by_pr.get(url, set()).discard(name)
         self._tried.pop(name, None)
@@ -1693,8 +1626,6 @@ class TaskActor:
         self._sweep_lanes = {lane for lane, facts in waits.items() if "deps_done" in facts}
         #: The lanes that wait on a task's Start Criteria.
         self._gated_lanes = {lane for lane, facts in waits.items() if "criteria_met" in facts}
-        #: Digest of the waits, moves and sequences the checkpoint is valid under.
-        self._rules = _rules_digest(waits, self._moves, self._sequences)
 
     def _reread_watches(self) -> None:
         """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged.
@@ -1707,7 +1638,6 @@ class TaskActor:
             return
         self._adopt(waits)
         self._rewatch.update(self._seen)
-        self._kept = {}  # the next save keeps the facts under these watches' digest
         self._unsettle(list(self._derived))
 
     def policy_written(self) -> None:
@@ -1909,7 +1839,7 @@ class TaskActor:
         return [TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, cause) for name in names]
 
     def _derive(self, name: str, observed: float) -> bool:
-        """Derive the task's waits, time the derivation, and note the facts it settled on for the checkpoint. Say whether
+        """Derive the task's waits, time the derivation, and note the facts it settled on. Say whether
         it moved the task to another lane."""
         self._feed.repin()
         agent = self._feed.task(name, lean=True)
@@ -1942,7 +1872,6 @@ class TaskActor:
             self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
         else:
             self._derived[name] = digest
-        self._derived_moved.set()
         return moved
 
     def _timed_derive(self, lane: str, hooked: bool, seconds: float) -> None:

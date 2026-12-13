@@ -23,6 +23,7 @@ class Message(NamedTuple):
     body: bytes
     msg_id: str
     at: float
+    seq: int
 
 
 def _matches(filter_subject: str, subject: str) -> bool:
@@ -46,7 +47,7 @@ class MemoryInbox:
                 if seen < len(held):
                     message = held[seen]
                     stream.delivered[self._consumer] = seen + 1
-                    return Received(message.body, partial(stream.ack, self._consumer, message))
+                    return Received(message.body, partial(stream.ack, self._consumer, message), message.seq)
                 if not wait:
                     return None
                 stream.arrived.wait()
@@ -75,6 +76,7 @@ class MemoryStream:
         self.max_body = 1 << 20
         self.arrived = threading.Condition()
         self._live = itertools.count(1)
+        self._last = 0
 
     def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
         self.attempts += 1
@@ -86,8 +88,9 @@ class MemoryStream:
             if msg_id in self.published:
                 return False
             self.published.add(msg_id)
-            message = Message(subject, body, msg_id, time.time())
             wanting = [n for n, filters in self.filters.items() if any(_matches(f, subject) for f in filters)]
+            self._last += 1  # a message no consumer filters takes a sequence too, as JetStream's does
+            message = Message(subject, body, msg_id, time.time(), self._last)
             if not wanting:
                 return True
             self.messages.append(message)
@@ -147,6 +150,11 @@ class MemoryStream:
     def lag(self, consumer: str) -> Lag:
         held = self.unacked[consumer]
         return Lag(len(held), time.time() - held[0].at if held else 0.0)
+
+    def last_sequence(self) -> int:
+        if self.down:
+            raise Unavailable("down")
+        return self._last
 
     def consumers(self) -> Sequence[str]:
         return [name for name in self.filters if not name.startswith("live-")]
@@ -226,7 +234,7 @@ def appended(log: EventLog, *streams: str) -> list[Entry]:
     """Every entry appended to `log` in `streams` (all when none), oldest first, whether or not a reader acked it."""
     stream = stream_of(log)
     stream.settle()
-    entries = [entry_of(message.body) for message in stream.unacked[PROBE]]
+    entries = [entry_of(message.body, message.seq) for message in stream.unacked[PROBE]]
     return [entry for entry in entries if not streams or entry.stream in streams]
 
 
