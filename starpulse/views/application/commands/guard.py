@@ -30,7 +30,17 @@ from starpulse.board.model.seam import (
     Written,
 )
 from starpulse.contracts.api.dto import errors
-from starpulse.contracts.api.dto.errors import Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    ForeignOrigin,
+    HeldByAnother,
+    NotOnBoard,
+    Refusal,
+    Replaying,
+    SkillConflict,
+    SourceRefused,
+    StaleEdit,
+    UnsupportedMedia,
+)
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
@@ -106,14 +116,13 @@ def checked_query[M: BaseModel](model: type[M], query: Mapping[str, list[str]]) 
 def taken(written: Written) -> None:
     """Raise the 409 for a write the board refused."""
     if not written.ok:
-        raise refusal(409, {"error": written.output, "skill": written.skill})
+        raise SkillConflict(error=written.output, skill=written.skill).refused()
 
 
 def current_base(ident: str, base: Mapping[str, Any], held: Mapping[str, Any], fields: Iterable[str]) -> None:
     """Raise the 409 naming each of the patched `fields` whose `base` is no longer what `ident` has in `held`."""
     if stale := [name for name in fields if base[name] != held.get(name)]:
-        changed = f"{ident} changed since you read its {', '.join(stale)}: read it again"
-        raise refusal(409, {"error": changed, "stale": stale, "current": {name: held.get(name) for name in stale}})
+        raise StaleEdit(ident=ident, stale=stale, current={name: held.get(name) for name in stale}).refused()
 
 
 def not_held(feed: BoardFeed, task: str) -> Refusal:
@@ -121,8 +130,8 @@ def not_held(feed: BoardFeed, task: str) -> Refusal:
     else 404."""
     if feed.wait_replayed(0):
         logger.warning("%s not on the board: 404 from pid %d", task, os.getpid())
-        return refusal(404, {"error": f"{task} is not on the board"})
-    return refusal(503, {"error": f"{task} is not on the board yet: the board is replaying its feed, retry"})
+        return NotOnBoard(task=task).refused()
+    return Replaying(task=task).refused()
 
 
 def may_write(source: str) -> bool:
@@ -135,8 +144,7 @@ def may_write(source: str) -> bool:
 
 def source_refusal(what: str, source: str) -> Refusal:
     """The 403 for `what` written from `source`, an address outside `writers`."""
-    named = source or "an unknown address"
-    return refusal(403, {"error": f"{what} answers only the networks this server's writers setting names, not {named}"})
+    return SourceRefused(what=what, source=source).refused()
 
 
 #: The commit the client of the write in hand names in `X-StarPulse-Client-Commit`, "" when it names none.
@@ -243,11 +251,9 @@ def write_refusal(origin: str | None, host: str | None, content_type: str | None
     `text/plain` post, the cross-site requests a browser sends without asking first, is 415. The CLI sends no origin.
     """
     if origin is not None and (not (netloc := urlsplit(origin).netloc) or netloc != host):
-        return refusal(
-            403, {"error": "A write answers only a page this server served: its origin is not this server's"}
-        )
+        return ForeignOrigin().refused()
     if (content_type or "").partition(";")[0].strip().lower() != "application/json":
-        return refusal(415, {"error": "A write must be sent as Content-Type: application/json"})
+        return UnsupportedMedia().refused()
     return None
 
 
@@ -302,8 +308,7 @@ def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal
 
     if same_session(holder, who.session):
         return None
-    held = f"{task} is held by {holder}, not by this session ({who.session}): only its holder writes it"
-    return refusal(409, {"error": held})
+    return HeldByAnother(task=task, holder=holder, session=who.session).refused()
 
 
 def record_written(feed: BoardFeed | None, task: str | None, who: Who, write: Callable[[], Written]) -> Written:

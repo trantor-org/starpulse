@@ -52,7 +52,7 @@ from starpulse.views.application.commands.tasks import (
     write_tasks,
 )
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
-from starpulse.views.application.queries.task_detail import finished_rounds, move_rows
+from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
 
 if TYPE_CHECKING:  # annotation only
@@ -143,6 +143,8 @@ def detail(request: Request) -> TaskDetail:
             "creation": history.creation(past),
             "machineTasks": rows,
             "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
+            "incident": incident_row(record, feed.delivered(key)),
+            "spendSplits": feed.spend_splits(key),
             "rel": {"pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False)},
         }
     )

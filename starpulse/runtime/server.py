@@ -16,11 +16,12 @@ import tempfile
 from _thread import interrupt_main
 from pathlib import Path
 
+from starpulse.event_log.location import database_url
 from starpulse.runtime import mcp_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover, rehearsing
+from starpulse.runtime.control import state_file
 from starpulse.runtime.hold import (
     BOOT_ENV,
-    CLAUDE_CODE_FD_ENV,
     GITHUB_FD_ENV,
     LISTEN_FD_ENV,
     RESTARTED_ENV,
@@ -119,18 +120,13 @@ def main(argv: list[str] | None = None) -> None:
     }
     if "api" in commands:  # bound once the config is accepted and before the board, the history or a worker starts
         listening = listening or listen(parser, args)
-    # the pulls child and the contexts child are handed the webhook and Claude Code OTLP sockets, which outlive them: a
-    # delivery or export posted while one is replaced waits in the backlog
+    # the pulls child is handed the intake receiver's socket, which outlives it: a delivery or export posted while it is
+    # replaced waits in the backlog
     held: dict[str, dict[str, socket.socket]] = {}
-    tables = (
-        ("pulls", GITHUB_FD_ENV, config.github, "github"),
-        ("contexts", CLAUDE_CODE_FD_ENV, config.claude_code, "claude-code"),
-    )
-    for child, env_name, table, what in tables:
-        kept = held_socket(os.environ, env_name, table.host, table.port, what) if table and child in commands else None
-        if kept:
-            held.setdefault(child, {})[env_name] = kept
-        os.environ.pop(env_name, None)
+    address = config.receiver_address if "pulls" in commands else None
+    if address and (kept := held_socket(os.environ, GITHUB_FD_ENV, *address, "intake receiver")):
+        held["pulls"] = {GITHUB_FD_ENV: kept}
+    os.environ.pop(GITHUB_FD_ENV, None)
     refused: list[str] = []
 
     def refuse(name: str) -> None:
@@ -160,7 +156,10 @@ def main(argv: list[str] | None = None) -> None:
         keeps=keeps,
         holds_through={mcp_listen.CHILD},  # it reads no store, and a session never reopens a stream it drops
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
-        control=None if rehearsing() else config.reload_port,  # a rehearsal must not take the live endpoint
+        # a rehearsal must not take the live state file, which `starpulse reload` finds serve by
+        control=None
+        if rehearsing()
+        else state_file(database_url(config.database_url, path.parent if path else Path.cwd())),
         limits=config.worker_memory,
         adopted=adopted or None,
         refuse=refuse,

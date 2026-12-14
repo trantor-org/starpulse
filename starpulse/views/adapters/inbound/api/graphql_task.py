@@ -12,7 +12,6 @@ from graphql import (
 )
 
 from starpulse.board.model.view import skill_of
-from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 from starpulse.views.adapters.inbound.api.graphql_board import _runs
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
     _together,
@@ -23,7 +22,7 @@ from starpulse.views.adapters.inbound.api.graphql_runtime import (
 from starpulse.views.adapters.inbound.api.graphql_selection import _PROJECTED, _fields
 from starpulse.views.adapters.inbound.api.tasks import history_key, machine_rows, stored_record, stored_records
 from starpulse.views.application.queries.responses import spend_reports
-from starpulse.views.application.queries.task_detail import move_rows
+from starpulse.views.application.queries.task_detail import incident_row, move_rows
 
 #: The `Task` fields whose resolver costs a store read a card of a list, which a stored view query must not select.
 RECORD_FIELDS: set[str] = set()
@@ -314,18 +313,7 @@ def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list
 @_reads_record("incident")
 async def _incident(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
     record = (await _held_file(agent, info))["record"]
-    if not (held := (record.get("actorMemory") or {}).get(INCIDENT_LABEL)):
-        return None
-    return {
-        "source": held["source"],
-        "openedAt": held.get("at"),
-        "finders": finders(held),
-        "kinds": held.get("kinds", []),
-        "areas": held.get("areas", []),
-        "failingPull": held.get("failingPull", False),
-        "fixPulls": await _worker(info, info.context["feed"].delivered, agent["id"]),
-        "parked": [_ref(agent, name) for name in held.get("parked", [])],
-    }
+    return incident_row(record, await _worker(info, info.context["feed"].delivered, agent["id"]))
 
 
 @task("waitingForRoom")

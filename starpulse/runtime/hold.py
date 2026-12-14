@@ -21,10 +21,6 @@ SUPERVISED_ENV = "STARPULSE_SUPERVISED"
 #: as `config.rehearsal` reshapes it.
 REHEARSE_ENV = "STARPULSE_REHEARSE"
 
-#: The loopback port `serve` answers `starpulse reload` on when the config names none (`reload_port`); here so the verb
-#: reads it without loading the config model.
-DEFAULT_RELOAD_PORT = 8768
-
 #: Freed pages stay resident on the free-threaded build until mimalloc's purge delay lapses; `0` returns them at once.
 PURGE_DELAY_ENV = "MIMALLOC_PURGE_DELAY"
 
@@ -43,12 +39,9 @@ def supervised_env() -> dict[str, str]:
 #: child, and by a `serve` that re-executes itself to its next image.
 LISTEN_FD_ENV = "STARPULSE_LISTEN_FD"
 
-#: Set to the descriptor of the GitHub webhook socket `serve` holds for the `contexts` child: in that child, and in a
+#: Set to the descriptor of the intake receiver's socket `serve` holds for the `pulls` child: in that child, and in a
 #: `serve` that re-executes itself, whose next image adopts it (`held_socket`).
 GITHUB_FD_ENV = "STARPULSE_GITHUB_FD"
-
-#: The same for the Claude Code OTLP receiver's socket.
-CLAUDE_CODE_FD_ENV = "STARPULSE_CLAUDE_CODE_FD"
 
 #: Set to a descriptor number in the Page API child a replacing `serve` starts beside the old one: the child writes a byte
 #: to it when it is about to serve, and `serve` ends the old child on that byte (`announce_ready`).

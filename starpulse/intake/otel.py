@@ -1,11 +1,16 @@
 """The OTel intake adapter: each `/v1/logs` export is published to `intake.otel.logs` and folded into the session ledger
 from there.
 
-The OTLP receiver answers 200 only once the stream acked the export (503 while it cannot), and the `session-ledger`
-consumer acks it after its fold committed, so a store lock or a VACUUM delays the folds and drops no export.
+The receiver (`publisher`) answers 200 only once the stream acked the export (503 while it cannot), and the
+`session-ledger` consumer (`fold`, in the process that owns the ledger) acks it after its fold committed, so a store lock or
+a VACUUM delays the folds and drops no export. A session a terminal halt ended is closed there too, from
+`intake.otel.ended`.
 """
 
 import hashlib
+import json
+import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -13,7 +18,9 @@ from sqlalchemy import Engine, Table
 
 from starpulse.bridge.intake import Intake, subject
 from starpulse.contracts.analytics import Analytics
+from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.telemetry import TelemetryLog, redactor, signals
@@ -25,10 +32,13 @@ from starpulse.intake.core import consume
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 
-__all__ = ["NAME", "OtelAdapter", "exports", "start"]
+__all__ = ["NAME", "OtelAdapter", "fold", "publisher", "start"]
+
+logger = logging.getLogger(__name__)
 
 NAME = "otel"
 LOGS = "logs"
+ENDED = "ended"
 #: A locked store is retried every 30 s for an hour before an export is dead-lettered, which keeps it 30 days.
 RETRY = RetryPolicy(attempts=120, delay_s=30.0)
 
@@ -39,10 +49,11 @@ def delivery_of(body: bytes) -> Delivery:
 
 
 class OtelAdapter:
-    """The adapter port's `otel`: no route of the shared receiver (the OTLP receiver publishes) and no table of its own."""
+    """The adapter port's `otel`: no `/ingest` route (the receiver's OTLP route publishes, `publisher`) and no table of
+    its own."""
 
     name = NAME
-    consumers: Mapping[str, Sequence[str]] = {"session-ledger": [LOGS]}
+    consumers: Mapping[str, Sequence[str]] = {"session-ledger": [LOGS, ENDED]}
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
 
@@ -59,34 +70,53 @@ class OtelAdapter:
         return delivery_of(body)
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
-        """Fold the export's signals into the session ledger. A store error propagates, so the export is delivered again."""
-        try:
-            found = signals(event.data, self._redact, analytics=self._analytics)
-        except Exception as exc:
-            raise PermanentError(f"unreadable export: {type(exc).__name__}: {exc}") from exc
-        TelemetryLog(self._ledger).publish(found)
-        step_seconds.observe(found)
+        """Fold the export's signals into the session ledger, or close the session a halt ended. A store error
+        propagates, so the message is delivered again."""
+        if event.type == ENDED:
+            TelemetryLog(self._ledger).close(CLAUDE_CODE, str(event.data["session"]))
+        else:
+            try:
+                found = signals(event.data, self._redact, analytics=self._analytics)
+            except Exception as exc:
+                raise PermanentError(f"unreadable export: {type(exc).__name__}: {exc}") from exc
+            TelemetryLog(self._ledger).publish(found)
+            step_seconds.observe(found)
 
 
-def start(url: str, adapter: OtelAdapter, store: Engine, stop: StopEvent) -> Callable[[bytes], None]:
-    """Enable the adapter's consumer on the intake stream at `url`, run it on a thread until `stop`, and return the
-    publisher of a decoded export. Raises `Unavailable` when the server does not answer, `Rejected` from the publisher
-    for an export over the server's message limit."""
+def publisher(url: str) -> tuple[Callable[[bytes], None], Callable[[str], None]]:
+    """The receiver's side of the stream at `url`: create the `session-ledger` consumer, so nothing published is dropped,
+    and return the publisher of a decoded export and of a session a halt ended. Raises `Unavailable` when the server does
+    not answer; the export publisher also raises it, and `Rejected` for an export over the server's message limit."""
     intake = Intake(url)
-    consume(url, intake, adapter, store, dead_letters(url), Metrics(), stop)
+    intake.enable(NAME, OtelAdapter.consumers)
+
+    def publish(delivery: Delivery, body: bytes) -> None:
+        event = envelope.encode(NAME, delivery, body, "application/json")
+        intake.publish(subject(NAME, delivery.type), event, delivery.id)
 
     def export(body: bytes) -> None:
-        delivery = delivery_of(body)
-        intake.publish(subject(NAME, LOGS), envelope.encode(NAME, delivery, body, "application/json"), delivery.id)
+        publish(delivery_of(body), body)
 
-    return export
+    def end(session: str) -> None:
+        try:  # fails open, as the close itself does: the hook that ended the turn is answered either way
+            publish(
+                Delivery(id=f"{ENDED}-{session}-{time.time()}", type=ENDED), json.dumps({"session": session}).encode()
+            )
+        except Unavailable, Rejected:
+            logger.warning("the close of session %s was not published", session, exc_info=True)
+
+    return export, end
 
 
-def exports(
-    settings: ClaudeCode, config: Any, log: EventLog, stop: StopEvent, ledger: SessionLedger
-) -> Callable[[bytes], None]:
+def start(url: str, adapter: OtelAdapter, store: Engine, stop: StopEvent) -> None:
+    """Enable the adapter's consumer on the intake stream at `url` and run it on a thread until `stop`. Raises
+    `Unavailable` when the server does not answer."""
+    consume(url, Intake(url), adapter, store, dead_letters(url), Metrics(), stop)
+
+
+def fold(settings: ClaudeCode, config: Any, log: EventLog, stop: StopEvent, ledger: SessionLedger) -> None:
     """`start` on the NATS server `config` names, folding with `settings`' redactor and `config`'s analytics. Raises
     `ValueError` for a redactor that cannot be loaded."""
     redact = redactor(settings.redactor) if settings.redactor else None
     adapter = OtelAdapter(ledger, redact, config.analytics)
-    return start(f"nats://127.0.0.1:{config.bridge.port}", adapter, log.engine, stop)
+    start(f"nats://127.0.0.1:{config.bridge.port}", adapter, log.engine, stop)

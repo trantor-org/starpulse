@@ -26,7 +26,6 @@ from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
-from starpulse.runtime.hold import DEFAULT_RELOAD_PORT
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
@@ -485,17 +484,8 @@ class ConfigFile(_Table):
         ge=1,
         le=65535,
         description=(
-            "The port `serve` listens on. The `--port` flag overrides it. A `github` or `claude_code` adapter or "
-            "the `[bridge]` listener on the same host and port is refused at load."
-        ),
-    )
-    reload_port: int = Field(
-        default=DEFAULT_RELOAD_PORT,
-        ge=1,
-        le=65535,
-        description=(
-            "The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same "
-            "config. Give each config on one machine its own; a port another listener holds stops `serve` at start."
+            "The port `serve` listens on. The `--port` flag overrides it. The intake receiver or the `[bridge]` "
+            "listener on the same host and port is refused at load."
         ),
     )
     writers: list[IPvAnyNetwork] = Field(

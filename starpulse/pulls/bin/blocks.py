@@ -13,6 +13,7 @@ class PullsConfig(Protocol):
 
     database_url: str | None
     github: object | None
+    claude_code: object | None
     board_type: str
     board: Mapping[str, object]
     task_actor: bool

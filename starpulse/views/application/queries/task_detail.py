@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from starpulse.contracts.adapters import Move
+from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 
 
 def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
@@ -14,6 +15,23 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
         actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
         out.append({"to": to, **move.model_dump(exclude={"actors"}), "actors": actors})
     return out
+
+
+def incident_row(record: Mapping[str, Any], fixes: list[str]) -> dict[str, Any] | None:
+    """The incident the task's `record` holds, its owner's scope as the API lists it with the pull requests `fixes`
+    names; none for a task that owns no incident."""
+    if not (held := (record.get("actorMemory") or {}).get(INCIDENT_LABEL)):
+        return None
+    return {
+        "source": held["source"],
+        "openedAt": held.get("at"),
+        "finders": finders(held),
+        "kinds": held.get("kinds", []),
+        "areas": held.get("areas", []),
+        "failingPull": held.get("failingPull", False),
+        "fixPulls": fixes,
+        "parked": [{"id": name, "key": name} for name in held.get("parked", [])],
+    }
 
 
 def finished_rounds(

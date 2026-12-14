@@ -1,11 +1,12 @@
-"""The `claude_code` adapter's settings: the Claude Code adapter `starpulse serve` runs, and where it listens.
+"""The `claude_code` adapter's settings: the Claude Code adapter `starpulse serve` runs.
 
 They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/claude_code`). With the row enabled, the
-`contexts` child receives Claude Code's OpenTelemetry log export on `host:port` and appends the events it maps to the
-event log; without one no adapter runs. Every key is optional.
+shared intake receiver takes Claude Code's OpenTelemetry log export and hooks and appends the events they map to the event
+log; without one no adapter runs. Every key is optional.
 
-- `host`: the address to bind (default `127.0.0.1`; a container that exports to the host needs a wider one).
-- `port`: the port to bind (default 4318, the OTLP/HTTP port).
+- `host`: the address the intake receiver binds when no `github` adapter is enabled to name it (default `127.0.0.1`; a
+  container that exports to the host needs a wider one).
+- `port`: deprecated and ignored: the receiver's port is the `github` adapter's, else OTLP's own (`OTLP_PORT`).
 - `key`, `branch`, `key_format`: how a transcript read finds a task a session names (default the board's own:
   `<prefix>-<n>` from a `<prefix>-<n>` branch, `prefix` being its `task_prefix`); the receiver takes a session's task
   from the session map instead.
@@ -13,14 +14,18 @@ event log; without one no adapter runs. Every key is optional.
   the command's hash is kept.
 """
 
+import logging
 import re
 from dataclasses import dataclass
 
 from starpulse.contracts.task_keys import TaskKeys
 
-__all__ = ["ClaudeCode", "ClaudeCodeError", "parse_claude_code"]
+__all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "parse_claude_code"]
 
+#: The OTLP/HTTP port, where the receiver listens for `claude_code` alone.
+OTLP_PORT = 4318
 _KEYS = {"host", "port", "key", "branch", "key_format", "redactor"}
+logger = logging.getLogger(__name__)
 
 
 class ClaudeCodeError(ValueError):
@@ -30,7 +35,6 @@ class ClaudeCodeError(ValueError):
 @dataclass(frozen=True)
 class ClaudeCode:
     host: str = "127.0.0.1"
-    port: int = 4318
     key: str | None = None
     """A whole task key; the board's when unset."""
     branch: str | None = None
@@ -65,12 +69,10 @@ def parse_claude_code(raw: object) -> ClaudeCode | None:
     if unknown := sorted(raw.keys() - _KEYS):
         raise ClaudeCodeError(f"claude_code: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_KEYS))}")
     defaults = ClaudeCode()
-    port = raw.get("port", defaults.port)
-    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
-        raise ClaudeCodeError("claude_code: port must be a whole number from 1 to 65535")
+    if "port" in raw:
+        logger.warning("claude_code: port is deprecated and ignored; release 0.7.0 removes it")
     table = ClaudeCode(
         host=str(_text(raw, "host", defaults.host)),
-        port=port,
         key=_text(raw, "key", None),
         branch=_text(raw, "branch", None),
         key_format=_text(raw, "key_format", None),

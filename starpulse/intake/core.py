@@ -4,7 +4,7 @@ An adapter is enabled or disabled while the core runs: disabling closes its rout
 
 import socket
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from sqlalchemy import Engine
 
@@ -15,7 +15,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.intake.consume import Consumer, dead_letters
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Adapter
-from starpulse.intake.receiver import Limits, Receiver, bind, store_readable
+from starpulse.intake.receiver import Limits, Receiver, Route, bind, store_readable
 
 __all__ = ["Running", "start"]
 
@@ -101,14 +101,17 @@ def start(
     port: int = 0,
     limits: Limits | None = None,
     listening: socket.socket | None = None,
+    routes: Mapping[tuple[str, str], Route] | None = None,
+    exposition: Callable[[], str] = str,
 ) -> Running:
     """Serve `adapters` at `/ingest/<name>` on `listening` (a socket `serve` holds) or `host:port`, publishing to the NATS server at `url` while `store` reads,
-    and run each adapter's consumers against `store`; `Running.enable` and `disable` change them after. Raises
-    `Unavailable` when the server does not answer."""
+    and run each adapter's consumers against `store`; `Running.enable` and `disable` change them after. `routes` are
+    served beside them from the start, so whoever reads what they publish is enabled before this call, and `exposition` is
+    theirs at `GET /metrics`. Raises `Unavailable` when the server does not answer."""
     intake, metrics = Intake(url), Metrics()
-    routes: dict[str, Adapter] = {}
+    enabled: dict[str, Adapter] = {}
     receiver = bind(
-        routes,
+        enabled,
         intake,
         lambda: store_readable(store),
         limits or Limits(),
@@ -116,8 +119,10 @@ def start(
         port=port,
         metrics=metrics,
         listening=listening,
+        routes=routes,
+        exposition=exposition,
     )
-    running = Running(url, store, receiver, intake, routes)
+    running = Running(url, store, receiver, intake, enabled)
     try:
         for adapter in adapters:
             running.enable(adapter)

@@ -506,6 +506,9 @@ class UnsupportedMedia(ApiError):
     status: ClassVar[int] = 415
     code: Literal["unsupported_media"] = "unsupported_media"
 
+    def _message(self) -> str:
+        return "A write must be sent as Content-Type: application/json"
+
 
 class StaleClient(_Api):
     """The commit a client older than the served release sent, "" when it sent none, and the release's."""
@@ -606,6 +609,260 @@ class DatabaseLocked(Unavailable):
         return f"the database is locked{held}; send the create again"
 
 
+class NeedsTaskIds(BadRequest):
+    """A park on tasks that names no task ids."""
+
+    code: Literal["needs_task_ids"] = "needs_task_ids"
+
+    def _message(self) -> str:
+        shape = '{"changes": {"dependencies": ["TASK-N"]}}'
+        return f"a park on tasks needs a non-empty list of task ids: {shape}"
+
+
+class NeedsEventSubjects(BadRequest):
+    """A park until events that names no event subject an alert, a deploy or a job emits."""
+
+    code: Literal["needs_event_subjects"] = "needs_event_subjects"
+
+    def _message(self) -> str:
+        return (
+            "until needs a non-empty list of event subjects an alert, a deploy or a job emits, as in "
+            "`--until starpulse.<board>.deploy.web.applied`; a task wakes on events only, so a data condition "
+            "(a prom query, a date) needs an alert rule that emits one; to wait on a task use "
+            "`--until-task TASK-N`, and use `--operator` only for a question the operator must answer"
+        )
+
+
+class InvalidAsk(BadRequest):
+    """A park on the operator whose question breaks the ask's shape: the `field` path it breaks and why. A fault of the
+    ask's fields also carries the ask's JSON `schema`."""
+
+    code: Literal["invalid_ask"] = "invalid_ask"
+    field: str
+    message: str
+
+    def _message(self) -> str:
+        return f"invalid request: {self.field}: {self.message}"
+
+
+class SourceRefused(Forbidden):
+    """A write of `what` from `source`, an address outside the server's `writers`; "" is an unknown address."""
+
+    code: Literal["source_refused"] = "source_refused"
+    what: str
+    source: str
+
+    def _message(self) -> str:
+        named = self.source or "an unknown address"
+        return f"{self.what} answers only the networks this server's writers setting names, not {named}"
+
+
+class ForeignOrigin(Forbidden):
+    """A write sent from a page this server did not serve."""
+
+    code: Literal["foreign_origin"] = "foreign_origin"
+
+    def _message(self) -> str:
+        return "A write answers only a page this server served: its origin is not this server's"
+
+
+class NotOnBoard(NotFound):
+    """A `task` the board does not hold."""
+
+    code: Literal["not_on_board"] = "not_on_board"
+    task: str
+
+    def _message(self) -> str:
+        return f"{self.task} is not on the board"
+
+
+class NotMoved(Conflict):
+    """An edit the board accepted that left `task` in `state`, not in the lane `to` it asked for."""
+
+    code: Literal["not_moved"] = "not_moved"
+    task: str
+    state: str | None
+    to: str
+
+    def _message(self) -> str:
+        still = f"{self.task} is still {self.state}: the board accepted the write to {self.to} "
+        return f"{still}but did not move it"
+
+
+class SelfWait(Conflict):
+    """A task parked on itself."""
+
+    code: Literal["self_wait"] = "self_wait"
+    task: str
+
+    def _message(self) -> str:
+        return f"{self.task} cannot wait on itself"
+
+
+class WaitCycle(Conflict):
+    """A task parked on `on`, which already waits on it through `chain`."""
+
+    code: Literal["wait_cycle"] = "wait_cycle"
+    task: str
+    on: str
+    chain: list[str]
+
+    def _message(self) -> str:
+        return f"{self.task} cannot wait on {self.on}: it closes a cycle {' -> '.join(self.chain)}"
+
+
+class BlockCycle(Conflict):
+    """A new task made to block `on`, which it already reaches through its dependencies by `chain`."""
+
+    code: Literal["block_cycle"] = "block_cycle"
+    on: str
+    chain: list[str]
+
+    def _message(self) -> str:
+        return f"the new task cannot block {self.on}: it closes a cycle {' -> '.join(self.chain)}"
+
+
+class AlreadyDone(Conflict):
+    """A wait or block on a `task` that is Done; `consequence` says what that leaves nothing to do."""
+
+    code: Literal["already_done"] = "already_done"
+    task: str
+    consequence: str
+
+    def _message(self) -> str:
+        return f"{self.task} is already Done: {self.consequence}"
+
+
+class Archived(Conflict):
+    """A wait or block on an archived `task`, which never reaches Done."""
+
+    code: Literal["archived"] = "archived"
+    task: str
+
+    def _message(self) -> str:
+        return f"{self.task} is archived, so it never reaches Done"
+
+
+class NotBlockable(Conflict):
+    """A block of a `task` in a lane that takes no new dependency."""
+
+    code: Literal["not_blockable"] = "not_blockable"
+    task: str
+    state: str
+
+    def _message(self) -> str:
+        return f"{self.task} is {self.state}: only a Ready, Waiting or started task can be blocked"
+
+
+class NoCriterion(Conflict):
+    """A wait on criterion `number` of a `task` that has none."""
+
+    code: Literal["no_criterion"] = "no_criterion"
+    task: str
+    number: str
+
+    def _message(self) -> str:
+        return f"{self.task} has no criterion #{self.number} to wait for"
+
+
+class CriterionChecked(Conflict):
+    """A wait on criterion `number` of a `task` that is already checked."""
+
+    code: Literal["criterion_checked"] = "criterion_checked"
+    task: str
+    number: str
+
+    def _message(self) -> str:
+        return f"{self.task} criterion #{self.number} is already checked: there is nothing to wait for"
+
+
+class NeverFires(Conflict):
+    """A wait on an event subject nothing publishes, or no alert, deploy or job has posted: `reason` says which."""
+
+    code: Literal["never_fires"] = "never_fires"
+    reason: str
+
+    def _message(self) -> str:
+        return self.reason
+
+
+class WaitsOnOpen(Conflict):
+    """A wait on events by a `task` that still waits on the open tasks `waits`: one reason gates it, never both."""
+
+    code: Literal["waits_on_open"] = "waits_on_open"
+    task: str
+    waits: list[str]
+
+    def _message(self) -> str:
+        return f"{self.task} already waits on {', '.join(self.waits)}; a task is gated by one reason, never both"
+
+
+class NotParkable(Conflict):
+    """A park of a `task` in a `state` the park does not reach; `way` is the way on for that lane, "" for none."""
+
+    code: Literal["not_parkable"] = "not_parkable"
+    task: str
+    state: str
+    way: str = ""
+
+    def _message(self) -> str:
+        only = "only an In Progress task can be parked (one waiting on a task or an event settles in Waiting)"
+        return f"{only}: {self.task} is {self.state}{self.way}"
+
+
+class CriterionWaitLane(Conflict):
+    """A wait on one `criterion` of a task that is not In Progress."""
+
+    code: Literal["criterion_wait_lane"] = "criterion_wait_lane"
+    criterion: str
+
+    def _message(self) -> str:
+        return f"a criterion wait ({self.criterion}) parks In Progress work only; wait on the whole task"
+
+
+class NoParkLane(Conflict):
+    """A park of a `task` for a `reason` whose lane the board's machine does not have."""
+
+    code: Literal["no_park_lane"] = "no_park_lane"
+    task: str
+    reason: str
+
+    def _message(self) -> str:
+        return f"this board's machine has no lane to park {self.task} in for {self.reason}"
+
+
+class HeldByAnother(Conflict):
+    """A write of a `task` by `session` while `holder`, another session, holds it In Progress."""
+
+    code: Literal["held_by_another"] = "held_by_another"
+    task: str
+    holder: str
+    session: str
+
+    def _message(self) -> str:
+        return f"{self.task} is held by {self.holder}, not by this session ({self.session}): only its holder writes it"
+
+
+class UnknownDependency(Unprocessable):
+    """A task made to depend on `tasks`, none of which answers to a task."""
+
+    code: Literal["unknown_dependency"] = "unknown_dependency"
+    tasks: list[str]
+
+    def _message(self) -> str:
+        return f"depends on {', '.join(self.tasks)}, which no task answers to"
+
+
+class Replaying(Unavailable):
+    """A write of a `task` the board does not hold yet because it is still replaying its feed: send it again."""
+
+    code: Literal["replaying"] = "replaying"
+    task: str
+
+    def _message(self) -> str:
+        return f"{self.task} is not on the board yet: the board is replaying its feed, retry"
+
+
 #: The refusals of each status, the plain one first then each cause. Every write route declares these; a read declares
 #: its 4xx ones together.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
@@ -620,10 +877,13 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoBase,
         EmptyPatch,
         ReopenWithOthers,
+        NeedsTaskIds,
+        NeedsEventSubjects,
+        InvalidAsk,
     ),
     401: (Unauthorized,),
-    403: (Forbidden, MoveRequestRefused),
-    404: (NotFound, NotARecord, NotOpen, NoRecord, NoSessionStart),
+    403: (Forbidden, MoveRequestRefused, SourceRefused, ForeignOrigin),
+    404: (NotFound, NotARecord, NotOpen, NoRecord, NoSessionStart, NotOnBoard),
     409: (
         Conflict,
         SkillConflict,
@@ -651,13 +911,28 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoBlocks,
         SessionClaimed,
         OnlyDoneReopens,
+        NotMoved,
+        SelfWait,
+        WaitCycle,
+        BlockCycle,
+        AlreadyDone,
+        Archived,
+        NotBlockable,
+        NoCriterion,
+        CriterionChecked,
+        NeverFires,
+        WaitsOnOpen,
+        NotParkable,
+        CriterionWaitLane,
+        NoParkLane,
+        HeldByAnother,
     ),
     413: (TooLarge,),
     415: (UnsupportedMedia,),
-    422: (Unprocessable, InvalidBody, UnknownField),
+    422: (Unprocessable, InvalidBody, UnknownField, UnknownDependency),
     501: (Unimplemented, NoDispatchEvents),
     502: (BadGateway, DispatchNotAppended, StartFailed, NotPinned),
-    503: (Unavailable, DatabaseLocked),
+    503: (Unavailable, DatabaseLocked, Replaying),
 }
 
 #: The causes `refusal` picks by the fields a body carries; any other is raised as its class.
@@ -669,8 +944,9 @@ def _named(model: type[ApiError]) -> set[str]:
 
 
 def refusal(status: int, body: dict[str, Any], close: bool = False) -> Refusal:
-    """The `Refusal` of `status` with `body`, as the model of that status naming the most of `body` (`ApiError` where
-    the status has none). For a site whose cause has no class yet."""
+    """The `Refusal` of `status` with `body`, as the cause its `code` names, else the model of that status naming the
+    most of `body` (`ApiError` where the status has none). For a site whose cause has no class yet."""
     plain, *causes = REFUSED.get(status, (ApiError,))
-    model = next((m for m in reversed(causes) if m in _SNIFFED and _named(m) <= body.keys()), plain)
+    named = next((m for m in causes if m.model_fields["code"].default == body.get("code")), None)  # a body re-raised
+    model = named or next((m for m in reversed(causes) if m in _SNIFFED and _named(m) <= body.keys()), plain)
     return Refusal(status, model.model_validate(body), close)

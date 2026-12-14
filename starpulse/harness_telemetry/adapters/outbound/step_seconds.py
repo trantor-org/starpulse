@@ -1,7 +1,8 @@
 """Step timings and model-request totals as Prometheus series, so the event store keeps no telemetry of its own.
 
 The seconds a `request`, `tool` or `hook` signal took are observed in `starpulse_step_seconds{harness,kind}` as the
-adapter publishes the signal, and the adapter serves them at `/metrics` for Prometheus to scrape. The signal itself,
+fold consumes the signal; the intake receiver serves them at `/metrics` for Prometheus to scrape, under `serve` from the
+multiprocess files its children share. The signal itself,
 seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. Each `request` signal also adds one to
 `starpulse_model_requests_total`, its five token counts to `starpulse_model_*_tokens_total` and its cost to
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.

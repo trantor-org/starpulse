@@ -167,7 +167,7 @@ def start(
     prepared: Callable[[], None] | None = None,
     state: Bucket,
     saved: Bucket,
-    github_intake: Callable[..., None] | None = None,
+    intake_receiver: Callable[..., None] | None = None,
 ) -> Callable[[], None]:
     """Start the Delivery loops over `log`, each ending when `stop` is set, and return their reload. Raises
     `ValueError` as `worker_board` and `start_delivery` do. A standby start (`go`) folds its replica read-only, calls
@@ -200,10 +200,10 @@ def start(
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state)
-    if config.github and github_intake:  # a delivery writes its record whether or not a task cites the pull request
-        github_intake(
+    if (config.github or config.claude_code) and intake_receiver:
+        intake_receiver(  # a delivery writes its record whether or not a task cites the pull request
             config,
-            log.engine,
+            log,
             stop,
             store,
             _LogIngest(log),
@@ -234,7 +234,7 @@ def main(
     prepared: Callable[[], None] | None = None,
     kept: Callable[[Bucket], None] | None = None,
     started: Callable[[Bucket], None] | None = None,
-    github_intake: Callable[..., None] | None = None,
+    intake_receiver: Callable[..., None] | None = None,
 ) -> None:
     """Run the Delivery worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -265,7 +265,7 @@ def main(
             prepared=prepared,
             state=state,
             saved=saved,
-            github_intake=github_intake,
+            intake_receiver=intake_receiver,
         )
     except ValueError as exc:
         stop.set()  # `worker_board` may have started its read model follower before the start refused

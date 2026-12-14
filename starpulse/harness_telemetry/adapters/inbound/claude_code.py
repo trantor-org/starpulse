@@ -27,16 +27,13 @@ names a task.
 The adapter depends on nothing of a host project's: not its hooks, its `AGENTS.md` or its branch names.
 """
 
-import argparse
 import logging
 import os
-import socket
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
@@ -48,34 +45,21 @@ from starpulse.event_log import claude_sessions, session_tasks, usage_limits
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.opening import open_event_log
-from starpulse.event_log.stream import Unavailable
-from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.otlp import (
     SETTLED,
     TOOL_RESULT,
     LogEvent,
-    receiver,
 )
-from starpulse.harness_telemetry.adapters.inbound.telemetry import (
-    telemetry_log,
+from starpulse.harness_telemetry.adapters.inbound.otlp import (
+    routes as otlp_routes,
 )
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
-from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
 from starpulse.harness_telemetry.model.harness import HARNESS, ended_id
 
 logger = logging.getLogger(__name__)
 
-#: Builds the publisher of a decoded logs export for `settings` and `config`, whose consumer runs until the event is set;
-#: the runtime supplies it, since the intake stream is a tier above this package.
-Exports = Callable[[ClaudeCode, Any, EventLog, StopEvent, SessionLedger], Callable[[bytes], None]]
-#: The session ledger of a config and its event log, which the runtime builds over the ledgers bucket it owns.
-LedgerOf = Callable[[Any, EventLog], SessionLedger]
 ACTOR = "claude-code"
 CLAUDE = ClaudeHarness()
-DEFAULT_PORT = 4318
 TASKS = native_keys("TASK")
 
 
@@ -145,22 +129,20 @@ def _moves(log: LogEvent) -> bool:
     return log.kind in CLAUDE.events and not (log.kind == TOOL_RESULT and log.tool_name == "Skill")
 
 
-def handler(
+def routes(
     adapter: ClaudeCodeAdapter,
     publish: Callable[[dict], object],
     exports: Callable[[bytes], object] | None = None,
-    metrics: tuple[str, Callable[[], bytes]] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
-) -> type[BaseHTTPRequestHandler]:
-    """An OTLP/HTTP logs handler that publishes each event an export maps to, hands `exports` each decoded export (the
-    intake stream publishes it), hands `limited` each usage-limit report and serves `metrics` (a content type and a
-    renderer) at `GET /metrics`."""
+) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
+    """The receiver's routes that publish each event an export maps to, hand `exports` each decoded export (the intake
+    stream publishes it) and hand `limited` each usage-limit report."""
 
     def ingest(logs: list[LogEvent]) -> None:
         for event in adapter.events(logs):
             publish(event)
 
-    return receiver(ingest, exports, metrics, limited)
+    return otlp_routes(ingest, exports, limited)
 
 
 def publisher(log: EventLog) -> Callable[[dict], int | None]:
@@ -215,130 +197,27 @@ def _bound_task(log: EventLog, sessions: Path, session: str) -> str | None:
         return None
 
 
-def bind(
-    settings: ClaudeCode,
+def configured(
     config: Any,
     log: EventLog,
     exports: Callable[[bytes], object],
-    ledger: SessionLedger,
-    listening: socket.socket | None = None,
-    *,
+    end: Callable[[str], object],
     state: Bucket,
-) -> ThreadingHTTPServer:
-    """The receiver listening on `listening`, the socket `serve` keeps open across a worker replacement, else on
-    `settings`' address, appending to `log`, closing sessions through `ledger`, keeping usage-limit reports in `state`
-    and handing `exports` each decoded logs export. Raises `OSError` for an address that cannot be bound."""
-    telemetry = telemetry_log(ledger)
-
+) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
+    """The routes of the `claude_code` adapter `config` enables: each event appended to `log`, each decoded logs export
+    handed to `exports`, usage-limit reports kept in `state`, and each session a terminal halt ended to `end`, which
+    closes what its exports opened."""
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
     sessions = claude_sessions.sessions_dir(os.environ)
     adapter = ClaudeCodeAdapter(
         partial(_bound_task, log, sessions),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
-
     publish = publisher(log)
 
     def publish_event(event: dict) -> None:
         publish(event)
         if event["event"] == "SESSION_ENDED":
-            telemetry.close(CLAUDE_CODE, event["session"])
+            end(event["session"])
 
-    receiver = handler(
-        adapter,
-        publish_event,
-        exports,
-        (step_seconds.CONTENT_TYPE, step_seconds.exposition),
-        limit_reporter(state),
-    )
-    if listening is None:
-        return ThreadingHTTPServer((settings.host, settings.port), receiver)
-    server = ThreadingHTTPServer(listening.getsockname()[:2], receiver, bind_and_activate=False)
-    server.socket.close()  # closing the held socket ends this process's copy; a delivery before the next accept queues
-    server.socket = listening
-    return server
-
-
-def start(
-    config: Any,
-    log: EventLog,
-    stop: StopEvent,
-    exports: Exports,
-    ledger: SessionLedger,
-    listening: socket.socket | None = None,
-    *,
-    state: Bucket,
-) -> Callable[[], None]:
-    """The `claude-code` context: serve the `claude_code` adapter on threads, on `listening` when `serve` holds the socket, until
-    `stop` is set, which closes the listener.
-
-    Raises `ValueError` without the adapter enabled or with a redactor that cannot be loaded, and `OSError` when the address is
-    taken, which the `contexts` process retries with a backoff. Returns the context's reload, which has nothing to
-    re-read: enabling the adapter is a restart block."""
-    if config.claude_code is None:
-        raise ValueError("the claude-code context needs the claude_code adapter enabled")
-    consuming = StopEvent()  # ends the otel consumer with the listener, or at once when the listener cannot start
-    try:
-        server = bind(
-            config.claude_code,
-            config,
-            log,
-            exports(config.claude_code, config, log, consuming, ledger),
-            ledger,
-            listening,
-            state=state,
-        )
-    except Exception:
-        consuming.set()
-        raise
-
-    def close() -> None:
-        stop.wait()
-        consuming.set()
-        server.shutdown()
-        server.server_close()
-
-    threading.Thread(target=server.serve_forever, name="claude-code-receiver", daemon=True).start()
-    threading.Thread(target=close, name="claude-code-close", daemon=True).start()
-    return lambda: None
-
-
-def main(
-    argv: list[str] | None = None,
-    *,
-    discover: Callable[[Path | None], Path | None],
-    load: Callable[[Path | None], Any],
-    exports: Exports,
-    ledger_of: LedgerOf,
-    state_of: Callable[[Any], Bucket],
-) -> None:
-    """Serve the receiver; `discover` and `load` read the root config and `exports` publishes to the intake stream and `ledger_of` builds the session ledger, which the runtime owns and passes in, as `state_of` opens the `state` bucket."""
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--config", type=Path, help="the TOML config whose database holds the event log")
-    parser.add_argument(
-        "--redactor",
-        metavar="MODULE:FUNCTION",
-        help="the filter a shell command's text passes through before it is stored; without one only its hash is stored",
-    )
-    args = parser.parse_args(argv)
-    settings = ClaudeCode(args.host, args.port, redactor=args.redactor)
-
-    try:
-        path = discover(args.config)
-        config = load(path)
-        log = open_event_log(config.database_url, path)
-    except (OSError, ValueError) as exc:
-        parser.error(f"{args.config or 'starpulse.toml'}: {exc}")
-
-    try:
-        ledger = ledger_of(config, log)
-        server = bind(
-            settings, config, log, exports(settings, config, log, StopEvent(), ledger), ledger, state=state_of(config)
-        )
-    except (ValueError, Unavailable) as exc:
-        parser.error(str(exc))
-
-    print(f"claude code adapter on {args.host}:{args.port}", flush=True)
-    server.serve_forever()
+    return routes(adapter, publish_event, exports, limit_reporter(state))

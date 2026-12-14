@@ -178,12 +178,15 @@ The adapters publish each harness export to the server's OTel intake, and its `s
 
 `starpulse reload [--config starpulse.toml]` makes the `serve` started from that config pick up changed code and config
 without a restart of the whole server. It is not an agent verb: it reads no server and `help --agent` leaves it out.
-`serve` listens for `POST /reload` on the fixed loopback port the config's `reload_port` names (default 8768); `reload` reads
-the same config for that port, so pass the same `--config`. It reads that key alone: the replacement children load and check
-the whole config. The call takes no token and nothing is written to disk. Give
-each config on one machine its own `reload_port`: a port another listener holds stops `serve` at start.
+`reload` signals the running `serve`: `SIGHUP` to reload, `SIGUSR1` to hold. `serve` keeps a state file beside its history
+store (`<database file>.serve.json`; a second `serve` on that store leaves the running one's and takes no reload) with its process id and the result of its last reload and hold; `reload` reads
+`database_url` from the config to find that file, so pass the same `--config`. It reads that key alone: the replacement
+children load and check the whole config. It signals the process the file names and waits up to 120 s for the result of a
+run that began after it asked. Only a user allowed to signal `serve` can reload it, and no port is open for it. A
+`database_url` that is not a `sqlite:///` file is refused. The config key `reload_port` is deprecated and ignored; release
+0.7.0 removes it.
 
-`starpulse reload --hold` (`POST /hold`) ends every child and starts none until the next `reload`, for a migration that
+`starpulse reload --hold` ends every child and starts none until the next `reload`, for a migration that
 renames or drops what the running children read. `serve` stays up and keeps the Page API socket, so a request waits for
 the new child.
 
@@ -209,7 +212,7 @@ A closure that cannot be read, such as a half-written module, or a config that d
 So does a machine definition change that drops a State holding live Tasks without a `migrations` mapping; the refusal
 names the States and Tasks ([the machine registry](serving.md#machine-registry)).
 
-It prints one JSON object, and the reply is sent before a `serve` that re-executes replaces itself:
+It prints one JSON object, which a `serve` that re-executes writes before it replaces itself:
 
 ```json
 {"supervisor": "kept", "children": {"api": "replaced", "contexts": "kept"}}
@@ -218,8 +221,8 @@ It prints one JSON object, and the reply is sent before a `serve` that re-execut
 | Exit | Meaning |
 | ---- | ------- |
 | 0 | The reload ran; the JSON names what each did. |
-| 1 | No supervisor is running: nothing answers on the config's `reload_port`. Says so on stderr. |
-| 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. |
+| 1 | No supervisor is running: the config's state file is absent or names a process that is gone. Says so on stderr. |
+| 2 | `serve` refused the reload, such as a closure that does not import, or the config does not load; the reason is on stderr and nothing changed. Also: `serve` exited or did not answer before the result, or may not be signalled. |
 
 ## Importing a board
 

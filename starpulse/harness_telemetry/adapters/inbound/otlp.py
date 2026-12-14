@@ -9,7 +9,7 @@ read into a `LogEvent`. The branch is the resource's `vcs.ref.head.name` and the
 `claude_code.entrypoint` (`cli`, `sdk-cli`), which a launch sets through `OTEL_RESOURCE_ATTRIBUTES`; the export names
 neither itself.
 
-`receiver` serves the export over OTLP/HTTP:
+`routes` serves the export and the hooks over OTLP/HTTP:
 
 POST /v1/logs   an OTLP/HTTP logs export as JSON (`http/json`), plain or gzipped. Answers 200 `{}` once the
                 intake stream acked it (`otel.py`), 503 while it cannot so the exporter retries, and 413 for an
@@ -50,6 +50,7 @@ __all__ = [
     "parse",
     "parse_stop",
     "receiver",
+    "routes",
 ]
 
 log = logging.getLogger(__name__)
@@ -200,90 +201,95 @@ def parse_stop(payload: dict[str, Any]) -> list[LogEvent]:
     ]
 
 
+def routes(
+    ingest: Callable[[list[LogEvent]], None],
+    on_export: Callable[[bytes], object] | None = None,
+    limited: Callable[[dict[str, Any]], object] | None = None,
+) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
+    """The routes of the module docstring by method and path, each reading its request and returning the status, content
+    type and body to reply with: they parse each logs export and hand its events to `ingest`, one call per POST, and each
+    usage-limit report to `limited`.
+
+    `on_export`, when given, is called with each logs export's decoded body before `ingest`, and publishes it to the
+    intake stream: `Unavailable` answers 503 and `Rejected` 413, and nothing is ingested, so the exporter's retry
+    replays the whole export."""
+
+    def answered(status: int, body: bytes = b"{}") -> tuple[int, str, bytes]:
+        return status, "application/json", body
+
+    def post(request: BaseHTTPRequestHandler) -> tuple[int, str, bytes]:
+        if "json" not in request.headers.get("Content-Type", ""):
+            return answered(415, b'{"error": "send OTLP as json: set encoding = \\"json\\" on the exporter"}')
+        try:
+            length = int(request.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            return answered(400)
+        if length > MAX_BODY:
+            return answered(413)
+        raw = request.rfile.read(length)
+        try:
+            if request.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            payload: Any = json.loads(raw)
+        except OSError, EOFError, zlib.error, ValueError:
+            return answered(400)
+        if not isinstance(payload, dict):
+            return answered(400)
+        if request.path == LIMIT:
+            try:
+                if limited is not None:
+                    limited(payload)
+            except Exception:
+                log.exception("consumer failed on a usage-limit report")
+            return answered(200)
+        logs = request.path == LOGS
+        events = (parse if logs else parse_stop)(payload)
+        if on_export is not None and logs:
+            try:
+                on_export(raw)
+            except Unavailable:
+                log.exception("export of %d events was not published", len(events))
+                return answered(503)
+            except Rejected:
+                log.exception("export of %d events was refused by the stream", len(events))
+                return answered(413)
+        try:
+            ingest(events)
+        except Exception:
+            log.exception("consumer failed on a batch of %d events", len(events))
+        return answered(200)
+
+    return {
+        **{("POST", path): post for path in (LOGS, STOP, LIMIT)},
+        ("GET", "/healthz"): lambda _request: (200, "text/plain", b"ok"),
+    }
+
+
 def receiver(
     ingest: Callable[[list[LogEvent]], None],
     on_export: Callable[[bytes], object] | None = None,
     metrics: tuple[str, Callable[[], bytes]] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
-    """A request handler that parses each logs export and hands its events to `ingest`, one call per POST, and each
-    usage-limit report to `limited`.
-
-    `on_export`, when given, is called with each logs export's decoded body before `ingest`, and publishes it to the
-    intake stream: `Unavailable` answers 503 and `Rejected` 413, and nothing is ingested, so the exporter's retry
-    replays the whole export. `metrics`, when given, is the content type and renderer of the exposition `GET /metrics` answers."""
+    """A request handler serving `routes` for a server of the caller's own. `metrics`, when given, is the content type and
+    renderer of the exposition `GET /metrics` answers."""
+    served = routes(ingest, on_export, limited)
+    if metrics:
+        served[("GET", "/metrics")] = lambda _request: (200, metrics[0], metrics[1]())
 
     class Handler(BaseHTTPRequestHandler):
-        def _reply(self, status: int, body: bytes = b"{}", content_type: str = "application/json") -> None:
+        def _serve(self) -> None:
+            route = served.get((self.command, self.path))
+            status, content_type, body = route(self) if route else (404, "application/json", b"{}")
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:
-            if self.path == "/healthz":
-                self._reply(200, b"ok", "text/plain")
-            elif metrics and self.path == "/metrics":
-                self._reply(200, metrics[1](), metrics[0])
-            else:
-                self._reply(404)
-
-        def do_POST(self) -> None:
-            if self.path not in (LOGS, STOP, LIMIT):
-                self._reply(404)
-                return
-            declared = self.headers.get("Content-Type", "")
-            if "json" not in declared:
-                self._reply(415, b'{"error": "send OTLP as json: set encoding = \\"json\\" on the exporter"}')
-                return
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-            except ValueError:
-                length = -1
-            if length < 0:
-                self._reply(400)
-                return
-            if length > MAX_BODY:
-                self._reply(413)
-                return
-            raw = self.rfile.read(length)
-            try:
-                if self.headers.get("Content-Encoding") == "gzip":
-                    raw = gzip.decompress(raw)
-                payload: Any = json.loads(raw)
-            except OSError, EOFError, zlib.error, ValueError:
-                self._reply(400)
-                return
-            if not isinstance(payload, dict):
-                self._reply(400)
-                return
-            if self.path == LIMIT:
-                try:
-                    if limited is not None:
-                        limited(payload)
-                except Exception:
-                    log.exception("consumer failed on a usage-limit report")
-                self._reply(200)
-                return
-            logs = self.path == LOGS
-            events = (parse if logs else parse_stop)(payload)
-            if on_export is not None and logs:
-                try:
-                    on_export(raw)
-                except Unavailable:
-                    log.exception("export of %d events was not published", len(events))
-                    self._reply(503)
-                    return
-                except Rejected:
-                    log.exception("export of %d events was refused by the stream", len(events))
-                    self._reply(413)
-                    return
-            try:
-                ingest(events)
-            except Exception:
-                log.exception("consumer failed on a batch of %d events", len(events))
-            self._reply(200)
+        do_GET = do_POST = _serve
 
         def log_message(self, format: str, *args: Any) -> None:
             log.debug(format, *args)
