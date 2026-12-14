@@ -1,7 +1,13 @@
-"""Names the processes holding a store's write lock when a writer gives up on a locked database."""
+"""Names the processes holding a store's write lock when a writer gives up on a locked database.
 
+A migrate announces itself with a flock on `<database>.migrating`, so `migration` reads `/proc/locks` only while one runs:
+that read waits out an RCU grace period, tens of milliseconds, too slow for every readiness read."""
+
+import fcntl
 import logging
 import os
+from collections.abc import Generator
+from contextlib import contextmanager
 from itertools import pairwise
 from pathlib import Path
 
@@ -32,8 +38,33 @@ def _command(pid: int) -> str:
     return " ".join(_argv(pid))[:200] or "?"
 
 
+def _marker(database: str) -> str:
+    return f"{database}.migrating"
+
+
+@contextmanager
+def migrating(database: str) -> Generator[None]:
+    """Holds the flock that tells `migration` a migrate of the store `database` is under way; it ends with the process."""
+    with open(_marker(database), "a") as marker:
+        fcntl.flock(marker, fcntl.LOCK_EX)
+        yield
+
+
+def _announced(database: str) -> bool:
+    try:
+        with open(_marker(database)) as marker:
+            fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except OSError:  # a migrate holds it, or it cannot be told: `/proc/locks` answers
+        return True
+    return False
+
+
 def migration(database: str) -> str | None:
     """Names the `starpulse migrate` run holding the write lock of the store `database`, or None when none does."""
+    if not _announced(database):
+        return None
     for pid in holders(database):
         for script, verb in pairwise(_argv(pid)):
             if Path(script).name == "starpulse" and verb == "migrate":

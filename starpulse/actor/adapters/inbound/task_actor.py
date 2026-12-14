@@ -3182,7 +3182,7 @@ class TaskActor:
             try:
                 # The task may have moved while this waited its turn or was retried: act on it as it stands now.
                 if fresh := policy.resolve(entry):
-                    policy.run(entry, fresh, self.policy_start)
+                    policy.run(entry, fresh, self.policy_start, self.policy_move)
             except Exception as error:
                 if "database is locked" in str(error):
                     raise  # `queued` runs it again, and the ack waits for that
@@ -3190,6 +3190,19 @@ class TaskActor:
             ack()  # a moment whose actions raised is acked too, or each start would read it again
 
         self.queued(moment[0]["id"], act)
+
+    def policy_move(self, name: str, source: str, target: str, event: str) -> bool:
+        """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the
+        actor's is; of these, only a send-back out of Review tells the holder. Say whether the task moved."""
+
+        def again() -> None:  # the database was locked: the moment is acked, so the move itself is tried again
+            now = self._feed.task(name, lean=True)
+            if now is not None and now["state"] == source:
+                self.policy_move(name, source, target, event)
+
+        with self._lock:
+            sent_back = source == self._feed.roles.review
+            return self._write(name, target, "", self._clock(), source, event=event, wake=sent_back, again=again)
 
     def policy_start(self, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
@@ -3669,6 +3682,7 @@ class TaskActor:
         dispatch: tuple[str, bool, float] | None = None,
         parked: str = "",
         wake: bool = True,
+        again: Callable[[], None] | None = None,
     ) -> bool:
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
@@ -3677,7 +3691,9 @@ class TaskActor:
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
             written = (
-                refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version, session=session)
+                refusal
+                if not refusal.ok
+                else self._apply(name, changes, comment, refusal.version, again=again, session=session)
             )
         if merged is not None and refusal.ok:
             self.metrics.merge_board_write.observe(self._clock() - begun)

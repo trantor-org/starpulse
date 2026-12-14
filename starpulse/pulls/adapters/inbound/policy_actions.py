@@ -20,7 +20,7 @@ from sqlalchemy import select
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, chain_depth, chained, moved_by
+from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, chain_depth, chained
 from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
@@ -102,16 +102,22 @@ class PolicyActions:
             registry=self.registry,
         )
 
-    def run(self, entry: Entry, moment: Moment, starts: Callable[[str, str, str], None]) -> None:
+    def run(
+        self,
+        entry: Entry,
+        moment: Moment,
+        starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str], bool],
+    ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
-        start is handed on."""
+        start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event)."""
         if not (policies := [each for each in self._policies.governing() if each.document.get("on")]):
             return
         task, raised, pull = moment
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
-            self._raise(source, hook, task, policies, pull, starts, depth)
+            self._raise(source, hook, task, policies, pull, starts, moves, depth)
 
     def resolve(self, entry: Entry) -> Moment | None:
         """The task a moment names as its row stands, the hook points it raises and the pull request it names."""
@@ -154,6 +160,7 @@ class PolicyActions:
         policies: Sequence[PolicyVersion],
         pull: tuple[str, int] | None,
         starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str], bool],
         depth: int,
     ) -> None:
         left: dict[str, str] = {}  # the state each machine's own post left it in: its read model folds the post later
@@ -170,7 +177,8 @@ class PolicyActions:
                     continue
                 action = binding["action"]
                 with chained(depth + 1):  # what the action writes is a moment one action deeper
-                    failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
+                    event_id = f"policy:{source}:{name}:{binding['name']}"
+                    failed = self._act(action, task, event_id, pull, left, starts, moves)
                 if failed is not None:
                     logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
                 self._counted.labels(name, binding["name"], action["kind"], "ok" if failed is None else "failed").inc()
@@ -217,6 +225,7 @@ class PolicyActions:
         pull: tuple[str, int] | None,
         left: dict[str, str],
         starts: Callable[[str, str, str], None],
+        moves: Callable[[str, str, str, str], bool],
     ) -> str | None:
         """Run `action` on `task`; why it failed, or None."""
         match action["kind"]:
@@ -227,7 +236,7 @@ class PolicyActions:
                     return "a status changes only by posting an event"
                 return self._edit(task["id"], {action["field"]: action.get("value")})
             case "post_event":
-                return self._post(action["machine"], action["event"], task, event_id, left)
+                return self._post(action["machine"], action["event"], task, event_id, left, moves)
             case "post_pull_request_status" | "close_pull_requests" | "merge_pull_requests":
                 return self._on_pulls(action, self._pulls_of(task, pull), task.get("archive_reason", ""))
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
@@ -309,7 +318,13 @@ class PolicyActions:
         return None if written.ok else written.output
 
     def _post(
-        self, machine: str, event: str, task: Mapping[str, Any], event_id: str, left: dict[str, str]
+        self,
+        machine: str,
+        event: str,
+        task: Mapping[str, Any],
+        event_id: str,
+        left: dict[str, str],
+        moves: Callable[[str, str, str, str], bool],
     ) -> str | None:
         """Post `event` for `task`: the board moves the task along the edge, another machine takes it from its writer.
         A state with no edge for the event is left as it is."""
@@ -330,8 +345,7 @@ class PolicyActions:
         if target is None:
             return f"{machine} has no {event} edge from {state}"
         if machine == BOARD:
-            with moved_by(event):
-                return self._edit(task["id"], {"status": target})
+            return None if moves(task["id"], state, target, event) else "the task actor did not write the move"
         posted = events.publish(
             machine,
             event,

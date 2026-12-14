@@ -16,7 +16,7 @@ or process), so the chain runs under SQLite's write lock: the first opener build
 import re
 import threading
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from functools import cache
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from sqlalchemy import Connection, Engine, inspect, text
 lazy from alembic import command
 lazy from alembic.config import Config as AlembicConfig
 
+from starpulse.event_log import lock_holders
 from starpulse.event_log.tables import VERSION_TABLE
 
 __all__ = [
@@ -244,11 +245,14 @@ def _rewriting(db: Connection) -> Generator[None]:
     """The one transaction a chain rewrites the store in, committed unless the body raises."""
     # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children
     # (0113 emptied the criteria this way). SQLite ignores the pragma inside a transaction, so it goes first.
+    database = db.engine.url.database
+    announced = lock_holders.migrating(database) if database and database != ":memory:" else nullcontext()
     db.exec_driver_sql("PRAGMA foreign_keys=OFF")
     try:
         db.exec_driver_sql("BEGIN IMMEDIATE")  # the chain's DDL runs inside it, and a second opener waits here
-        yield
-        db.commit()
+        with announced:  # only the holder of the write lock: a second opener keeps SQLite's busy timeout
+            yield
+            db.commit()
     finally:
         db.rollback()  # a no-op after the commit; the pragma below needs no open transaction
         db.exec_driver_sql("PRAGMA foreign_keys=ON")  # the connection returns to the pool
