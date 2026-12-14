@@ -85,6 +85,12 @@ def start(
         if not config.claude_code:
             return
 
+    if listening is not None and not bound_to(listening, *config.receiver_address):
+        # held for an address the adapter's row no longer names: nothing accepts on it, and this copy would keep the
+        # address from the bind below for as long as this child lives, refusing every post meanwhile
+        listening.close()
+        listening = None
+
     def open_receiver() -> None:
         publisher = cache(otel.publisher)  # one NATS client across the tries: a failed one is not kept
         while not stop.is_set():
@@ -132,9 +138,6 @@ def _serve(
     """Open the receiver and its consumers once. Raises `OSError` when the address is taken and `Unavailable` while the
     NATS server does not answer."""
     host, port = config.receiver_address
-    if listening is not None and not bound_to(listening, host, port):
-        listening.close()  # held for the address the config named before: bind the one it names now
-        listening = None
     url = buckets.url(config)
     routes, exposition = None, str
     if config.claude_code:
