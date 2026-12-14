@@ -11,8 +11,6 @@ Each `[[runs]]` table is one instance of a runs adapter: its `name`, the adapter
 `board.model.adapter_types`, or the dotted path of a module an installed package provides), the `url` it reads, where its runner starts a run (`start_url`) and the `domains` that
 group its workflows on the page. A workflow is shown as `<instance>/<workflow>`, so two instances can
 carry the same workflow name.
-
-The optional `[level]` table configures the flow graph drawn above the Board (`starpulse.flow_metrics.model.level`).
 """
 
 import importlib
@@ -39,7 +37,6 @@ from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.location import database_url
-from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.harness_telemetry.model.claude_code_config import (
     OTLP_PORT,
@@ -186,8 +183,6 @@ class Config:
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
     session_start_url: str | None = None
     """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in tmux starter."""
-    level: Level | None = None
-    """The `[level]` flow graph above the Board; none when the config has no such table."""
     views: Mapping[str, str] = field(default_factory=task_graphql.shipped_views)
     """The GraphQL document of each view by its name: the shipped ones, each `[[views]]` entry replacing or adding one."""
     producers: tuple[Producer, ...] = ()
@@ -357,16 +352,6 @@ def _release(file: ConfigFile) -> Release | None:
     return Release(file.release.settle, file.release.repo)
 
 
-def _level(raw: dict[str, Any] | None) -> Level | None:
-    """The `[level]` table's level, or None when the config has none; a table the schema refuses is a `ConfigError`."""
-    if raw is None:
-        return None
-    try:
-        return parse_level(raw)
-    except LevelError as exc:
-        raise ConfigError(str(exc)) from exc
-
-
 def discover(path: Path | None) -> Path | None:
     """`path`, else `starpulse.toml` in the working directory when it exists, else None (the defaults). A linked
     `starpulse.toml` resolves to its target, so the files the config names are read from beside the target."""
@@ -495,7 +480,7 @@ def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
                 logger.warning("%s%s is deprecated and ignored; release %s removes it", where, key, _REMOVED_IN)
         return {name: value for name, value in table.items() if name not in keys}
 
-    kept = drop(raw, "", "mode", "reload_port")
+    kept = drop(raw, "", "mode", "reload_port", "level")
     if "board" in kept:
         kept["board"] = drop(kept["board"], "[board].", "type")
     if "scheduler" in kept:
@@ -591,7 +576,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         board=board,
         database_url=file.database_url,
         session_start_url=file.session_start_url,
-        level=_level(file.level),
         producers=_producers(file.producers),
         views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
         start_sessions=file.start_sessions,

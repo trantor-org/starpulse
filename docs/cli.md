@@ -199,7 +199,7 @@ process's config blocks with the last reading, taken when `serve` started or at 
   started again with a new pid. The `runs` child builds its adapters once, so a `runs`
   change also replaces it.
 - **reloaded**: a child whose only change is its own config block (`pull_requests`, `repos`, `ci`, `release`,
-  `task_actor` for `pulls`; `scheduler`, `level`, `session_start_url` for `scheduler`) keeps its pid and re-reads the
+  `task_actor` for `pulls`; `scheduler`, `session_start_url` for `scheduler`) keeps its pid and re-reads the
   config on `SIGHUP`. Where the platform has no `SIGHUP`, it is replaced instead.
 - **kept**: a child with no change.
 - **re-executed**: `serve` replaced itself, in place, because its own closure changed. The `api` child is replaced

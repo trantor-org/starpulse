@@ -51,7 +51,6 @@ from starpulse.contracts.api.dto.task_graph import (
     SchedulerRead,
 )
 from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
-from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
 from starpulse.contracts.api.dto.view_model import ViewModel
 
@@ -86,7 +85,6 @@ BODIES: dict[str, Any] = {
     "policy_put": Policy | ApiError,
     "policy_retire": PolicyRetired | ApiError,
     "spend": Spend | ApiError,
-    "trajectories": Trajectories | ApiError,
     "harnesses": Harnesses | ApiError,
     "admin": Admin | ApiError,
     "adapters": AdapterConfigs | ApiError,

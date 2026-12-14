@@ -127,8 +127,6 @@ def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mappin
             machines = attach(machines, config.ci)
         except CiError as exc:
             raise ConfigError(str(exc)) from exc
-    if config.level:
-        config.level.check(machines)
     return board, machines, domains, rows
 
 
