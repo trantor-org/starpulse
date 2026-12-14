@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import psutil
+lazy import psutil
 
 from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
