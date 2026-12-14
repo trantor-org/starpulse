@@ -54,6 +54,7 @@ class WriteMixin:
         parked: str = "",
         wake: bool = True,
         again: Callable[[], None] | None = None,
+        raise_locked: bool = False,
     ) -> bool:
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
@@ -123,6 +124,8 @@ class WriteMixin:
         if dispatch is not None:
             self._unpinned[name] = _unpinned_why(written)
         moved = False
+        if raise_locked and written.transient and "database is locked" in written.output:  # the moment stays unacked
+            raise RuntimeError(written.output)
         if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
             self._unsettled = True
             self._tried.pop(name, None)
