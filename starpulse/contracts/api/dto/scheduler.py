@@ -39,7 +39,7 @@ class SchedulerSession(_Api):
 
     task: str
     title: str
-    model: str = Field(description="The task's agent profile, empty when it has none.")
+    model: str = Field(description="The class of model the task's session runs on, empty when it names none.")
     started: float = Field(description="When the loop started the session, in epoch seconds.")
     url: str = Field(description="The session's address, as `start` answered it.")
 

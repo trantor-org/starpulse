@@ -45,7 +45,7 @@
         },
         "profile": {
           "default": "",
-          "description": "Which agent profile or model the task was routed to; empty when unrouted, and a person's name.",
+          "description": "Read on an older entry only: the agent profile or person the task was routed to. Nothing writes it.",
           "title": "Profile",
           "type": "string"
         },

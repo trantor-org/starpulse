@@ -20,7 +20,6 @@ from sqlalchemy import (
     union_all,
 )
 
-from starpulse.contracts.classification import profile_of
 from starpulse.event_log import fixed_sql
 from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
@@ -242,8 +241,8 @@ class ReadModel:
             return str(db.execute(joined).scalar() or "").splitlines()
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
-        """Every Task's `title`, `labels`, `kind`, `size`, `milestone`, `profile` (made of its model and effort) and `members` by id, archived Tasks
-        included, or those of `ids` alone; an unset kind, size, milestone or profile is None."""
+        """Every Task's `title`, `labels`, `kind`, `size`, `milestone` and `members` by id, archived Tasks
+        included, or those of `ids` alone; an unset kind, size or milestone is None."""
         return {
             item["id"]: {
                 "title": item["title"],
@@ -251,7 +250,6 @@ class ReadModel:
                 "kind": item["kind"],
                 "size": item["size"],
                 "milestone": item["milestone"] or None,
-                "profile": profile_of(item["model"], item["effort"]),
                 "members": item["members"],
             }
             for item in self._summaries(queries.titled(ids))

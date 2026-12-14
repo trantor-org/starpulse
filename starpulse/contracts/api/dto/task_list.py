@@ -51,7 +51,6 @@ class TaskFields(_Api):
     urgency: str
     model: str | None
     effort: str | None
-    profile: str | None
     labels: list[str]
     dependencies: list[Dependency]
     finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")

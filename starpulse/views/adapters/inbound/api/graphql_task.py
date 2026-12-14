@@ -185,11 +185,6 @@ def _effort(agent: strawberry.Parent[dict]) -> str | None:
     return agent.get("effort") or None
 
 
-@task("profile")
-def _profile(agent: strawberry.Parent[dict]) -> str | None:
-    return agent.get("profile")
-
-
 @task("uuid")
 def _uuid(agent: strawberry.Parent[dict], info: strawberry.Info) -> str:
     return agent["uuid"] or agent["id"]
@@ -385,7 +380,6 @@ _PROJECTED.update(
     {
         ("Task", "model"): _model,
         ("Task", "effort"): _effort,
-        ("Task", "profile"): _profile,
         ("Task", "milestone"): _milestone,
         ("Task", "follows"): _follows,
     }

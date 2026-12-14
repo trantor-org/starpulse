@@ -21,7 +21,7 @@ from starpulse.board.model.feed.shared import (
 )
 from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.view import skill_of
-from starpulse.contracts.classification import ALLOWED, profile_of
+from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
@@ -86,7 +86,6 @@ _VERBATIM = frozenset(
 CARD_FIELDS = CARD_JSON | {
     "model",
     "effort",
-    "profile",
     "skill",
     "sessionActivity",
     "awaiting",
@@ -154,8 +153,7 @@ def summary_agent(
 
     `entered` is when the Task entered its lane, which a write that keeps the lane leaves, and a workable Task is workable
     since then: the read model keeps no finer date. `updated_at` is its last write of any kind. Its model and effort are
-    its own fields; a Task with no model draws the board's `defaults` for its kind and size. `profile` is the one string
-    the two make, for the readers that still parse it.
+    its own fields; a Task with no model draws the board's `defaults` for its kind and size.
     """
     model, effort = assigned(summary, defaults)
     return {
@@ -170,7 +168,6 @@ def summary_agent(
         **{field: summary[field] for field in ALLOWED if summary.get(field) is not None},
         "model": model or "",
         "effort": effort or "",
-        "profile": profile_of(model, effort),
         "start_criteria": list(summary.get("start_criteria") or []),
         "ask": summary.get("ask") or None,
         "source": summary.get("source") or "",
@@ -212,7 +209,6 @@ _DONE_DOT = (
     "state",
     "model",
     "effort",
-    "profile",
     "labels",
     "milestone",
     "type",
@@ -239,7 +235,6 @@ def settled_entry(summary: Mapping[str, Any], defaults: Mapping[str, Mapping[str
         "title": summary["title"],
         "model": model or "",
         "effort": effort or "",
-        "profile": profile_of(model, effort),
         "milestone": summary["milestone"],
         "labels": list(summary["labels"]),
     }
@@ -400,9 +395,9 @@ class ViewMethods:
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
         """A card field `cards` leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
-        if name in ("model", "effort", "profile"):
+        if name in ("model", "effort"):
             model, effort = assigned(row._asdict(), self._default_profiles)
-            return {"model": model, "effort": effort, "profile": profile_of(model, effort)}[name]
+            return model if name == "model" else effort
         if name == "skill":
             machine = self.machines.get(row.skill) if row.skill else None
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})

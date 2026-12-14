@@ -10,7 +10,7 @@ const FAILED_TTL_MS = 5_000;
 
 /** Every field of a `SpendPhase` the rail draws or totals. */
 const SPEND_FIELDS =
-  "task phase kind size steps input output cache_read cache_write wte compactions models profile task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm overcounted";
+  "task phase kind size steps input output cache_read cache_write wte compactions models task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm overcounted";
 
 /** A task's spend phases and the split-out members it was, or became, a party to. */
 export interface TaskSpend { spend: SpendPhase[]; spendSplits: SpendSplit[] }

@@ -101,11 +101,10 @@ when the window is longer than the folded history or the instance receives no te
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.
 - `compactions`: the compactions that fell in the phase. `models`: the models used.
-- `profile`: `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when the harness recorded none;
-  the key per-profile norms group by.
-- `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind, size and
-  `profile` that ran this phase; a profile with under 5 such tasks falls back to the kind and size cell, and null under 5
-  there. `norm_profile`: the profile of the cell used, `mixed` for the fallback pooling every profile, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
+- `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind and size that
+  ran this phase mostly on the same `<model>-<effort>` (the pair that spent the most `wte`, each `unknown` when the harness
+  recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there.
+  `norm_profile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
   peers' qa. `above_norm`: `task_wte` is over 3 times `norm_wte`.
 - `overcounted`: true when two of the task's events before `[analytics] counted_once_since` hold spend. Until an

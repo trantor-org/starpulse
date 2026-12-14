@@ -131,7 +131,6 @@ EXTRA: dict[str, frozenset[str]] = {
     "edit": frozenset({"appendNotes", "planReason", "answer", "landedBy"}),
     "response": frozenset(
         {
-            "profile",
             "session_activity",
             "prs",
             "delivered",

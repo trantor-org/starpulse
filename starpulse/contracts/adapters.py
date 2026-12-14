@@ -181,14 +181,11 @@ class BoardTask(_Contract):
         description="When the board saw the task in this state, in epoch seconds; None when it does not say. A move "
         "read live is dated by it, not by when StarPulse read it.",
     )
-    profile: str = Field(
-        default="", description="Which agent profile or model the task is routed to; empty when unrouted."
-    )
     model: str = Field(default="", description="The class of model the task's sessions run on; empty when unrouted.")
     effort: str = Field(default="", description="The effort the task's sessions run at; empty when it names none.")
     assignee: str = Field(
         default="",
-        description="The session that last claimed the task, as its harness names it; empty when none has. `profile` is who or which agent model the task is for.",
+        description="The session that last claimed the task, as its harness names it; empty when none has. `model` and `effort` say which agent the task is for.",
     )
     aliases: tuple[str, ...] = Field(
         default=(),
@@ -562,7 +559,7 @@ class LaneEvent(_Contract):
     labels: tuple[str, ...] = Field(default=(), description="The task's labels; empty when it has none.")
     profile: str = Field(
         default="",
-        description="Which agent profile or model the task was routed to; empty when unrouted, and a person's name.",
+        description="Read on an older entry only: the agent profile or person the task was routed to. Nothing writes it.",
     )
     assignee: str = Field(
         default="", description="The legacy name of `profile`, read on an entry an older instance wrote."

@@ -35,7 +35,6 @@ class _Record(TypedDict, total=False):
     title: str
     type: str
     status: str
-    profile: str
     priority: str
     impact: str
     urgency: str

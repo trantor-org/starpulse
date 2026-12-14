@@ -35,7 +35,8 @@ def render(record: Mapping[str, Any], *, done: bool) -> str:
     for label, value in (
         ("Tier", record.get("tier") or "standard"),
         ("Type", record.get("type")),
-        ("Profile", record.get("profile")),
+        ("Model", record.get("model")),
+        ("Effort", record.get("effort")),
         ("Holder", record.get("assignee")),
         ("Labels", ", ".join(record.get("labels") or [])),
         ("Milestone", record.get("milestone")),

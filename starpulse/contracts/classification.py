@@ -87,7 +87,7 @@ def refuse_shape(labels: Iterable[str]) -> None:
             raise ValueError(f"label `{label}` names the `{field}` field: set `{field}`, not a label")
 
 
-#: The profile a task's `model` and `effort` read as for the readers that still parse one string: `@agent-<model>-<effort>`
+#: The profile string an older Event or task file holds in place of `model` and `effort`: `@agent-<model>-<effort>`
 #: (`@agent-<model>` with no effort). `fast`, retired as a class, reads as `standard`.
 _PROFILE = re.compile(
     rf"@agent-(?P<model>fast|{'|'.join(get_args(Model))})(?:-(?P<effort>{'|'.join(get_args(Effort))}))?"
@@ -100,8 +100,3 @@ def split_profile(profile: str | None) -> tuple[str | None, str | None]:
     if not named:
         return None, None
     return ("standard" if named["model"] == "fast" else named["model"]), named["effort"]
-
-
-def profile_of(model: str | None, effort: str | None) -> str | None:
-    """The profile string a task's `model` and `effort` make; None while it names no model."""
-    return f"@agent-{model}{f'-{effort}' if effort else ''}" if model else None

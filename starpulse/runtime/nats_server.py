@@ -221,7 +221,7 @@ def runs_on(command: Sequence[str]) -> str:
 def reachable(port: int, store_dir: Path) -> Iterator[None]:
     """Hold a `nats-server` on `port` for the block: the one already listening (`serve`'s), else one this starts on
     `store_dir` and stops after, for a run (`starpulse migrate`) that needs the stream before `serve` is up."""
-    if _listening(port):
+    if listening(port):
         yield
         return
     store_dir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +233,7 @@ def reachable(port: int, store_dir: Path) -> Iterator[None]:
     )
     try:
         deadline = time.monotonic() + _SETTLE_S * 5
-        while not _listening(port):
+        while not listening(port):
             if child.poll() is not None or time.monotonic() > deadline:
                 raise BridgeError(f"no nats-server answered on port {port}")
             time.sleep(0.1)  # adr-exempt: retry
@@ -243,7 +243,7 @@ def reachable(port: int, store_dir: Path) -> Iterator[None]:
         child.wait()
 
 
-def _listening(port: int) -> bool:
+def listening(port: int) -> bool:
     with socket.socket() as probe:
         probe.settimeout(0.5)
         return probe.connect_ex(("127.0.0.1", port)) == 0

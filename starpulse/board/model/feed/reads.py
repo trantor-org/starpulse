@@ -355,7 +355,7 @@ class ReadMethods:
         return self.locate(task_id)[1:]
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict]:
-        """Every Board task's `title`, `labels`, `milestone` and `profile`, open, cold or settled, by id; a settled task
+        """Every Board task's `title`, `labels` and `milestone`, open, cold or settled, by id; a settled task
         saved before its labels were kept has none, and a cold done task has them from the scan after a restart. With a
         read model's query answers, archived Tasks included; `ids` limits them to those tasks."""
         return self._read_model.titled(ids)
