@@ -21,7 +21,10 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 
 #: What every write and archive moves, in its own transaction: each policy's governing version, which a running board
 #: follows.
-REVISION = f'SELECT "id", "hash" FROM "{policies.name}" ORDER BY "id"'
+REVISION = (
+    f'SELECT "id", "hash", (SELECT count(*) FROM "{policy_versions.name}" WHERE "policy_id" = "{policies.name}"."id")'
+    f' FROM "{policies.name}" ORDER BY "id"'
+)
 
 
 class StateRef(NamedTuple):

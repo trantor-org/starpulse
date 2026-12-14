@@ -46,13 +46,15 @@ class Liveness:
         self._instance = instance
         self._gone = gone
         self._read: dict | None = None  # the announcement, held from `follow`'s watch once it runs
+        self._lock = threading.RLock()  # a read and a change of `_read` never interleave; `announced` reaches `_kept`
 
     def _kept(self) -> dict:
         """The announcement: read once, then as `follow` hears it change, since a request asks at every read."""
-        if self._read is None:
-            announced = kept.load(self._state, self._key)
-            self._read = announced if isinstance(announced, dict) else {}
-        return self._read
+        with self._lock:
+            if self._read is None:
+                announced = kept.load(self._state, self._key)
+                self._read = announced if isinstance(announced, dict) else {}
+            return self._read
 
     def _pid(self) -> int | None:
         pid = self._kept().get("pid")
@@ -80,9 +82,10 @@ class Liveness:
         watching: set[int] = set()
 
         def announced() -> None:
-            self._read = None  # the watch heard a change: the next read takes it
             try:
-                pid = self._pid()
+                with self._lock:
+                    self._read = None  # the watch heard a change: the next read takes it
+                    pid = self._pid()
             except Exception:
                 return
             if pid is not None and pid not in watching:
