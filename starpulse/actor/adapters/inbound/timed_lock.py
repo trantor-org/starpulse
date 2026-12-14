@@ -1,5 +1,6 @@
 """The task actor's re-entrant lock, timing each caller's outermost hold of it and each wait behind another caller."""
 
+import re
 import sys
 import threading
 from collections.abc import Callable
@@ -9,9 +10,12 @@ from prometheus_client import Counter, Histogram
 
 __all__ = ["TimedLock"]
 
+#: The class a method sits in: the task actor or one of the concern mixins it is built from.
+_OWNER = re.compile(r"^(?:TaskActor|\w+Mixin)\.")
+
 
 def _caller(code: CodeType) -> str:
-    return code.co_qualname.removeprefix("TaskActor.").replace(".<locals>.", ".")
+    return _OWNER.sub("", code.co_qualname).replace(".<locals>.", ".")
 
 
 class TimedLock:

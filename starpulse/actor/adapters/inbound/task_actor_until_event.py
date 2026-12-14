@@ -1,0 +1,129 @@
+"""Waiting tasks parked on event subjects and commits: who waits, and which event releases them."""
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound.task_actor_shared import logger
+from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.board.model import criteria
+from starpulse.event_log.incident_scope import wait_key
+from starpulse.pulls.adapters.outbound.pull_requests import pull_record
+from starpulse.pulls.model.pins import Pins
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
+
+
+class UntilEventMixin:
+    def _init_until_event(
+        self,
+        pins: Pins | None,
+        board_repo: str | None,
+        latest: Callable[[str, float], bool] | None,
+        latest_sha: Callable[[str], str | None] | None,
+    ) -> None:
+        self._latest = latest
+        self._latest_sha = latest_sha
+        self._commits: dict[str, dict[str, str]] = {}  # a task -> the commit each subject it waits on must contain
+        self._accepts: dict[
+            str, frozenset[str]
+        ] = {}  # a task -> the subjects whose park accepts an event recorded before it
+        #: The event subjects each gated task waits on, and for each subject the tasks waiting on it.
+        self._gates: dict[str, tuple[str, ...]] = {}
+        self._until: dict[str, set[str]] = {}
+        self._pins = pins
+        self._board_repo = (
+            board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
+        )
+
+    def _watch(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
+        """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
+        subject heard since the park counts, so an event racing the park releases at once; an earlier event counts only
+        if `accept_met`. A commit wait counts any recorded build containing the commit, before or after the park."""
+        gate = criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
+        commits = criteria.commits(agent["start_criteria"]) if gate else {}
+        accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
+        if (
+            gate == self._gates.get(name, ())
+            and commits == self._commits.get(name, {})
+            and accepted == self._accepts.get(name, frozenset())
+        ):
+            return False
+        entered = derivation.entered(agent)
+        heard = {
+            subject
+            for subject in gate
+            if self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
+        }
+        logger.info("task actor: %s waits on %s, already heard %s", name, sorted(gate), sorted(heard))
+        self._unwatch(name)
+        self._gates[name] = gate
+        if accepted:
+            self._accepts[name] = accepted
+        if commits:
+            self._commits[name] = commits
+        for subject in gate:
+            self._until.setdefault(wait_key(subject), set()).add(name)
+        if heard:
+            self._heard[name] = heard
+        return True
+
+    def _happened(self: TaskActor, subject: str, commit: str | None, since: float) -> bool:
+        """Whether `subject`'s last event is recorded at or after `since`; a wait on `commit` ignores `since` and is met
+        by any recorded build containing it, before or after the park."""
+        if commit is not None:
+            return self._latest_sha is not None and self._contains(self._latest_sha(subject), self._merge_of(commit))
+        return self._latest is not None and self._latest(subject, since)
+
+    def _unwatch(self: TaskActor, name: str) -> None:
+        for key in {wait_key(subject) for subject in self._gates.pop(name, ())}:
+            self._until[key].discard(name)
+            if not self._until[key]:
+                del self._until[key]
+        self._heard.pop(name, None)
+        self._heard_at.pop(name, None)
+        self._commits.pop(name, None)
+        self._accepts.pop(name, None)
+
+    def event_seen(self: TaskActor, subject: str, sha: str | None = None) -> None:
+        """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
+
+        A task parked for a commit is released only by an event whose `sha` build contains that commit."""
+        key = wait_key(subject)
+        with self._lock:
+            matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
+            for name in self._until.get(key, ()):
+                commits = self._commits.get(name, {})
+                if waited := {
+                    own
+                    for own in self._gates[name]
+                    if wait_key(own) == key
+                    and ((commit := commits.get(own)) is None or self._contains(sha, self._merge_of(commit)))
+                }:
+                    matched[name] = waited
+            names = sorted(matched)
+            logger.info("task actor: event %s matched Waiting tasks %s", subject, names or "none")
+            for name in names:
+                self._heard.setdefault(name, set()).update(matched[name])
+                self._heard_at.setdefault(name, self._wall())
+            self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
+
+    def _merge_of(self: TaskActor, commit: str) -> str | None:
+        """`commit`, or for a task key the merge commit of that task's latest merged pull request (by merge time), None before one. A
+        settled task counts, and one with no linked pull request takes the latest merged one its branch names."""
+        keys = self._feed.keys
+        name = keys.canonical(commit) if keys else commit
+        agent = self._feed.held(name, lean=True)
+        if agent is None:
+            return commit
+        records = [record for url in agent["prs"] if (record := pull_record(self._store, url))]
+        if not records and keys and self._board_repo:
+            merged = self._store.find(repo=self._board_repo, state="MERGED", bodies=False)
+            records = [record for record in merged if keys.for_branch(record.get("headRefName")) == name]
+        latest = sorted(records, key=lambda record: record.get("mergedAt") or "", reverse=True)
+        return next((record["mergeSha"] for record in latest if record["mergeSha"]), None)
+
+    def _contains(self: TaskActor, sha: str | None, commit: str | None) -> bool:
+        return bool(
+            sha and commit and self._pins and self._board_repo and self._pins.reaches(self._board_repo, commit, sha)
+        )

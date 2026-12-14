@@ -1,0 +1,346 @@
+"""An idle holder: its nudges, wakes, failed starts and the answers it follows."""
+
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _FREEZE_ZONE,
+    _ONE_TRY,
+    ACTOR,
+    BOARD,
+    HOLDER_RESUME,
+    logger,
+)
+from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, StartFailure
+from starpulse.board.adapters.holder_idle import HolderUnreachable
+from starpulse.board.adapters.lane_requests import LaneRequests
+from starpulse.board.model.acceptance import open_criteria, resolved
+from starpulse.board.model.seam import LaneRequest
+from starpulse.event_log import events as machine_events
+from starpulse.event_log import start_requests
+from starpulse.event_log.incident_scope import INCIDENT_LABEL
+from starpulse.event_log.incident_scope import finders as finders_of
+from starpulse.machine_engine.model.phase import phase_machine
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.event_log import EventLog
+lazy from starpulse.contracts import operator_ask
+lazy from starpulse.sessions.identity import same_session
+
+_REFUSAL_CHARS = 300
+
+
+def _refusal_step(refusal: str) -> str:
+    return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
+
+
+_CRITERION_CHARS = 200
+START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
+
+
+class HolderIdleMixin:
+    def _init_holder_idle(
+        self,
+        resume: Callable[..., None] | None,
+        background: Callable[[str], bool],
+        log: EventLog | None,
+        requests: LaneRequests | None,
+    ) -> None:
+        #: Starts, or reuses, the session a task resumes on; the actor's own resume and release wake call it.
+        self._resumer = resume
+        #: Whether the session holding a task still runs a command it moved to the background, given the task's id.
+        self._background = background
+        #: The request each task asks the actor to carry out, read from its History.
+        self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
+
+    def _wake_answered(self: TaskActor, name: str) -> None:
+        at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
+        if not self._wake_holder(
+            name,
+            HOLDER_RESUME,
+            f"Operator answer recorded at {at}: read it with `board_query` of {name} (`readable`) and act on it",
+        ):
+            logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
+            self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after
+
+    def _follow_answer(self: TaskActor, name: str, section: str) -> None:
+        """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
+        read, is woken, and a task whose holder ended gets a session through start unless an open incident covers it, the
+        answer being progress no earlier resume answered. One citing the holder's own session tells nobody."""
+        with self._lock:
+            blocked = self._park_on_covering(name) or bool(self._covering_blockers(name))  # parked now, or already
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if agent and same_session(self._holder(name), derivation.answer_session(agent)):
+            return
+        if self._idle is None or self._port.alive(name) is not False:
+            self._wake_answered(name)
+            return
+        if blocked:
+            return
+        with self._lock:  # a `revive` waits for room across the record change telling of the move
+            self._memory.keep(name, resumed=None, resumes=None, revive=True, resume_held=True, unreachable=True)
+        self._lose(name, unreachable=True)
+
+    def _holder(self: TaskActor, name: str) -> str:
+        holder = str((self._read(name) or {}).get("assignee") or "")
+        return "" if holder == "released" else holder
+
+    def _covering_blockers(self: TaskActor, name: str) -> list[str]:
+        """The owner of each open incident covering `name` that its holder did not find, which blocks its start."""
+        holder = self._holder(name)
+        return [
+            owner
+            for owner in self.covering(name)
+            if not any(same_session(holder, each) for each in finders_of(self._memory.of(owner)[INCIDENT_LABEL]))
+        ]
+
+    def _still_idle(self: TaskActor, name: str, lane: str) -> bool:
+        # read again after the confirm: the holder may have woken, or the task left `lane`, while it ran
+        if not self._confirmed(name):
+            return False
+        now = self._feed.task(name, lean=True)
+        return bool(now) and now["state"] == lane and name not in self._awake
+
+    def _nudge_idle(self: TaskActor, name: str, key: tuple[Any, ...], opened: bool, wait_ended: bool) -> bool:
+        """Nudge the idle holder of `name` once at progress `key`, its message naming the open criteria or its next step; False
+        while the holder is busy (`confirm` raises), when the settle is answered again once it is not. The wake of an
+        ended wait restarts the count."""
+        self._memory.keep(name, awaited=None, resume_held=None, unreachable=None, busy=None)
+        if wait_ended:
+            self._memory.keep(name, resumes=self._memory.tally(key, 0))
+        if not self._confirmed(name):
+            return False
+        if refusal := self._refused.get(name):
+            latest = (self._comments({"id": name}) or [""])[-1].strip()
+            if not opened and latest != refusal:
+                self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
+        self._send_nudge(name, lambda: self._count_nudge(name, key))
+        return True
+
+    def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
+        """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.
+        While a criterion is open the key also names the nudge and which criteria are resolved, so the nudge and the
+        resume (its `session_lost` row) each keep their own one try."""
+        progress = self._progress(agent)
+        items = agent.get("criteria", ())
+        return ("nudge", tuple(resolved(item) for item in items), progress) if open_criteria(items) else progress
+
+    def _count_nudge(self: TaskActor, name: str, key: tuple[Any, ...]) -> None:
+        self._memory.keep(name, resumes=self._memory.tally(key, _ONE_TRY), nudged=self._wall())
+
+    def _fault_seen(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
+        """What the board observed of a task that went idle with no progress, for the ask that names it."""
+        if self._own_prs(agent):
+            return "its linked pull request has not changed since the nudge, so nothing moved it"
+        delivery = self._feed.delivery_phase
+        phase = self._feed.machine_task(delivery, name) if delivery else None
+        shipped = f"its {delivery} is at {phase['state']}" if phase else f"no {delivery or 'delivery'} ran"
+        return f"{shipped} and no pull request has its branch, so nothing shipped"
+
+    def _asking(self: TaskActor, name: str) -> bool:
+        """Whether the holder's own park or close is in flight: the task's pending request is an ask, carrying the
+        holder's question, or a landed-elsewhere close, neither yet answered by a move or a comment. A nudge park would
+        drop either: Needs attention waits on neither."""
+        agent = self._feed.task(name, lean=True)
+        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "landed")
+
+    def _request(self: TaskActor, agent: dict[str, Any]) -> LaneRequest | None:
+        """The request the task's History holds for the actor to carry out, None when it holds none or cannot be read."""
+        if self._requests is None:
+            return None
+        try:
+            return self._requests.pending(agent["id"], agent.get("entered") or 0.0)
+        except Exception as error:
+            logger.warning("task actor: cannot read the requests of %s: %s", agent["id"], error)
+            self._unsettled = True
+            return None
+
+    def _confirmed(self: TaskActor, name: str) -> bool:
+        """Whether a settled holder is idle: it runs no background command (a settle's own list of them may be lost, or
+        never sent) and `idle` confirms it."""
+        try:
+            if self._background(name):  # off the lock: it reads the transcript
+                raise ValueError(f"{name} has a background command running")
+            self._idle(name, "confirm")
+        except Exception as error:
+            logger.info("task actor: %s settled but its holder was not confirm: %s", name, error)
+            with self._lock:
+                self._memory.keep(name, busy=True)
+            return False
+        with self._lock:
+            # a deferred settle (busy, admission, an ended wait) run after the session woke again: its next settle comes
+            return name not in self._awake
+
+    def _holder_wake(self: TaskActor, name: str, verdict: str) -> None:
+        """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is
+        `_confirmed`'s), `nudge` wakes the holder with its next step, `resume` starts its session."""
+        if verdict == "confirm":
+            with self._lock:
+                agent = self._feed.task(name, lean=True)
+                if agent is not None and self._awaits(agent):
+                    raise ValueError(f"{name} has a delivery or lens running")
+        elif verdict == "nudge":
+            self._wake_nudge(name)
+        else:
+            self._start_session_of(name)
+
+    def _start_session_of(self: TaskActor, name: str) -> None:
+        """Reuse the task's live session, else start one on its profile: the session-start service's `Resume`, whose
+        new session the resumer pins in place of a dead holder, leaving the task in its lane."""
+        if self._resumer is None:
+            raise ValueError("no session-start service is configured")
+        if refusal := self._refused.get(name):  # an unheld task's resume is told why its Review move was refused
+            self._resumer(name, text=_refusal_step(refusal))
+        else:
+            self._resumer(name)
+
+    def _wake_released(self: TaskActor, name: str, lane: str | None) -> None:
+        """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
+        if lane in (self._feed.roles.review, self._feed.roles.working):
+            self._start_session_of(name)
+
+    def _wake_nudge(self: TaskActor, name: str) -> None:
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return  # parked meanwhile: no wake
+            at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")
+            # leads the step, as a wake line cuts a long value: a step due again is not the words the session already heard
+            text = f"{at} nudge: {self._next_step(name, agent)}"
+        if not self._holder(name) or self._port.alive(name) is False:
+            raise HolderUnreachable(f"{name} is In Progress with no live session to receive its wake")
+        if not self._wake_holder(name, HOLDER_RESUME, text):
+            raise ValueError("the log refused the wake")
+
+    def _next_step(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
+        """What a holder is woken with: the recorded Review refusal, else its open phase and state, then each open
+        criterion by number and text."""
+        refusal = self._refused.get(name)
+        step = _refusal_step(refusal) if refusal else self._phase_step(name)
+        if opened := open_criteria(agent.get("criteria", ())):
+            step += "; open criteria: " + "; ".join(f"#{n} {text[:_CRITERION_CHARS]}" for n, text in opened)
+        return step
+
+    def _phase_step(self: TaskActor, name: str) -> str:
+        for parent, links in self._links.items():
+            if not (phase := self._phase(parent, name)):
+                continue
+            for link in links:
+                if link["state"] == phase["state"]:
+                    placed = self._feed.machine_task(link["machine"], name)
+                    return f"continue the {link['machine']} phase" + (f" at {placed['state']}" if placed else "")
+        return "continue the task's work"
+
+    def _send_nudge(self: TaskActor, name: str, count: Callable[[], None]) -> None:
+        """Send the holder's nudge, once: one that fails is the holder's loss, which `_nudge_failed` answers, since a
+        holder whose nudge was lost settles no more and no later settle comes."""
+        try:
+            self._idle(name, "nudge")
+        except Exception as error:
+            logger.info("task actor: %s settled but its holder was not nudged: %s", name, error)
+            self._nudge_failed(name, error)
+            return
+        with self._lock:
+            count()
+
+    def _nudge_failed(self: TaskActor, name: str, error: Exception) -> None:
+        """A holder no session can reach is resumed once, as the `session_lost` row resumes one, which parks the task only when no
+        session can start; any other failure parks it with the reason; a task no longer In Progress needs neither, and
+        one whose own park or close is in flight (`_asking`) is left for its answer."""
+        if self._asking(name):
+            return
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working:
+                return
+            if not isinstance(error, HolderUnreachable):
+                self._fail_start(name, f"its holder's nudge failed: {error}", "could not be nudged")
+                return
+        self._lose(name, unreachable=True)
+
+    def _fail_start(
+        self: TaskActor,
+        name: str,
+        why: str,
+        what: str = "was resumed with no progress",
+        ask: str = DEFAULT_ASK,
+        options: Sequence[str] = DEFAULT_OPTIONS,
+        board_fault: bool = False,
+        unstarted: bool = False,
+    ) -> None:
+        """Record the start `name` needed and could not have, and touch it: the `start_failed` row of its lane parks it."""
+        agent = self._feed.task(name, lean=True)
+        visit = None if agent is None else (agent["state"], derivation.entered(agent))
+        self._start_failures[name] = StartFailure(why, what, ask, tuple(options), board_fault, visit, unstarted)
+        self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed")])
+
+    def _carries_on(self: TaskActor, name: str, why: str) -> bool:
+        """Whether the holder of `name` is under restart, or live and at work: a failed start was then a competing one, and
+        parks nothing."""
+        agent = self._feed.task(name, lean=True)
+        at_work = name in self._at_work and self._port.alive(name) is True
+        if agent is None or not (at_work or self._under_restart(name, agent)):
+            return False
+        logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
+        return True
+
+    def _keep_start_ask(self: TaskActor, name: str, reason: str) -> None:
+        """Keep the ask of a start that failed, as the board stores it, so a later ask that replaces it is told apart."""
+        asked = operator_ask.parse(reason) or operator_ask.fallback_ask(reason)
+        self._memory.keep(name, start_ask=operator_ask.render(asked))
+        self._start_asked.add(name)
+
+    def touch_failed_starts(self: TaskActor) -> None:
+        """The follower's callback for the scheduler's failed starts: each is a start its task needed, so the task is touched
+        and its row parks it; a failure of a task out of the lanes that wait on it, or one whose task another session runs
+        or whose holder carries on, is taken back, as the move of a parked one is."""
+        if self._state is None:
+            return
+        faults = start_requests.board_faults(self._state)
+        failed = start_requests.failed(self._state)
+        with self._lock:
+            carried = set()
+            for name, reason in failed.items():
+                if start_requests.held_elsewhere(reason) or self._carries_on(name, reason):
+                    carried.add(name)  # the task runs: nothing to park
+                else:
+                    self._start_failures[name] = StartFailure(
+                        reason, "could not be started", *START_ASK, board_fault=name in faults, unstarted=True
+                    )
+            self.touch([TaskTouched(name, Trigger.ON_IDLE, "start failed") for name in failed])
+            for name in failed:
+                agent = self._feed.task(name, lean=True)
+                roles = self._feed.roles
+                if name in carried or agent is None or agent["state"] not in (roles.ready, roles.working, roles.review):
+                    self._start_failures.pop(name, None)
+                    start_requests.forgive(self._state, name)
+
+    def _comments(self: TaskActor, agent: dict[str, Any]) -> list[str] | None:
+        """The texts of the task's comments, oldest first, None when the read fails."""
+        try:
+            return self._texts(agent)
+        except Exception as error:
+            logger.warning("task actor: cannot read the comments of %s: %s", agent["id"], error)
+            return None
+
+    def _texts(self: TaskActor, agent: dict[str, Any]) -> list[str]:
+        comments = (self._read(agent["id"]) or {}).get("comments") or []
+        return [str(comment.get("text") or "") for comment in comments]
+
+    def _wake_holder(self: TaskActor, name: str, event: str, reason: str, **data: str) -> bool:
+        """Publish `event` on the task's topic, which the holder's consumer carries (`task.<id>.review_refused`); False
+        when the log refused it."""
+        # a board whose working state links no phase machine still wakes its holder, on the board's own
+        working = phase_machine(self._feed.machines, BOARD, self._feed.roles.working) or BOARD
+        if self._log is None:
+            return True
+        return (
+            machine_events.publish(
+                working, event, actor=ACTOR, task=name, data={"reason": reason, **data}, log=self._log
+            )
+            is not None
+        )
