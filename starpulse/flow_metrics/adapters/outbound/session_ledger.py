@@ -36,7 +36,7 @@ from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept import keep_entry, load_map
+from starpulse.event_log.kept import keep_entry, load_map, swap_entry
 from starpulse.flow_metrics.adapters.outbound import skill_cases, stays
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
@@ -160,8 +160,10 @@ class SessionLedger:
         for task in tasks:
             keep_entry(self._state, SPENT, task, now)
             self._spent_at[task] = now
-        for task in [task for task, at in self._spent_at.items() if at <= now - _SPENT_KEPT_S]:
-            keep_entry(self._state, SPENT, task, None)
+        cutoff = now - _SPENT_KEPT_S
+        for task in [task for task, at in self._spent_at.items() if at <= cutoff]:
+            # another ledger may have refreshed it since this one read it: drop it only while its stored time is old
+            swap_entry(self._state, SPENT, task, lambda at: None if not isinstance(at, float) or at <= cutoff else at)
             del self._spent_at[task]
 
     @staticmethod
