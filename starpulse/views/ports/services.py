@@ -95,6 +95,7 @@ class Services:
     bridge_metrics: Callable[[], str] | None = None
     follower_lag_metrics: Callable[[], str] | None = None
     board_flow_metrics: Callable[[], str] | None = None
+    slice_outlier_metrics: Callable[[], str] | None = None
     child_cpu_metrics: Callable[[], str] | None = None
     outbox_metrics: Callable[[], str] | None = None
     intake_metrics: Callable[[], str] | None = None

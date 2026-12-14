@@ -29,6 +29,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound import stays
 from starpulse.flow_metrics.adapters.outbound.session_ledger import SPENT, Counting
 from starpulse.flow_metrics.model import cells, spend
+from starpulse.flow_metrics.model.spend import Weight
 from starpulse.flow_metrics.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost
 from starpulse.views.ports.signal_folds import Spend, Weighed
@@ -173,6 +174,17 @@ class SignalFolds:
     def task_spend(self, task: str, since: float) -> Spend:
         """`tasks_spend` of `task` alone."""
         return self.tasks_spend([task], since)[task]
+
+    def weigh(self, task: str, since: float) -> Weight | None:
+        """`spend.weight` of `task`'s spend (`task_spend`) against its cell's peers: their steps come from their Stays, one read
+        for all, so a call costs the cell's recent tasks. None for a task with no spend."""
+        rows, weighed, labels = self.task_spend(task, since)
+        held = stays.of_tasks(self._engine, [peer for peer in labels if peer != task], live=True) if rows else {}
+        totals = {}
+        for peer, taken in held.items():
+            found = spend.phases(taken, self._phase_machine).values()
+            totals[peer] = (sum(row["steps"] for row in found), sum(row["wte"] for row in found))
+        return spend.weight(task, rows, labels, weighed, totals)
 
     def tasks_spend(self, tasks: Collection[str], since: float) -> dict[str, Spend]:
         """Each of `tasks`' phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks

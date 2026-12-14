@@ -30,6 +30,7 @@ def render(api: Api) -> str:
         services.bridge_metrics,
         services.follower_lag_metrics,
         services.board_flow_metrics,
+        services.slice_outlier_metrics,
         services.child_cpu_metrics,
         services.outbox_metrics,
         services.intake_metrics,

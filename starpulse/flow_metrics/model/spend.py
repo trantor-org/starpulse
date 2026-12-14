@@ -20,12 +20,13 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
 from starpulse.flow_metrics.model.cells import MIN_N, cell_of, is_umbrella, norm_cells, profile_of
 
-__all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "phases", "task_spend", "time_in_phases", "wte"]
+__all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "Weight", "phases", "task_spend", "time_in_phases", "weight", "wte"]
 
 #: A peer's phase row, as the norms weigh it: (task, phase) to its (profile, wte).
 Peers = Mapping[tuple[str, str], tuple[str, float]]
@@ -194,3 +195,60 @@ def task_spend(
         }
         for (task, phase), row in sorted(rows.items(), key=lambda kv: (kv[0][0], PHASES.index(kv[0][1])))
     ]
+
+
+@dataclass(frozen=True)
+class Weight:
+    """What a task's spend weighs against its cell: its `wte` and `steps`, its `norm_wte` (None with no norm), and the
+    medians of its cell's peers of the same profile (`MIN_N` of them, else the cell's): their steps and their `wte` per
+    step, None for a task in no cell and one whose cell is too thin. `overcounted`: a row of it reads high."""
+
+    wte: float
+    steps: int
+    norm_wte: float | None
+    steps_median: float | None
+    wte_per_step_median: float | None
+    overcounted: bool
+
+
+def _main_profile(profiles: Iterable[tuple[str, float]]) -> str:
+    spent: dict[str, float] = defaultdict(float)
+    for profile, wte in profiles:
+        spent[profile] += wte
+    return max(spent, key=spent.__getitem__)
+
+
+def weight(
+    task: str,
+    rows: dict[tuple[str, str], dict[str, Any]],
+    tasks: Mapping[str, Mapping[str, Any]],
+    others: Peers,
+    peers: Mapping[str, tuple[int, float]],
+) -> Weight | None:
+    """The `Weight` of `task` from its phase `rows`, as `task_spend` weighs them against `others` and the board's labels
+    `tasks`, and the medians of `peers`, each peer's (steps, wte) over all its phases. None for a task with no row."""
+    if not rows:
+        return None
+    first = task_spend(rows, tasks, others)[0]
+    steps = sum(row["steps"] for row in rows.values())
+    mine = _main_profile((row["profile"], row["wte"]) for row in rows.values())
+    own_cell = None if is_umbrella(tasks, task) else cell_of(tasks, task)
+    cell = [
+        peer
+        for peer in peers
+        if own_cell and peer != task and not is_umbrella(tasks, peer) and cell_of(tasks, peer) == own_cell
+    ]
+    spent: dict[str, list[tuple[str, float]]] = defaultdict(list)
+    for (who, _), row in others.items():
+        spent[who].append(row)
+    same = [peer for peer in cell if peer in spent and _main_profile(spent[peer]) == mine]
+    chosen = same if len(same) >= MIN_N else cell
+    found = [peers[peer] for peer in chosen if peers[peer][0] > 0] if len(chosen) >= MIN_N else []
+    return Weight(
+        wte=first["task_wte"],
+        steps=steps,
+        norm_wte=first["norm_wte"],
+        steps_median=median(steps for steps, _ in found) if found else None,
+        wte_per_step_median=median(wte / steps for steps, wte in found) if found else None,
+        overcounted=any(row["overcounted"] for row in rows.values()),
+    )

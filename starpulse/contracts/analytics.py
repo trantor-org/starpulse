@@ -43,6 +43,11 @@ More keys name the instance's vocabulary for reading its sessions and scoring it
 - `default_repo`: an `owner/name` no verb reads now; the key stays so a config that sets it loads.
 - `counted_once_since`: an ISO 8601 date-time with its offset, as text, when this instance began storing a model call once per task rather
   than once per machine tracking it; a task with spend from before then is marked `overcounted`. None: no task is.
+- `size_goal_wte`: a table of each task size (`"5"`) to the weighted tokens a task of that size should stay at or under, a
+  fixed amount the operator sets, never derived from spend. Each is exported as `starpulse_size_goal_wte{size}`, and a
+  settled task's WTE over its size's goal is observed in `starpulse_slice_goal_ratio`. None: no size has a goal.
+- `outlier_ratio`: how many times its norm a settled task's spend must reach to appear in the per-task outlier
+  series (`starpulse_slice_task_*`); 3 by default.
 """
 
 import re
@@ -68,6 +73,8 @@ _KEYS = {
     "size_bands",
     "default_repo",
     "counted_once_since",
+    "size_goal_wte",
+    "outlier_ratio",
 }
 _LABELLER_KEYS = {"url", "model", "instructions", "criteria", "timeout"}
 
@@ -121,6 +128,10 @@ class Analytics:
     """The `owner/name` no verb reads now; none: the key stays so a config that sets it loads."""
     counted_once_since: float | None = None
     """The epoch time a model call began to be stored once per task; none: no spend is marked over-counted."""
+    size_goal_wte: tuple[tuple[int, float], ...] = ()
+    """Each size's goal in weighted tokens, as `(size, goal)` pairs smallest size first; none: no size has a goal."""
+    outlier_ratio: float = 3.0
+    """The multiple of its norm at which a settled task is an outlier."""
 
 
 def _texts(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
@@ -176,6 +187,24 @@ def _size_bands(raw: object) -> tuple[tuple[int, int, float], ...]:
             raise AnalyticsError(message)
         bands.append((int(size), int(band[0]), float(band[1])))
     return tuple(sorted(bands))
+
+
+def _size_goals(raw: object) -> tuple[tuple[int, float], ...]:
+    message = "analytics: size_goal_wte must map each size to a goal in weighted tokens above 0"
+    if not isinstance(raw, dict):
+        raise AnalyticsError(message)
+    goals = []
+    for size, goal in raw.items():
+        if not (str(size).isdigit() and isinstance(goal, int | float) and not isinstance(goal, bool) and goal > 0):
+            raise AnalyticsError(message)
+        goals.append((int(size), float(goal)))
+    return tuple(sorted(goals))
+
+
+def _ratio(raw: object) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, int | float) or raw <= 0:
+        raise AnalyticsError("analytics: outlier_ratio must be a number of times the norm above 0")
+    return float(raw)
 
 
 def _table(raw: object, who: str, known: set[str], name: str) -> dict[str, object]:
@@ -249,6 +278,8 @@ def parse_analytics(raw: object) -> Analytics:
         size_bands=_size_bands(raw.get("size_bands", {})),
         default_repo=_text(raw, "default_repo"),
         counted_once_since=_since(raw.get("counted_once_since")),
+        size_goal_wte=_size_goals(raw.get("size_goal_wte", {})),
+        outlier_ratio=_ratio(raw.get("outlier_ratio", Analytics.outlier_ratio)),
         roots=roots,
         injected_openings=_texts(raw, "injected_openings"),
         session_origins=_origins(raw.get("session_origins", {})),

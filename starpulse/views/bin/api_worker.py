@@ -68,6 +68,7 @@ from starpulse.views.adapters.outbound import (
     board_flow,
     open_task_series,
     request_durations,
+    slice_outliers,
     worker_metrics,
     write_durations,
 )
@@ -325,6 +326,9 @@ def serve_page(
             log, state, others={down_incidents.CONSUMER: lambda: down_incidents.lag_of(log, config.bridge.board)}
         ),
         board_flow_metrics=board_flow_text,
+        slice_outlier_metrics=lambda: slice_outliers.exposition(
+            state, config.analytics.size_goal_wte, config.analytics.outlier_ratio, time.time()
+        ),
         child_cpu_metrics=child_cpu_metrics_of(state),
         outbox_metrics=lambda: outbox_depth(log),
         intake_metrics=Held(host.intake_metrics(config), SCRAPE_CACHE_S),
