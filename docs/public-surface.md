@@ -52,7 +52,7 @@ internal and can change in any release.
   `schemas/openapi.json` (`null` when none), and the Kanban draws it on each column header. A state the machine's `rests`
   names ends the lifecycle though an event leaves it, so it is served as `final`.
 - A machine state's optional `waits` key: a map from a fact kind (`pr_terminal`, `pr_merged`, `pr_closed_unmerged`, `pr_closed_unmerged_complete`, `pr_merged_unfinished`, `pr_ready`, `pr_failing`, `pr_draft`, `pr_conflicting`, `deps_done`,
-  `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
+  `deps_done_with_pr`, `deps_done_unasked`, `deps_unresolved`, `answer_recorded`, `holder_working`, `holder_idle_asking`, `owner_stale`, `criteria_met` or `overdue`) to the event that leaves the state when that fact holds. The loader refuses an
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and
   exposes the declared map as `Compiled.waits` (`{state id: {fact kind: event}}`; a child flow's states carry their
   `<state>_<child state>` id). Declaring `waits` fires nothing by itself: the board hands the Board machine's map
@@ -67,6 +67,11 @@ count each lane move when it is appended (`completed` counts each entry into Don
 are histograms observed at each entry into Done (first In Progress, last Review entry, time In Progress, and first lane entry to
 Done), and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
 `starpulse_board_waiting_depth_max` and `starpulse_board_stale_waiting_tasks` count the open board at the scrape. The counters carry on across a worker replacement.
+`starpulse_task_phase_seconds{phase,kind,size,effort,model}` is a histogram observed once when a task reaches Done: the
+seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,
+`deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `kind`, `size` and `effort`
+fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. A board naming no phase machine
+has none.
 The open tasks are also exported one series each, labelled `task` and `lane` as `starpulse_alert_owner_task` is, so a task that is Done or
 Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
 `starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`

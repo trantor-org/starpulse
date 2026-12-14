@@ -3,7 +3,8 @@
 `starpulse_tasks_done_total{type}` counts the lane entries into the done lane, `starpulse_machine_transitions_total`
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
-run took from its first event to its machine's final state. `starpulse_harness_active_no_event_seconds` is the seconds
+run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
+each task reaching done, per phase. `starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or tool call of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
 at scrape. The `contexts` worker runs `start`, keeps the text in the log, and the Page API relays it on `/metrics`. A
@@ -37,14 +38,20 @@ JOB_SECONDS_METRIC = "starpulse_job_run_duration_seconds"
 JOB_SECONDS_HELP = (
     "Seconds from a job's first event to its machine's final state, per machine; a job is an instance keyed by a run."
 )
+PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
+PHASE_SECONDS_HELP = (
+    "In Progress seconds of a task per phase, observed when it reaches done, by kind, size, effort and model."
+)
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
 NO_EVENT_HELP = (
     "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active "
     "or whose settled holder a running shell keeps busy; no series when none."
 )
-#: Upper bounds, in seconds, of a lane stay (a minute to a week) and of a job run (a second to four hours).
+#: Upper bounds, in seconds, of a lane stay (a minute to a week), of a job run (a second to four hours) and of a task's
+#: time in one phase (a minute to four hours).
 LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
 JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
+PHASE_BOUNDS_S = (60, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400)
 #: The `type` label of a done task whose type the board does not declare.
 OTHER_TYPE = "other"
 _HARNESS, _COMMAND = "harness", "TOOL_USED"
@@ -62,8 +69,8 @@ class _Histogram:
         self.total += 1
         self.seconds += seconds
 
-    def lines(self, metric: str, label: str, value: str) -> str:
-        series = f'{label}="{escape_label(value)}"'
+    def lines(self, metric: str, *labels: tuple[str, str]) -> str:
+        series = ",".join(f'{label}="{escape_label(value)}"' for label, value in labels)
         buckets = "".join(
             f'{metric}_bucket{{{series},le="{bound:g}"}} {count}\n'
             for bound, count in zip(self.bounds, self.counts, strict=True)
@@ -77,7 +84,8 @@ class _Histogram:
 class FlowAggregates:
     """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
-    for the move recorded at a time and when it had entered that lane, both None for its creation."""
+    for the move recorded at a time and when it had entered that lane, both None for its creation. `phase_time` answers,
+    for a task that reached done at a time, its labels and its seconds per phase, or None."""
 
     def __init__(
         self,
@@ -90,9 +98,15 @@ class FlowAggregates:
         running: Callable[[str], bool] = lambda _task: False,
         open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
         moved: Callable[[str, float], tuple[str | None, float | None]] = lambda _task, _at: (None, None),
+        phase_time: Callable[[str, float], tuple[Mapping[str, str], Mapping[str, float]] | None] = lambda _task, _at: (
+            None
+        ),
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(types), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
+        self._phase_time = phase_time
+        #: One histogram per phase and task labels, each made by its first observation.
+        self._phase_hist: dict[tuple[tuple[str, str], ...], _Histogram] = {}
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
@@ -120,6 +134,8 @@ class FlowAggregates:
         if not task or not lane:
             return
         at = entry.fields.get("time", entry.at)  # the move's own time, as the History holds it
+        # read before anything is counted, so a read that fails leaves the entry to be taken again
+        timed = self._phase_time(task, at) if lane == self._done else None
         with self._lock:
             source, since = self._lanes.get(task), self._lane_since.get(task)
             if source is None:
@@ -138,6 +154,10 @@ class FlowAggregates:
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE] += 1
+                labels, seconds = timed or ({}, {})
+                for phase, spent in seconds.items():
+                    key = (("phase", phase), *labels.items())
+                    self._phase_hist.setdefault(key, _Histogram(PHASE_BOUNDS_S)).observe(spent)
 
     def handle_event(self, entry: Entry) -> None:
         machine, event = entry.fields.get("machine"), entry.fields.get("event")
@@ -191,7 +211,10 @@ class FlowAggregates:
             ):
                 if hists:
                     text += f"# HELP {metric} {help_}\n# TYPE {metric} histogram\n"
-                    text += "".join(hist.lines(metric, label, value) for value, hist in hists.items())
+                    text += "".join(hist.lines(metric, (label, value)) for value, hist in hists.items())
+            if self._phase_hist:
+                text += f"# HELP {PHASE_SECONDS_METRIC} {PHASE_SECONDS_HELP}\n# TYPE {PHASE_SECONDS_METRIC} histogram\n"
+                text += "".join(hist.lines(PHASE_SECONDS_METRIC, *key) for key, hist in self._phase_hist.items())
             return text
 
     def active(self) -> dict[str, float]:
@@ -214,9 +237,11 @@ def start(
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
     types: Collection[str] = (),
+    phase_time: Callable[[str, float, str, str, str], tuple[dict[str, str], dict[str, float]] | None] | None = None,
 ) -> None:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, and keep the text in
-    `log` after each batch that changed it, and once at start. `lane_path` answers a task's recorded lane changes."""
+    `log` after each batch that changed it, and once at start. `lane_path` answers a task's recorded lane changes, and
+    `phase_time` (`HistoryStore.phase_time`) its time per phase; a board naming no phase machine observes none."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
@@ -224,6 +249,11 @@ def start(
             if step["at"] == at:
                 return step["from"], path[index - 1]["at"] if index else None
         return None, None
+
+    def timed(task: str, at: float) -> tuple[dict[str, str], dict[str, float]] | None:
+        if phase_time is None or not feed.phase_machine:
+            return None
+        return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done)
 
     carry = carrying(str(log.state(TEXT)[1] or ""))
     aggregates = FlowAggregates(
@@ -236,6 +266,7 @@ def start(
         running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
         open_tasks=lambda: feed.open_tasks(()),
         moved=moved,
+        phase_time=timed,
     )
     written: tuple[str, dict[str, float]] | None = None
     guard = threading.Lock()  # a thread reads each stream

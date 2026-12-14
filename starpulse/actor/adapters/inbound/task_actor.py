@@ -203,6 +203,7 @@ _ROW_EVENTS = frozenset(
 )
 _PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 _AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it works: a dispatch is only sent to one
+_TURN_OVER = frozenset({_SETTLED, "SESSION_ENDED"})  # a stop alone is none: a reply exported mid-turn stops too
 #: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
 _LOCK_WAIT_S = 2.0
 #: The touch causes that name a source; any other cause names a task or a subject, so its trigger is the source.
@@ -578,6 +579,9 @@ class TaskActor:
         self._at_work: set[str] = set()
         #: The tasks holding the ask of a failed start (`start_ask`), so only their sessions' events read the board for it.
         self._start_asked: set[str] = set()
+        #: The tasks whose holder is mid-turn: at work since its last settle or end. A reply exported mid-turn stops the
+        #: session without ending its turn, so unlike `_awake` a stop changes nothing here.
+        self._turns_open: set[str] = set()
         self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
         #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
         self._quiet: dict[str, float] = {}
@@ -1063,6 +1067,10 @@ class TaskActor:
                 for agent in tasks:
                     self._index(agent, memories.get(agent["id"]))
             self._read_pulls()
+            for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
+                lanes = (self._feed.roles.working, self._feed.roles.attention)
+                if agent["state"] in lanes and self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
+                    self._turns_open.add(agent["id"])
             if (
                 self._idle is not None
             ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder
@@ -1381,6 +1389,9 @@ class TaskActor:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
             self._index(agent)
+            lifted = self._memory.of(name).get("lifted")
+            if now[0] == self._feed.roles.working and lifted and derivation.answer_to(agent, lifted) is not None:
+                self._memory.keep(name, lifted=None, spent_answer=derivation.answer_key(agent))  # answered mid-turn
             lane = before is None or before[0] != now[0]
             if now[0] != self._feed.roles.working:
                 self._released_visit.discard(name)
@@ -1568,6 +1579,7 @@ class TaskActor:
         for url in self._seen.pop(name, ("", (), (), ()))[2]:
             self._by_pr.get(url, set()).discard(name)
         self._tried.pop(name, None)
+        self._turns_open.discard(name)
         self._lint_held.pop(name, None)
         self._refused.pop(name, None)
         self._refused_moves.discard(name)
@@ -1961,6 +1973,9 @@ class TaskActor:
                 return False
             if reserved:
                 self._admitted.add(name)  # its slot is reserved: `_release` asks for none
+            mid_turn = name in self._turns_open and not self._memory.has(name, "stuck")
+            if target == self._feed.roles.attention and fact != "move_requested" and mid_turn:
+                continue  # the operator is asked once the holder's turn ends
             sent = (agent["state"], event, evidence, digest)
             if self._tried.get(name) == sent:
                 if reserved:
@@ -2015,6 +2030,7 @@ class TaskActor:
                 if fact == "answer_recorded"
                 else "",
                 dispatch=dispatch,
+                wake=fact != "holder_working",  # its holder is at work: no wake
                 parked=(
                     f"{name} {self._start_failures[name].what}: {evidence}"
                     if fact in _START_FACTS
@@ -2025,6 +2041,11 @@ class TaskActor:
                     else ""
                 ),
             ):
+                self._memory.keep(
+                    name,
+                    lifted=evidence[1] if fact == "holder_working" else None,
+                    returned=True if fact == "holder_idle_asking" else None,
+                )
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)
                     if fact == "settled_idle_spent":
@@ -2244,6 +2265,7 @@ class TaskActor:
                 (self._at_work.add if event in _AT_WORK else self._at_work.discard)(name)
             if event in _AT_WORK:
                 self._lift_start_ask(name)
+            self._follow_turn(name, event)
             if event in _PROMPTED:
                 self._settles.pop(name, None)
                 self._turns[name] = self._turns.get(name, 0) + 1
@@ -2254,7 +2276,7 @@ class TaskActor:
                     turn = self._turns.get(name, 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == _SESSION_STARTED:
-                self._memory.keep(name, resumed=None, release_due=None, revive=None, restarting=None)
+                self._memory.keep(name, resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
                 self._retrying.pop(name, None)
@@ -2287,6 +2309,19 @@ class TaskActor:
         self._start_asked.discard(name)
         self._memory.keep(name, start_ask=None)
 
+    def _follow_turn(self, name: str, event: str) -> None:
+        # opens or closes the turn; the settle or end that closes one derives its task itself, and a dispatch is no work
+        if event in _TURN_OVER:
+            self._turns_open.discard(name)
+        elif event in _AT_WORK:
+            self._turns_open.add(name)
+            if self._seen.get(name, ("",))[0] == self._feed.roles.attention:
+
+                def at_work() -> None:
+                    self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder at work")])
+
+                self._queue(name, at_work)
+
     def _stop_looped(self, name: str, turn: int) -> None:
         """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
         Needs attention, as the session cannot end the turn the hook keeps resuming. A prompt since the count was met began
@@ -2295,6 +2330,8 @@ class TaskActor:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or self._turns.get(name, 0) != turn:
                 return
+            # its turn never ends, so the park waits for none, and no work of that turn lifts it out again
+            self._memory.keep(name, stuck=True)
             self._fail_start(
                 name,
                 f"its Stop hook blocked the turn {_BLOCKED_STOPS} times in a row",
@@ -2307,7 +2344,11 @@ class TaskActor:
         the session is idle; a session busy now is ended by its `settled_idle` row when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
-            unheld = lane == self._feed.roles.attention and self._port.holder_gone(name)
+            # a task its turn's end took back is no new loss of the holder: that end's own event resumes a gone one
+            returned = lane == self._feed.roles.attention and self._memory.has(name, "returned")
+            if returned:
+                self._memory.keep(name, returned=None)
+            unheld = lane == self._feed.roles.attention and not returned and self._port.holder_gone(name)
         if unheld:  # whatever moved it there, an operator's answer needs a session to land in
             self._queue(name, lambda: self._lose(name, entered=True))
 

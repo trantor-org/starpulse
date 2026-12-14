@@ -14,6 +14,7 @@ from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from starpulse.event_log import changes, moments
+from starpulse.event_log.pinned import connected
 lazy from starpulse.event_log.readmodel import rows
 lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 
@@ -132,7 +133,7 @@ class EventStore:
 
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The Task's row version, 0 when it has none."""
-        with self._engine.connect() as db:
+        with connected(self._engine) as db:
             return self.head_in(db, subject_kind, subject_id)
 
     @staticmethod
@@ -145,7 +146,7 @@ class EventStore:
         """The Task's row as stored, or None when it has none."""
         if subject_kind != "task":
             return None
-        with self._engine.connect() as db:
+        with connected(self._engine) as db:
             return rows.load_at(db, subject_id)[0]
 
     def _write(

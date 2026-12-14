@@ -1305,6 +1305,9 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, its `## Needs attention` section asks nothing, and a dependency reached `Done` after the task entered the lane. A state that
   holds the operator's questions maps it to a resume, so a task parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done.
+- `holder_working`: the holder's turn is open and the task's stored `ask` is unanswered. A state that holds the operator's questions maps it to a resume; the actor wakes nobody and keeps the question.
+- `holder_idle_asking`: the turn has ended and the question `holder_working` took out of the attention lane is still unanswered. A working state maps it back to the attention lane.
+  While a turn is open the actor holds every move it derives into the attention lane, the operator's own apart, and derives the task again when a settle or the session's end closes the turn. A turn a blocking Stop hook never lets end holds nothing: its task parks, and its work lifts it only after the next prompt.
 - `answer_recorded`: the task's `operator_answer` criterion is met by a recorded answer (`board_answer`; its citation is not checked against any transcript), and its
   comments read. A section the task already left the attention lane with holds it no more, so an operator's drag back
   stays; a new ask or a new answer holds it again. After the move the actor wakes a holder whose session still runs or cannot be read, and asks for a session through the `resume` start for a holder that ended, unless an open incident

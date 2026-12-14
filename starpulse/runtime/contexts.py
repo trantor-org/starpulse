@@ -252,15 +252,17 @@ def default_starters(
         from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 
         board, feed = shared()
+        store = history_store(config, base, feed.machines)
         flows.start(
             feed,
             board,
             log,
             own,
-            history_store(config, base, feed.machines).lane_path,
+            store.lane_path,
             work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             types=config.board.get("types", ()),
+            phase_time=store.phase_time,
         )
         return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 

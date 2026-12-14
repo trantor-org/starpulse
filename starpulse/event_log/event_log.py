@@ -67,6 +67,7 @@ from starpulse.event_log.follower_wakes import STATE as WAKES_STATE
 from starpulse.event_log.follower_wakes import samples as wake_samples
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.signals import Signals, read_value, state_version
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
@@ -659,7 +660,7 @@ class EventLog:
 
     def version(self, name: str) -> int:
         """The version of the state kept under `name`, 0 when none is kept; raises when the store cannot be read."""
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             return db.exec_driver_sql(_WORKER_VERSION, {"name": name}).scalar() or 0
 
     def version_or(self, name: str, default: int) -> int:
