@@ -130,7 +130,7 @@ def _dependents(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
     return counts
 
 
-def _enforced_key(task: Mapping[str, Any], dependents: int, decision: Decision) -> tuple[Any, ...]:
+def _enforced_key(task: Mapping[str, Any], dependents: int, weight: float, depth: int) -> tuple[Any, ...]:
     """Where `task` goes in the enforced order: a blocker first; a leftover tier last, else its `tier` field's position in `TIERS` (a task with none or an unknown one takes the
     default tier), then the heaviest weight, dependents, depth and id."""
     tier = task.get("tier")
@@ -138,10 +138,10 @@ def _enforced_key(task: Mapping[str, Any], dependents: int, decision: Decision) 
         not _blocker(task),
         _leftover(task),
         TIERS.index(tier if tier in TIERS else DEFAULT_TIER),
-        -decision.weight,
+        -weight,
         -dependents,
-        -decision.depth,
-        decision.task,
+        -depth,
+        task["id"],
     )
 
 
@@ -163,6 +163,15 @@ def _depths(tasks: Collection[Mapping[str, Any]]) -> dict[str, int]:
         return depths[task_id]
 
     return {task["id"]: depth(task["id"], frozenset()) for task in tasks}
+
+
+def places(tasks: Collection[Mapping[str, Any]], policy: Scheduler) -> dict[str, tuple[Any, ...]]:
+    """Each open task's place in the enforced order, a lower one going first: the order the held picks launch in."""
+    depths, dependents = _depths(tasks), _dependents(tasks)
+    return {
+        task["id"]: _enforced_key(task, dependents.get(task["id"], 0), policy.priority_of(task)[1], depths[task["id"]])
+        for task in tasks
+    }
 
 
 def _why(blocked_by: str | None) -> str:
@@ -266,7 +275,7 @@ def decide(
         decision = Decision(
             task["id"], blocked_by is None, blocked_by, need, depths[task["id"]], priority, weight, overfit=overfit
         )
-        keys[decision.task] = _enforced_key(task, dependents.get(decision.task, 0), decision)
+        keys[decision.task] = _enforced_key(task, dependents.get(decision.task, 0), weight, decision.depth)
         decisions.append(decision)
     admitted = [d for d in decisions if d.admitted]
     enforced = sorted(admitted, key=lambda d: keys[d.task])

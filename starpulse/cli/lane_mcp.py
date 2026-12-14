@@ -631,15 +631,15 @@ def step_environment(caller: Caller, base: str, service: Mapping[str, str]) -> d
 
 
 class Reads:
-    """What every session of one server reads or builds alike, done once however many ask together and kept until the
-    service restarts, which alone changes what it serves. Callers that ask while a read is under way share its outcome;
-    one that fails or comes back empty is not kept, so the next caller reads again."""
+    """What every session of one server reads or builds alike, done once however many ask together and, unless asked not
+    to, kept until the service restarts, which alone changes what it serves. Callers that ask while a read is under way
+    share its outcome; one that fails or comes back empty is not kept, so the next caller reads again."""
 
     def __init__(self) -> None:
         self._kept: dict[Hashable, Future[Any]] = {}
         self._finding = threading.Lock()
 
-    def once[T](self, key: Hashable, read: Callable[[], T]) -> T:
+    def once[T](self, key: Hashable, read: Callable[[], T], *, keep: bool = True) -> T:
         with self._finding:
             pending = self._kept.get(key)
             if first := pending is None:
@@ -649,7 +649,7 @@ class Reads:
                 pending.set_result(read())
             except BaseException as exc:  # every waiter is told, or it would wait for good
                 pending.set_exception(exc)
-            if pending.exception() or not pending.result():
+            if not keep or pending.exception() or not pending.result():
                 with self._finding:
                     del self._kept[key]
         return pending.result()
@@ -713,7 +713,8 @@ def session_tools(
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
         task,
-        lambda: served_lanes(server),
+        # a write changes the Board machine with no restart, so only callers asking together share the read
+        lambda: reads.once("lanes", lambda: served_lanes(server), keep=False),
         lambda: lane_of(server, task) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/tasks/{task}", {**body, **writer}),

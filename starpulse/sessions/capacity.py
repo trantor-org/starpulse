@@ -7,6 +7,7 @@ start is kept waiting in the `state` bucket (`start_requests`), where the actor 
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping
+from typing import Any
 
 from starpulse.event_log import start_requests
 from starpulse.event_log.bucket import Bucket
@@ -16,8 +17,8 @@ HEADROOM = ("cpu", "memory")
 
 class Capacity:
     """`limits` holds the session cap as `sessions` beside the `cpu` and `memory` percent limits, `probe` the host's use
-    of the latter two, `holders` the tasks that hold a session slot, and `accounts` whether a Claude account has room
-    (its change is the caller's to wake on)."""
+    of the latter two, `holders` the tasks that hold a session slot, `accounts` whether a Claude account has room
+    (its change is the caller's to wake on), and `places` each task's place in the scheduler's admission order."""
 
     def __init__(
         self,
@@ -26,13 +27,16 @@ class Capacity:
         probe: Callable[[], Mapping[str, float]],
         holders: Callable[[], Collection[str]],
         accounts: Callable[[], bool] = lambda: True,
+        places: Callable[[], Mapping[str, tuple[Any, ...]]] = dict,
     ) -> None:
         self._state = state
         self._limits = limits
         self._probe = probe
         self._holders = holders
         self._accounts = accounts
+        self._places = places
         self._reserved: set[str] = set()
+        self._sending: set[str] = set()  # admitted and still waiting until sent, so ahead of every held start
         self._counted: set[str] = set()  # reserved, and seen among the holders since
         self._asking = threading.Lock()
 
@@ -48,11 +52,16 @@ class Capacity:
 
     def release(self, task: str) -> None:
         """Give back the slot `admit` reserved for `task`: its start did not go on."""
+        self._sending.discard(task)
         self._reserved.discard(task)
         self._counted.discard(task)
 
     def _admit(self, task: str, verb: str, slot: bool, keep: bool, reserve: bool) -> bool:
-        refused = self.refused(task, slot)
+        refused = self.refused(task, slot, verb)
+        if refused is None and keep and slot:
+            self._sending.add(task)
+        else:
+            self._sending.discard(task)
         if refused is None and not keep:
             start_requests.stop_waiting(self._state, task)
             if reserve and slot:
@@ -78,15 +87,17 @@ class Capacity:
             if seen == "" or start_requests.waiting(self._state).get(task, {}).get("verb") == seen:
                 start_requests.stop_waiting(self._state, task)
 
-    def refused(self, task: str, slot: bool = True) -> tuple[str, str] | None:
+    def refused(self, task: str, slot: bool = True, verb: str = "") -> tuple[str, str] | None:
         """The dimension with no room for `task`'s process and the reason that names it; none when it can start. `slot`
-        is whether it counts against the session cap.
+        is whether it counts against the session cap, and `verb` the start asked for, else the one kept waiting.
 
-        A waiting task holds no slot, and a slot that frees goes to the start refused first.
+        A waiting task holds no slot. A slot that frees goes to the held starts other than the scheduler's picks, the
+        one refused first first, then to the picks in the scheduler's admission order (operator,
+        cmsg_019WJqG7auaaKTngHuXMpbwE5QZKWWLkND2ojp3o6rMxVm).
         """
         if not self._accounts():
             return "accounts", "no account headroom: every Claude account is at its usage cap"
-        if slot and (full := self._cap_full(task)):
+        if slot and (full := self._cap_full(task, verb)):
             return "sessions", full
         limits, use = self._limits(), self._probe()
         for name in HEADROOM:
@@ -94,10 +105,28 @@ class Capacity:
                 return name, f"no {name} headroom: {use[name]:.0f}% used of a {limits[name]:.0f}% limit"
         return None
 
-    def _cap_full(self, task: str) -> str | None:
+    def _ahead(self, waiting: Mapping[str, Mapping[str, Any]], task: str, verb: str) -> int:
+        """How many held starts take a slot before `task`'s `verb` start does."""
+        places = self._places() if any(row["verb"] == "pick" for row in waiting.values()) else {}
+
+        def place(name: str, verb: str, at: float) -> tuple[Any, ...]:
+            if verb != "pick":
+                return 0, at
+            return (1, places[name]) if name in places else (2, at)
+
+        kept = waiting.get(task, {})
+        mine = place(task, verb or kept.get("verb", ""), kept.get("at", float("inf")))
+        sending = task in self._sending  # asked again after its send failed: no held start passes it
+        return sum(
+            name != task
+            and row["slot"]
+            and (name in self._sending or (not sending and place(name, row["verb"], row["at"]) < mine))
+            for name, row in waiting.items()
+        )
+
+    def _cap_full(self, task: str, verb: str) -> str | None:
         waiting = start_requests.waiting(self._state)
-        mine = waiting.get(task, {}).get("at", float("inf"))
-        earlier = sum(name != task and row["slot"] and row["at"] < mine for name, row in waiting.items())
+        ahead = self._ahead(waiting, task, verb)
         held = set(self._holders())
         self._counted |= self._reserved & held
         gone = self._counted - held  # counted once, now out of the lane: its slot is free
@@ -105,4 +134,4 @@ class Capacity:
         self._counted -= gone
         live = len((held | self._reserved) - waiting.keys() - {task})
         cap = int(self._limits()["sessions"])
-        return f"{live} of {cap} task sessions are live" if live + earlier >= cap else None
+        return f"{live} of {cap} task sessions are live" if live + ahead >= cap else None
