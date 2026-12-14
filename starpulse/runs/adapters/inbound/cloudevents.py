@@ -42,6 +42,7 @@ from pydantic import ValidationError
 from starpulse.board.model import write_steps
 from starpulse.board.model.adapter_types import module_name
 from starpulse.contracts.adapters import CloudEvent, VerdictEvent
+from starpulse.contracts.refusals import InvalidBody
 from starpulse.event_log import link_events, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
 from starpulse.runs.adapters.inbound.ingest import run_event, token_owner
@@ -60,14 +61,12 @@ MAX_DATA = 8 * 1024
 
 
 class _Refused(Exception):
-    def __init__(self, status: int, reason: str) -> None:
-        super().__init__(reason)
+    def __init__(self, status: int, reason: str | InvalidBody) -> None:
+        super().__init__(status)
         self.status = status
-
-
-def _reason(invalid: ValidationError) -> str:
-    """Each field a model refused, as `field: why`."""
-    return "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in invalid.errors())
+        self.body = (
+            {"error": reason} if isinstance(reason, str) else reason.model_dump(by_alias=True, exclude_unset=True)
+        )
 
 
 class CloudEventsIngest:
@@ -117,7 +116,7 @@ class CloudEventsIngest:
         try:
             entries = [self._entry(self._producers[name], event, max_data) for event in sent]
         except _Refused as refused:
-            return refused.status, {"error": str(refused)}
+            return refused.status, refused.body
         write_steps.step("check")
         for stream, event_id, fields in entries:
             if self._log.publish(stream, fields, event_id=event_id) is None:
@@ -134,7 +133,7 @@ class CloudEventsIngest:
         try:
             parsed = CloudEvent.model_validate(event)
         except ValidationError as invalid:
-            raise _Refused(400, _reason(invalid)) from None
+            raise _Refused(422, InvalidBody.of(invalid)) from None
         if parsed.source != producer.name:
             raise _Refused(403, f"source must be the producer's own name, {producer.name}")
         if parsed.data is not None and len(json.dumps(parsed.data)) > max_data:
@@ -195,7 +194,7 @@ class CloudEventsIngest:
         try:
             VerdictEvent.model_validate(fields)
         except ValidationError as invalid:
-            raise _Refused(400, _reason(invalid)) from None
+            raise _Refused(422, InvalidBody.of(invalid)) from None
         return fields
 
     def _link_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:

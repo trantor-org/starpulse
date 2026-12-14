@@ -3,9 +3,11 @@ the exit tools and of `board_query`, and `InvalidArguments`, the refusal that ca
 
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, computed_field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, computed_field
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
-from pydantic_core import PydanticCustomError, core_schema, to_jsonable_python
+from pydantic_core import PydanticCustomError, core_schema
+
+from starpulse.contracts.refusals import FieldFault
 
 __all__ = [
     "OLD_LIST",
@@ -34,22 +36,6 @@ def _held(text: str) -> str:
 
 #: Text that holds something, kept as the caller wrote it.
 Text = Annotated[str, AfterValidator(_held)]
-
-
-class FieldFault(BaseModel):
-    """One fault of a body as Pydantic reports it: where it is, what is wrong, the kind of fault and its context."""
-
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    loc: list[str | int]
-    msg: str
-    type: str
-    ctx: dict[str, Any] | None = None
-
-    @field_validator("ctx", mode="before")
-    @classmethod
-    def _as_json(cls, ctx: object) -> object:
-        return to_jsonable_python(ctx, fallback=str)  # a validator's own exception sits in `ctx`, as its text
 
 
 class InvalidArguments(BaseModel):

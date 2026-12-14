@@ -93,7 +93,7 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
             logger.warning("ingest: the log did not take a message, it is delivered again: %s", body.get("error", ""))
             return await message.nak(delay=RETRY_DELAY)
         if status != 201:
-            reason = body.get("error", "")
+            reason = json.dumps(body) if "detail" in body else body.get("error", "")
             logger.warning(
                 "ingest: dropped a message the server refused (%s): %s%s", status, reason, _named(message.data)
             )

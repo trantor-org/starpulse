@@ -29,6 +29,7 @@ from starpulse.board.model.seam import (
     ANONYMOUS,
     Written,
 )
+from starpulse.contracts.api.dto import errors
 from starpulse.contracts.api.dto.errors import Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     _Writer,
@@ -151,32 +152,36 @@ def served_commit() -> str:
         return ""
 
 
-def _stale() -> str:
-    """The sentence for a key the route does not take from a client on another commit than the served release, or "" when
-    the client is that release or the server is no release: the client is then the one at fault, not stale."""
+def _stale() -> errors.StaleClient | None:
+    """The client of a key the route does not take, when it is on another commit than the served release; None when it is
+    that release or the server is no release: the client is then the one at fault, not stale."""
     if not (served := served_commit()) or (client := client_commit.get()) == served:
-        return ""
-    sent = f"commit {client[:10]}" if client else "no commit"
-    return f". This client ({sent}) is older than the served release ({served[:10]}): rebase onto it."
+        return None
+    return errors.StaleClient(client=client, served=served)
 
 
 def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
-    """The 422 for a body its request model refuses: its first fault, a key the route does not take before any other,
-    with the field it is in, the model's name and the JSON schema a valid value of that field meets (none for a fault in
-    no field: the whole request's schema would answer nothing it asked), and every fault as FastAPI words it under
-    `detail`. A key the route does not take, sent by a client on another commit than the served release, names that
-    client as stale and says to rebase."""
-    faults = error.errors()
-    fault = next((f for f in faults if f["type"] == "extra_forbidden"), faults[0])
-    where = ".".join(str(part) for part in fault["loc"])
-    stale = _stale() if fault["type"] == "extra_forbidden" else ""
-    body = {
-        "error": f"invalid request: {where + ': ' if where else ''}{fault['msg']}{stale}",
-        "detail": faults,
-        "model": error.title,
-        **({"schema": _schema_at(model.model_json_schema(), fault["loc"])} if fault["loc"] else {}),
-    }
-    return refusal(422, body)
+    """The 422 for a body its request model refuses: every fault under `detail`, a key the route does not take before any
+    other, with the model's name and the JSON schema a valid value of the first fault's field meets (none for a fault in
+    no field: the whole request's schema would answer nothing it asked). A key the route does not take is an
+    `UnknownField` naming the keys its place accepts, and the client as stale when it is on another commit."""
+    faults = sorted(errors.FieldFault.listed(error), key=lambda fault: fault.type != "extra_forbidden")
+    loc = tuple(faults[0].loc)
+    schema = model.model_json_schema()
+    fields: dict[str, Any] = {"detail": faults, "model": error.title}
+    if loc:
+        fields["schema"] = _schema_at(schema, loc)
+    if faults[0].type != "extra_forbidden":
+        return errors.InvalidBody(**fields).refused()
+    holder = _schema_at(schema, loc[:-1]) if loc[:-1] else schema
+    defs = holder.get("$defs", schema.get("$defs", {}))
+    branches = [defs.get(node.get("$ref", "").rpartition("/")[2], node) for node in holder.get("anyOf", [holder])]
+    return errors.UnknownField(
+        **fields,
+        field=".".join(str(part) for part in loc),
+        accepts=[name for branch in branches for name in branch.get("properties", {})],
+        client_stale=_stale(),
+    ).refused()
 
 
 def _schema_at(schema: dict[str, Any], loc: tuple[int | str, ...]) -> dict[str, Any]:

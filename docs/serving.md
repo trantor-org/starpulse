@@ -371,9 +371,9 @@ its status's class. Its body is `{code, error}` plus the fields its cause names 
 status of more than one cause with a `oneOf` told apart by `code`, and lists each class under its own status, so no schema
 stands under two. A cause is raised as `Class(...).refused()`; `errors.refusal(status, body)` builds a site whose cause has
 no class yet, coded by its status. Until a site moves to its cause's class it answers
-that status code (`not_found`, `unprocessable`, ...), though the document already lists the cause, so a client handles both. A body its request model refuses answers 422 with `{code, error, detail, model, schema}`,
+that status code (`not_found`, `unprocessable`, ...), though the document already lists the cause, so a client handles both. A body its request model refuses answers 422 `invalid_body` with `{code, error, detail, model, schema}`, or `unknown_field` with `field`, `accepts` and `client_stale` too for a key the route does not take;
 `detail` naming each faulty field with Pydantic's `ctx` (a string for an integer field is one); a request model stays strict, and
-a refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
+an operator ask outside its shape is the same 422; any other refusal a command makes after the parse, such as a `filter` combination or a link URL, stays 400. Each operation declares exactly one
 2xx status: 200, 201 for a create, and 202 only for `PUT /api/incidents` and `POST /intake/grafana`, which queue everything they accept.
 
 GET /              the page, built by `pnpm --filter @starpulse/web build` into static/: one view

@@ -64,7 +64,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         live = EventStore(history.engine)
         report = import_board(live, records, lanes)
-    print(json.dumps({**dataclasses.asdict(report), "verified": report.ok}))
+    refused = {task: why.model_dump(by_alias=True, exclude_unset=True) for task, why in report.refused.items()}
+    print(json.dumps({**dataclasses.asdict(report), "refused": refused, "verified": report.ok}))
     return 0 if report.ok else 1
 
 

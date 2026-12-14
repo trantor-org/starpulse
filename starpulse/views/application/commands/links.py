@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from starpulse.board.adapters.task_links import DeliveredElsewhere, StoredLink, TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import ChangeRef
+from starpulse.contracts.api.dto.errors import InvalidBody
 from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -269,7 +270,7 @@ def answer_link(
         refused = (
             fault
             if isinstance(fault, LinkRefused)
-            else LinkRefused("invalid-request", {"error": "; ".join(e["msg"] for e in fault.errors())})
+            else LinkRefused("invalid-request", InvalidBody.of(fault).model_dump(by_alias=True, exclude_unset=True))
         )
         found = tasks.task(token)
         detail = {key: value for key, value in refused.body.items() if key != "error"}

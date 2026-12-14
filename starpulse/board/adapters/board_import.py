@@ -16,6 +16,7 @@ from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
 from starpulse.board.model.seam import OPERATOR
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Size
 from starpulse.contracts.operator_ask import OperatorAsk
+from starpulse.contracts.refusals import InvalidBody
 from starpulse.contracts.task_events import StartCriteria
 from starpulse.event_log.store import EventStore, NewEvent
 
@@ -80,13 +81,12 @@ class _Record(TypedDict, total=False):
 _RECORD = TypeAdapter(_Record)
 
 
-def _refusal(record: Record) -> str | None:
-    """Why `record` is no task record, naming the first field at fault, or None."""
+def _refusal(record: Record) -> InvalidBody | None:
+    """Why `record` is no task record, listing each field at fault, or None."""
     try:
         _RECORD.validate_python(record, strict=True)
     except ValidationError as invalid:
-        error = invalid.errors()[0]
-        return f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+        return InvalidBody.of(invalid)
     return None
 
 
@@ -100,7 +100,7 @@ class Report:
     differing: dict[str, list[str]] = field(default_factory=dict)
     gaps: list[str] = field(default_factory=list)
     reconciled: list[str] = field(default_factory=list)
-    refused: dict[str, str] = field(default_factory=dict)
+    refused: dict[str, InvalidBody] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
