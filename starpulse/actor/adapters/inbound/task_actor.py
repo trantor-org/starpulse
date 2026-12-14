@@ -663,6 +663,7 @@ class TaskActor:
         self._notices: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._noticing_ended = False
         self._noticing = threading.Lock()
+        self._checking: set[str] = set()  # the tasks with a waiting-start check queued and not yet run
         self._notifiers: list[threading.Thread] = []
         #: The newest harness event of each task's session, the record the session facts read, and the evidence each
         #: session fact was last carried out on, so one event is carried out once.
@@ -3097,17 +3098,35 @@ class TaskActor:
         return None if self._state is None else start_requests.waiting(self._state).get(name, {}).get("verb")
 
     def capacity_changed(self) -> None:
-        """Room may have freed: try each waiting start again, the one refused first first."""
-        if self._state is None:
+        """Room may have freed: try again each waiting start that now has room or is already answered, the one refused
+        first first. The rest are told apart here, so a change reads the waiting starts once, not once for each."""
+        if self._capacity is None or self._state is None:
             return
-        for name, row in sorted(start_requests.waiting(self._state).items(), key=lambda item: item[1]["at"]):
-            self._queue(name, lambda name=name, row=row: self._start_waiting(name, row))
+        waiting = start_requests.waiting(self._state)
+        refused = self._capacity.refusals(waiting)
+        for name, row in sorted(waiting.items(), key=lambda item: item[1]["at"]):
+            if name in refused and not self._resume_answered(name, row):
+                self._await_headroom(refused[name][0])
+                continue
+            with self._noticing:
+                if name in self._checking:
+                    continue  # the queued check reads the start as it is when it runs
+                self._checking.add(name)
+            self._queue(name, partial(self._start_waiting, name))
 
-    def _start_waiting(self, name: str, row: dict[str, Any]) -> None:
+    def _resume_answered(self, name: str, row: dict[str, Any]) -> bool:
+        """Whether a session since answered the resume waiting as `row`."""
+        return row["verb"] in ("resume", "revive") and self._session_live(name, row["at"])
+
+    def _start_waiting(self, name: str) -> None:
         """Run the path that wanted `name`'s waiting start, which derives again whether it is still needed."""
-        if self._capacity is None or self._state is None or start_requests.waiting(self._state).get(name) != row:
-            return  # sent, withdrawn or replaced while this call was queued
-        if row["verb"] in ("resume", "revive") and self._session_live(name, row["at"]):
+        with self._noticing:
+            self._checking.discard(name)  # a change from here on queues another check
+        if self._capacity is None or self._state is None:
+            return
+        if (row := start_requests.waiting_of(self._state, name)) is None:
+            return  # sent or withdrawn while this call was queued
+        if self._resume_answered(name, row):
             with self._lock:
                 self._memory.keep(name, resume_held=None)
             self._stop_waiting(name)  # answered already: a session since
@@ -3122,7 +3141,7 @@ class TaskActor:
         if (
             row["verb"] not in _KEPT
             and name not in self._blocked
-            and start_requests.waiting(self._state).get(name) == row
+            and start_requests.waiting_of(self._state, name) == row
         ):
             self._stop_waiting(name)  # the path sent nothing: the work is gone
 
