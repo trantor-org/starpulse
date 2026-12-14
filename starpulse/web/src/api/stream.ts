@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, Jobs, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
@@ -142,6 +142,8 @@ export interface Held {
   roles: Roles;
   machines: GraphMachine[];
   layout: BoardLevel[];
+  /** The Jobs View model as the server built it; null until the jobs are read. */
+  jobs: JobsModel | null;
   dags: Dag[];
   domains: Domain[];
   cues: Cue[];
@@ -153,12 +155,12 @@ export interface Held {
   rowsRead: boolean;
 }
 
-export const hold = (read: Read, jobs: Jobs | null): Held => {
+export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
   setTaskPrefix(read.board.taskPrefix);
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, dags: [], domains: [], cues: [], pools: [], error: null,
+    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
     jobsRead: false, rowsRead: true, columns: read.columns ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
@@ -167,7 +169,7 @@ export const hold = (read: Read, jobs: Jobs | null): Held => {
     if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
   }
   holdRows(held, read.tasks.machineTasks ?? []);
-  if (jobs) foldJobs(held, jobs.items, jobs.error, jobs);
+  if (jobs) foldJobs(held, jobs.model);
   return held;
 };
 
@@ -220,13 +222,14 @@ function foldChange(held: Held, c: GqlChange): boolean {
   return changed;
 }
 
-/** `held` with the jobs list and what rides beside it folded in; whether anything differs. */
-function foldJobs(held: Held, list: Dag[], error: string | null, beside: { domains: Domain[]; cues: Cue[]; pools: Pool[] }): boolean {
-  const [dags, domains, cues, pools] = [keep(held.dags, list, (d) => d.name), keep(held.domains, beside.domains ?? [], (d) => d.name), keep(held.cues, beside.cues ?? []), keep(held.pools, beside.pools ?? [], (p) => p.name)];
+/** `held` with the Jobs View model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
+function foldJobs(held: Held, model: JobsModel): boolean {
   const first = !held.jobsRead;
   held.jobsRead = true;
-  if (dags === held.dags && domains === held.domains && cues === held.cues && pools === held.pools && error === held.error) return first;
-  Object.assign(held, { dags, domains, cues, pools, error });
+  const rows = keep(held.jobs?.rows ?? [], model.rows, (r) => r.name);
+  const jobs = keep<JobsModel | null>(held.jobs, { ...model, rows })!;
+  if (jobs === held.jobs) return first;
+  Object.assign(held, { jobs, dags: rows.map((r) => r.job), domains: jobs.domains, cues: jobs.cues, pools: jobs.pools, error: jobs.error });
   return true;
 }
 
@@ -244,7 +247,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     graphs: [...flows.map((f) => f.name), "runs"],
     roles: held.roles,
     layout: held.layout,
-    dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
+    jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     jobsRead: held.jobsRead, rowsRead: held.rowsRead, reading, now, columns: held.columns,
   };
@@ -260,8 +263,8 @@ function takeEarlyRead(): EarlyRead | undefined {
 }
 
 /**
- * One read of the board (the Kanban's View model; on the Star Map its stored document, then its query over POST /graphql and its rows queries when it has any), the jobs over GET /api/jobs for the Star Map's view or once `wantJobs` asked,
- * then the streams that follow them (the Tasks event stream of GET /api/tasks, or on the Star Map the document's `tasks` subscription, and `jobs`, from the positions the reads answered) and one health subscription (`watch`)
+ * One read of the board (the Kanban's View model; on the Star Map its stored document, then its query over POST /graphql and its rows queries when it has any), the Jobs View model of GET /api/views/jobs/model for the Star Map's view or once `wantJobs` asked,
+ * then the streams that follow them (the Tasks event stream of GET /api/tasks, or on the Star Map the document's `tasks` subscription, and the job runs' event stream of GET /api/jobs, from the positions the reads answered) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
@@ -396,7 +399,7 @@ export function openStream(
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
-    let jobs: Jobs | null = null;
+    let jobs: JobsViewModel | null = null;
     let doc: ViewDocument | null = null;
     const early = takeEarlyRead();
     const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
@@ -459,7 +462,7 @@ export function openStream(
     }
     [fresh, attempts] = [true, 0];
     const fold = (changed: boolean) => void (changed && hand());
-    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (list, error, beside) => fold(foldJobs(held!, list, error, beside)), end }, post));
+    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (model) => fold(foldJobs(held!, model)), end }, post));
     streams.push(doc
       ? follow<GqlChange>(doc.document, "tasks", read.tasks.position, { change: (c) => fold(foldChange(held!, c)), end }, post, doc.subscription)
       : followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
@@ -471,7 +474,7 @@ export function openStream(
       const list = await readJobs(post).catch(() => null);
       if (over) return;
       if (!list) return end();
-      fold(foldJobs(held!, list.items, list.error, list));
+      fold(foldJobs(held!, list.model));
       followJobsFrom(list.position);
     };
     hand();

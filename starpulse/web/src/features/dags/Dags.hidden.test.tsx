@@ -4,15 +4,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kept } from "../../shared/Kept";
 import type { DagData } from "./dagsModel";
+import { jobsData } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
 const running = { runId: "r1", status: "running" as const, startedAt: "1970-01-01T00:55:00Z", step: "fix", stepStartedAt: "", steps: { fix: "running" as const } };
-const data: DagData = {
-  now: 3600, facts: {},
+const data: DagData = jobsData({
+  now: 3600,
   dags: [{ name: "runs/deploy", status: "succeeded", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "fix", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "", active: [running] }],
   domains: [{ name: "Ops", dags: [{ name: "runs/deploy" }] }],
-  pools: [], cues: [], flows: [],
-};
+});
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {

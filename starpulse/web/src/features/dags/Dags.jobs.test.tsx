@@ -2,15 +2,27 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DagData } from "./dagsModel";
+import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 import type { Dag, RunStatus } from "../../api";
 
 const job = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
   name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [], ...over,
 });
-const data: DagData = {
-  now: 3600, facts: {}, cues: [], flows: [], pools: [], domains: [],
+// the notes and runs below are what the server's list Shaper builds from the jobs
+const run = (key: string, status: RunStatus, line: string, startedAt: number, endedAt: number | null, url: string) => ({ key, status, line, url, live: endedAt === null, startedAt, endedAt });
+const spec: JobsSpec = {
+  now: 3600,
+  rows: {
+    "temporal/task_lifecycle": { note: "TASK-9 · ci_head · attempt 2 · ci_head exited 2" },
+    "temporal/task_phases": { note: "failed TASK-8 · park_task · attempt 3 · park exited 4", runs: [run("r0", "failed", "TASK-8 · park_task · attempt 3 · park exited 4", 0, 1800, "http://t/r0")] },
+    "woodpecker/pull_request": { runs: [
+      run("31", "running", "TASK-13936 · #9052 · abcdef0 · tests", 3300, null, "http://ci/repos/1/pipeline/31"),
+      run("30", "failed", "TASK-12440 · #9050 · 1152cc2 · tests · step tests exited 2", 1200, 1800, "http://ci/repos/1/pipeline/30"),
+      run("29", "succeeded", "0000000", 600, 840, "http://ci/repos/1/pipeline/29"),
+    ] },
+    "woodpecker/push": { runs: [run("40", "succeeded", "1234567", 2400, 2520, "http://ci/repos/1/pipeline/40")] },
+  },
   dags: [
     job("temporal/task_lifecycle", "running", {
       runId: "r1", startedAt: "1970-01-01T00:50:00Z",
@@ -31,6 +43,7 @@ const data: DagData = {
     }),
   ],
 };
+const data = jobsData(spec);
 
 let host: HTMLDivElement, root: Root;
 const draw = async () => { await act(async () => root.render(<Dags data={data} />)); };
@@ -92,7 +105,7 @@ describe("a Woodpecker job in the Jobs view", () => {
   });
 
   it("still draws the other jobs when a source reports no jobs", async () => {
-    await act(async () => root.render(<Dags data={{ ...data, dags: data.dags.filter((d) => !d.name.startsWith("woodpecker/")) }} />));
+    await act(async () => root.render(<Dags data={jobsData({ ...spec, dags: spec.dags.filter((d) => !d.name.startsWith("woodpecker/")) })} />));
     expect(row("temporal/task_lifecycle")).toBeDefined();
     expect(row("woodpecker/pull_request")).toBeUndefined();
   });

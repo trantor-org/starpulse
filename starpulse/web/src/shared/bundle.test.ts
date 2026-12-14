@@ -1,7 +1,7 @@
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { execFile } from "node:child_process";
 // @ts-expect-error Node-only, as above.
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 // @ts-expect-error Node-only, as above.
 import { tmpdir } from "node:os";
 // @ts-expect-error Node-only, as above.
@@ -45,7 +45,8 @@ function chunks(out: string): { name: string; bytes: number; sources: string[] }
     .map((name) => ({
       name,
       bytes: readFileSync(join(out, "assets", name)).length,
-      sources: JSON.parse(readFileSync(join(out, "assets", `${name}.map`), "utf8")).sources as string[],
+      // the bundler's own helper chunk, when the build emits one, holds no source file and has no map
+      sources: existsSync(join(out, "assets", `${name}.map`)) ? (JSON.parse(readFileSync(join(out, "assets", `${name}.map`), "utf8")).sources as string[]) : [],
     }));
 }
 

@@ -326,8 +326,8 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `GET /api/jobs`, then
-follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
+The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and, for a view that draws jobs, the Jobs View model at
+`GET /api/views/jobs/model`, then follows it with the `tasks` subscription and the `GET /api/jobs` event stream from the positions those reads answered and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -384,7 +384,16 @@ POST /graphql      the reads of `starpulse doctor` and of every client: they ask
                    `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
 GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
+                   With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, holding the whole Jobs
+                   View model again (the model's fields below, with no `position`); 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
+                   position is no longer held, and 503 when the runs' changes are unavailable
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
+GET /api/views/jobs/model
+                   The Jobs view's first load: `{view, template, shaper: "list", position, model}`. `model` holds `rows` (one per job, with its `phase`, run
+                   line `note`, `facts`, `runs` and `group` caption already decided, and the job as the list holds it in `job`), the `panes` (the names of
+                   Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
+                   `cues`, `pools` and `error` the list carries. The page filters and lays out the rows by its search, its Domain and its width alone;
+                   a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a live run's from its own clock
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
 GET /api/views/kanban/model
@@ -418,7 +427,7 @@ GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: 
                    none) and `rel.pull_requests` in full (body and refs). No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
-POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
+POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410. The page no longer opens it: it follows the `GET /api/jobs` event stream
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
                    names (none without a build); `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository; `starpulse_snapshot_build_seconds_count` and `_sum`, the snapshots the API built and the
                    seconds they took (0: it serves the stored one). Also this process's `process_resident_memory_bytes`,

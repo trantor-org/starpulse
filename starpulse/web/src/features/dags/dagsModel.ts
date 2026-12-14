@@ -1,197 +1,65 @@
-// What the DAGs view knows about a DAG, apart from how it draws it: its phase, domain and Board ties, the order and filters of
-// the catalog, and where a step sits in its constellation. The page's snapshot reaches it as one DagData, read from the Sky.
+// What the Jobs view keeps of a job's page: the View model the server built (its rows, panes, run lines and facts), the filters and the phone
+// layout laid over it, the Board ties of a job and where a step sits in its constellation. The server decides each job's phase, its pane, its
+// group and its facts; a filter or a phone's width decides only which of those rows draw and where they sit.
 import { BOARD_COLOR } from "../../render/scene";
 import { runner } from "../../render/panels";
 import type { Sky } from "../../render/sky";
-import type { ActiveRun, Cue, Dag, DagStep, Domain, Machine, Pool, RecentRun, Rerun, RunStatus } from "../../api";
+import type { DagStep, JobFacts, JobRow, JobRun, JobsModel, Machine, Rerun } from "../../api";
 
-/** Everything the DAGs view reads from the snapshot: the DAGs, their domains, the pools, the cues, each machine and the server's clock. */
+/** Everything the Jobs view reads: the View model of the jobs, each machine the Board ties read and the server's clock. */
 export interface DagData {
-  dags: Dag[];
-  domains: Domain[];
-  pools: Pool[];
-  cues: Cue[];
+  model: JobsModel;
   flows: { name: string; machine: Machine }[];
   now: number;
-  /** What each DAG, by name, says about its schedule and its past week. */
-  facts: Record<string, DagFacts>;
 }
 
-/** A DAG's schedule (its cron expressions, or `manual`), its seven-day statistics (one the server left out stays null, never zero) and the rerun safety it declares (null when it declares none). */
-export interface DagFacts { schedule: string; runs: number | null; hours: number | null; medianSeconds: number | null; p95Seconds: number | null; failureShare: number | null; rerun: Rerun | null }
+/** What each job says about its schedule and its past week. */
+export type DagFacts = JobFacts;
+/** One job as the View model sends its row. */
+export type Row = JobRow;
+export type Phase = Row["phase"];
 
-const joined = (parts: (string | number | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+/** The View model of a page that has read no jobs. */
+const NO_JOBS: JobsModel = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
 
-/** What a job says about a run an engine tracks per task: the Board task, the activity, the attempt and the last failure. Empty when the run names no task, attempt or failure, as a run of another engine may not. */
-export function runLine(run: ActiveRun | RecentRun): string {
-  if (!run.task && !run.attempt && !run.failure) return "";
-  const activity = "step" in run ? run.step : Object.entries(run.steps).find(([, v]) => v === "failed")?.[0];
-  return joined([run.task, activity, run.attempt && `attempt ${run.attempt}`, run.failure]);
-}
-
-/** One run in a job's Runs list: its status, what it ran for (task, pull request, short commit, step, attempt, failure), how long it took (so far, while it runs) and its link ("" when the engine has none). */
-export interface JobRun { key: string; status: RunStatus; line: string; took: string; url: string }
-
-const SHORT_COMMIT = 7;
-const seconds = (iso: string) => Date.parse(iso) / 1000;
-
-/** A job's runs: the live ones first, then its closed ones, its older failed runs among them, newest first, each run once. `now` is the server's clock in epoch seconds. */
-export function jobRuns(d: Dag, now: number): JobRun[] {
-  const run = (x: ActiveRun | RecentRun, end: number): JobRun => {
-    const step = "step" in x ? x.step : Object.entries(x.steps).find(([, v]) => v === "failed")?.[0];
-    const line = joined([x.task, x.pr && `#${x.pr}`, x.commit?.slice(0, SHORT_COMMIT), step, x.attempt && `attempt ${x.attempt}`, x.failure]);
-    const start = seconds(x.startedAt);
-    return { key: x.runId, status: x.status, line, took: Number.isFinite(start) && Number.isFinite(end) ? took(start, end) : "", url: x.url ?? "" };
-  };
-  const closed = d.closed ?? [], older = (d.failed ?? []).filter((f) => !closed.some((c) => c.runId === f.runId));
-  const gone = [...closed, ...older].sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
-  return [...(d.active ?? []).map((x) => run(x, now)), ...gone.map((x) => run(x, seconds(x.finishedAt)))];
-}
-
-/** The line a job's row carries in place of its schedule: the run it is in (one on an activity first, then how many others run), else its newest failed run (`failed …`); empty when it has neither to tell. */
-export function runNote(d: Dag): string {
-  const runs = d.active ?? [], run = runs.find((x) => x.step) ?? runs[0];
-  const live = run && runLine(run) && `${runLine(run)}${runs.length > 1 ? ` · +${runs.length - 1} more` : ""}`;
-  const gone = d.failed?.[0] ? runLine(d.failed[0]) : "";
-  return live || (gone && `failed ${gone}`);
-}
-
-export const dagFacts = (d: Dag): DagFacts => ({
-  schedule: d.schedule.join(", ") || "manual",
-  runs: d.stats?.runs ?? null,
-  hours: d.stats?.hours ?? null,
-  medianSeconds: d.stats?.medianSeconds ?? null,
-  p95Seconds: d.stats?.p95Seconds ?? null,
-  failureShare: d.stats?.failureShare ?? null,
-  rerun: d.rerun,
-});
-
-/** The snapshot's DAG data as the HUD holds it; a machine's tasks stay behind, so a task move does not redraw the view. */
+/** The page's Jobs data: the sky's View model of the jobs (an empty one before the jobs are read) and the machines the Board ties read from it; a machine's tasks stay behind, so a task move does not redraw the view. */
 export const dagData = (sky: Sky): DagData => ({
-  dags: [],
-  domains: sky.groups.map((g) => {
-    const member = (name: string) => ({ name });
-    return { name: g.name, dags: g.dags.map(member), ...(g.processes && { processes: g.processes.map((p) => ({ name: p.name, dags: p.dags.map(member) })) }) };
-  }),
-  pools: sky.pools,
-  cues: sky.cues,
+  model: sky.jobs ?? NO_JOBS,
   flows: Object.values(sky.flows).map((f) => ({ name: f.name, machine: f.machine })),
   now: sky.now,
-  facts: {},
 });
 
-/** The page's DAG data with the jobs `/api/jobs` and its changes carry: the board stream holds no job. */
-export const withJobs = (data: DagData, jobs: Dag[]): DagData => ({ ...data, dags: jobs, facts: Object.fromEntries(jobs.map((d) => [d.name, dagFacts(d)])) });
-
 export { runner };
-export type Phase = "running" | "queued" | "failed" | "idle" | "ok";
 export const short = (n: string) => n.replace(/^[^/]+\//, "");
 
-/** The DAGs that spent run-hours in the last seven days, most first; one with none read or none spent leaves the list. */
-export const runHours = (facts: Record<string, DagFacts>) =>
-  Object.entries(facts)
-    .flatMap(([name, f]) => (f.hours ? [{ name, hours: f.hours }] : []))
-    .sort((a, b) => b.hours - a.hours || a.name.localeCompare(b.name));
-
-export const group = (p: Phase): Exclude<Phase, "queued"> => (p === "queued" ? "running" : p);
-
-export interface Row {
-  d: Dag;
-  domain: string;
-  /** The process package of its domain it belongs to; `Other` when the domain packages processes but omits it, null when the domain has none. */
-  process: string | null;
-  /** Snapshot membership rank: domain order, then process package order, then list order; Other-domain DAGs sort after by name. */
-  ord: number;
-  phase: Phase;
-  /** Each step's status in the run the row shows: the active one, else the last. */
-  steps: Record<string, string>;
-  /** Epoch seconds; 0 when the DAG has not run. */
-  startedAt: number;
-  finishedAt: number;
-  /** The step an active run is in. */
-  step: string;
-}
-
-const iso = (s: string) => (s ? Date.parse(s) / 1000 : 0);
-
-/** The row each DAG object last made, so a DAG a delta left as it was keeps its row's reference and the view redraws only the rows that changed. */
-const made = new WeakMap<Dag, Row>();
-
-export function rows(data: DagData): Row[] {
-  const home: Record<string, { domain: string; process: string | null; ord: number }> = {};
-  let ord = 0;
-  for (const dom of data.domains) {
-    if (dom.processes?.length) {
-      for (const p of dom.processes) {
-        for (const x of p.dags) home[x.name] = { domain: dom.name, process: p.name, ord: ord++ };
-      }
-      for (const x of dom.dags) {
-        if (!(x.name in home)) home[x.name] = { domain: dom.name, process: "Other", ord: ord++ };
-      }
-    } else {
-      for (const x of dom.dags) home[x.name] = { domain: dom.name, process: null, ord: ord++ };
-    }
-  }
-  return data.dags.map((d) => {
-    const spot = home[d.name], domain = spot?.domain ?? "Other", process = spot?.process ?? null;
-    const rank = spot?.ord ?? 1e9;
-    const had = made.get(d);
-    if (had && had.domain === domain && had.process === process && had.ord === rank) return had;
-    const run = d.active?.[0];
-    const phase: Phase = run || d.status === "running" ? "running" : d.status === "queued" ? "queued"
-      : d.status === "failed" || d.status === "aborted" ? "failed" : d.status === "not_started" ? "idle" : "ok";
-    const row: Row = {
-      d, domain, process, ord: rank, phase,
-      steps: Object.fromEntries(d.steps.map((x) => [x.name, run?.steps[x.name] ?? x.status])),
-      startedAt: iso(run?.startedAt ?? d.startedAt), finishedAt: iso(d.finishedAt), step: run?.step ?? "",
-    };
-    made.set(d, row);
-    return row;
-  });
-}
-
-/** Stable catalog order: snapshot membership, then name (phase never moves a row). */
-export const order = (a: Row, b: Row) => a.ord - b.ord || a.d.name.localeCompare(b.d.name);
-
-/** The rows a search and a Domain choice leave; the search reads a DAG's name, its steps, its domain and its process. */
+/** The rows a search and a Domain choice leave; the search reads a job's name, its steps, its domain and its process. */
 export function filterRows(all: Row[], f: { q?: string; dom?: string | null }): Row[] {
   const needle = (f.q ?? "").trim().toLowerCase();
   return all.filter((r) => (!f.dom || r.domain === f.dom) &&
-    (!needle || r.d.name.toLowerCase().includes(needle) || r.domain.toLowerCase().includes(needle) || (r.process ?? "").toLowerCase().includes(needle) || r.d.steps.some((x) => x.name.toLowerCase().includes(needle))));
+    (!needle || r.name.toLowerCase().includes(needle) || r.domain.toLowerCase().includes(needle) || (r.process ?? "").toLowerCase().includes(needle) || r.job.steps.some((x) => x.name.toLowerCase().includes(needle))));
 }
-
-/** How many finished DAGs the Just finished bucket at the top of Idle holds. */
-export const FRESH = 5;
-
-/** A DAG is Processing while a run of it is running or queued, and Idle otherwise; each snapshot decides, so a run whose end event never came leaves Processing with the next snapshot that no longer has it active. */
-export const processing = (r: Row) => group(r.phase) === "running";
 
 export interface Panes {
-  /** The DAGs with a run in flight, the one that began first on top and a queued DAG last, so a DAG that starts joins at the bottom. */
+  /** The jobs with a run in flight, as the server ordered them: the one that began first on top and a queued job last. */
   processing: Row[];
-  /** Just finished (the latest `FRESH` DAGs to finish, newest first), then every other DAG in catalog order. */
+  /** Just finished, then every other job in catalog order, as the server ordered them. */
   idle: Row[];
-  /** The names in Just finished. */
-  fresh: Set<string>;
 }
 
-/** Splits the catalog into its two disjoint activity panes. */
-export function panes(all: Row[]): Panes {
-  const active = all.filter(processing).sort((a, b) => Number(a.phase === "queued") - Number(b.phase === "queued") || a.startedAt - b.startedAt || order(a, b));
-  const rest = all.filter((r) => !processing(r)).sort(order);
-  const done = rest.filter((r) => r.finishedAt > 0).sort((a, b) => b.finishedAt - a.finishedAt || order(a, b)).slice(0, FRESH);
-  const fresh = new Set(done.map((r) => r.d.name));
-  return { processing: active, idle: [...done, ...rest.filter((r) => !fresh.has(r.d.name))], fresh };
+/** The server's two panes holding only the rows `kept` leaves, in the server's order. */
+export function panesOf(model: JobsModel, kept: Row[]): Panes {
+  const by = new Map(kept.map((r) => [r.name, r]));
+  const pane = (names: string[]) => names.flatMap((n) => by.get(n) ?? []);
+  return { processing: pane(model.panes.processing), idle: pane(model.panes.idle) };
 }
 
-/** The caption each row of a pane opens a group with, null for the rows that continue one: Just finished over the bucket, then a domain wherever the domain changes. */
-export function captions(rs: Row[], fresh: Set<string>): (string | null)[] {
+/** The caption each row of a pane opens its group with, null for the rows that continue one: its `group` wherever the group changes. */
+export function captions(rs: Row[]): (string | null)[] {
   let last = "";
   return rs.map((r) => {
-    const label = fresh.has(r.d.name) ? `Just finished · latest ${FRESH}` : r.domain;
-    const open = label !== last;
-    last = label;
-    return open ? label : null;
+    const open = r.group !== last;
+    last = r.group;
+    return open ? r.group : null;
   });
 }
 
@@ -200,7 +68,7 @@ export interface Place { col: 0 | 1; hs: number; slot: number; k: number; band: 
 
 /** Every row's place by DAG name, and each pane's header as `processing-head` and `idle-head`, and the empty Processing pane's hint as `processing-hint`. Beside each other, the Processing row and the Idle row of one index share a slot, so they share a top; a slot spends a caption band only when a row of either pane opens a group there, so rows of one group sit one pitch apart. At a phone's width Idle stacks under Processing, which keeps a slot for its hint when empty. `bands` is the stage's count of caption bands. */
 export function places(p: Panes, phone: boolean): { at: Map<string, Place>; bands: number } {
-  const open = (rs: Row[]) => captions(rs, p.fresh).map((c) => c !== null);
+  const open = (rs: Row[]) => captions(rs).map((c) => c !== null);
   const below = phone ? Math.max(p.processing.length, 1) : 0;
   const slots = phone ? below + p.idle.length : Math.max(p.processing.length, p.idle.length, 1);
   const band: boolean[] = Array.from({ length: slots }, () => false);
@@ -209,8 +77,8 @@ export function places(p: Panes, phone: boolean): { at: Map<string, Place>; band
   const above = (slot: number) => band.slice(0, slot).filter(Boolean).length;
   const place = (col: 0 | 1, hs: number, slot: number): Place => ({ col, hs, slot, k: above(slot), band: band[slot] ?? false });
   const at = new Map<string, Place>();
-  p.processing.forEach((r, slot) => at.set(r.d.name, place(0, 1, slot)));
-  p.idle.forEach((r, slot) => at.set(r.d.name, place(phone ? 0 : 1, phone ? 2 : 1, below + slot)));
+  p.processing.forEach((r, slot) => at.set(r.name, place(0, 1, slot)));
+  p.idle.forEach((r, slot) => at.set(r.name, place(phone ? 0 : 1, phone ? 2 : 1, below + slot)));
   at.set("processing-head", { col: 0, hs: 0, slot: 0, k: 0, band: false });
   at.set("idle-head", phone ? { col: 0, hs: 1, slot: below, k: above(below), band: false } : { col: 1, hs: 0, slot: 0, k: 0, band: false });
   at.set("processing-hint", { col: 0, hs: 1, slot: 0, k: Number(band[0]), band: false });
@@ -224,7 +92,7 @@ export function ties(data: DagData, name: string): Tie[] {
   const out: Tie[] = [];
   const board = data.flows.find((f) => f.name === "board")?.machine;
   const stateName = (m: Machine, id: string) => m.states.find((x) => x.id === id)?.name ?? id;
-  for (const c of data.cues) if (c.dag === name) out.push({ kind: "cue", ev: c.event, text: `on ${c.event}`, note: `${c.on}; the task lands in ${board ? stateName(board, c.state) : c.state}`, color: BOARD_COLOR[c.state] ?? "var(--slate)" });
+  for (const c of data.model.cues) if (c.dag === name) out.push({ kind: "cue", ev: c.event, text: `on ${c.event}`, note: `${c.on}; the task lands in ${board ? stateName(board, c.state) : c.state}`, color: BOARD_COLOR[c.state] ?? "var(--slate)" });
   for (const f of data.flows) {
     const m = f.machine;
     for (const [ev, ws] of Object.entries(m.writers ?? {})) if (ws.some((w) => w.actor === name)) {
@@ -239,6 +107,12 @@ export function ties(data: DagData, name: string): Tie[] {
   const seen = new Set<string>();
   out.sort((a, b) => Number(!a.ev) - Number(!b.ev));
   return out.filter((t) => !seen.has(t.kind + t.text + (t.ev ?? "")) && seen.add(t.kind + t.text + (t.ev ?? "")));
+}
+
+/** How long a run took, so far while it is live: empty when the run has no start or no end to read. */
+export function runTook(x: JobRun, now: number) {
+  const end = x.live ? now : x.endedAt;
+  return x.startedAt === null || end === null ? "" : took(x.startedAt, end);
 }
 
 export function ago(now: number, t: number) {

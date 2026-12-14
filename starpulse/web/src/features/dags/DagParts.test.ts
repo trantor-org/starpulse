@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { IdleCells, Orb, RunCells, StepStar, Strip, TieChip, labelPx } from "./DagParts";
-import type { DagFacts, Row } from "./dagsModel";
+import type { Row } from "./dagsModel";
 import { DAG_COLOR, MUTED } from "../../render/draw";
 
 afterEach(() => {
@@ -43,7 +43,7 @@ describe("StepStar", () => {
 });
 
 describe("row cells", () => {
-  const row = (r: Partial<Row>) => ({ phase: "idle", steps: {}, ...r, d: { name: "x", status: "succeeded" } }) as unknown as Row;
+  const row = (r: Partial<Row>) => ({ phase: "idle", steps: {}, facts: {}, ...r, name: "x", job: { name: "x", status: "succeeded" } }) as unknown as Row;
   const text = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
   it("gives a running row its elapsed time, then steps done and running", () => {
     const r = row({ phase: "running", startedAt: 1000, steps: { a: "succeeded", b: "running", c: "not_started" } });
@@ -53,8 +53,8 @@ describe("row cells", () => {
     expect(text(createElement(RunCells, { r: row({ phase: "queued", steps: { a: "not_started" } }), now: 0 }))).toBe("|waiting|queued|");
   });
   it("gives an Idle row its last result, runs a week and p95 with its failure share", () => {
-    const f = { runs: 12, p95Seconds: 90, failureShare: 0.25 } as DagFacts;
-    const out = text(createElement(IdleCells, { r: row({ phase: "ok", finishedAt: 1000 }), f, now: 4000 }));
+    const facts = { runs: 12, p95Seconds: 90, failureShare: 0.25 } as Row["facts"];
+    const out = text(createElement(IdleCells, { r: row({ phase: "ok", finishedAt: 1000, facts }), now: 4000 }));
     expect(out).toContain("50m ago");
     expect(out).toContain("12");
     expect(out).toContain("p95 1m 30s");
@@ -69,7 +69,7 @@ describe("the tooltip on each state indicator a DAG row draws", () => {
 
   it("names each step star in a row's strip with its status, and an agent step as one", () => {
     const steps = [{ name: "lint", depends: [], last: [] }, { name: "plan", depends: ["lint"], last: [], kind: "agent" }];
-    const r = { d: { steps }, steps: { lint: "succeeded", plan: "not_started" } } as unknown as Row;
+    const r = { job: { steps }, steps: { lint: "succeeded", plan: "not_started" } } as unknown as Row;
     const html = renderToStaticMarkup(createElement(Strip, { r }));
 
     expect(html).toContain("<title>lint: succeeded</title>");

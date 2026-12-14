@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DagData } from "./dagsModel";
 import { lastLine } from "./DagParts";
 import { Dags } from "./Dags";
-import { rows } from "./dagsModel";
+import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import css from "../../style.css?raw";
 import type { Dag, DagStep, Machine, RunStatus } from "../../api";
 import { DAG_COLOR } from "../../render/draw";
@@ -16,7 +16,7 @@ import { keep } from "../../api/same";
 const drawn = vi.hoisted(() => ({ names: [] as string[] }));
 vi.mock("./DagParts", async (orig) => {
   const m = await orig<typeof import("./DagParts")>();
-  return { ...m, Strip: (p: Parameters<typeof m.Strip>[0]) => (drawn.names.push(p.r.d.name), m.Strip(p)) };
+  return { ...m, Strip: (p: Parameters<typeof m.Strip>[0]) => (drawn.names.push(p.r.name), m.Strip(p)) };
 });
 
 const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({ name, depends, status, kind: null, precondition: null, lock: null, last: [] });
@@ -28,8 +28,8 @@ const board: Machine = {
   transitions: [{ source: "ready", target: "review", event: "pr_opened" }],
   writers: { pr_opened: [{ actor: "runs/pr-watch", trigger: "schedule" }] },
 };
-const data: DagData = {
-  now: 3600, facts: {},
+const spec: JobsSpec = {
+  now: 3600,
   dags: [
     dag("runs/pr-watch", "succeeded", { startUrl: "http://runner.test/pr-watch" }),
     dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")] }),
@@ -44,6 +44,8 @@ const data: DagData = {
   cues: [],
   flows: [{ name: "board", machine: board }],
 };
+const data = jobsData(spec);
+const withDags = (dags: Dag[], over: Partial<JobsSpec> = {}) => jobsData({ ...spec, dags, ...over });
 
 let host: HTMLDivElement, root: Root, slot: HTMLDivElement;
 const draw = async (d: DagData | null = data) => { await act(async () => root.render(<Dags data={d} filterSlot={slot} />)); };
@@ -92,7 +94,7 @@ describe("the DAGs view's panes", () => {
 
   it("puts a queued DAG last in Processing, below the one that began first", async () => {
     const queued = dag("runs/waiting", "queued");
-    await draw({ ...data, dags: [...data.dags, queued], domains: [{ name: "Ops", dags: [...data.domains[1].dags, { name: queued.name }] }, data.domains[0]] });
+    await draw(withDags([...spec.dags, queued], { domains: [{ name: "Ops", dags: [...spec.domains![1].dags, { name: queued.name }] }, spec.domains![0]] }));
 
     expect(paneOf("processing")).toEqual(["deploy", "waiting"]);
   });
@@ -101,7 +103,7 @@ describe("the DAGs view's panes", () => {
     await draw();
     expect(paneOf("processing")).toEqual(["deploy"]);
 
-    await draw({ ...data, dags: data.dags.map((d) => (d.name === "runs/deploy" ? { ...d, active: [] } : d)) });
+    await draw(withDags(spec.dags.map((d) => (d.name === "runs/deploy" ? { ...d, active: [] } : d))));
 
     expect(paneOf("processing")).toEqual([]);
     expect(paneOf("idle")).toContain("deploy");
@@ -117,7 +119,9 @@ describe("the DAGs view's panes", () => {
   });
 
   it("captions Just finished over the latest finished DAGs of Idle, and a domain where the domain changes", async () => {
-    await draw({ ...data, dags: data.dags.map((d) => (d.name === "runs/never" ? { ...d, startedAt: "", finishedAt: "" } : d)) });
+    // the server names each row's group: the latest finished jobs of Idle share one
+    const fresh = "Just finished · latest 5";
+    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { group: fresh }, "runs/triage": { group: fresh } } }));
 
     expect(all(".drow[data-pane=idle] .cap").map((c) => c.textContent)).toEqual(["Just finished · latest 5", "Ops"]);
     expect(all(".drow[data-pane=processing] .cap").map((c) => c.textContent)).toEqual(["Ops"]);
@@ -127,7 +131,7 @@ describe("the DAGs view's panes", () => {
     await draw();
     expect(all("[data-glide]")).toHaveLength(0);
 
-    await draw({ ...data, dags: data.dags.map((d) => (d.name === "runs/deploy" ? { ...d, active: [] } : d.name === "runs/never" ? { ...d, status: "running" as const } : d)) });
+    await draw(withDags(spec.dags.map((d) => (d.name === "runs/deploy" ? { ...d, active: [] } : d.name === "runs/never" ? { ...d, status: "running" as const } : d))));
     expect(rowOf("deploy").dataset.glide).toBe("finish");
     expect(rowOf("never").dataset.glide).toBe("start");
     expect(all("[data-glide]")).toHaveLength(2);
@@ -312,7 +316,7 @@ describe("Run in <runner> ↗", () => {
 });
 
 describe("a row's last run cell for a run with no recorded time", () => {
-  const cell = (d: Dag) => renderToStaticMarkup(<>{lastLine(rows({ ...data, dags: [d] })[0], 3600)}</>).replace(/<[^>]+>/g, "");
+  const cell = (d: Dag) => renderToStaticMarkup(<>{lastLine(withDags([d]).model.rows[0], 3600)}</>).replace(/<[^>]+>/g, "");
 
   it("names the step of a running DAG with no start time and no duration, rather than an age since the epoch", () => {
     expect(cell(dag("runs/a", "running", { startedAt: "", finishedAt: "" }))).toBe("starting");
@@ -329,7 +333,7 @@ describe("a row's step strip for a wide fan", () => {
     const fan = (n: number) => Array.from({ length: n }, (_, i) => step(`apply_${i}`, ["classify"]));
     for (const width of [10, 3]) {
       const steps = [step("validate"), step("classify", ["validate"]), ...fan(width), step("verify", fan(width).map((s) => s.name))];
-      await draw({ ...data, dags: [dag("runs/apply", "succeeded", { steps })], domains: [{ name: "Ops", dags: [{ name: "runs/apply" }] }] });
+      await draw(withDags([dag("runs/apply", "succeeded", { steps })], { domains: [{ name: "Ops", dags: [{ name: "runs/apply" }] }] }));
       const rings = all("svg.dstrip g.step circle.ring").map((c) => ({ x: +c.getAttribute("cx")!, y: +c.getAttribute("cy")!, r: +c.getAttribute("r")! }));
       expect(rings).toHaveLength(steps.length);
       for (const [i, a] of rings.entries()) for (const b of rings.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y), `${width}-wide fan`).toBeGreaterThanOrEqual(a.r + b.r + 1);
@@ -341,12 +345,12 @@ describe("a jobs change", () => {
   it("re-renders only the rows of the DAGs it changed, and the rows whose slot moved", async () => {
     const wire = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T; // a delta arrives as freshly parsed JSON
     // never starts after deploy did, so it joins the bottom of Processing and no other row changes slot
-    const dags = keep(data.dags, wire(data.dags.map((d) => (d.name === "runs/never" ? { ...d, status: "running" as const, startedAt: "1970-01-01T00:58:00Z" } : d))), (d) => d.name);
-    const pools = keep(data.pools, wire(data.pools), (p) => p.name);
+    const next = withDags(spec.dags.map((d) => (d.name === "runs/never" ? { ...d, status: "running" as const, startedAt: "1970-01-01T00:58:00Z" } : d)));
+    const model = keep(data.model, wire(next.model));
     await draw();
     drawn.names.length = 0;
 
-    await draw({ ...data, dags, pools });
+    await draw({ ...next, model });
 
     expect(drawn.names).toEqual(["runs/never"]);
     expect(q(".drow[data-dag='runs/never']").className).toContain("p-running");

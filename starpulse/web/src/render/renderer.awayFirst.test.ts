@@ -20,7 +20,6 @@ vi.mock("./hudViews", async (actual) => {
   const real = await actual<typeof import("./hudViews")>();
   return {
     get dagData() { return real.dagData; },
-    get withJobs() { return real.withJobs; },
     get kanbanTasks() { return real.kanbanTasks; },
     loadHudViews: () => { hudLoads.count++; return real.loadHudViews(); },
   };

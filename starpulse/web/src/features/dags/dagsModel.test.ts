@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { FRESH, LABEL_MAX, bigPlace, captions, chartHeight, dagData, dagFacts, filterRows, jobRuns, order, panes, place, places, rows, runner, withJobs, runHours, runNote, stepLabels, ties, type DagData } from "./dagsModel";
-import type { Dag, DagStep, Machine, RunStatus } from "../../api";
+import { LABEL_MAX, bigPlace, captions, chartHeight, dagData, filterRows, panesOf, place, places, runner, stepLabels, ties, runTook, type DagData } from "./dagsModel";
+import { jobsData } from "../../tests/jobsFixtures";
+import type { Dag, DagStep, JobRun, Machine, RunStatus } from "../../api";
 
 const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({ name, depends, status, kind: null, precondition: null, lock: null, last: [] });
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
@@ -18,10 +19,10 @@ const board: Machine = {
   dagActors: ["runs/reaper"],
 };
 
-const data: DagData = {
-  now: 1000, facts: {},
+const data: DagData = jobsData({
+  now: 1000,
   dags: [
-    dag("runs/pr-watch", "succeeded", { finishedAt: "1970-01-01T00:10:00Z", schedule: [], stats: null, rerun: null, startedAt: "1970-01-01T00:09:00Z" }),
+    dag("runs/pr-watch", "succeeded", { finishedAt: "1970-01-01T00:10:00Z", startedAt: "1970-01-01T00:09:00Z" }),
     dag("runs/triage", "failed", { steps: [step("scan"), step("fix", ["scan"], "failed")], finishedAt: "1970-01-01T00:12:00Z" }),
     dag("runs/reaper", "not_started"),
     dag("runs/backup", "queued"),
@@ -36,110 +37,11 @@ const data: DagData = {
     { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/reaper" }] },
     { name: "Ops", dags: [{ name: "runs/backup" }, { name: "runs/deploy" }, { name: "runs/lost" }] },
   ],
-  pools: [],
   cues: [{ dag: "runs/reaper", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
-};
-
-const byName = (name: string) => rows(data).find((r) => r.d.name === name)!;
-
-describe("a DAG's row", () => {
-  it("takes its phase from its status, and from its active run when one is running", () => {
-    expect(byName("runs/pr-watch").phase).toBe("ok");
-    expect(byName("runs/triage").phase).toBe("failed");
-    expect(byName("runs/lost").phase).toBe("failed");
-    expect(byName("runs/reaper").phase).toBe("idle");
-    expect(byName("runs/backup").phase).toBe("queued");
-    expect(byName("runs/deploy").phase).toBe("running");
-  });
-
-  it("lays the active run's step statuses over the DAG's own, and names the step it is in", () => {
-    const r = byName("runs/deploy");
-
-    expect(r.steps).toEqual({ a: "succeeded", b: "running" });
-    expect(r.step).toBe("b");
-    expect(r.startedAt).toBe(15 * 60);
-    expect(byName("runs/triage").steps).toEqual({ scan: "succeeded", fix: "failed" });
-  });
-
-  it("takes its domain from the snapshot's domains, and puts a DAG in none under Other", () => {
-    expect(byName("runs/pr-watch")).toMatchObject({ domain: "Board" });
-    expect(byName("runs/triage")).toMatchObject({ domain: "Board" });
-    expect(byName("runs/deploy")).toMatchObject({ domain: "Ops" });
-    expect(byName("runs/stray")).toMatchObject({ domain: "Other" });
-  });
-});
-
-const nested: DagData = {
-  ...data,
-  domains: [{
-    name: "Board",
-    dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }, { name: "runs/reaper" }],
-    processes: [
-      { name: "Watch", dags: [{ name: "runs/pr-watch" }] },
-      { name: "Triage", dags: [{ name: "runs/triage" }] },
-    ],
-  }],
-};
-
-describe("a DAG's process", () => {
-  const r = (n: string) => rows(nested).find((x) => x.d.name === n)!;
-
-  it("comes from the domain's processes, Other when the domain packages processes but omits the DAG, none for a flat domain", () => {
-    expect(r("runs/pr-watch").process).toBe("Watch");
-    expect(r("runs/triage").process).toBe("Triage");
-    expect(r("runs/reaper").process).toBe("Other");
-    expect(r("runs/stray").process).toBeNull();
-    expect(byName("runs/pr-watch").process).toBeNull();
-  });
-
-  it("is matched by the search", () => {
-    expect(filterRows(rows(nested), { q: "triage" }).map((x) => x.d.name).sort()).toEqual(["runs/triage"]);
-    expect(filterRows(rows(nested), { q: "watch" }).map((x) => x.d.name)).toEqual(["runs/pr-watch"]);
-  });
-
-  it("survives the snapshot's reading by the view", () => {
-    const sky = {
-      now: 5, dags: data.dags, pools: [], cues: [], flows: {},
-      groups: [{ name: "Board", dags: ["runs/pr-watch", "runs/triage"], processes: [{ name: "Watch", dags: ["runs/pr-watch"] }, { name: "Triage", dags: ["runs/triage"] }] }, { name: "Ops", dags: ["runs/backup"] }],
-    } as unknown as Parameters<typeof dagData>[0];
-
-    expect(dagData(sky).domains).toEqual([
-      { name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }],
-        processes: [{ name: "Watch", dags: [{ name: "runs/pr-watch" }] }, { name: "Triage", dags: [{ name: "runs/triage" }] }] },
-      { name: "Ops", dags: [{ name: "runs/backup" }] },
-    ]);
-  });
-});
-
-describe("the catalog's order", () => {
-  it("lists each domain's DAGs in snapshot membership order, then Other by name", () => {
-    // Board: pr-watch, triage, reaper; Ops: backup, deploy, lost; Other: stray — not by phase
-    const names = rows(data).sort(order).map((r) => r.d.name);
-
-    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/reaper", "runs/backup", "runs/deploy", "runs/lost", "runs/stray"]);
-  });
-
-  it("holds a row's place when only its phase changes", () => {
-    const before = rows(data).sort(order).map((r) => r.d.name);
-    const fired: DagData = {
-      ...data,
-      dags: data.dags.map((d) => (d.name === "runs/pr-watch" ? dag("runs/pr-watch", "running", {
-        finishedAt: "1970-01-01T00:10:00Z", startedAt: "1970-01-01T00:09:00Z",
-        active: [{ runId: "r2", status: "running", startedAt: "1970-01-01T00:16:00Z", step: "a", stepStartedAt: "", steps: { a: "running", b: "not_started" } }],
-      }) : d)),
-    };
-    const after = rows(fired).sort(order).map((r) => r.d.name);
-
-    expect(after).toEqual(before);
-    expect(rows(fired).find((r) => r.d.name === "runs/pr-watch")!.phase).toBe("running");
-  });
-
-  it("orders nested process members by process package then membership, not phase", () => {
-    const names = rows(nested).filter((r) => r.domain === "Board").sort(order).map((r) => r.d.name);
-
-    expect(names).toEqual(["runs/pr-watch", "runs/triage", "runs/reaper"]);
-  });
+  // what the server's list Shaper decides: the latest finished jobs lead Idle under their own group
+  rows: { "runs/triage": { group: "Just finished · latest 5" }, "runs/pr-watch": { group: "Just finished · latest 5" } },
+  panes: { processing: ["runs/deploy", "runs/backup"], idle: ["runs/triage", "runs/pr-watch", "runs/reaper", "runs/lost", "runs/stray"] },
 });
 
 describe("a DAG's Board ties", () => {
@@ -154,31 +56,76 @@ describe("a DAG's Board ties", () => {
   });
 
   it("names a Board actor that writes no transition, and none for a DAG that touches the Board nowhere", () => {
-    expect(ties({ ...data, cues: [] }, "runs/reaper")).toEqual([expect.objectContaining({ kind: "acts", text: "Board" })]);
+    expect(ties({ ...data, model: { ...data.model, cues: [] } }, "runs/reaper")).toEqual([expect.objectContaining({ kind: "acts", text: "Board" })]);
     expect(ties(data, "runs/stray")).toEqual([]);
   });
 
   it("puts a tie that names a transition's event before one that does not", () => {
-    const both = { ...data, cues: [...data.cues, { dag: "runs/triage", event: "retry", state: "ready", on: "a failed run" }] };
+    const both = { ...data, model: { ...data.model, cues: [...data.model.cues, { dag: "runs/triage", event: "retry", state: "ready", on: "a failed run" }] } };
 
     expect(ties(both, "runs/triage").map((t) => t.kind)).toEqual(["cue", "launches"]);
   });
 });
 
 describe("filtering the catalog", () => {
-  const all = rows(data);
-  const names = (rs: typeof all) => rs.map((r) => r.d.name).sort();
+  const all = data.model.rows;
+  const names = (rs: typeof all) => rs.map((r) => r.name).sort();
 
-  it("matches the search against a DAG's name, a step's name or its domain", () => {
+  it("matches the search against a DAG's name, a step's name, its domain or its process", () => {
     expect(names(filterRows(all, { q: "pr-watch" }))).toEqual(["runs/pr-watch"]);
     expect(names(filterRows(all, { q: "FIX" }))).toEqual(["runs/triage"]);
     expect(names(filterRows(all, { q: "ops" }))).toEqual(["runs/backup", "runs/deploy", "runs/lost"]);
+    expect(names(filterRows(all.map((r) => (r.name === "runs/triage" ? { ...r, process: "Triage" } : r)), { q: "triage" }))).toEqual(["runs/triage"]);
     expect(filterRows(all, { q: "  " })).toHaveLength(all.length);
   });
 
   it("narrows by Domain and the search together", () => {
     expect(names(filterRows(all, { dom: "Ops" }))).toEqual(["runs/backup", "runs/deploy", "runs/lost"]);
     expect(names(filterRows(all, { dom: "Board", q: "reaper" }))).toEqual(["runs/reaper"]);
+  });
+});
+
+describe("the server's panes under a filter", () => {
+  const names = (rs: { name: string }[]) => rs.map((r) => r.name);
+
+  it("keep the server's order and drop the rows the filter leaves out", () => {
+    const p = panesOf(data.model, filterRows(data.model.rows, { dom: "Ops" }));
+
+    expect([names(p.processing), names(p.idle)]).toEqual([["runs/deploy", "runs/backup"], ["runs/lost"]]);
+  });
+
+  it("caption the first row of a group: its group where the group changes", () => {
+    const p = panesOf(data.model, data.model.rows);
+
+    expect(captions(p.idle)).toEqual(["Just finished · latest 5", null, "Board", "Ops", "Other"]);
+    expect(captions(p.processing)).toEqual(["Ops", null]);
+    expect(captions(panesOf(data.model, filterRows(data.model.rows, { q: "triage" })).idle)).toEqual(["Just finished · latest 5"]);
+  });
+});
+
+describe("the panes' row grid", () => {
+  const panes = () => panesOf(data.model, data.model.rows);
+
+  it("puts the Processing row and the Idle row of one index at the same height, in the other column", () => {
+    const p = panes(), { at } = places(p, false);
+    p.processing.forEach((r, i) => expect(at.get(r.name)).toMatchObject({ col: 0, hs: 1, slot: i }));
+    p.idle.forEach((r, i) => expect(at.get(r.name)).toMatchObject({ col: 1, hs: 1, slot: i }));
+  });
+  it("spends a caption band only on a slot where a row of either pane opens a group", () => {
+    const p = panes(), { at, bands } = places(p, false);
+    const open = (rs: typeof p.processing) => captions(rs).map((c) => c !== null);
+    const [op, oi] = [open(p.processing), open(p.idle)];
+    const slots = Math.max(p.processing.length, p.idle.length);
+    const want = Array.from({ length: slots }, (_, i) => Boolean(op[i] || oi[i]));
+    const rowAt = (i: number) => at.get((p.idle[i] ?? p.processing[i]).name)!;
+    want.forEach((b, i) => expect(rowAt(i).band).toBe(b));
+    want.forEach((_, i) => expect(rowAt(i).k).toBe(want.slice(0, i).filter(Boolean).length));
+    expect(bands).toBe(want.filter(Boolean).length);
+  });
+  it("stacks Idle under Processing, and its header with it, at a phone's width", () => {
+    const p = panes(), { at } = places(p, true);
+    expect(at.get(p.idle[0].name)).toMatchObject({ col: 0, hs: 2, slot: p.processing.length });
+    expect(at.get("idle-head")).toMatchObject({ col: 0, hs: 1, slot: p.processing.length });
   });
 });
 
@@ -291,171 +238,24 @@ describe("the runner a job runs on", () => {
   it("names the runner from the job's instance prefix", () => {
     expect([runner("temporal/nightly"), runner("woodpecker/push"), runner("github/ci"), runner("runs/x")]).toEqual(["Temporal", "Woodpecker", "GitHub", "Runs"]);
   });
+});
 
-  it("puts the jobs read into the snapshot's data with each job's facts, keeping the snapshot's domains", () => {
-    const read = withJobs({ ...data, dags: [] }, [dag("temporal/nightly", "succeeded")]);
-    expect(read.dags.map((d) => d.name)).toEqual(["temporal/nightly"]);
-    expect(Object.keys(read.facts)).toEqual(["temporal/nightly"]);
-    expect(read.domains).toBe(data.domains);
+describe("the page's snapshot as the Jobs view reads it", () => {
+  it("carries the sky's View model of the jobs and each machine, and an empty model before the jobs are read", () => {
+    const sky = { now: 5, jobs: data.model, flows: { board: { name: "board", machine: board, agents: [{ id: "T-1" }] } } } as unknown as Parameters<typeof dagData>[0];
+
+    expect(dagData(sky)).toEqual({ now: 5, model: data.model, flows: [{ name: "board", machine: board }] });
+    expect(dagData({ ...sky, jobs: null }).model.rows).toEqual([]);
   });
 });
 
-describe("the page's snapshot as the DAGs view reads it", () => {
-  it("carries no jobs, the domains with their members, the pools, the cues and each machine", () => {
-    const sky = {
-      now: 5, dags: data.dags, pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }], cues: data.cues,
-      groups: [{ name: "Board", dags: ["runs/pr-watch", "runs/triage"] }],
-      flows: { board: { name: "board", machine: board, agents: [{ id: "T-1" }] } },
-    } as unknown as Parameters<typeof dagData>[0];
-    const read = dagData(sky);
+describe("how long a run took", () => {
+  const run = (over: Partial<JobRun>): JobRun => ({ key: "1", status: "succeeded", line: "", url: "", live: false, startedAt: 100, endedAt: 280, ...over });
 
-    expect(read.now).toBe(5);
-    expect(read.dags).toEqual([]);
-    expect(read.domains).toEqual([{ name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/triage" }] }]);
-    expect(read.flows).toEqual([{ name: "board", machine: board }]);
-    expect(read.pools).toEqual(sky.pools);
-    expect(read.cues).toBe(data.cues);
-  });
-
-  it("reads each DAG's schedule, statistics and declared rerun safety, a never-run DAG's as absent and not zero", () => {
-    const stats = { runs: 4, hours: 0.5, medianSeconds: 120, p95Seconds: 600, failureShare: 0.25 };
-    const rerun = { key: "pr", repeats: null, step: null };
-    const ran = dag("runs/ran", "succeeded", { schedule: ["0 * * * *", "30 6 * * 1"], stats, rerun });
-    const never = dag("runs/never", "not_started");
-
-    expect(withJobs({ ...data, dags: [] }, [ran, never]).facts).toEqual({
-      "runs/ran": { schedule: "0 * * * *, 30 6 * * 1", ...stats, rerun },
-      "runs/never": { schedule: "manual", runs: null, hours: null, medianSeconds: null, p95Seconds: null, failureShare: null, rerun: null },
-    });
-    expect(dagFacts(dag("runs/quiet", "succeeded", { stats: { ...stats, runs: 0, hours: 0, medianSeconds: null, p95Seconds: null, failureShare: null } })).runs).toBe(0);
-  });
-});
-
-describe("the activity panes", () => {
-  const names = (rs: { d: { name: string } }[]) => rs.map((r) => r.d.name);
-  it("hold a DAG with a run running or queued in Processing and every other DAG in Idle, disjoint and together the catalog", () => {
-    const all = rows(data), p = panes(all);
-    expect(names(p.processing)).toEqual(["runs/deploy", "runs/backup"]);
-    expect(names(p.idle).filter((n) => names(p.processing).includes(n))).toEqual([]);
-    expect([...names(p.processing), ...names(p.idle)].sort()).toEqual(names(all).sort());
-  });
-  it("orders Processing by when its run began, a queued DAG last, so a DAG that starts joins at the bottom", () => {
-    const at = (n: string, s: string) => dag(n, "running", { active: [{ runId: "r", status: "running", startedAt: s, step: "a", stepStartedAt: "", steps: {} }] });
-    const d: DagData = { ...data, dags: [at("runs/new", "1970-01-01T00:30:00Z"), dag("runs/q", "queued"), at("runs/old", "1970-01-01T00:20:00Z")], domains: [] };
-    expect(names(panes(rows(d)).processing)).toEqual(["runs/old", "runs/new", "runs/q"]);
-  });
-  it("lead Idle with the latest FRESH finished DAGs, newest first, then the rest in catalog order", () => {
-    const done = (i: number) => dag(`runs/d${i}`, "succeeded", { finishedAt: new Date((600 + i) * 1000).toISOString() });
-    const d: DagData = { ...data, dags: [...Array.from({ length: 7 }, (_, i) => done(i)), dag("runs/never", "not_started")], domains: [] };
-    const p = panes(rows(d));
-    expect(FRESH).toBe(5);
-    expect(names(p.idle).slice(0, FRESH)).toEqual(["runs/d6", "runs/d5", "runs/d4", "runs/d3", "runs/d2"]);
-    expect(names(p.idle).slice(FRESH)).toEqual(["runs/d0", "runs/d1", "runs/never"]);
-    expect([...p.fresh].sort()).toEqual(["runs/d2", "runs/d3", "runs/d4", "runs/d5", "runs/d6"]);
-  });
-  it("moves a DAG to Idle on the next snapshot that no longer has its run active, whatever event was dropped", () => {
-    const running = { ...data, dags: [dag("runs/x", "running", { active: [{ runId: "r", status: "running", startedAt: "1970-01-01T00:20:00Z", step: "a", stepStartedAt: "", steps: {} }] })], domains: [] };
-    const after = { ...running, dags: [dag("runs/x", "succeeded", { finishedAt: "1970-01-01T00:21:00Z" })] };
-    expect(names(panes(rows(running)).processing)).toEqual(["runs/x"]);
-    expect(names(panes(rows(after)).processing)).toEqual([]);
-    expect(names(panes(rows(after)).idle)).toEqual(["runs/x"]);
-  });
-  it("captions the first row of a group: Just finished over the bucket, a domain where it changes", () => {
-    const p = panes(rows(data));
-    expect(captions(p.idle, p.fresh)).toEqual(["Just finished · latest 5", null, "Board", "Ops", "Other"]);
-    expect(captions(p.processing, p.fresh)).toEqual(["Ops", null]);
-  });
-});
-
-describe("the panes' row grid", () => {
-  it("puts the Processing row and the Idle row of one index at the same height, in the other column", () => {
-    const p = panes(rows(data)), { at } = places(p, false);
-    p.processing.forEach((r, i) => expect(at.get(r.d.name)).toMatchObject({ col: 0, hs: 1, slot: i }));
-    p.idle.forEach((r, i) => expect(at.get(r.d.name)).toMatchObject({ col: 1, hs: 1, slot: i }));
-  });
-  it("spends a caption band only on a slot where a row of either pane opens a group", () => {
-    const p = panes(rows(data)), { at, bands } = places(p, false);
-    const open = (rs: typeof p.processing) => captions(rs, p.fresh).map((c) => c !== null);
-    const [op, oi] = [open(p.processing), open(p.idle)];
-    const slots = Math.max(p.processing.length, p.idle.length);
-    const want = Array.from({ length: slots }, (_, i) => Boolean(op[i] || oi[i]));
-    const rowAt = (i: number) => at.get((p.idle[i] ?? p.processing[i]).d.name)!;
-    want.forEach((b, i) => expect(rowAt(i).band).toBe(b));
-    want.forEach((_, i) => expect(rowAt(i).k).toBe(want.slice(0, i).filter(Boolean).length));
-    expect(bands).toBe(want.filter(Boolean).length);
-  });
-  it("stacks Idle under Processing, and its header with it, at a phone's width", () => {
-    const p = panes(rows(data)), { at } = places(p, true);
-    expect(at.get(p.idle[0].d.name)).toMatchObject({ col: 0, hs: 2, slot: p.processing.length });
-    expect(at.get("idle-head")).toMatchObject({ col: 0, hs: 1, slot: p.processing.length });
-  });
-});
-
-describe("the run pressure the navigator draws", () => {
-  const facts = (hours: number | null) => ({ ...dagFacts(dag("x", "succeeded")), hours });
-
-  it("ranks the DAGs by their seven-day run-hours, most first, and leaves out one with none read or none spent", () => {
-    const ranked = runHours({ "runs/a": facts(1.5), "runs/b": facts(12), "runs/c": facts(null), "runs/d": facts(0), "runs/e": facts(1.5) });
-
-    expect(ranked).toEqual([{ name: "runs/b", hours: 12 }, { name: "runs/a", hours: 1.5 }, { name: "runs/e", hours: 1.5 }]);
-  });
-
-});
-
-describe("runNote", () => {
-  const running = { runId: "r1", status: "running", startedAt: "", step: "ci_head", stepStartedAt: "", steps: {}, task: "TASK-9", attempt: 2, failure: "ci_head exited 2" } as const;
-  const failed = { runId: "r0", status: "failed", startedAt: "", finishedAt: "", params: {}, steps: { park_task: "failed" }, task: "TASK-8", attempt: 3, failure: "park exited 4" } as const;
-
-  it("says the task, the activity, the attempt and the last failure of the run a job is in", () => {
-    expect(runNote(dag("temporal/task_lifecycle", "running", { active: [running] }))).toBe("TASK-9 · ci_head · attempt 2 · ci_head exited 2");
-  });
-
-  it("picks the run that is on an activity and counts the others", () => {
-    const waiting = { ...running, runId: "r0", step: "", task: "TASK-1", attempt: null, failure: null };
-    expect(runNote(dag("temporal/task_lifecycle", "running", { active: [waiting, running] }))).toBe("TASK-9 · ci_head · attempt 2 · ci_head exited 2 · +1 more");
-  });
-
-  it("leaves a run that names no task, attempt or failure to the default line", () => {
-    expect(runNote(dag("temporal/build", "running", { active: [{ ...running, task: null, attempt: null, failure: null }] }))).toBe("");
-  });
-
-  it("says the newest failed run of a job that is not running, with the activity it failed on", () => {
-    expect(runNote(dag("temporal/task_phases", "succeeded", { failed: [failed] }))).toBe("failed TASK-8 · park_task · attempt 3 · park exited 4");
-  });
-
-  it("is empty for a job with nothing running or failed", () => {
-    expect(runNote(dag("temporal/build", "succeeded"))).toBe("");
-  });
-});
-
-describe("jobRuns", () => {
-  const T = (m: number) => `1970-01-01T00:${String(m).padStart(2, "0")}:00Z`;
-  const live = { runId: "31", url: "http://ci/31", status: "running", startedAt: T(10), step: "tests", stepStartedAt: T(11), steps: {}, task: "TASK-9", pr: 9052, commit: "abcdef0123456789", attempt: null, failure: null } as const;
-  const closed = (n: number, over: object = {}) => ({ runId: String(n), url: `http://ci/${n}`, status: "succeeded", startedAt: T(n), finishedAt: T(n + 3), params: {}, steps: {}, ...over }) as const;
-
-  it("lists the live runs first, then the closed ones newest first, each with its status, task, pull request, short commit, duration and link", () => {
-    const d = dag("woodpecker/pull_request", "running", { active: [live], closed: [closed(20, { status: "failed", task: "TASK-8", pr: 9050, commit: "1152cc200628", steps: { tests: "failed" }, failure: "step tests exited 2" }), closed(5)] });
-
-    expect(jobRuns(d, 15 * 60)).toEqual([
-      { key: "31", status: "running", line: "TASK-9 · #9052 · abcdef0 · tests", took: "5m 0s", url: "http://ci/31" },
-      { key: "20", status: "failed", line: "TASK-8 · #9050 · 1152cc2 · tests · step tests exited 2", took: "3m 0s", url: "http://ci/20" },
-      { key: "5", status: "succeeded", line: "", took: "3m 0s", url: "http://ci/5" },
-    ]);
-  });
-
-  it("lists a failed run once when it is among both the closed and the failed runs, and keeps a failed run older than the closed ones", () => {
-    const d = dag("temporal/task_phases", "succeeded", { closed: [closed(20), closed(10, { status: "failed" })], failed: [closed(10, { status: "failed" }), closed(2, { status: "failed" })] });
-
-    expect(jobRuns(d, 0).map((x) => x.key)).toEqual(["20", "10", "2"]);
-  });
-
-  it("leaves the duration empty for a run that has no start time", () => {
-    const d = dag("temporal/task_phases", "succeeded", { closed: [closed(20, { startedAt: "" })] });
-
-    expect(jobRuns(d, 0).map((x) => x.took)).toEqual([""]);
-  });
-
-  it("lists nothing for a job that has no runs", () => {
-    expect(jobRuns(dag("temporal/x", "not_started"), 0)).toEqual([]);
+  it("is its start to its end, or to now while it is live, and empty for a run with no start or end to read", () => {
+    expect(runTook(run({}), 9999)).toBe("3m 0s");
+    expect(runTook(run({ live: true, endedAt: null }), 400)).toBe("5m 0s");
+    expect(runTook(run({ startedAt: null }), 400)).toBe("");
+    expect(runTook(run({ endedAt: null }), 400)).toBe("");
   });
 });

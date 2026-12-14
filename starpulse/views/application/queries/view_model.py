@@ -1,6 +1,6 @@
 """`GET /api/views/{key}/model`: the View model of a built-in View, grouped by the Shaper its Template names."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from pydantic_core import from_json, to_json
@@ -9,13 +9,14 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
+from starpulse.contracts.api.dto.view_model import JobsModel
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
-from starpulse.views.model.shapers import SHAPERS
+from starpulse.views.model.shapers import group_by_state, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the Shaper that Template names.
-BUILT_IN = {"kanban": ("kanban", "group-by-state")}
+BUILT_IN = {"kanban": ("kanban", "group-by-state"), "jobs": ("jobs", "list")}
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
 _TRAIL = 5
@@ -37,13 +38,16 @@ def view_model(
         raise NoView(name=key).refused()
     template, shaper = BUILT_IN[key]
     at = position()  # before the rows: a change after it is replayed, none is missed
+    if shaper == "list":
+        head = {"view": key, "template": template, "shaper": shaper, "position": at}
+        return to_json({**head, "model": jobs_model(feed.run_list())}, by_alias=True)
     selection = selection_of(TaskListRequest(), feed, now)
     listed, _ = feed.summaries(selection, _EVERY, worked, skip={"finishedDependencies"})  # SQL reads it per row
     machines = drawn(feed.machines)
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
     roles = feed.roles.wire()
     cards = [_card(task) for task in from_json(listed)]
-    columns, off = SHAPERS[shaper](cards, [(state, names[state]) for state in feed.roles.lanes])
+    columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
     model = {
         "taskPrefix": prefix,
         "roles": roles,
@@ -54,6 +58,21 @@ def view_model(
     }
     head = to_json({"view": key, "template": template, "shaper": shaper, "position": at})
     return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], _rows(feed))
+
+
+def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
+    """The Jobs View model of the `dags`, `domains`, `cues`, `pools` and `error` the runs adapters report."""
+    shaped = list_jobs(listed["dags"], listed["domains"])
+    beside = {name: listed[name] for name in ("domains", "cues", "pools", "error")}
+    return JobsModel.model_validate({**shaped, **beside})
+
+
+def job_change(feed: BoardFeed, name: str, data: Mapping[str, Any]) -> bytes | None:
+    """The Jobs View model after the change `name` of the runs the stream carries, none for any other change."""
+    if name != "dags":
+        return None
+    listed = {"dags": data["dags"], "pools": data["pools"], "error": data["error"], **feed.declared_jobs()}
+    return to_json(jobs_model(listed), by_alias=True)
 
 
 def _card(task: dict[str, Any]) -> dict[str, Any]:
