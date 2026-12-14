@@ -3093,8 +3093,9 @@ class TaskActor:
     def _stop_unpicked(self, name: str) -> None:
         """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
         settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
-        if self._waiting_verb(name) != _PICK:
-            self._stop_waiting(name)
+        verb = self._waiting_verb(name)
+        if verb != _PICK:
+            self._stop_waiting(name, verb)  # a pick kept since that read is the scheduler's
 
     def _session_live(self, name: str, since: float = 0.0) -> bool:
         """Whether `name`'s session moved after `since` and has not ended."""

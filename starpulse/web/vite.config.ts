@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// src/api/types.gen.ts is built, not tracked: every vite build, dev server and vitest run writes it from
-// ../schemas/openapi.json as it loads this config.
+// src/api/types.gen.ts is built, not tracked: every vite build, dev server and vitest run writes it, and the
+// ../schemas/openapi.json it comes from, as it loads this config.
 const genTypes = {
   name: "gen-types",
   // @ts-expect-error -- `dirname` is Node's

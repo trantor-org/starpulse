@@ -1,7 +1,9 @@
 """A route of the page's API as FastAPI serves and documents it: the Starlette endpoint of the table, its own middleware, and
 a HEAD answered as the GET it follows."""
 
+import json
 import re
+import threading
 from collections.abc import Sequence
 from typing import Any, Union
 
@@ -25,6 +27,7 @@ from starpulse.contracts.api.declared import (
 )
 from starpulse.contracts.api.dto.errors import ApiError
 from starpulse.views.adapters.inbound.api.table import Endpoint
+from starpulse.views.adapters.inbound.compression import Encoded
 
 
 def _shim(handler: Endpoint) -> Endpoint:
@@ -85,6 +88,18 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
 class DocumentedApp(FastAPI):
     """FastAPI, whose document holds the component schemas of what its routes declare as `components` makes them:
     FastAPI's own pass drops a null default and holds no request model, since no endpoint declares one."""
+
+    def __init__(self, *args: Any, **options: Any) -> None:
+        super().__init__(*args, **options)
+        self._rendering = threading.Lock()
+        self._rendered: Encoded | None = None
+
+    def rendered(self) -> Encoded:
+        """The document as `GET /api/openapi` sends it and the web build reads it: built on first use and kept."""
+        with self._rendering:
+            if self._rendered is None:
+                self._rendered = Encoded.of((json.dumps(self.openapi(), indent=2) + "\n").encode())
+            return self._rendered
 
     def openapi(self) -> dict[str, Any]:
         document = super().openapi()

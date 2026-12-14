@@ -1,7 +1,7 @@
-"""The OpenAPI document FastAPI generates from the routes the page app serves, tracked as `schemas/openapi.json`:
-`python -m starpulse.views.adapters.inbound.fastapi_document`."""
+"""The OpenAPI document FastAPI generates from the routes the page app serves, written to the untracked
+`schemas/openapi.json` the web build generates its types from: `python -m starpulse.views.adapters.inbound.fastapi_document`."""
 
-import json
+import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -15,8 +15,11 @@ OPENAPI = Path(__file__).parents[3] / "schemas" / "openapi.json"
 def render() -> str:
     """The document of an app whose routes answer nothing: a route's schema never reads a seam."""
     app = PageApp(api_routes(MagicMock()), [*metrics.routes, *graphql.routes, *intake.routes], Path(), ())
-    return json.dumps(app.fastapi.openapi(), indent=2) + "\n"
+    return app.fastapi.rendered().body.decode()
 
 
 if __name__ == "__main__":
-    OPENAPI.write_text(render())
+    # builds started together each load vite's config and write it at once: a reader must never see half a file
+    staged = OPENAPI.with_name(f"{OPENAPI.name}.{os.getpid()}")
+    staged.write_text(render())
+    staged.replace(OPENAPI)

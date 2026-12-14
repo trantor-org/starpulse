@@ -100,8 +100,7 @@ class Capacity:
         read, None for none waiting, passes it as `seen`, and a start kept under another verb since then stays."""
         self.release(task)
         with self._asking:
-            if seen == "" or start_requests.waiting(self._state).get(task, {}).get("verb") == seen:
-                start_requests.stop_waiting(self._state, task)
+            start_requests.stop_waiting(self._state, task, seen)
 
     def refused(self, task: str, slot: bool = True, verb: str = "") -> tuple[str, str] | None:
         """The dimension with no room for `task`'s process and the reason that names it; none when it can start. `slot`

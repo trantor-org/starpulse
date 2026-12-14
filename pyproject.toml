@@ -65,7 +65,11 @@ include = ["starpulse*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.json", "schemas/*.graphql", "schemas/views/*.graphql", "machines/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "schemas/*.schema.json", "schemas/*.graphql", "schemas/views/*.graphql", "machines/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+
+[tool.setuptools.exclude-package-data]
+# the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
+"starpulse.schemas" = ["openapi.json*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -76,7 +80,7 @@ cache-keys = [
     { file = "pyproject.toml" },
     { file = "starpulse/**/*.py" },
     { file = "starpulse/static/**/*" },
-    { file = "starpulse/schemas/*.json" },
+    { file = "starpulse/schemas/*.schema.json" },
     { file = "starpulse/schemas/*.graphql" },
     { file = "starpulse/schemas/views/*.graphql" },
     { file = "starpulse/machines/*.yaml" },
