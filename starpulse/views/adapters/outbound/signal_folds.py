@@ -11,6 +11,7 @@ The ledger holds what it counted, so an export folds into the series once whatev
 
 import threading
 from collections.abc import Callable, Collection, Mapping
+from functools import cache
 from typing import Any
 
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
@@ -26,6 +27,7 @@ from starpulse.flow_metrics.adapters.outbound.session_ledger import SPENT, Count
 from starpulse.flow_metrics.model import cells, spend
 from starpulse.flow_metrics.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost
+from starpulse.views.ports.signal_folds import Spend, Weighed
 
 __all__ = ["PEER_STATE", "SignalFolds", "SpendNorm", "counting"]
 
@@ -146,31 +148,41 @@ class SignalFolds:
             lambda *_: {}
         )  # the board's tasks, of those with rows, in a (kind, size) cell, by id
 
-    def task_spend(
-        self, task: str, since: float
-    ) -> tuple[
-        dict[tuple[str, str], dict[str, Any]],
-        dict[tuple[str, str], tuple[str, float]],
-        Mapping[str, Mapping[str, Any]],
-    ]:
-        """`task`'s phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks in its
-        (kind, size) cell that entered a board state at or after `since` (a batch umbrella's, each member's cell), as
-        `spend.task_spend` weighs `task` against them, and the board's labels of those tasks and `task`. A peer's row is
-        its spend over all its Stays, as `SpendNorm` last kept it. The board's `in_cell` says which of the recent tasks are in the cell, each call; no archived task of the cell is
-        looked at. Without a board (`titled`, `in_cell`), no task has a cell and no peers."""
-        titled = self._titled or (lambda _: {})
-        mine = titled({task})
-        own = spend.phases(stays.of_tasks(self._engine, [task], live=True)[task], self._phase_machine)
+    def task_spend(self, task: str, since: float) -> Spend:
+        """`tasks_spend` of `task` alone."""
+        return self.tasks_spend([task], since)[task]
+
+    def tasks_spend(self, tasks: Collection[str], since: float) -> dict[str, Spend]:
+        """Each of `tasks`' phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks
+        in its (kind, size) cell that entered a board state at or after `since` (a batch umbrella's, each member's cell),
+        as `spend.task_spend` weighs it against them, and the board's labels of those tasks and it. A peer's row is its
+        spend over all its Stays, as `SpendNorm` last kept it. The board's `in_cell` says which of the recent tasks are in
+        a cell, once a read for each cell; no archived task of the cell is looked at. Without a board (`titled`,
+        `in_cell`), no task has a cell and no peers. However many `tasks`, the Stays and the overcounted marks are one
+        read each."""
+        titled = (self._titled or (lambda _: {}))(set(tasks))
+        held = stays.of_tasks(self._engine, tasks, live=True)
         cutoff = self._counted_once_since
-        early = cutoff is not None and stays.overcounted(self._engine, task, cutoff)
-        rows = {(task, phase): row | {"overcounted": early} for phase, row in own.items()}
-        weighed: dict[tuple[str, str], tuple[str, float]] = {}
-        peers: dict[str, Mapping[str, Any]] = {}
-        if cells_of := {cell for cell in cells.norm_cells(mine, task) if cell is not None}:
-            recent = _kept(self._state, since)
+        early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
+        recent: dict[str, list] = {}
+
+        @cache
+        def peers_of(cells_of: frozenset[tuple[str, int]]) -> tuple[dict[str, Mapping[str, Any]], Weighed]:
+            if cells_of and not recent:
+                recent.update(_kept(self._state, since))
+            peers: dict[str, Mapping[str, Any]] = {}
             for cell in cells_of:
-                peers |= self._in_cell(cell, list(recent))
-            for peer in peers:
-                phases = recent[peer][1]
-                weighed |= {(peer, phase): (profile, wte) for phase, (profile, wte) in phases.items()}
-        return rows, weighed, {**peers, **mine}
+                peers |= in_cell(cell)
+            return peers, {
+                (peer, phase): (profile, wte) for peer in peers for phase, (profile, wte) in recent[peer][1].items()
+            }
+
+        in_cell = cache(lambda cell: self._in_cell(cell, list(recent)))
+        found: dict[str, Spend] = {}
+        for task in tasks:
+            mine = {task: titled[task]} if task in titled else {}
+            own = spend.phases(held[task], self._phase_machine)
+            rows = {(task, phase): row | {"overcounted": task in early} for phase, row in own.items()}
+            peers, weighed = peers_of(frozenset(cell for cell in cells.norm_cells(mine, task) if cell is not None))
+            found[task] = rows, weighed, {**peers, **mine}
+        return found

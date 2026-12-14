@@ -14,7 +14,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine
 
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import machine_events, task_spend
@@ -63,17 +63,22 @@ def _row(
     return {"id": str(uuid.uuid7()), "task": task, "at": at, "model": model, "effort": effort} | counts
 
 
-def overcounted(engine: Engine, task: str, before: float) -> bool:
-    """Whether two events of `task` earlier than `before`, when a call was stored once per machine, hold spend. A call
-    stored after it lands on at most one of them, the task's newest then, so one event alone proves nothing."""
-    e, s = machine_events.c, task_spend.c
-    held = (
-        select(s.machine_event_id)
-        .join(machine_events, s.machine_event_id == e.id)
-        .where(e.task_id == task_uuid.of(task), e.occurred_at < before)
-    )
+#: Each task asked for with two events earlier than `:before` that hold spend.
+_OVERCOUNTED = (
+    f"SELECT asked.value FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
+    f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
+    f"WHERE event.occurred_at < :before AND EXISTS (SELECT 1 FROM {task_spend.name} AS spent "
+    "WHERE spent.machine_event_id = event.id) GROUP BY asked.value HAVING count(*) >= 2"
+)
+
+
+def overcounted(engine: Engine, tasks: Iterable[str], before: float) -> set[str]:
+    """Those of `tasks` with two events earlier than `before`, when a call was stored once per machine, that hold spend,
+    read in one statement. A call stored after it lands on at most one of them, the task's newest then, so one event
+    alone proves nothing."""
+    params = {"tasks": json.dumps(list(dict.fromkeys(tasks))), "before": before}
     with engine.connect() as db:
-        return len(db.execute(held.distinct().limit(2)).all()) == 2
+        return {task for (task,) in db.exec_driver_sql(_OVERCOUNTED, params)}
 
 
 #: The newest event of each row's task that opens a Stay, at or before the row's time, in the order of `:rows`.
