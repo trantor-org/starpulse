@@ -3803,8 +3803,11 @@ class TaskActor:
         """Move the task, naming the failed `step` and `error`, to Needs attention through its fault event, and say whether it
         moved now; with no such move the machine allows, the failure is published (`_unmoved`) and the task keeps its lane.
         A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
-        only."""
+        only. A bus gone under a stopping actor is the stop's, not the task's: the next start derives it."""
         name, lane = agent["id"], agent["state"]
+        if isinstance(error, Unavailable) and self._halted is not None and self._halted.is_set():
+            logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
+            return False
         fault = f"{step}: {error}"
         if self._faults.get(name) == (lane, fault):
             return False
