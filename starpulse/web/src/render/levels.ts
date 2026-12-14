@@ -1,17 +1,13 @@
 // The page's level stack: Board, then a Board state's lifecycle system, then one
-// machine (and a machine's child), and a fold level, the Ledger of a Board path.
+// machine (and a machine's child), and a fold level, the DAGs a hangar holds.
 // Pure: which machines open where, the path to any of them, and where an old URL
 // lands.
-import { pathOf, tiesOf, type Source } from "../features/level/ledger";
 import type { Snapshot } from "../api";
 
-/** The DAGs a Board fold stands for, the criteria that tie them to the Board and the two Board states of the path they write (null beside one state). */
+/** The DAGs a hangar holds and the criteria that tie them to the Board. */
 export interface Fold {
   dags: string[];
   crit: string[];
-  path: [string, string] | null;
-  /** The Board event whose Ledger the fold is, when it was opened from one; else the Ledger names it from the path and the DAGs. */
-  event?: string;
 }
 export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string } | ({ kind: "fold" } & Fold);
 export type Path = Level[];
@@ -116,7 +112,7 @@ function valid(t: Tree, path: Path): boolean {
   if (last.kind === "machine") return same(pathTo(t, last.flow, hostOf(path)), path);
   if (last.kind === "state") return path.length === 2 && t.states.includes(last.id);
   if (last.kind !== "fold") return false;
-  return path.length === 2 && last.dags.length > 0 && (last.path ?? []).every((id) => t.states.includes(id));
+  return path.length === 2 && last.dags.length > 0;
 }
 
 /**
@@ -137,17 +133,6 @@ export function startPath(pathname: string, hash: string, cached: Path | null, t
 /** A level's name as the navigator and the cache key show it. */
 export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "state" ? l.id : l.kind === "machine" ? l.flow : l.dags.join("+"));
 export const pathKey = (p: Path) => p.map(levelKey).join("/");
-
-/** The fold level that is a Board transition's Ledger: the DAGs that write its event or are cued by it, over the path it takes; null when no DAG is tied to it or it leaves its state where it was. */
-export function ledgerLevel(snap: Source, event: string): ({ kind: "fold" } & Fold) | null {
-  const path = pathOf(snap, event), ties = tiesOf(snap, event);
-  if (!path || !ties.length) return null;
-  const name = (id: string) => snap.flows.find((f) => f.name === "board")?.machine.states.find((s) => s.id === id)?.name || id, via = `(${name(path[0])} → ${name(path[1])})`;
-  return { kind: "fold", event, path, dags: ties.map((t) => t.dag), crit: ties.map((t) => `${t.dag}: ${t.role === "writer" ? `writes ${event}` : `runs on ${t.on}, beside ${event}`} ${via}`) };
-}
-
-/** The Ledger a Board path opens: that of the first of its events a DAG is tied to. */
-export const pathLedger = (snap: Source, events: string[]) => events.map((e) => ledgerLevel(snap, e)).find((l) => l) ?? null;
 
 /** A machine's name on its tooltip: a lifecycle machine, or the third party it is mapped from. */
 export const machineKicker = (source?: string): string => (source ? `machine mapped from ${source}` : "lifecycle machine");

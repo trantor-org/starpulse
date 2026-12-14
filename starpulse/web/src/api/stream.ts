@@ -1,10 +1,9 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Delta, Domain, GraphMachine, Jobs, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, Jobs, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
-import { openLedger, type LedgerMarks } from "./ledgerStream";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep, same } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
@@ -12,21 +11,12 @@ import { follow, followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { foldTaskChange, readOfModel, VIEW_MODEL_URL } from "./viewModel";
 
-/** One event's rows with `changed` replacing the same keys or joining by time (newest first); every other row stays as it was. */
-export function foldRows(rows: LedgerRow[], changed: LedgerRow[]): LedgerRow[] {
-  const replaced = new Map(changed.map((row) => [row.key, row]));
-  const held = new Set(rows.map((row) => row.key));
-  const kept = rows.map((row) => replaced.get(row.key) ?? row);
-  const added = changed.filter((row) => !held.has(row.key));
-  return added.length ? [...kept, ...added].sort((x, y) => y.at - x.at) : kept;
-}
-
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale";
 
 export interface StreamHandlers {
-  /** The sky as it stands: the read, then that read folded with every change after it, `kind` naming that change. */
-  snapshot(sky: Snapshot, kind?: Delta["kind"]): void;
+  /** The sky as it stands: the read, then that read folded with every change after it. */
+  snapshot(sky: Snapshot): void;
   /** Whether the connection is up. */
   live(on: boolean): void;
   /** What the connection is doing, each time that changes: `restarting` from the server's announcement, even while the connection is still open. */
@@ -157,8 +147,6 @@ export interface Held {
   cues: Cue[];
   pools: Pool[];
   error: string | null;
-  strip: MergeStrip | null;
-  pins: LedgerRow[];
   /** Whether the jobs were read: a page that never asked for them holds none, which is no empty list of jobs. */
   jobsRead: boolean;
   /** Whether the view's rows reads are in: the sky handed ahead of them holds no task's phase-machine row yet. */
@@ -171,7 +159,7 @@ export const hold = (read: Read, jobs: Jobs | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, dags: [], domains: [], cues: [], pools: [], error: null,
-    strip: null, pins: [], jobsRead: false, rowsRead: true, columns: read.columns ?? [],
+    jobsRead: false, rowsRead: true, columns: read.columns ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -242,13 +230,6 @@ function foldJobs(held: Held, list: Dag[], error: string | null, beside: { domai
   return true;
 }
 
-function foldMarks(held: Held, marks: LedgerMarks): boolean {
-  const [strip, pins] = [keep(held.strip, marks.mergeStrip), keep(held.pins, marks.mergePins, (r) => r.key)];
-  if (strip === held.strip && pins === held.pins) return false;
-  Object.assign(held, { strip, pins });
-  return true;
-}
-
 /** The snapshot the page draws from what is held, at `now`. */
 function skyOf(held: Held, reading: boolean, now: number): Snapshot {
   const flows = held.machines.map((machine) => ({
@@ -265,7 +246,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     layout: held.layout,
     dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    mergeStrip: held.strip, mergePins: held.pins, jobsRead: held.jobsRead, rowsRead: held.rowsRead, reading, now, columns: held.columns,
+    jobsRead: held.jobsRead, rowsRead: held.rowsRead, reading, now, columns: held.columns,
   };
 }
 
@@ -280,7 +261,7 @@ function takeEarlyRead(): EarlyRead | undefined {
 
 /**
  * One read of the board (the Kanban's View model; on the Star Map its stored document, then its query over POST /graphql and its rows queries when it has any), the jobs over GET /api/jobs for the Star Map's view or once `wantJobs` asked,
- * then the streams that follow them (the Tasks event stream of GET /api/tasks, or on the Star Map the document's `tasks` subscription, and `jobs`, from the positions the reads answered, the merge Ledger's marks for the Star Map's view) and one health subscription (`watch`)
+ * then the streams that follow them (the Tasks event stream of GET /api/tasks, or on the Star Map the document's `tasks` subscription, and `jobs`, from the positions the reads answered) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
@@ -312,7 +293,7 @@ export function openStream(
   /** Set when `hand` held a snapshot back for `reading`, or handed one flagged `reading`, so it is handed over again once the server has read its board. */
   let redo = false;
 
-  const hand = (kind?: Delta["kind"]) => {
+  const hand = () => {
     if (!held) return;
     if (shown && reading) {
       redo = true;
@@ -320,7 +301,7 @@ export function openStream(
     }
     redo = reading;
     shown = true;
-    handlers.snapshot(skyOf(held, reading, Date.now() / 1000 + skew), kind);
+    handlers.snapshot(skyOf(held, reading, Date.now() / 1000 + skew));
     if (!old || reading) return;
     old = false;
     if (!announced) show("live");
@@ -413,7 +394,7 @@ export function openStream(
     streams.push(watch({ health: onHealth, end }));
     readJobsNow = null;
     const name = view;
-    const asked = { jobs: jobsWanted || name === "star-map", marks: name === "star-map" };
+    const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
     let jobs: Jobs | null = null;
     let doc: ViewDocument | null = null;
@@ -477,13 +458,12 @@ export function openStream(
       held.rowsRead = true;
     }
     [fresh, attempts] = [true, 0];
-    const fold = (kind: Delta["kind"], changed: boolean) => void (changed && hand(kind));
-    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (list, error, beside) => fold("dags", foldJobs(held!, list, error, beside)), end }, post));
+    const fold = (changed: boolean) => void (changed && hand());
+    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (list, error, beside) => fold(foldJobs(held!, list, error, beside)), end }, post));
     streams.push(doc
-      ? follow<GqlChange>(doc.document, "tasks", read.tasks.position, { change: (c) => fold("task", foldChange(held!, c)), end }, post, doc.subscription)
-      : followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}`, { change: (c) => fold("task", foldTaskChange(held!, c)), end }, post));
+      ? follow<GqlChange>(doc.document, "tasks", read.tasks.position, { change: (c) => fold(foldChange(held!, c)), end }, post, doc.subscription)
+      : followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
     if (jobs) followJobsFrom(jobs.position);
-    if (asked.marks) streams.push(openLedger("MERGED", { head: (page) => fold("ledgers", foldMarks(held!, page)), rows: (_, marks) => fold("ledgers", foldMarks(held!, marks)) }, post));
     let jobsStarted = !!jobs;
     readJobsNow = async () => {
       if (jobsStarted || over) return;
@@ -491,7 +471,7 @@ export function openStream(
       const list = await readJobs(post).catch(() => null);
       if (over) return;
       if (!list) return end();
-      fold("dags", foldJobs(held!, list.items, list.error, list));
+      fold(foldJobs(held!, list.items, list.error, list));
       followJobsFrom(list.position);
     };
     hand();

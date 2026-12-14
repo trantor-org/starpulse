@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeDag, boardTies, dagTurn, turnDags, hangarLevel, nameLines, nameOf, obstacles, over, tieLedger, touches, TURN, type Pivot, type Orbiter } from "./dagTies";
+import { activeDag, boardTies, dagTurn, turnDags, hangarLevel, nameLines, nameOf, obstacles, over, touches, TURN, type Pivot, type Orbiter } from "./dagTies";
 import { BOARD, startPath, tree } from "./levels";
 import { crumbs } from "../features/level/Crumb";
 import { backStep } from "../shared/nav";
@@ -230,41 +230,19 @@ describe("the sub-machine a tied DAG writes", () => {
   });
 });
 
-describe("what a click on a hangar or an orbiter opens", () => {
+describe("what a click on a hangar opens", () => {
   const ctx = liveSky(), sc = build(ctx, { kind: "board" }), ties = boardTies(sc, ctx.S, unitOf(sc));
-  const src = { flows: [ctx.S.board], cues: ctx.S.cues };
   const pivot = (state: string) => ties.pivots.find((h) => h.state === state)!;
-  const orb = (dag: string) => ties.pivots.flatMap((h) => h.orbs).find((o) => o.dag === dag)!;
   const fake = (dag: string, ...events: string[]) => ({ dag, anchors: events.map((event) => ({ kind: "write", event })), primary: { kind: "write", event: events[0] } }) as unknown as Orbiter;
 
-  it("opens a hangar into the Ledger of the transition its first DAG docks by", () => {
-    const l = hangarLevel(src, pivot("review").orbs);
-    expect(l).toMatchObject({ kind: "fold", event: "MERGED", path: ["review", "done"] });
-    expect(l.dags).toContain("temporal/main-follow");
-  });
-
-  it("opens a hangar whose transitions have no Ledger into the fold of its DAGs", () => {
-    expect(hangarLevel(src, [fake("temporal/a", "NOPE"), fake("temporal/b", "NEVER")])).toMatchObject({
-      kind: "fold", path: null, dags: ["temporal/a", "temporal/b"], crit: ["temporal/a: writes NOPE", "temporal/b: writes NEVER"],
+  it("opens a hangar into the fold of its DAGs, each with the event it docks by", () => {
+    expect(hangarLevel([fake("temporal/a", "NOPE"), fake("temporal/b", "NEVER")])).toEqual({
+      kind: "fold", dags: ["temporal/a", "temporal/b"], crit: ["temporal/a: writes NOPE", "temporal/b: writes NEVER"],
     });
   });
 
-  it("opens an orbiter into the Ledger of the transition it docks by", () => {
-    expect(tieLedger(src, orb("temporal/main-follow"))).toMatchObject({ ev: "MERGED", led: { kind: "fold", event: "MERGED" } });
-  });
-
-  it("falls back to the first of its other transitions that has a Ledger when its own is a self-loop", () => {
-    const o = orb("temporal/board-dependency-reconciliation");
-    expect(o.primary?.event).toBe("DEP_RESOLVED");
-    expect(tieLedger(src, o)?.ev).toBe("DEPS_DONE");
-  });
-
-  it("opens nothing for an orbiter none of whose transitions has a Ledger", () => {
-    expect(tieLedger(src, fake("temporal/a", "NOPE"))).toBeNull();
-  });
-
   it("is a level a right-click steps out of, named Board › DAGs, that survives a reload", () => {
-    const fold = hangarLevel(src, pivot("done").orbs), path = [...BOARD, fold];
+    const fold = hangarLevel(pivot("done").orbs), path = [...BOARD, fold];
     expect(crumbs(path, []).map((c) => c.label)).toEqual(["Board", "DAGs"]);
     expect(backStep({ panel: false, focus: null, scrolled: false, depth: path.length })).toBe("up");
     expect(path.slice(0, -1)).toEqual(BOARD);

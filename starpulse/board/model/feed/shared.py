@@ -14,7 +14,6 @@ FEED_EVENT_RESEND = {
     "claim": False,
     "verdict": False,
     "dags": False,
-    "ledgers": False,
     "scheduler": False,
 }
 
@@ -28,8 +27,8 @@ PUSHED_INSTANCE = "pushed"
 #: restart reads again what arrived since.
 SAVE_DEBOUNCE = 300.0
 
-#: How far back a task's entry into a lane is an occurrence a run can pair with, in seconds: as far as a tied workflow's recent runs reach.
-LEDGER_WINDOW = 86400.0
+#: How far back the snapshot reads Done Tasks left to settle and archived ones, in seconds.
+SETTLED_WINDOW = 86400.0
 
 
 #: The link roles that tie a pull request to a task: `delivers` the one it ships through, `cites` any other it names.

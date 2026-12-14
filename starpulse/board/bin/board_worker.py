@@ -112,8 +112,8 @@ def start(
         threading.Thread(target=take_over, name="board-take-over", daemon=True).start()
     verdicts = Verdicts(feed)
     follow_stream(verdicts, log, verdict_events.STREAM, verdicts.handle_entry, stop=stop)  # the verdicts
-    followers.pulls(feed, log, stop)  # the pull requests, which the ledgers draw
-    followers.runs(feed, log, stop)  # the runs, the ledgers and each opt-in worker's liveness
+    followers.pulls(feed, log, stop)  # the pull requests, which the cards draw
+    followers.runs(feed, log, stop)  # the runs and each opt-in worker's liveness
     followers.scheduler(feed, log, stop)  # the scheduler status
     if ready is not None:
         ready(board, feed)

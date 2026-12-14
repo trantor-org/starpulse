@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import { countText, HOUR, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL, withLedgers } from "./sky";
+import { countText, HOUR, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL } from "./sky";
 import type { ActiveRun, Dag, Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -412,32 +412,6 @@ describe("the step rings a run raises", () => {
     m.resync();
     m.observe(merge(withRuns(2001, [entered("a", "lint")])), 2001);
     expect(m.rings).toEqual([]);
-  });
-});
-
-describe("a Ledger delta's sky", () => {
-  const row = (key: string) => ({ key, at: 1, tasks: [], runs: {}, fails: {}, pinned: false });
-  const strip = { since: 0, bucket: 900, buckets: [{ merges: 1, failed: 0, reruns: 0 }] };
-
-  it("is the last sky with the strip and pins swapped, every other part the very objects it held, the rows the stream filled among them", () => {
-    const before = { ...merge(snap(1000, [task("T-1", "ready")], []), 1000), ledgers: { MERGED: [row("k")] } };
-    const next: Snapshot = { ...snap(1000, [task("T-1", "ready")], []), mergeStrip: strip, mergePins: [row("p")] };
-
-    const after = withLedgers(before, next);
-
-    expect(after).toEqual({ ...merge(next, 1000), ledgers: before.ledgers });
-    expect(after.ledgers).toBe(before.ledgers);
-    expect(after.board).toBe(before.board);
-    expect([after.tree, after.dags, after.flows]).toEqual([before.tree, before.dags, before.flows]);
-    expect(after.flows).toBe(before.flows);
-  });
-
-  it("falls back to no strip and no pins when the delta carries none", () => {
-    const before = withLedgers(merge(snap(1000, [], []), 1000), { ...snap(1000, [], []), mergeStrip: strip, mergePins: [row("p")] });
-
-    const after = withLedgers(before, snap(1000, [], []));
-
-    expect([after.mergeStrip, after.mergePins]).toEqual([null, []]);
   });
 });
 

@@ -217,7 +217,7 @@ export function places(p: Panes, phone: boolean): { at: Map<string, Place>; band
   return { at, bands: above(slots) };
 }
 
-/** Where a DAG touches the Board: the event that cues it, the transitions it writes, the skill it launches. `ev` is the transition's event, which has a Ledger on the Star Map. */
+/** Where a DAG touches the Board: the event that cues it, the transitions it writes, the skill it launches. `ev` is the event a cue or a write is tied by. */
 export interface Tie { kind: "cue" | "writes" | "launches" | "acts"; text: string; note: string; color: string; ev?: string }
 
 export function ties(data: DagData, name: string): Tie[] {

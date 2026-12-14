@@ -44,7 +44,7 @@ class Publisher:
         self._listeners.append(listener)
 
     def runs(self, instance: str, inner: Any) -> _Sink:
-        """The sink the adapter of `instance` reports to; `inner` (the worker feed's) says which workflows are tied."""
+        """The sink the adapter of `instance` reports to; `inner` (the worker feed's) says how the board names its tasks."""
         return _Sink(self, instance, inner)
 
     def report(
@@ -90,7 +90,7 @@ def drop_unnamed(bucket: Bucket, names: set[str]) -> list[str]:
 
 
 class _Sink:
-    """What a run adapter reports to: `set_dags` and `tied`, as the feed's `InstanceRuns` has them."""
+    """What a run adapter reports to: `set_dags` and `keys`, as the feed's `InstanceRuns` has them."""
 
     def __init__(self, publisher: Publisher, instance: str, inner: Any) -> None:
         self._publisher = publisher
@@ -100,10 +100,6 @@ class _Sink:
     @property
     def instance(self) -> str:
         return self._instance
-
-    @property
-    def tied(self) -> frozenset[str]:
-        return getattr(self._inner, "tied", frozenset())
 
     @property
     def keys(self) -> TaskKeys | None:

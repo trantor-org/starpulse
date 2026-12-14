@@ -2,7 +2,7 @@
 // declared rerun safety, the full step chart, each step's history, this or the last run, the pool's queue slots, every Board tie with its note, and the links to its runner (its start page, and its newest run) in the footer.
 import { useEffect, useState, type CSSProperties } from "react";
 import type { RunStatus } from "../../api";
-import { chartBox, LedgerNote, lastLine, Orb, StepHistory, Strip, TieChip, type LedgerGo } from "./DagParts";
+import { chartBox, lastLine, Orb, StepHistory, Strip, TieChip } from "./DagParts";
 import { ago, jobRuns, rerunLine, runner, short, ties, type DagData, type Row } from "./dagsModel";
 
 const STATE = (r: Row) => (r.phase === "ok" ? "healthy" : r.phase === "idle" ? "never run" : r.phase === "failed" ? r.d.status : r.phase);
@@ -17,8 +17,8 @@ const MAX_WIDTH = 1200, PHONE = 900, PHONE_CHROME = 28;
 /** The width the chart may take before it wraps: the modal at its widest on this viewport, less its frame. */
 const roomFor = (vw: number) => (vw <= PHONE ? vw - PHONE_CHROME : Math.min(vw - 40, MAX_WIDTH) - CHROME);
 
-export function DagModal({ data, r, now, close, ledger }: {
-  data: DagData; r: Row; now: number; close: () => void; ledger?: LedgerGo;
+export function DagModal({ data, r, now, close }: {
+  data: DagData; r: Row; now: number; close: () => void;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && close();
@@ -65,7 +65,7 @@ export function DagModal({ data, r, now, close, ledger }: {
           </tbody></table>
           <section className="sec"><div className="sh"><span className="t">Board</span></div>
             {board.map((t) => (
-              <div className="tierow" key={t.kind + t.text + (t.ev ?? "")}><TieChip t={t} label={t.kind === "writes" ? `writes ${t.text}` : t.kind === "acts" ? "acts" : t.text} ledger={ledger} /><span className="k">{t.note}</span><LedgerNote t={t} ledger={ledger} /></div>
+              <div className="tierow" key={t.kind + t.text + (t.ev ?? "")}><TieChip t={t} label={t.kind === "writes" ? `writes ${t.text}` : t.kind === "acts" ? "acts" : t.text} /><span className="k">{t.note}</span></div>
             ))}
             {!board.length && <div className="k">No Board tie: this DAG neither moves a task nor is cued by one.</div>}
           </section>

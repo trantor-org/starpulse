@@ -22,7 +22,6 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping, MutableMapping
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -206,7 +205,6 @@ def serve_page(
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
-    feed.read_lanes(store.lane_rows)
     # the Board is laid out once at start, so the first read of the board finds it held
     threading.Thread(
         target=board_layout, args=(feed.machines, feed.roles.wire().get("lanes")), name="board-layout", daemon=True
@@ -218,9 +216,6 @@ def serve_page(
     feed.ready.set()
     # what the workers keep in the key-value buckets is applied as each change is pushed, so no request waits for it
     state, saved = host.buckets(config)
-    # the Ledger a pull or run update changes is rebuilt here, so the request that applies the update never waits on it
-    ledgers = ThreadPoolExecutor(1, thread_name_prefix="ledger")
-    feed.build_ledgers_on(ledgers)
     pulls = PullStore(log.engine)
     feed.on_relinked(
         lambda task: restater(model, pulls, feed.cited)([task])
@@ -383,7 +378,6 @@ def serve_page(
         httpd.run()
     finally:
         stop.set()
-        ledgers.shutdown(wait=True, cancel_futures=True)  # a running rebuild ends before the stores it reads close
         log.close()
         store.engine.dispose()
         os.close(locked)

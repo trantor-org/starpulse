@@ -10,9 +10,9 @@ not a setup guide for GitHub or any other tool StarPulse does not ship.
 | Practice | StarPulse provides | My own setup |
 |---|---|---|
 | [Trunk-based delivery on short task branches](#1-trunk-based-delivery-on-short-task-branches) | Draws each task's pull-request trail ([`[ci]`](serving.md#config-file)) | Branch naming, a worktree per task, the repository rules |
-| [A human makes every merge](#2-a-human-makes-every-merge) | [The Ledger](serving.md#the-ledger) lists each merge and what applied it | The rule, an approval prompt on the merge command, and the short list of bot merges |
+| [A human makes every merge](#2-a-human-makes-every-merge) | Nothing | The rule, an approval prompt on the merge command, and the short list of bot merges |
 | [CI runs only what a change reaches](#3-ci-runs-only-what-a-change-reaches-and-the-full-suite-runs-nightly) | Nothing; its own repository uses [testmon](https://testmon.org) as an example | The selector, the nightly full run, commit-time lint |
-| [CD applies merged changes unattended](#4-cd-applies-merged-changes-unattended) | The Ledger pairs a merge with its apply run and can re-run a failed one | The apply workflow, its allowlist and its verification |
+| [CD applies merged changes unattended](#4-cd-applies-merged-changes-unattended) | Draws the apply workflow's runs | The apply workflow, its allowlist and its verification |
 | [Scheduled workflows take fixed sequences off agents](#5-scheduled-workflows-take-fixed-sequences-off-agents) | Draws runs from Temporal, GitHub Actions or systemd; [CloudEvents ingest](sources.md#post-machine-events-as-cloudevents) | The workflows and their schedules |
 | [Documentation is code and is linted](#6-documentation-is-code-and-is-linted) | Nothing | The repository, the lint, the scheduled commit |
 | [Lifecycle guards refuse an out-of-order move](#7-lifecycle-guards-refuse-an-out-of-order-move) | State machines with `writers`, and [`[[board.guards]]`](public-surface.md#board-guards) | The machines and rules I declared, and the skills they name |

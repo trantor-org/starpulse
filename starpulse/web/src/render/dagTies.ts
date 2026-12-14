@@ -3,8 +3,7 @@
 // and name sits; the renderer draws them (drawPivot). A DAG that only launches work, or has no tie, stays off the map (the DAGs view lists it).
 //   write — the DAG writes a Board transition (the board machine's `writers`)
 //   cue   — a Board event cues the DAG (the snapshot's `cues`)
-import { pathLedger, type Fold } from "./levels";
-import type { Source } from "../features/level/ledger";
+import type { Fold } from "./levels";
 import { bez, binKey, binPoint, sample, type BEdge, type Bins, type Curve, type Pt, type Scene } from "./scene";
 import { PULSE, TRAVEL, type Move, type Sky } from "./sky";
 
@@ -150,19 +149,9 @@ export function dagTurn(dags: readonly string[], now: number): { dag: string; al
   return { dag: dags[i], alpha: Math.max(0, Math.min(1, into / TURN_FADE, (TURN - into) / TURN_FADE)) };
 }
 
-/** The Ledger a hangar opens: that of the first transition its DAGs dock by that has one, else the fold of its DAGs. */
-export function hangarLevel(src: Source, orbs: Pick<Orbiter, "dag" | "primary">[]): { kind: "fold" } & Fold {
-  const led = pathLedger(src, orbs.flatMap((o) => (o.primary ? [o.primary.event] : [])));
-  return led ?? { kind: "fold", dags: orbs.map((o) => o.dag), crit: orbs.map((o) => `${o.dag}: ${o.primary?.kind === "cue" ? "runs on" : "writes"} ${o.primary?.event ?? ""}`), path: null };
-}
-
-/** The Ledger an orbiter opens: its docking transition's, else the first of its other transitions that has one (a state's self-loop has none). */
-export function tieLedger(src: Source, o: Pick<Orbiter, "primary" | "anchors">) {
-  for (const ev of new Set([o.primary?.event, ...o.anchors.map((a) => a.event)])) {
-    const led = ev ? pathLedger(src, [ev]) : null;
-    if (led) return { ev: ev!, led };
-  }
-  return null;
+/** The fold level a hangar opens: its DAGs, each with the event it docks by. */
+export function hangarLevel(orbs: Pick<Orbiter, "dag" | "primary">[]): { kind: "fold" } & Fold {
+  return { kind: "fold", dags: orbs.map((o) => o.dag), crit: orbs.map((o) => `${o.dag}: ${o.primary?.kind === "cue" ? "runs on" : "writes"} ${o.primary?.event ?? ""}`) };
 }
 
 /** The machine a DAG launches: the one the server tied it to, else the flow its launch names when the page holds it. */

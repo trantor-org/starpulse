@@ -4,22 +4,19 @@ import logging
 import queue
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from concurrent.futures import Executor
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.entry import Cells, default_cell
-from starpulse.board.model.feed.follow import _ledger_changes
 from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
     DELIVERS,
     FEED_EVENT_RESEND,
-    LEDGER_WINDOW,
+    SETTLED_WINDOW,
     LINKED,
 )
-from starpulse.board.model.ledger import MERGE_EVENT
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
@@ -458,16 +455,16 @@ class ViewMethods:
 
     def settled(self, only: str | None = None) -> dict[str, dict]:
         """The Done Tasks archived in the last day as `settled` entries by id; `only` limits them to one Task."""
-        rows = self._read_model.settled_done(self._roles.done, self._clock() - LEDGER_WINDOW, only)
+        rows = self._read_model.settled_done(self._roles.done, self._clock() - SETTLED_WINDOW, only)
         return {row["id"]: settled_entry(row, self._default_profiles) for row in rows}
 
     def settled_ids(self) -> list[str]:
         """The ids `settled` names, without building their entries."""
-        return self._read_model.settled_ids(self._roles.done, self._clock() - LEDGER_WINDOW)
+        return self._read_model.settled_ids(self._roles.done, self._clock() - SETTLED_WINDOW)
 
     def archived_today_ids(self) -> set[str]:
         """The ids of the Tasks archived in the last day, whatever lane each left from."""
-        return self._read_model.archived_ids(self._clock() - LEDGER_WINDOW)
+        return self._read_model.archived_ids(self._clock() - SETTLED_WINDOW)
 
     def milestone_counts(self) -> dict[str, int]:
         """How many Done Tasks off the board and not settled each milestone holds."""
@@ -527,53 +524,6 @@ class ViewMethods:
             ),
         ]
         return flows, derive(flows, now)
-
-    def build_ledgers_on(self, worker: Executor) -> None:
-        """Rebuild the Ledger on `worker` from now on, so the thread that applied the update returns at once; updates that
-        arrive while a build waits for the worker share the one build, which reads the latest."""
-        self._ledger_worker = worker
-
-    def _refresh_ledgers(self) -> None:
-        """Rebuild the Ledger page requests read, and send it when it or its strip differs from the one last sent; the
-        caller does not hold the lock.
-
-        The build (a lane history read and the pairing) runs outside the lock, from the pulls and runs the lock hands
-        it, so no page request waits on it. Builds run one at a time, each from what it reads as it starts, so the
-        last to finish reflects the latest update. A feed that ties no workflow to an event has no Ledger to build.
-        """
-        if not self._ties:
-            return
-        if self._ledger_worker is None:
-            self._build_ledgers()
-        elif not self._ledger_queued.is_set():  # two racing callers may queue two builds, never none
-            self._ledger_queued.set()
-            self._ledger_worker.submit(self._build_queued)
-
-    def _build_queued(self) -> None:
-        self._ledger_queued.clear()  # before the build reads, so an update during it queues the next
-        try:
-            self._build_ledgers()
-        except Exception:
-            logger.warning("feed: the Ledger was not rebuilt", exc_info=True)
-
-    def _build_ledgers(self) -> None:
-        with self._building:
-            with self._lock:
-                pulls, recent, since = self._pulls, self._recent_runs(), self._clock() - LEDGER_WINDOW
-            full = self._ledger(pulls, recent, since)
-            with self._lock:
-                self._ledger_full = full
-                view = self._ledger_view(full)
-                strip_ = view["mergeStrip"]
-                changed = _ledger_changes(self._ledgers, view["ledgers"])
-                marks = (strip_ and strip_["buckets"], view["mergePins"])
-                shown = (self._strip and self._strip["buckets"], self._pins)
-                self._ledgers, self._strip, self._pins = view["ledgers"], strip_, view["mergePins"]
-                for event, changes in self._watchers:
-                    if event in changed or (event == MERGE_EVENT and marks != shown):
-                        changes.put({"rows": changed.get(event, []), **self._marks_of(event)})
-                if marks != shown:
-                    self._publish("ledgers", {"mergeStrip": strip_, "mergePins": view["mergePins"]})
 
     def _drawn_pools(self) -> list[dict]:
         """Every instance's concurrency pools, each named `<instance>/<pool>` like the `pool` a workflow names."""
@@ -645,17 +595,6 @@ class ViewMethods:
             **self.done_fields(),
         }
 
-    def ledger_marks(self) -> dict:
-        """The snapshot's merge strip and pins as of the clock now."""
-        with self._lock:
-            return self._marks_now()
-
-    def _marks_now(self) -> dict:
-        # a feed that ties no workflow to an event has no Ledger, so it has no merge strip or pins to read
-        if not self._ties:
-            return {"mergeStrip": None, "mergePins": []}
-        return self._ledger_marks(self._ledger_full)
-
     def _snapshot(self, now: float, modelled: dict[str, Any]) -> dict[str, Any]:
         """The snapshot from `modelled` and the state the feed holds; the caller holds the lock."""
         return {
@@ -664,7 +603,6 @@ class ViewMethods:
             "dags": self._workflow_rows,
             "pools": self._drawn_pools(),
             "pulls": self._pulls,
-            **self._marks_now(),
             "roles": self._roles.wire(),
             "delivery_phase": self._delivery_phase,
             "error": self._error(),

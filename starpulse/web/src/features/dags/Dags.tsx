@@ -8,13 +8,12 @@ import { createPortal } from "react-dom";
 import { same } from "../../api/same";
 import { DAG_PREFS_KEY, NO_DAG_FILTERS, useFilters } from "../../shared/viewPrefs";
 import { DagModal } from "./DagModal";
-import { IdleCells, Orb, RunCells, Strip, type LedgerGo } from "./DagParts";
+import { IdleCells, Orb, RunCells, Strip } from "./DagParts";
 import { captions, filterRows, panes, places, rows, runNote, runner, short, type DagData, type DagFacts, type Row } from "./dagsModel";
 import { ChoiceMenu } from "../../shared/ChoiceMenu";
 import { useViewActive } from "../../shared/Kept";
 import { SearchClear } from "../../shared/SearchClear";
 import { PHONE } from "../../shared/nav";
-import { BOARD, ledgerLevel, type Path } from "../../render/levels";
 import { Viewport, ViewportRow } from "../../shared/ViewportRows";
 
 /** The phone layout: a row takes two lines (the stylesheet's `max-width: 900px` query). */
@@ -122,7 +121,7 @@ function useGlides(pane: Map<string, Pane>) {
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** The DAGs view. `filterSlot` is the navigator's filter slot, where the DAG filter draws; with none the view has no filter field. */
-export function Dags({ data, openPath, filterSlot = null }: { data: DagData | null; openPath?: (p: Path) => void; filterSlot?: HTMLElement | null }) {
+export function Dags({ data, filterSlot = null }: { data: DagData | null; filterSlot?: HTMLElement | null }) {
   // the filters survive a reload, so the view opens as it was left
   const [kept, keep] = useFilters(DAG_PREFS_KEY, NO_DAG_FILTERS);
   const { q, dom } = kept;
@@ -159,14 +158,6 @@ export function Dags({ data, openPath, filterSlot = null }: { data: DagData | nu
   const gliding = useGlides(pane);
   // the handlers a row holds keep their reference, so a row draws again for its own change and not for the view's
   const openRow = useCallback((r: Row) => setOpened(r.d.name), []);
-  // a tie links to the Ledger of its transition, when the Board has one for the event; it reads `openPath` when clicked
-  const go = useRef(openPath);
-  useEffect(() => { go.current = openPath; });
-  const flows = data?.flows, cues = data?.cues;
-  const ledger = useCallback<LedgerGo>((ev) => {
-    const level = go.current && ev && flows ? ledgerLevel({ flows, cues }, ev) : null;
-    return level ? () => go.current!([...BOARD, level]) : null;
-  }, [flows, cues]);
   if (!data) return <main id="dg" ref={setPage}><header><span className="title">Jobs</span><span className="count">no jobs read</span></header></main>;
 
   const shown = opened ? all.find((r) => r.d.name === opened) : undefined;
@@ -228,7 +219,7 @@ export function Dags({ data, openPath, filterSlot = null }: { data: DagData | nu
           </div>
         </Viewport>
       ) : <div className="none">No DAG matches the filters.</div>}
-      {shown && <DagModal data={data} r={shown} now={now} close={() => setOpened(null)} ledger={ledger} />}
+      {shown && <DagModal data={data} r={shown} now={now} close={() => setOpened(null)} />}
     </main>
   );
 }

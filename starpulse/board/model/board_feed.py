@@ -9,32 +9,27 @@ import queue
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from concurrent.futures import Executor
-from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.board.model.entry import Cells
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.machine_definition import Writer
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.machine_engine.model.workflow_names import Qualify, qualifier
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.board.model.feed.follow import Followed, InstanceRuns, Resumable, follow
 from starpulse.board.model.feed.keep import Keep
-from starpulse.board.model.feed.ledgers import LedgerMethods
 from starpulse.board.model.feed.lifecycle import LifecycleMixin
 from starpulse.board.model.feed.machine_index import MachineIndex
 from starpulse.board.model.feed.open_index import INDEX_READS, OpenIndex
 from starpulse.board.model.feed.pulls import PullMethods
 from starpulse.board.model.feed.reads import ReadMethods
-from starpulse.board.model.feed.records import LaneRow, RecordsMixin
+from starpulse.board.model.feed.records import RecordsMixin
 from starpulse.board.model.feed.runs import RunMethods
 from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
@@ -72,7 +67,7 @@ def read_model_lane_moves(machine: dict) -> dict[str, dict[str, dict]]:
     }
 
 
-class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, LedgerMethods, SummaryMethods):
+class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, SummaryMethods):
     """Each task's latest projected state, as the page's Board snapshot and the deltas after it.
 
     Entries arrive on the consumers' threads and pages read from request threads; one lock holds
@@ -81,8 +76,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     is never left out, however old). `machines` are the machines the page draws, the Board's as `board` (None: a Board of
     Backlog.md's default statuses alone), and `cues` the board adapter's workflow cues. `domains`
     is the config's, each workflow as `<instance>/<workflow>`. `source` names what the Board is read from, for the
-    page to show until the board adapter has read it. `commit` is each runs instance's `[runs.commit]` keys, by instance
-    name: they say which run parameters carry a merge's commit or a task, so the Ledger pairs a run with it for certain. `change_url` turns a task link's reference into the page of its pull request. `start_urls` is each instance's runner start page, by instance name: each of its jobs carries it. `alert_rules` is `[board] alert_rules`.
+    page to show until the board adapter has read it. `change_url` turns a task link's reference into the page of its pull request. `start_urls` is each instance's runner start page, by instance name: each of its jobs carries it. `alert_rules` is `[board] alert_rules`.
     """
 
     def __init__(
@@ -94,7 +88,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         domains: Mapping[str, Sequence[str]] | None = None,
         cues: Sequence[dict] = (),
         source: str = "the board",
-        commit: Mapping[str, CommitKeys] | None = None,
         start_urls: Mapping[str, str] | None = None,
         processes: Mapping[str, Sequence[tuple[str, Sequence[str]]]] | None = None,
         clock: Callable[[], float] = time.time,
@@ -156,19 +149,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._change_url = change_url
         #: The file declaring the alert rules a park may wait on (`[board] alert_rules`); None: any rule.
         self.alert_rules = alert_rules
-        self._commit = commit or {}
         self._start_urls = start_urls or {}
-        self._ties = self._tied_to_events(cues)
-        #: How a failure of each workflow a machine event cues resolves, by `(event, workflow)`; any other resolves on its next success.
-        self._resolves = {
-            (cue["event"], self._qualify(cue["dag"])): cue["resolves"]
-            for cue in cues
-            if "event" in cue and "resolves" in cue
-        }
-        #: The Ledger as last published, so a change to it is sent once.
-        self._ledgers: dict[str, list[dict]] = {}
-        self._strip: dict | None = None
-        self._pins: list[dict] = []
         self._lock = threading.RLock()
         #: Each task's `recording_of`, made on first use.
         self._recording_of: dict[str, threading.RLock] = {}
@@ -176,11 +157,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self.revised = threading.Event()
         #: How many `task` and `move` deltas were published, so an answer built from the rows is rebuilt only after one.
         self.row_revision = 0
-        #: Held for a whole Ledger build, which runs outside `_lock`, so builds never overlap; taken before `_lock`, never under it.
-        self._building = threading.Lock()
-        #: Where a Ledger rebuild runs when not on the thread that applied the update (`build_ledgers_on`), and whether one waits there.
-        self._ledger_worker: Executor | None = None
-        self._ledger_queued = threading.Event()
         self._keeps = keeps or (lambda: (Keep(),))
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
@@ -201,18 +177,11 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: What the pull request projection kept (`PullRequests.answers`), saved so a restart reads warm.
         self._pull_answers: dict = {}
         self._subscribers: list[queue.Queue] = []
-        #: The pages with a Ledger open: the event each watches and the queue of that event's changed rows.
-        self._watchers: list[tuple[str, queue.Queue]] = []
         self._awaiting = False
         self._expected: int | None = None
         self._seen = 0
-        self._lane_rows: Callable[..., list[LaneRow]] | None = None
         #: Set once the stream has been read up to the last entry it held when the feed started.
         self.ready = threading.Event()
-        #: The whole Ledger as last built, which every page request reads (`_refresh_ledgers`); with no pull, run or
-        #: lane history yet it holds each tied event with no row, built here so a feed that never sees one never runs the
-        #: Ledger's pairing.
-        self._ledger_full: dict[str, list[dict]] = {event: [] for event in self._ties}
 
     def spawn(self, target: Callable[[StopEvent], None], name: str) -> None:
         """Run `target(stopped)` on a daemon thread that `stop` ends: `target` returns once `stopped` is set."""
@@ -229,21 +198,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
             threads = list(self._threads)
         for thread in threads:
             thread.join(timeout)
-
-    # Built on first use: a feed given no cues names no workflow.
-    @cached_property
-    def _qualify(self) -> Qualify:
-        return qualifier(self._domains)
-
-    def _tied_to_events(self, cues: Sequence[dict]) -> dict[str, list[str]]:
-        """Each Board event with the workflows (`<instance>/<workflow>`) it cues or that write it."""
-        ties: dict[str, list[str]] = {}
-        for cue in cues:
-            if "event" in cue:
-                ties.setdefault(cue["event"], []).append(self._qualify(cue["dag"]))
-        for event, writers in self._drawn["board"].get("writers", {}).items():
-            ties.setdefault(event, []).extend(writer["actor"] for writer in writers)
-        return {event: list(dict.fromkeys(dags)) for event, dags in ties.items()}
 
     @property
     def phase_machine(self) -> str | None:

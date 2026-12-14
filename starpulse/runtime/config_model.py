@@ -69,14 +69,12 @@ class CommitFile(_Table):
 
     model_config = ConfigDict(title="[runs.commit]")
 
-    after: EnvName | None = Field(
-        default=None, description="The merge commit the run applies: pairs the run with that merge."
-    )
+    after: EnvName | None = Field(default=None, description="The merge commit the run applies.")
     before: EnvName | None = Field(default=None, description="The commit before it.")
     force: EnvName | None = Field(default=None, description="The parameter that marks a forced run.")
     task: EnvName | None = Field(
         default=None,
-        description="The task a run is for: pairs a run with a task's entry into a lane (any Board event but MERGED).",
+        description="The task a run is for.",
     )
 
 
@@ -120,7 +118,7 @@ class RunsInstanceFile(_Table):
     commit: CommitFile | None = Field(
         default=None,
         description=(
-            "The run parameters that carry what a run applies, so the Ledger pairs a run with its merge for certain. "
+            "The run parameters that carry what a run applies. "
             "Each key names a parameter; a key left out is a parameter this instance has none of."
         ),
     )

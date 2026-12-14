@@ -32,6 +32,3 @@ export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: b
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
 export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; rowsRead?: boolean; layout?: BoardLevel[]; columns?: Column[] };
-
-/** The kind of change a subscription frame folds into the held board: a task, the jobs (`dags`) or the merge ledger. */
-export type Delta = { kind: "task" | "dags" | "ledgers" };

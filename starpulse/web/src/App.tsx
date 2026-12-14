@@ -215,7 +215,7 @@ export function App() {
             spot={spotted} note={setWhy} opening={opening} records={held?.records} />
         </Suspense>
       </Kept>
-      <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} openPath={open} filterSlot={dgSlot} /></Suspense></Kept>
+      <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} filterSlot={dgSlot} /></Suspense></Kept>
       <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
       <Rail shown={shell} hud={hud} note={view === "kanban" && line && why ? { key: line, text: why } : null}
         can={(l) => (view === "kanban" ? !!l.task : view === "constellation" && !!l.task)}

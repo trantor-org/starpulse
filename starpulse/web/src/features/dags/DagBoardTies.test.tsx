@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DagData } from "./dagsModel";
 import { Dags } from "./Dags";
 import type { Dag, Machine } from "../../api";
@@ -28,16 +28,14 @@ const data: DagData = {
 };
 
 let host: HTMLDivElement, root: Root;
-const open = vi.fn();
 const q = <T extends Element>(sel: string) => host.querySelector<T>(sel);
 const all = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)];
 const row = (n: string) => all("#stage .drow").find((r) => r.querySelector(".nm")!.textContent === n)!;
 const click = (el: Element) => act(async () => { (el as HTMLElement).click(); });
-const draw = () => act(async () => root.render(<Dags data={data} openPath={open} />));
+const draw = () => act(async () => root.render(<Dags data={data} />));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  open.mockReset();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
@@ -46,45 +44,14 @@ afterEach(() => {
   host.remove();
 });
 
-const ledger = (event: string) => expect.objectContaining({ kind: "fold", event });
-
-describe("a Board tie links to its transition's Ledger", () => {
-  it("draws no tie in a row, so the Ledger link is the modal's", async () => {
+describe("a Board tie in a DAG's popup", () => {
+  it("is a plain chip for every DAG, linking nowhere", async () => {
     await draw();
-
-    expect(all("#stage .tie")).toEqual([]);
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it("links the modal's tie rows, each with an 'open the <EVENT> Ledger' link", async () => {
-    await draw();
-    await click(row("pr-watch"));
-    const rows = all(".dgm .tierow");
-
-    expect(rows.map((t) => t.querySelector(".lgnote")!.textContent)).toEqual(["open the task_ready Ledger ↗", "open the pr_opened Ledger ↗"]);
-    await click(rows[1].querySelector(".lgnote")!);
-    expect(open).toHaveBeenCalledWith([{ kind: "board" }, ledger("pr_opened")]);
-    await click(rows[0].querySelector("a.tie")!);
-    expect(open).toHaveBeenLastCalledWith([{ kind: "board" }, ledger("task_ready")]);
-  });
-
-  it("leaves a launches or acts tie a plain chip in the modal", async () => {
-    await draw();
-    for (const name of ["triage", "reaper"]) {
+    for (const name of ["pr-watch", "triage", "reaper", "cued"]) {
       await click(row(name));
       expect(q(".dgm .tierow .tie")).not.toBeNull();
       expect(q(".dgm .tierow a")).toBeNull();
-      expect(q(".dgm .lgnote")).toBeNull();
       await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     }
-    expect(open).not.toHaveBeenCalled();
-  });
-
-  it("leaves a tie plain when its event has no Ledger to open", async () => {
-    await draw();
-    await click(row("cued"));
-
-    expect(q(".dgm .tierow .tie")).not.toBeNull();
-    expect(q(".dgm .tierow a")).toBeNull();
   });
 });

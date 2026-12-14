@@ -11,7 +11,6 @@ from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak,
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import DagBody, Domain, DomainDag, DomainProcess, Pool
-from starpulse.contracts.api.dto.ledger import MergeStrip, StripBucket
 from starpulse.contracts.api.dto.machine import HeldNext, Machine, MachineState
 from starpulse.contracts.api.dto.scheduler import (
     QuietHours,
@@ -514,62 +513,6 @@ class TaskChange(_Api):
     machineTask: MachineTask | None = None
 
 
-class OccurrencePull(_Api):
-    """The pull request a merge came from."""
-
-    repo: str
-    number: int
-    url: str
-
-
-class Occurrence(_Api):
-    """One occurrence of a ledger's event: the merge (or event) and what each workflow did with it."""
-
-    key: str
-    at: float
-    tasks: list[str]
-    sha: str | None = None
-    pr: OccurrencePull | None = None
-    child: bool = Field(
-        ...,
-        description="The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.",
-    )
-    appliedBy: str | None = None
-    applies: list[str] | None = None
-    runs: dict[str, Any]
-    fails: dict[str, Any]
-    pinned: bool
-
-
-class OccurrencePage(_Api):
-    """A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds."""
-
-    rows: list[Occurrence]
-    more: bool
-    total: int
-    mergeStrip: MergeStrip | None = Field(
-        None, description="The merge ledger's 24-hour strip, counted over every row; null on any other event."
-    )
-    mergePins: list[Occurrence] = Field(
-        ...,
-        description="The pinned merge rows of the last day that the newest page leaves out; empty on any other event.",
-    )
-
-
-class OccurrenceChange(_Api):
-    """One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed."""
-
-    head: bool
-    rows: list[Occurrence]
-    more: bool
-    mergeStrip: MergeStrip | None = Field(
-        None, description="The merge ledger's strip, sent whole with each change; null on any other event."
-    )
-    mergePins: list[Occurrence] = Field(
-        ..., description="The merge ledger's pins, sent whole with each change; empty on any other event."
-    )
-
-
 class JobChange(_Api):
     """The jobs after one change: every job now, each as `GET /api/jobs` lists it, and the error a runs instance reported."""
 
@@ -722,6 +665,5 @@ TYPE_NAMES: dict[type[_Api], str] = {
     Roles: "StateRoles",
     RunStats: "JobStats",
     Step: "JobStep",
-    StripBucket: "MergeBucket",
     TaskCriterion: "Criterion",
 }

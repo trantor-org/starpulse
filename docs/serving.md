@@ -327,8 +327,7 @@ The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s an
 Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and `GET /api/jobs`, then
-follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered, the merge Ledger's
-`occurrences` marks and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
+follows it with the `tasks` and `jobs` subscriptions from the positions those reads answered and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -392,11 +391,6 @@ GET /api/views/kanban/model
                    The Kanban's first load: `{view, template, shaper, position, model}`. `model` holds the columns in lane order, each
                    with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
                    `GET /api/tasks` event stream from `position`. 404 for a key that names no built-in view
-GET /api/occurrences?event=<event>
-                   {rows, more, total, mergeStrip, mergePins}: a page of the event's ledger (see The Ledger), newest first;
-                   `offset` (0) and `limit` (50, at most 100). 404 when no workflow is tied to the event, 422 for no event, an
-                   unknown parameter or a value out of range. With `Accept: text/event-stream`: `next` events, first the
-                   newest 20 rows (`head: true`), then the rows that change; it takes no position
 GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on
                    a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
                    for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
@@ -435,7 +429,7 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
                    `starpulse_task_park_release_seconds` and `starpulse_task_receipt_done_seconds` histograms, and the gauges
                    `starpulse_task_actor_recovery_finished` and `starpulse_task_actor_merged_review_waiting`
 GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
-                   each {check, status (pass, warn, fail), reason}, held for a minute; the Ledger's banner reads it.
+                   each {check, status (pass, warn, fail), reason}, held for a minute.
                    No checks (and ok) when the server runs with no config to check
 GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it serves, built on the first read and kept
                    (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
@@ -940,10 +934,10 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 
 #### [runs.commit]
 
-- `after` (text): The merge commit the run applies: pairs the run with that merge.
+- `after` (text): The merge commit the run applies.
 - `before` (text): The commit before it.
 - `force` (text): The parameter that marks a forced run.
-- `task` (text): The task a run is for: pairs a run with a task's entry into a lane (any Board event but MERGED).
+- `task` (text): The task a run is for.
 
 #### [[runs]]
 
@@ -952,7 +946,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `url` (text, required): What the adapter reads. A built-in adapter is an opt-in worker: `serve`'s `contexts` child runs it as a thread, or you run `starpulse worker <adapter> --config <this file>`, and, with it down or not yet started, the page shows this instance with the error "the <adapter> worker has not reported" or "last reported Ns ago" (its beat is older than 60s).
 - `domains` (table of list of text or table of list of text): How the page groups this instance's workflows: each domain is a list of workflow names, or a table of process name to workflow list.
 - `start_url` (text): Where this instance's runner starts a run; the jobs page's Run in <runner> link opens it.
-- `commit` (`[runs.commit]` table): The run parameters that carry what a run applies, so the Ledger pairs a run with its merge for certain. Each key names a parameter; a key left out is a parameter this instance has none of.
+- `commit` (`[runs.commit]` table): The run parameters that carry what a run applies. Each key names a parameter; a key left out is a parameter this instance has none of.
 
 #### [[views]]
 
@@ -1518,54 +1512,6 @@ writes that row later.
 A `serve` that a `starpulse reload` re-executes writes its result first and re-executes after. A caller that has timed out and
 left does not cancel the re-execution: the supervisor has halted and ended its non-socket children by then, so skipping the
 re-execution would leave `contexts` stopped.
-
-## The Ledger
-
-A Board event a machine's `cues` name or that a workflow writes (`writers`) is *tied* to that workflow. The snapshot's
-`ledgers` (and the `ledgers` event after it) list, per tied event, each occurrence newest first with the run of every
-tied workflow that answered it: `{key, at, tasks, runs}`, and for the `MERGED` event `sha` and `pr` (`{repo, number, url}`)
-too. A run is `{runId, status, startedAt, finishedAt, steps, step, inferred, ambiguous}`: its status, its status per
-step, and the step it is in.
-
-- `MERGED` occurrences are merged pull requests, which carry their tasks, from the last day. Any other event's are tasks
-  entering the lane the event reaches within the last day.
-- The snapshot holds no Ledger row. A Ledger's rows are `POST /graphql` reads: `occurrences(event, offset, limit)` is
-  `{rows, more, total}`, newest first: the `limit` rows (default 50, at most 100) after the first `offset` (default 0),
-  whether older ones remain, and how many rows the Ledger holds, each an `Occurrence` (a `LedgerRow`, `runs` and `fails`
-  as JSON; `child` marks another repository's merge, whose `appliedBy` is the parent merge's key or null until one has).
-  The page sends the count of rows it holds as `offset` and drops a key it already holds, so a row that reached the head
-  between reads repeats rather than skips; none is older than 24 hours; a negative `offset` or a `limit` outside 1-100 is
-  a GraphQL error; an event no
-  workflow is tied to is null. A page with a Ledger open runs `subscription { occurrences(event) }`: graphql-sse
-  frames whose first `next` is `{head: true, rows, more, mergeStrip, mergePins}`, the newest 20 rows and whether older ones remain, and whose
-  later ones are `{head: false, rows, mergeStrip, mergePins}`, the rows that are new or differ and the strip and pins whole (a change to either alone sends no rows), so a Ledger no page has open costs no frame; an
-  unknown event is 404. `mergeStrip` (snapshot, the `ledgers` event, and the `MERGED` page and its changes; null with no workflow tied to `MERGED`) counts the whole day without the
-  rows: `{since, bucket, buckets}`, 96 buckets of 900 seconds from `since`, each
-  `{merges, failed, reruns}`: merges landed, those holding a failed run, and forced reruns started (a run whose
-  `[runs.commit]` `force` parameter is set and not `0` or `false`). `mergePins` (same carriers; empty on any other event) lists the pinned
-  merges of the last day that the newest page leaves out, so a failure waiting on its cue is never paged out of sight.
-- A run whose parameters name an occurrence under `[runs.commit]` (`after` for a merge's commit, a full or abbreviated
-  sha; `task` for a task) pairs with it and is not `inferred`. A run that names an occurrence StarPulse does not hold pairs
-  with nothing.
-- Any other run of a tied workflow pairs with the newest occurrence before it started and is `inferred`; its `ambiguous`
-  counts the older occurrences that landed since the workflow's previous run, any of which it may equally be for. Of several
-  inferred runs for one occurrence the earliest wins, and a keyed run outranks them.
-- A workflow's `recent` runs (`Dag.recent`, the last day's, with their parameters) are read from the runs adapter for tied workflows
-  only, and are left out of the `dags` the page draws.
-- A failed run of a cued workflow *pins* its occurrence: the row carries `fails` (`{<instance>/<workflow>: {runId, step,
-  startedAt, finishedAt, resolves, resolved}}`) and `pinned` while any failure is open. The cue's `resolves` decides the
-  clearing run, which must have started after the failure and succeeded: `next`, any such run of that workflow; `forced`,
-  one whose `[runs.commit]` `force` parameter is set (not empty, `0` or `false`) and which covers the failure, naming no
-  commit or task or an occurrence at least as new (a commit the Ledger does not hold covers nothing). A failure is
-  tracked apart from the run drawn for the occurrence, so a green plain retry of the same commit does not clear a
-  forced failure. A cue with no `resolves` rule, or an event no cue names, takes `next`. An instance with no `force`
-  key never clears a forced failure.
-- A pin lasts as long as StarPulse can still read the failed run: the last day of runs (`recent`) and the window of
-  merged pull requests and lane entries. An older failure drops out of the Ledger.
-- A `[[repos]]` entry names a repository whose merges apply through the parent's pin bump. Its `MERGED` rows take no run
-  and carry `appliedBy`: the `key` of the first later merge in another repository whose submodule pointer at `path`
-  contains the merge's commit (read through GitHub), or `null` while no such merge exists. That merge's row lists what it
-  applies in `applies`. A pin bump appears only when a task cites its pull request.
 
 ## Cold done tasks
 

@@ -5,7 +5,7 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Column, Cue, Dag, FlowSnapshot, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
+import type { BoardLevel, Column, Cue, Dag, FlowSnapshot, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -74,12 +74,6 @@ export interface Sky {
   milestoneDone: Record<string, number>;
   /** How many tasks were archived since local midnight: archived tasks leave the board, so the final state's day count reads this, not a dot. */
   archivedToday: number;
-  /** The rows of each Ledger the page has open, newest first; an event is absent until its stream's first page arrives, and holds none when its Ledger is empty. */
-  ledgers: Record<string, LedgerRow[]>;
-  /** The merge Ledger's 24-hour strip; null when the server sent none. */
-  mergeStrip: MergeStrip | null;
-  /** The pinned merges the Ledger's newest page leaves out. */
-  mergePins: LedgerRow[];
   /** The day's arrivals on each starting and terminal Board state: tasks created, or settled there, since local midnight. */
   today: Record<string, RawTask[]>;
   /** The server was still reading its board, so this sky's Board is partial. */
@@ -175,7 +169,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   const boardTasks = new Map((snap.flows.find((f) => f.name === "board")?.agents ?? []).map((a) => [a.id, a]));
   const flows = Object.fromEntries(snap.flows.map((f) => [f.name, f.name === "board" ? f : { ...f, agents: f.agents.map((a) => joined(a, boardTasks)) }]));
   const board = flows.board ?? EMPTY, t = tree(snap), groups = (snap.domains ?? []).map((d): Group => ({ name: d.name, dags: d.dags.map((x) => x.name), ...(d.processes && { processes: d.processes.map((p) => ({ name: p.name, dags: p.dags.map((x) => x.name) })) }) }));
-  // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view and a Ledger
+  // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
   const child: Sky["child"] = {}, latest: Sky["latest"] = {}, rides: Sky["rides"] = {}, active: Record<string, number> = {};
   // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
@@ -217,17 +211,9 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     settled: snap.settled,
     milestoneDone: snap.milestone_done ?? {},
     archivedToday: snap.archived_today ?? 0,
-    ledgers: {},
-    mergeStrip: snap.mergeStrip ?? null,
-    mergePins: snap.mergePins ?? [],
     today: arrivals(board, snap.settled, since),
     reading: !!snap.reading,
   };
-}
-
-/** `sky` with the Ledger fields `snap` now carries; a Ledger delta changes nothing else, so every other part is the object `sky` held (the rows of an open Ledger come by its own stream). */
-export function withLedgers(sky: Sky, snap: Snapshot): Sky {
-  return { ...sky, mergeStrip: snap.mergeStrip ?? null, mergePins: snap.mergePins ?? [] };
 }
 
 /** Whether `a` has left the Star Map: it entered a terminal Board state before the point the Star Map's keep names. A task the server gave no time for stays. */

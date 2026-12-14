@@ -105,7 +105,7 @@ refuses a task that is not Done and archives one that is.
 the machine from the project's own statuses (any lane reaches any other, unless `machine` names a machine file
 whose states are those lanes and whose `writers` reserve a move to an actor, such as `operator`); the native board's
 writer lands the moves. Its first scan is the feed's replay, as a
-stream adapter's read up to its start is: the feed builds the Ledger once, after the scan has placed every file, and a
+stream adapter's read up to its start is: the feed becomes ready once, after the scan has placed every file, and a
 task write that meets the scan waits for it, so even a full scan serves the whole board in seconds. The native board
 also keeps itself saved: the feed saves its Board with each scanned file's fingerprint (modification time and size)
 and task, and a restart resumes that Board and re-reads only the files added, changed or removed since, so unchanged

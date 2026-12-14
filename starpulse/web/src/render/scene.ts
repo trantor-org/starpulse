@@ -9,13 +9,10 @@ import { nestsOf } from "../features/level/machineChain";
 import { laneRows, type LaneNode, type LaneRow } from "../features/level/machineLanes";
 import { laneContent } from "../features/level/machineScroll";
 import { rankRows } from "../features/level/machineRows";
-import { ledgerOf, type Ledger, type Tie } from "../features/level/ledger";
-import type { Viewport } from "../features/level/ledgerScroll";
 import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, RAMP } from "./palette";
-import { pinsOf } from "../features/level/ledgerPins";
 import type { BoardPlace, Dag, DagStep, RawTask, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
@@ -52,18 +49,14 @@ export interface Glyph {
   h: number;
   br: number;
 }
-/** A Ledger template's tie to its event, drawn only while it is hovered. A cue is a looser tie than a write. `crit` is the hover's list of every criterion. */
-export interface Tether extends Pt {
-  cue: boolean;
-  crit: string[];
-}
 export interface Star extends Dag, Pt {
   /** The name drawn under it: a DAG's bare name when no other instance runs one by that name, else `<instance>/<name>`. */
   label: string;
   glyph: Glyph;
   br: number;
   group: string;
-  tether?: Tether;
+  /** A fold DAG's criteria, which its hover lists. */
+  crit?: string[];
 }
 /** Anything tasks orbit: a Board state, a state level's sun, or a lifecycle machine. */
 export interface Host extends Pt {
@@ -266,61 +259,6 @@ export interface StarGroup {
   ly: number;
   stars: Star[];
 }
-/** A Board state at one end of a fold's path. */
-export interface FoldEnd extends Pt {
-  id: string;
-  name: string;
-  final: boolean;
-  color: string;
-  r: number;
-}
-/** One DAG's cell in a merge row: its mini step graph centred at `gx` at scale `ms`, and the status line from `tx` in `room` world units. */
-export interface GridCell {
-  dag: string;
-  gx: number;
-  ms: number;
-  tx: number;
-  room: number;
-}
-/** The merge rows under a Ledger's cue bus: a viewport `view` tall from `top`, `rh` a row, the label gutter before the spine and the cross lane just past it. The rows scroll through it, drawn from one cell template. */
-export interface LedgerGrid extends Viewport {
-  /** The lane another repository's merges sit on. */
-  lane: number;
-  /** Where a row's time, task and title are written, and how wide that may run. */
-  label: { x: number; w: number };
-  /** A mini step's radius. */
-  nr: number;
-  /** Each template's cell, the same in every row. */
-  cells: GridCell[];
-  /** The unresolved band: the gap under its pins, the most pins it shows, and how many it shows now; they sit at the viewport's top and the rows scroll beneath. */
-  gap: number;
-  cap: number;
-  pins: number;
-  /** The 24-hour strip under the viewport: the spine to the right margin, `h` tall about `y`. */
-  strip: { x0: number; x1: number; y: number; h: number };
-}
-/** A Ledger's frame: the junction every rail leaves from, the bus the cues hang from, and a caption cell for each DAG's template. */
-export interface LedgerView extends Pick<Ledger, "event" | "rows"> {
-  /** The event's mark on the path: over the DAG that writes it, else mid-path. */
-  mark: Pt;
-  J: Pt;
-  /** The bus's height under the templates, and where their captions start. */
-  bus: number;
-  cap: number;
-  cols: (Tie & { x0: number; x1: number; y0: number; y1: number })[];
-  /** A merge Ledger's rows, when the server sent any. */
-  grid?: LedgerGrid;
-  /** Whether a merge Ledger's first page is still on its way: the rows are asked for when the Ledger opens. */
-  loading?: boolean;
-}
-/** A fold's level: the DAGs one Board fold stands for. Over a Board path they are the Ledger of the event they are tied to, between the path's two states. */
-export interface FoldView {
-  a?: FoldEnd;
-  b?: FoldEnd;
-  p0?: Pt;
-  p1?: Pt;
-  ledger?: LedgerView;
-}
 /** A box on the Board's sky that a name prints in, which no path crosses: a tied DAG's hangar name and orbiters. */
 export interface NameBox {
   /** The hangar's id: `hangar:` and its state or DAG. */
@@ -365,7 +303,6 @@ export interface Scene {
   hostTrail?: (id: string) => { at: number; host: string }[];
   /** A line of type's height in world units at the state level's fit zoom. */
   moonLH?: number;
-  fold?: FoldView;
   /** A state level that opens a primary machine: that machine drawn across the top in screen pixels, over `mStates`, `mEdges` and `machineTasks`. */
   top?: MachineTop;
 }
@@ -529,12 +466,6 @@ export function glyph(d: Pick<Dag, "name" | "status" | "steps">): Glyph {
   const links = steps.flatMap((s) => s.depends.filter((x) => pos[x]).map((x): [GNode, GNode] => [pos[x], pos[s.name]]));
   const w = (L - 1) * SX, h = (Math.max(1, ...Object.values(cols).map((c) => c.length)) - 1) * SY;
   return { nodes: nodes.length ? nodes : [{ name: d.name, status: d.status, x: 0, y: 0 }], links, w, h, br: Math.hypot(w, h) / 2 + 8 };
-}
-
-/** A step graph drawn `k` times its size: the same steps and links, further apart. */
-function scaled(g: Glyph, k: number): Glyph {
-  const nodes = g.nodes.map((n) => ({ ...n, x: n.x * k, y: n.y * k })), at = new Map(g.nodes.map((n, i) => [n, nodes[i]]));
-  return { nodes, links: g.links.map(([p, q]) => [at.get(p)!, at.get(q)!]), w: g.w * k, h: g.h * k, br: Math.hypot(g.w * k, g.h * k) / 2 + 8 };
 }
 
 /** Orbit rings round a host: ring 0 at r0, each further ring ringGap out, bodies about `gap` apart; a ring is added when the last one fills. */
@@ -962,88 +893,14 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     agents.forEach((a) => scene.machineTasks.push({ ...a, machine: name }));
   }
 
-  // Fold level. A fold over a Board path is that path's Ledger (ledger.ts): the DAGs tied to the event as templates in one row, the DAG that
-  // writes it first, under the path with the event marked on it, a junction every rail leaves from and a bus the cues hang from. Type is a
-  // fixed size on screen, so what its captions need is laid out in world units through F, a screen pixel's world size at fit. A fold with no
-  // path, or none an event is tied to, is its DAGs in a row.
+  // Fold level: the DAGs a hangar holds, in a row.
   function buildFold(l: Fold) {
-    const led = ledgerOf({ flows: [board], cues: S.cues }, l), f: FoldView = {};
-    let w = 1800, h = Math.round(w / (W / H));
+    const w = 1800, h = Math.round(w / (W / H));
     const crit = (n: string) => l.crit.filter((t) => t.startsWith(`${n}: `)).map((t) => t.slice(n.length + 2));
-    if (!led) {
-      const stars = row(l.dags, w / 2, h / 2, 170);
-      for (const st of stars) st.tether = { x: st.x, y: st.y, cue: crit(st.name).every((t) => t.includes("beside")), crit: crit(st.name) };
-      scene.groups.push({ name: "", head: false, lx: 0, ly: 0, stars });
-      Object.assign(scene, { w, h, fold: f, box: [Math.min(...stars.map((q) => q.x)) - 140, h / 2 - 160, Math.max(...stars.map((q) => q.x)) + 140, h / 2 + 160] });
-      return;
-    }
-    // laid out as the approved mockup (starpulse#95, view C) lays it out in screen pixels: u world units a pixel at fit, F a pixel of text at the
-    // reader's size. A template is drawn at up to 1.1 times its step graph, a wide fan cut to the mockup's apply-on-merge (141 x 104); a row's mini
-    // graph at up to 0.55 of it (0.8 for one step), a fan cut to 59 x 43
-    const raw = led.ties.map((t) => glyph(dagBy[t.dag] || stub(t.dag))), sc = (ctx.scale ?? 100) / 100, one = (g: Glyph) => g.nodes.length === 1;
-    const tsc = raw.map((g) => (one(g) ? 1 : Math.min(1.1, 104 / Math.max(1, g.h), 141 / Math.max(1, g.w))));
-    const msc = raw.map((g) => (one(g) ? 0.8 : Math.min(0.55, 43 / Math.max(1, g.h), 59 / Math.max(1, g.w))));
-    const lines = (t: Tie) => [t.role === "writer" ? `on ${t.on}` : `cue · on ${t.on}`, ...(t.resolves ? [`clears on ${t.resolves === "forced" ? "forced rerun" : "next success"}`] : [])];
-    const held0 = led.rows === "merge" ? S.ledgers[led.event] : undefined, merges = held0 ?? [];
-    // the gutter: the row labels' 340 px (at most a quarter of the level) when there are rows, else what the junction's label needs
-    const lead = (u: number, F: number) => Math.max(F * (textW("merge to main", 12.5) + 88), merges.length ? 64 * u + Math.min(340 * F, 0.26 * w) : 0);
-    const tw = (u: number) => raw.map((g, i) => g.w * tsc[i] * u + 2 * (one(g) ? 5 : 4) * u), base = (u: number, F: number) => tw(u).map((x) => x + 36 * F);
-    const need = (u: number, F: number) => lead(u, F) + 46 * F + base(u, F).reduce((p, q) => p + q, 0) + 70 * u;
-    // the level is the canvas's width, so a pixel is about a world unit; wider, and everything with it, when the templates and the gutter need more
-    w = W;
-    let u = 1, F = sc;
-    for (let i = 0; i < 4 && need(u, F) > w; i++) [w, u, F] = [Math.ceil(need(u, F)), Math.ceil(need(u, F)) / W, (Math.ceil(need(u, F)) / W) * sc];
-    h = Math.round(w / (W / H));
-    const R = 22 * u, sx = lead(u, F), c0 = sx + 46 * F, dnx = w - 40 * u - 60 * F, avail = w - 70 * u - c0, widths = tw(u);
-    const gl = raw.map((g, i) => scaled(g, tsc[i] * u)), gh = Math.max(...gl.map((g) => g.h)), th = Math.max(...gl.map((g) => g.h + 2 * (one(g) ? 5 : 4) * u)), cw = led.ties.map((t) => F * Math.max(textW(labelOf(t.dag), 12), ...lines(t).map((x) => textW(x, 10.5))));
-    // each caption cell is its template plus what its caption needs past it, shrunk to share what the row has when they do not all fit, else spread across it
-    const want = cw.map((c, i) => Math.max(0, c - widths[i])), basis = base(u, F);
-    const free = avail - basis.reduce((p, q) => p + q, 0), wantSum = want.reduce((p, q) => p + q, 0), g = wantSum > free ? Math.max(0, free) / wantSum : 1, slack = Math.max(0, free - wantSum * g) / led.ties.length;
-    // the bus sits under a template's name, two caption lines and the focused merge's status, with its own label clear of them
-    const yP = 62 * F, yH = yP + 64 * F + th / 2, cap = yH + gh / 2 + 14 * F, bus = yH + gh / 2 + 88 * F;
-    let x = c0;
-    const cols = led.ties.map((t, i) => {
-      const x0 = x, x1 = (x += basis[i] + want[i] * g + slack);
-      return { ...t, x0, x1, y0: cap - 9 * F, y1: cap + 34 * F };
-    });
-    const end = (id: string, x: number): FoldEnd => ({ id, name: stateName(id), final: !!board.machine.states.find((s) => s.id === id)?.final, color: BOARD_COLOR[id] || MUTED, x, y: yP, r: R });
-    f.a = end(led.from, sx);
-    f.b = end(led.to, dnx);
-    f.p0 = { x: sx + R + 8 * u, y: yP };
-    f.p1 = { x: dnx - R - 8 * u, y: yP };
-    // a template sits at its column's left, as in the mockup, moved right only as far as keeps its centred caption inside the column
-    const tx = cols.map((c, i) => Math.max(c.x0 + 14 * u + widths[i] / 2, c.x0 + Math.min(cw[i], c.x1 - c.x0 - 8 * F) / 2 + 4 * F));
-    const stars = cols.map((c, i) => {
-      const st = star(c.dag, tx[i], yH), via = `(${stateName(led.from)} → ${stateName(led.to)})`;
-      st.glyph = gl[i];
-      scene.stars[c.dag] = st;
-      st.tether = { x: st.x, y: st.y, cue: c.role === "cue", crit: [c.role === "writer" ? `writes ${led.event} ${via}` : `runs on ${c.on}, beside ${led.event} ${via}`] };
-      return st;
-    });
-    const writer = stars.find((_, i) => cols[i].role === "writer");
-    f.ledger = { event: led.event, rows: led.rows, loading: led.rows === "merge" && held0 === undefined, mark: { x: writer ? writer.x : (f.p0.x + f.p1.x) / 2, y: yP }, J: { x: sx, y: yH }, bus, cap, cols };
+    const stars = row(l.dags, w / 2, h / 2, 170);
+    for (const st of stars) st.crit = crit(st.name);
     scene.groups.push({ name: "", head: false, lx: 0, ly: 0, stars });
-    let bottom = bus + 40 * F;
-    if (merges.length) {
-      // a row is one merge: its label in the gutter, then under each template its mini step graph beside the run's status line, at least the mockup's
-      // 60 px tall and taller when a mini needs it. The viewport holds the rows that fit the level (and a footer row), so the fit box never outgrows it;
-      // the rows beyond scroll through it (ledgerScroll)
-      const nr = 3 * F, ms = msc.map((m, i) => m / tsc[i]), rh = Math.max(60 * u, 34 * F, ...gl.map((q, i) => q.h * ms[i] + 2 * nr + 12 * u));
-      // the unresolved band takes the newest `cap` pins (at most half the rows that fit) and a gap off the viewport's top, and the 24-hour strip
-      // sits 44 px under the viewport's last row, the mockup's, with its hour labels 30 px past that
-      const top = bus + 26 * F, gap = 18 * F, under = 74 * F, room = h - top - 4 * F - under, held = new Set(merges.map((r) => r.key));
-      const extra = (S.mergePins ?? []).filter((r) => !held.has(r.key)), fit0 = Math.max(1, Math.floor(room / rh)), fit1 = Math.max(1, Math.floor((room - gap) / rh));
-      const cap = Math.max(1, Math.floor(fit1 / 2)), pins = pinsOf(merges, extra, cap).shown.length, fit = pins ? fit1 : fit0;
-      const view = Math.min(fit, merges.length + extra.length + 1) * rh + (pins ? gap : 0);
-      const cells = cols.map((c, i): GridCell => {
-        const gx = tx[i], at = Math.max(gx + (gl[i].w * ms[i]) / 2 + nr + 12 * F, c.x0 + 30 * F);
-        return { dag: c.dag, gx, ms: ms[i], tx: at, room: c.x1 - at - 10 * F };
-      });
-      const strip = { x0: sx, x1: w - 70 * u, y: top + view + 44 * F, h: 18 * F };
-      f.ledger.grid = { rh, top, view, lane: sx + 22 * F, label: { x: 64 * u, w: sx - 74 * u }, nr, cells, gap, cap, pins, strip };
-      bottom = strip.y + 30 * F;
-    }
-    Object.assign(scene, { w, h, fold: f, box: [0, 0, w, bottom] });
+    Object.assign(scene, { w, h, box: [Math.min(...stars.map((q) => q.x)) - 140, h / 2 - 160, Math.max(...stars.map((q) => q.x)) + 140, h / 2 + 160] });
   }
 
   if (l.kind === "board") buildBoard();
