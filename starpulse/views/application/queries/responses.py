@@ -1,7 +1,7 @@
 """The read routes' bodies and statuses: each takes the stores it reads and answers `(bytes, status)`."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.api.dto.errors import Unavailable
@@ -14,10 +14,6 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.views.ports.signal_folds import SignalFoldReader
-
-
-def _error(message: str) -> bytes:
-    return encode("error", {"error": message})
 
 
 def _unavailable(message: str) -> bytes:
@@ -50,16 +46,26 @@ def task_pulls(pulls: PullStore | None, links: list[str], detailed: bool = True)
 PEER_HOURS = 168.0
 
 
-def spend_response(telemetry: SignalFoldReader | None, task: str, now: float) -> tuple[bytes, int]:
-    """The body and status of `task`'s spend: its tokens by phase (`spend.task_spend`), from its Stays' running totals,
-    against the phases of its cell's peers that entered a board state in the last `PEER_HOURS`; no telemetry is 501, and
-    a database that cannot be read 503."""
+def spend_reports(
+    telemetry: SignalFoldReader | None, tasks: Collection[str], now: float
+) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
+    """Each of `tasks`' spend, read together: its tokens by phase (`spend.task_spend`), from its Stays' running totals,
+    against the phases of its cell's peers that entered a board state in the last `PEER_HOURS`; else none and why, with
+    no telemetry or a database that cannot be read."""
     if telemetry is None:
-        return _error("this instance receives no harness telemetry, so it cannot report spend"), 501
+        return {}, "this instance receives no harness telemetry, so it cannot report spend"
     try:
-        rows, peers, tasks = telemetry.task_spend(task, now - PEER_HOURS * 3600)
+        read = telemetry.tasks_spend(tasks, now - PEER_HOURS * 3600)
     except Exception as exc:  # the event log's database is unreachable
         logger.warning("spend: stays unreadable: %s", exc)
-        return _error("the telemetry log cannot be read"), 503
-    report = task_spend(rows, tasks, peers)
-    return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": report}), 200
+        return {}, "the telemetry log cannot be read"
+    return {task: task_spend(rows, labels, peers) for task, (rows, peers, labels) in read.items()}, None
+
+
+def spend_response(telemetry: SignalFoldReader | None, task: str, now: float) -> tuple[bytes, int]:
+    """The body and status of `task`'s spend (`spend_reports`); no telemetry is 501, and a database that cannot be read
+    503."""
+    reports, refused = spend_reports(telemetry, [task], now)
+    if refused:
+        return encode("error", {"error": refused}), 501 if telemetry is None else 503
+    return encode("spend", {"now": now, "window_s": PEER_HOURS * 3600, "spend": reports[task]}), 200

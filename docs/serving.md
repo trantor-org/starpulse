@@ -58,7 +58,8 @@ child it supervises unless its own environment already names a value, which the 
 
 A GraphQL query's fields run on a second pool, also `REQUEST_THREADS` wide, so one query that reads many tasks never
 leaves the page or `/api/health` without a request worker; fields past that pool wait for a thread rather than being
-refused.
+refused. A list's cards share a field's read, so a `spend` of thousands of tasks reads their Stays in one hop. A query
+whose client disconnects is cancelled, answered `499`, and starts no further field thread.
 
 A subscription (`POST /graphql` answered as `text/event-stream`) leaves the request pool for as long as it stays open and is counted
 against `STREAM_LIMIT` (256) instead, so a crowd of long-lived subscriptions never takes the worker a short request needs. A

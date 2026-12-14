@@ -1,7 +1,6 @@
 """The `Task` type's resolvers, and the `task`, `finished` and `doneWithSource` queries."""
 
 import asyncio
-import json
 from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any
@@ -23,7 +22,7 @@ from starpulse.views.adapters.inbound.api.graphql_runtime import (
 )
 from starpulse.views.adapters.inbound.api.graphql_selection import _PROJECTED, _fields
 from starpulse.views.adapters.inbound.api.tasks import history_key, machine_rows, stored_record, stored_records
-from starpulse.views.application.queries.responses import spend_response
+from starpulse.views.application.queries.responses import spend_reports
 from starpulse.views.application.queries.task_detail import move_rows
 
 #: The `Task` fields whose resolver costs a store read a card of a list, which a stored view query must not select.
@@ -425,18 +424,18 @@ async def _moves(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
     return move_rows(await _listed(agent, info, "moves", read))
 
 
-def _week(api: Any, task: str) -> tuple[bytes, int]:
-    """The task's spend, read from its Stays' running totals and its recent peers'."""
-    return spend_response(api.services.telemetry, task, api.clock())
-
-
 @task("spend")
 async def _spend(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    body, status = await _worker(info, _week, info.context["api"], agent["id"])
-    report = json.loads(body)
-    if status != 200:
-        raise GraphQLError(report.get("error", "the spend cannot be read"))
-    return report["spend"]
+    """The task's spend, read from its Stays' running totals and its recent peers': a list's cards' all in one read."""
+    api = info.context["api"]
+
+    def week(cards: list[dict]) -> dict[str, list[dict]]:
+        reports, refused = spend_reports(api.services.telemetry, [card["id"] for card in cards], api.clock())
+        if refused:
+            raise GraphQLError(refused)
+        return reports
+
+    return await _listed(agent, info, "spend", week, _worker)  # its own thread, as History reads are
 
 
 @task("spendSplits")

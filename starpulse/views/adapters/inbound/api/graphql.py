@@ -16,10 +16,11 @@ A `health` subscription takes no position: its first `next` event is the server'
 announcement and clock, and each later one follows a change of the components, the build or the restart.
 """
 
+import asyncio
 import json
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from contextlib import suppress
 from functools import lru_cache
 from inspect import isawaitable
@@ -459,6 +460,28 @@ async def _execute(
     return result.data is not None, result.formatted
 
 
+async def _until_left[R](request: Request, run: Coroutine[Any, Any, R]) -> R | None:
+    """`run`'s result, or None once the client disconnects first: `run` is cancelled, and with it every resolver hop not
+    yet on a thread, so a read nobody waits for stops at the hop it is in."""
+    running, left = asyncio.ensure_future(run), asyncio.Event()
+
+    async def watch() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+        left.set()
+        running.cancel()
+
+    watching = asyncio.ensure_future(watch())
+    try:
+        return await running
+    except asyncio.CancelledError:
+        if not left.is_set():
+            raise
+        return None
+    finally:
+        watching.cancel()
+
+
 def _row_count(data: Any, spliced: Mapping[str, tuple[str, int]]) -> int:
     """The entries of the lists `data`'s root fields, or their direct fields, return; a spliced list holds only its
     token, which `spliced` counts."""
@@ -503,7 +526,11 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
     spliced: dict[str, tuple[str, int]] = {}
     spans: dict[str, tuple[float, float]] = {}
     held = {**context, "spliced": spliced, "spans": spans}
-    succeeded, result = await _execute(payload, document, errors, held)
+    ran = await _until_left(request, _execute(payload, document, errors, held))
+    if ran is None:
+        held.clear()  # the cancelled executor's cycle holds it too: see below
+        return _failed(request, 499, "the client left before the read ended")
+    succeeded, result = ran
     phases = cast(list[tuple[float, float]], held.get("phases", []))
     trace.get_current_span().set_attributes(
         {"starpulse.queue_s": sum(queue for queue, _ in phases), "starpulse.compute_s": sum(run for _, run in phases)}
