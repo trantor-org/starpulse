@@ -1,29 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { foldRows } from "./stream";
-import type { LedgerRow } from ".";
-
-describe("foldRows", () => {
-  const row = (key: string, at: number, pinned = false): LedgerRow => ({ key, at, tasks: [key], runs: {}, fails: {}, pinned });
-  const [a, b, c] = [row("a", 30), row("b", 20), row("c", 10)];
-
-  it("replaces the changed row and keeps every other row's reference", () => {
-    const b2 = row("b", 20, true);
-
-    const next = foldRows([a, b, c], [b2]);
-
-    expect(next).toEqual([a, b2, c]);
-    expect([next[0], next[2]]).toEqual([a, c]);
-    expect(next[0]).toBe(a);
-    expect(next[1]).toBe(b2);
-  });
-
-  it("places a new row by its time among the held ones, newest first", () => {
-    const next = foldRows([a, c], [row("n", 40), row("m", 20)]);
-
-    expect(next.map((r) => r.key)).toEqual(["n", "a", "m", "c"]);
-    expect(next[1]).toBe(a);
-  });
-});
 
 describe("the page's sources", () => {
   const sources = import.meta.glob<string>(["../**/*.ts", "../**/*.tsx", "!../**/*.test.ts", "!../**/*.test.tsx", "!../api/types.gen.ts"], { query: "?raw", import: "default", eager: true });

@@ -377,9 +377,7 @@ type JobCue {
   """
   resolves: String
 
-  """
-  Seconds after the event a run of the DAG may take to start before the Ledger draws the merge overdue.
-  """
+  """Seconds after the event a run of the DAG may take to start."""
   grace: Int!
 }
 
@@ -683,21 +681,6 @@ type MachineTask {
   trail: [TrailStep!]!
 }
 
-type MergeBucket {
-  merges: Int!
-  failed: Int!
-  reruns: Int!
-}
-
-"""
-The 24-hour strip of the merge ledger: per bucket, the merges, the failed ones and the forced reruns.
-"""
-type MergeStrip {
-  since: Float!
-  bucket: Float!
-  buckets: [MergeBucket!]!
-}
-
 """One milestone's count of tasks completed in the last day."""
 type MilestoneCount {
   milestone: String!
@@ -724,72 +707,6 @@ type Move {
   """
   actors: [ActorVerdict!]!
   warnings: [RuleBreak!]!
-}
-
-"""
-One occurrence of a ledger's event: the merge (or event) and what each workflow did with it.
-"""
-type Occurrence {
-  key: String!
-  at: Float!
-  tasks: [String!]!
-  sha: String
-  pr: OccurrencePull
-
-  """
-  The merge is in a repository the parent pins: `appliedBy` is the parent merge whose pin bump applied it, null until one has.
-  """
-  child: Boolean!
-  appliedBy: String
-  applies: [String!]
-  runs: JSON!
-  fails: JSON!
-  pinned: Boolean!
-}
-
-"""
-One `occurrences` event: the newest page when `head` (the first event of a connection), then only the rows that changed.
-"""
-type OccurrenceChange {
-  head: Boolean!
-  rows: [Occurrence!]!
-  more: Boolean!
-
-  """
-  The merge ledger's strip, sent whole with each change; null on any other event.
-  """
-  mergeStrip: MergeStrip
-
-  """
-  The merge ledger's pins, sent whole with each change; empty on any other event.
-  """
-  mergePins: [Occurrence!]!
-}
-
-"""
-A page of a ledger's occurrences, newest first, whether older ones remain inside the 24-hour window, and how many the window holds.
-"""
-type OccurrencePage {
-  rows: [Occurrence!]!
-  more: Boolean!
-  total: Int!
-
-  """
-  The merge ledger's 24-hour strip, counted over every row; null on any other event.
-  """
-  mergeStrip: MergeStrip
-
-  """
-  The pinned merge rows of the last day that the newest page leaves out; empty on any other event.
-  """
-  mergePins: [Occurrence!]!
-}
-
-"""The pull request a merge came from."""
-type OccurrencePull {
-  repo: String!
-  number: Int!
-  url: String!
 }
 
 """A pull request the PR store holds, as of `fetchedAt`."""
@@ -847,12 +764,6 @@ type Query {
   archived ones too.
   """
   task(id: ID!): Task
-
-  """
-  A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no
-  workflow is tied to `event`.
-  """
-  occurrences(event: String!, offset: Int! = 0, limit: Int! = 50): OccurrencePage
 
   """
   One pull request the PR store holds, whatever task cites it, or null when it holds none.
@@ -1306,12 +1217,6 @@ type Subscription {
   with HTTP 410 and the error code `REREAD`: read the list again.
   """
   tasks(from: Int!, filter: TaskFilter = null): TaskChange!
-
-  """
-  An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is
-  tied to `event`.
-  """
-  occurrences(event: String!): OccurrenceChange!
 
   """
   Each jobs change after stream position `from`, one `next` event each: the position `GET /api/jobs` answered. A `from`

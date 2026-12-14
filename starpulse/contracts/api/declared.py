@@ -45,8 +45,6 @@ from starpulse.contracts.api.dto.snapshot import BoardRead, Snapshot
 from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_graph import (
     Health,
-    OccurrenceChange,
-    OccurrencePage,
     SchedulerChange,
     SchedulerRead,
 )
@@ -92,8 +90,6 @@ BODIES: dict[str, Any] = {
     "doctor": ContractReport,
     "ready": ReadyReport,
     "board_read": BoardRead,
-    "occurrences": OccurrencePage | ApiError,
-    "occurrence_change": OccurrenceChange,
     "scheduler": SchedulerRead | ApiError,
     "scheduler_change": SchedulerChange,
     "health_change": Health,
@@ -179,7 +175,6 @@ TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
-    "occurrences": "The ledger's occurrences of an event",
     "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
@@ -227,7 +222,7 @@ class _Generator(GenerateJsonSchema):
 
 
 #: The bodies only a stream sends, which no operation's schema names: the document holds them for the page's types.
-_STREAMED = (Snapshot, Health, OccurrenceChange, SchedulerChange)
+_STREAMED = (Snapshot, Health, SchedulerChange)
 
 
 def components(operations: Iterable[Op]) -> dict[str, Any]:

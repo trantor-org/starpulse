@@ -112,9 +112,8 @@ class Writer:
 
 @dataclass(frozen=True)
 class Cue:
-    """A workflow `dag` an `event` cues, `on` the occasion the page names, and how its failure `resolves`:
-    `forced` stays pinned until a forced rerun, `next` clears on the DAG's next run. `grace` is the seconds after its
-    event a run of `dag` may take to start before the page marks the merge overdue."""
+    """A workflow `dag` an `event` cues, `on` the occasion the page names. `resolves` (how a failure of it clears) and
+    `grace` (the seconds a run may take to start) are declared, and nothing reads them."""
 
     event: str
     dag: str

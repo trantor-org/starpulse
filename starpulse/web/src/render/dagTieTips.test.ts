@@ -25,7 +25,7 @@ describe("a hangar's tooltip", () => {
   const html = pivotTip({ state: "done", orbs: [orb("main-follow", anchor("write", "MERGED")), orb("apply-on-merge", anchor("cue", "MERGED"))] }, { sky, stateName });
 
   it("says what a click and a right-click do", () => {
-    expect(plain(html)).toContain("click opens their Ledger · right-click comes back");
+    expect(plain(html)).toContain("click opens them · right-click comes back");
   });
 
   it("names each DAG with its status and whether it writes or is cued", () => {
@@ -35,31 +35,29 @@ describe("a hangar's tooltip", () => {
 });
 
 describe("an orbiter's tooltip", () => {
-  const ctx = (ev: string | null) => ({ sky, stateName, ev, last: () => "" });
+  const ctx = { sky, stateName, last: () => "" };
 
-  it("names its DAG's status and the Ledger a click opens", () => {
-    const html = plain(tieTip(orb("main-follow", anchor("write", "MERGED")), ctx("MERGED")));
-    expect(html).toContain("DAG tied to the Board · running · click for the MERGED Ledger");
+  it("names its DAG's status and the transitions it writes", () => {
+    const html = plain(tieTip(orb("main-follow", anchor("write", "MERGED")), ctx));
+    expect(html).toContain("DAG tied to the Board · running");
     expect(html).toContain("writes MERGED review → Done");
   });
 
-  it("says there is no Ledger to open when none of its transitions has one", () => {
-    expect(plain(tieTip(orb("main-follow", anchor("write", "NOPE")), ctx(null)))).toContain("running · no Ledger to open");
-  });
-
-  it("says how a cued DAG's failed run clears", () => {
-    expect(plain(tieTip(orb("apply-on-merge", anchor("cue", "MERGED")), ctx("MERGED")))).toContain("failed · unresolved · click for the MERGED Ledger");
-    expect(plain(tieTip(orb("apply-on-merge", anchor("cue", "MERGED")), ctx("MERGED")))).toContain("a failed run clears only on a green forced rerun");
+  it("names the event a cued DAG runs on and claims no clearing rule", () => {
+    const html = plain(tieTip(orb("apply-on-merge", anchor("cue", "MERGED")), ctx));
+    expect(html).toContain("failed · unresolved");
+    expect(html).toContain("cued by MERGED");
+    expect(html).not.toContain("clears");
   });
 
   it("names the machine it writes the states of and its last run", () => {
     const o = { ...orb("main-follow", anchor("write", "MERGED")), subs: [{ flow: "investigating", x: 0, y: 0 }] } as Orbiter;
-    const html = plain(tieTip(o, { ...ctx("MERGED"), last: () => "last run 09:12 MST" }));
+    const html = plain(tieTip(o, { ...ctx, last: () => "last run 09:12 MST" }));
     expect(html).toContain("writes the states of investigating");
     expect(html).toContain("last run 09:12 MST");
   });
 
   it("escapes a DAG name", () => {
-    expect(tieTip({ ...orb("x", anchor("write", "MERGED")), dag: "temporal/<b>" } as Orbiter, ctx(null))).toContain("temporal/&lt;b&gt;");
+    expect(tieTip({ ...orb("x", anchor("write", "MERGED")), dag: "temporal/<b>" } as Orbiter, ctx)).toContain("temporal/&lt;b&gt;");
   });
 });

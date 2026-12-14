@@ -19,14 +19,16 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.board.model.feed.shared import LaneRecorder, logger
 
-#: A lane change as the history keeps it: `(task, at, from, to)`, `at` in epoch seconds.
-LaneRow = tuple[str, float, str | None, str]
-
 
 class RecordsMixin:
     _keys: TaskKeys | None
     _roles: StateRoles
     _read_model: ReadModel
+
+    @property
+    def keys(self) -> TaskKeys | None:
+        """The task keys the feed was built with, or None when it takes every key."""
+        return self._keys
 
     def pulls(self) -> dict[str, list[dict]]:
         """Each task's pull request state as `set_pulls` last took it."""
@@ -45,10 +47,6 @@ class RecordsMixin:
         repeats nothing."""
         self._lanes = lanes
         self._lane_log = log
-
-    def read_lanes(self, lane_rows: Callable[..., list[LaneRow]]) -> None:
-        """Read the Ledger's lane moves through `lane_rows` (`HistoryStore.lane_rows`)."""
-        self._lane_rows = lane_rows
 
     def alias(self, alias: str, task: str) -> None:
         """Answer `alias` with the task `task`: the read model holds no aliases."""

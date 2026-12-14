@@ -2,7 +2,7 @@
 
 The checks cover config loading, the server, each configured adapter, and the contract between the
 config and the machines' DAG cues: each cued DAG exists and takes the parameter its `[runs.commit]` key names, and each
-`[[repos]]` path is a submodule. A warning (a cued DAG paired with its merge only by time) never fails the run. One
+`[[repos]]` path is a submodule. A warning (a cued DAG with no `[runs.commit]` `after` key) never fails the run. One
 failure never stops the others, so a report names every fault at once.
 """
 
@@ -103,7 +103,7 @@ def _cue(cue: dict[str, Any], listed: set[str], instances: dict[str, RunsInstanc
         return _result(name, False, f"no configured runs instance for {dag}; its name is the part before the first /")
     keys = instance.commit
     if keys is None or keys.after is None:
-        return _warn(name, f"{dag} has no [runs.commit] after key, so its runs are time-inferred against merges")
+        return _warn(name, f"{dag} has no [runs.commit] after key, so the commit a run applies is not checked")
     named = {role: key for role in ("after", "before", "force", "task") if (key := getattr(keys, role))}
     try:
         read = probes.dag_params(instance, dag.partition("/")[2]) if instance.type and instance.url else None
@@ -145,7 +145,7 @@ def _report(checks: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def contract(snapshot: dict[str, Any], config: Config, probes: Probes) -> dict[str, Any]:
-    """The cue and repository checks alone, as `run_checks` reports them: what the Ledger's banner reads."""
+    """The cue and repository checks alone, as `run_checks` reports them: what `GET /api/doctor` serves."""
     return _report(_contract(snapshot, config, probes))
 
 

@@ -11,35 +11,22 @@ import type { HudState, HudStore } from "./hud";
 import { MACHINE, MUTED, token } from "./palette";
 import { DAG_COLOR, drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
 import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from "./idle";
-import { BOARD, hostOf, pathKey, pathLedger, pathTo, startPath, taskKicker, taskTraits, machineKicker, topFlow, type Level, type Path } from "./levels";
-import { optionalSteps } from "../features/level/ledger";
-import type { DoctorBox, PanelCtx } from "../features/level/ledgerPanel";
-type LedgerPanel = typeof import("../features/level/ledgerPanel");
-/** The runner page of a DAG's failed run, or "" when the snapshot holds no such run. */
-const failedRunUrl = (dags: Dag[], dag: string, runId: string) => dags.find((d) => d.name === dag)?.failed?.find((r) => r.runId === runId)?.url ?? "";
-let ledgerPanel: LedgerPanel | null = null;
-let ledgerPanelP: Promise<LedgerPanel> | undefined;
-const loadLedgerPanel = (): Promise<LedgerPanel> => (ledgerPanelP ??= import("../features/level/ledgerPanel").then((m) => (ledgerPanel = m)));
-import { createContract } from "../features/level/contract";
-import { type Hits } from "../features/level/ledgerRows";
-import { dragMove, dragStart, keyScroll, wheelScroll } from "../features/level/ledgerScroll";
+import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, machineKicker, topFlow, type Level, type Path } from "./levels";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type GNode, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
+  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
-import { Moves, PULSE, TRAVEL, hosted, merge, withLedgers, type Move, type Sky } from "./sky";
+import { Moves, PULSE, TRAVEL, hosted, merge, type Move, type Sky } from "./sky";
 import { stillLayer } from "./stillLayer";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
-import { foldRows, openStream, type BoardView } from "../api/stream";
-import { openLedger, type LedgerMarks } from "../api/ledgerStream";
-import { MERGE_EVENT } from "../features/level/ledger";
+import { openStream, type BoardView } from "../api/stream";
 import { createHistory } from "../api/history";
 import { sizes } from "./grow";
 import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type Run, type Subject } from "../features/level/trace";
-import { boardTies, hangarLevel, tieLedger, type Ties } from "./dagTies";
+import { boardTies, hangarLevel, type Ties } from "./dagTies";
 import { pivotTip, tieTip } from "./dagTieTips";
-import type { Dag, Delta, LedgerRow, Machine, RawTask, Snapshot, Writer } from "../api";
+import type { Dag, Machine, RawTask, Snapshot, Writer } from "../api";
 import { fanTip, stepStatus } from "../features/fanout/fanoutModel";
 import { esc, fanList, queueCell, runner, taskLink, taskPanel } from "./panels";
 import { emptyFan, fanRows, queueRow, stepRuns, track, type Fan } from "../features/fanout/fan";
@@ -53,8 +40,7 @@ import { dragTo, inputGoal, revealGoal, type ScrollInput } from "../features/lev
 import { heldBy, sessionsOf, traceSteps } from "../features/level/machineTrace";
 import { backStep, canvasSpace, levelParams, levelSearch, replaceSearch, retired, viewOf, viewSearch } from "../shared/nav";
 import { boardDraw } from "./boardDraw";
-import { loadFold, loadMachineLedger, prefetchBoardExtras, type FoldDrawing, type MachineLedgerDrawing } from "./lazyBoardExtras";
-import { LEDGER_PALETTE } from "./ledgerPalette";
+import { loadMachineLedger, prefetchBoardExtras, type MachineLedgerDrawing } from "./lazyBoardExtras";
 import type { Rail } from "./machineLedgerDraw";
 import { staged } from "./staged";
 import { whenShown } from "./shown";
@@ -118,8 +104,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let path: Path = BOARD, W = 0, H = 0, view: View = { k: 1, x: 0, y: 0 }, fit: View = view;
   // the task whose path a click pinned, kept by id so each frame finds it again in the rebuilt scene
   let pin: Subject | null = null;
-  // the Ledger merge whose panel is open, by key, so each frame and snapshot finds its row again
-  let mergeSel: string | null = null;
   // the machine ledger's pinned task, by machine and session id, found again each frame in the newest snapshot
   /** The pinned ledger task: where it was clicked, its task and name, and the machines it had a session in then, which the card lists. */
   let lpin: { flow: string; id: string; task: string | null; label: string; machines: string[] } | null = null;
@@ -153,8 +137,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let stream: ReturnType<typeof openStream> | null = null, last = 0, requestedAt = 0;
   /** The stored view the stream reads: the Star Map's until the page says it opened another. */
   let reads: BoardView = "star-map";
-  // The open Ledger's rows and the stream that feeds them: the snapshot carries none, so they are held here and put back into every sky `merge` builds.
-  let ledgerRows: Sky["ledgers"] = {}, ledgerOpen: { event: string; stream: { close(): void } } | null = null;
   /** What the stream says it is doing; the clock time of the last data drawn, a note's "as of"; whether a newer page build is waiting for the page to be idle; and the wait's cancel. */
   const linked: Linked = { link: "live", lastAt: null, updating: false };
 
@@ -163,12 +145,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     cx, get K() { return K; }, get ZS() { return ZS; }, get clock() { return clock; }, get scale() { return prefs().scale * (scene?.labelScale ?? 1); }, get hover() { return hover; },
   };
   const pen = drawing(dc);
-  const { nameWidth, labPx } = pen;
+  const { nameWidth } = pen;
   let mled: MachineLedgerDrawing | null = null;
-  let foldDrawing: FoldDrawing | null = null;
   let extrasCancel: (() => void) | null = null;
-  let ensureFold: () => FoldDrawing | null = () => null;
-  const ensurePanel = () => { void loadLedgerPanel().then(() => loop.wake()); return ledgerPanel; };
   const mledIO = {
     get S() { return S; }, get scene() { return scene; }, get FW() { return FW; }, get H() { return H; }, get T() { return T; }, get hotEdge() { return hotEdge; },
     events: () => EVENTS(), hhmm, get scrollPos() { return scrollPos; }, get pickedRow() { return pickedRow; }, get lpin() { return lpin; },
@@ -217,7 +196,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     // a pinned task narrows the rows to the machines it has a session in
     const only = lpin ? { task: lpin.label, machines: heldBy(S.flows, lpin.task, lpin.machines) } : undefined;
     scene = build({ S, moves, W: FW, H, T, host: hostOf(path), pages, ease: sized, scale: laidScale, measure: nameWidth, chrome: chromeBoxes(), held, only }, level());
-    watchLedger(scene.fold?.ledger?.rows === "merge" ? scene.fold.ledger.event : null);
     if (scene.top) {
       scrollGoal = Math.min(scrollGoal, scene.top.max);
       scrollPos = Math.min(scrollPos, scene.top.max);
@@ -288,7 +266,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     pin = null;
     lpin = null;
     pickedRow = glow = null;
-    mergeSel = null;
     panel.classList.remove("open");
     setHover(null);
     anim = null;
@@ -341,17 +318,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (to) go(to, fx, fy);
   };
 
-  const worldAt = (ox: number, oy: number) => ({ x: (ox - view.x) / view.k, y: (oy - view.y) / view.k });
-  const inBox = (b: Hits["thumb"], p: Pt) => !!b && p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
-  // a merge Ledger's rows scroll under the templates by wheel, key or thumb, and nothing zooms there
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (trans || !scene) return;
-    const fold = scene.fold ? ensureFold() : null, grid = fold?.ledgerPort();
-    if (fold && grid) {
-      fold.scroll = wheelScroll(fold.scroll, grid, e, view.k);
-      return;
-    }
     if (scene.top) {
       scrollBy({ wheel: e.deltaY, lines: e.deltaMode === 1 });
       return;
@@ -367,11 +336,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   const onDown = (e: MouseEvent) => {
     if (e.button !== 0) return;
-    const fold = scene?.fold ? ensureFold() : null;
-    if (fold?.ledgerGrid() && inBox(fold.scrollHits.thumb, worldAt(e.offsetX, e.offsetY))) {
-      fold.scroll = dragStart(fold.scroll, e.clientY);
-      return;
-    }
     if (scene?.top && !trans && railHit(e.offsetX - view.x, e.offsetY)?.kind === "thumb") {
       thumbDrag = { y: e.clientY, g0: scrollGoal };
       return;
@@ -383,25 +347,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       thumbDrag = null;
       return;
     }
-    const fold = foldDrawing;
-    if (fold?.scroll.drag) fold.scroll = { ...fold.scroll, drag: null };
-    else if (drag && !drag.moved && e.target === cv) {
-      const grid = fold?.ledgerPort();
-      if (fold && grid && inBox(fold.scrollHits.chip, worldAt(e.offsetX, e.offsetY))) fold.scroll = keyScroll(fold.scroll, grid, "Home") ?? fold.scroll;
-      else click(e.offsetX, e.offsetY);
-    }
+    if (drag && !drag.moved && e.target === cv) click(e.offsetX, e.offsetY);
     drag = null;
   };
   const onMove = (e: MouseEvent) => {
     const led = mled;
     if (thumbDrag && led?.thumb && scene?.top) {
       scrollGoal = scrollPos = dragTo(led.thumb, thumbDrag.g0, e.clientY - thumbDrag.y, scene.top.max);
-      return;
-    }
-    const fold = foldDrawing;
-    if (fold?.scroll.drag) {
-      const grid = fold.ledgerPort();
-      if (grid) fold.scroll = dragMove(fold.scroll, grid, e.clientY, view.k, labPx(24));
       return;
     }
     if (drag) {
@@ -423,12 +375,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const onKey = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return void (e.key === "Escape" && closePanel());
     if (away) return;
-    const fold = scene?.fold ? ensureFold() : null, grid = fold?.ledgerPort(), next = fold && grid && !e.ctrlKey && !e.metaKey && !e.altKey ? keyScroll(fold.scroll, grid, e.key) : null;
-    if (next && fold) {
-      e.preventDefault();
-      fold.scroll = next;
-      return;
-    }
     if (scene?.top && !trans && scrollBy({ key: e.key })) return void e.preventDefault();
     if (e.key === "Escape" || e.key === "Backspace") back();
     if (e.key === "0" && scene) flyToFit();
@@ -450,9 +396,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // ---- data: every machine's tasks and the runs instances' workflows, pushed by the stream ----
   /** Each connect's snapshot and every delta after it, drawn at once. */
-  function onSnapshot(next: Snapshot, kind?: Delta["kind"]) {
+  function onSnapshot(next: Snapshot) {
     const first = !S;
-    if (kind === "ledgers" && S) return void applyLedgers(next);
     apply(next);
     if (first && SIM && !stopped) simTick();
   }
@@ -483,7 +428,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     snap = next;
     T = Date.now() / 1000;
     kept = keeps();
-    latest = { ...merge(next), keeps: kept, ledgers: ledgerRows };
+    latest = { ...merge(next), keeps: kept };
     for (const d of latest.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
     moves.observe(latest, T, skew);
     // the Kanban's read asks for no layout: drawn, it would empty the map until the Star Map's own read is back
@@ -507,41 +452,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (first && away) void loadHudViews().then(() => { if (!stopped) publish(); });
     publish();
     paintFan();
-    paintMerge();
     // the first snapshot draws in the next frame, never after the pace a running DAG alone or motion off sets
     if (!away) loop.wake(first);
-  }
-  /** Holds the rows of the one Ledger that is open and follows it: opening another closes the stream of the last and drops its rows, and the page shows a loading state until the first page arrives. */
-  function watchLedger(event: string | null) {
-    if (event === (ledgerOpen?.event ?? null) || (event && !S)) return;
-    ledgerOpen?.stream.close();
-    ledgerOpen = null;
-    ledgerRows = {};
-    if (S) S = { ...S, ledgers: ledgerRows };
-    if (!event || stopped) return;
-    const got = (rows: LedgerRow[], marks: LedgerMarks) => {
-      if (ledgerOpen?.event !== event) return;
-      ledgerRows = { [event]: rows };
-      S = { ...S!, ledgers: ledgerRows, ...(event === MERGE_EVENT ? marks : {}) };
-      relay.request();
-      paintMerge();
-      if (away) heartbeat();
-      else loop.wake();
-    };
-    ledgerOpen = {
-      event,
-      stream: openLedger(event, { head: (page) => got(page.rows, page), rows: (changed, marks) => got(foldRows(ledgerRows[event] ?? [], changed), marks) }),
-    };
-  }
-  /** A Ledger delta changes the merge rows and strip alone, so the sky, the HUD, the moves and the fans stay as they were and only the layout and the merge panel redraw. */
-  function applyLedgers(next: Snapshot) {
-    snap = next;
-    T = Date.now() / 1000;
-    S = withLedgers(S!, next);
-    relay.request();
-    paintMerge();
-    if (away) heartbeat();
-    else loop.wake();
   }
   /** What the HUD shows, written once per snapshot in tasks after the event's own, the build in one and the write that redraws the page in the next. */
   function publish() {
@@ -704,8 +616,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   function hit(x: number, y: number): Hover | null {
     const sc = scene!, near = (o: Pt, r: number) => Math.hypot(o.x - x, o.y - y) < r;
     if (sc.top) return hitTop(sc, x, y);
-    const mine = scene?.fold ? (ensurePanel()?.ledgerHit(scene, doctor, x, y, px, ensureFold()?.ledgerShown() ?? []) ?? null) : null;
-    if (mine) return mine;
     for (const s of sc.machineTasks) if (s._x !== undefined && Math.hypot(s._x - x, s._y! - y) < Math.max(4, px(7))) return { kind: "mtask", o: s };
     for (const t of sc.tasks) if (!t.gone && near(t, Math.max(t.big ? 7 : 5, px(7)))) return { kind: "task", o: t };
     // a wide DAG's circle overlaps its docked neighbours, so the nearest DAG in range wins, not the first
@@ -719,7 +629,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const tz = ties();
     for (const h of tz?.pivots ?? []) for (const o of h.orbs) if (near(o, px(9))) return { kind: "tie", o };
     for (const h of tz?.pivots ?? []) if (x > h.box[0] && x < h.box[2] && y > h.box[1] && y < h.box[3]) return { kind: "pivot", o: h };
-    for (const c of sc.fold?.ledger?.cols ?? []) if (x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1) return { kind: "caption", o: c };
     for (const s of Object.values(sc.mStates)) if (near(s, Math.max(stateR(s), px(9)))) return { kind: "state", o: s };
     for (const p of sc.planets) if (near(p, p.subState ? Math.max(p.R, px(8)) : p.moon ? Math.max(p.R + 4, px(10)) : p.R + 16)) return { kind: "planet", o: p };
     if (sc.sun && near(sc.sun, sc.sun.r + 8)) return { kind: "sun", o: sc.sun };
@@ -788,45 +697,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       loop.wake();
     },
   });
-  // ---- the Ledger: its rows' tips and panel, the doctor's banner, and the merge in focus ----
-  const contract = createContract({ onChange: () => loop.wake() });
-  /** Where the banner was drawn this frame, and the report it states; none off a merge Ledger or before a report. */
-  let doctor: DoctorBox | null = null;
-  const heldRows = () => {
-    const led = scene?.fold?.ledger, held = led ? S?.ledgers[led.event] ?? [] : [];
-    const fold = foldDrawing, rows = held.length && fold && held === fold.scrollHeld ? fold.scroll.rows : held, extra = S?.mergePins ?? [];
-    if (!extra.length) return rows;
-    const have = new Set(rows.map((r) => r.key)), more = extra.filter((r) => !have.has(r.key));
-    return more.length ? [...rows, ...more] : rows;
-  };
-  function panelCtx(): PanelCtx {
-    const sc = scene!, fold = sc.fold!, led = fold.ledger!, rows = heldRows(), byKey = new Map(rows.map((r) => [r.key, r])), dags = led.cols.map((c) => c.dag);
-    return {
-      event: led.event, from: fold.a!.name, to: fold.b!.name, ties: led.cols,
-      steps: Object.fromEntries(dags.map((d) => [d, sc.stars[d].glyph.nodes.map((n) => n.name)])),
-      optional: Object.fromEntries(dags.map((d) => [d, optionalSteps(rows, d)])),
-      palette: LEDGER_PALETTE, now: T, hm: hhmm, by: (k) => byKey.get(k), task: (id) => taskLink(id, id), runUrl: (dag, runId) => failedRunUrl(S!.dags, dag, runId),
-    };
-  }
-  /** The row whose panel is open, if one is. */
-  const openRow = () => (mergeSel && panel.classList.contains("open") ? heldRows().find((r) => r.key === mergeSel) ?? null : null);
-  /** The merge the Ledger's templates are coloured by: the hovered row, else the open one, else the newest. */
-  const focused = () => ensurePanel()?.focusRow(hover?.kind === "lrow" ? hover.o : null, openRow(), heldRows());
-  const starOfStep = (n: GNode) => Object.values(scene!.stars).find((s) => s.glyph.nodes.includes(n));
-  function openMerge(row: LedgerRow) {
-    panel.innerHTML = ensurePanel()?.mergePanel(row, panelCtx()) ?? "";
-    openPanel();
-    mergeSel = row.key;
-  }
-  /** Repaint the open merge's panel from its row as the snapshot now has it. */
-  function paintMerge() {
-    const row = openRow();
-    if (!row || !scene?.fold?.ledger) return;
-    const top = panel.scrollTop;
-    panel.innerHTML = ensurePanel()?.mergePanel(row, panelCtx()) ?? "";
-    panel.querySelector<HTMLElement>(".x")!.onclick = () => closePanel();
-    panel.scrollTop = top;
-  }
   const SLOT = '<div id="trace-slot"></div>';
   /** The pinned panel's hop table, once the history has it. */
   function paintTable() {
@@ -850,7 +720,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         return traceCard({ kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine]?.machine) }, runFor(at), prefs().clock);
       }
       case "dag": {
-        const o = h.o, crit = (o.tether?.crit ?? []).map(esc).join("<br>"), l = sky.launches.filter((x) => x.dag === o.name && x.machine).map((x) => x.machine!);
+        const o = h.o, crit = (o.crit ?? []).map(esc).join("<br>"), l = sky.launches.filter((x) => x.dag === o.name && x.machine).map((x) => x.machine!);
         return `<div class="k">DAG · ${esc(o.group)} · ${esc(o.active?.some((r) => r.status === "running") ? "running" : o.status)}</div><div class="n">${esc(o.name)}</div>${fanTip(o, S?.pools)}${crit ? `<div class="k">${crit}</div>` : ""}${l.length ? `<div class="k">launches ${l.map(esc).join(", ")}</div>` : ""}${o.steps.length} step${o.steps.length === 1 ? "" : "s"}: ${o.steps.map((s) => esc(s.name)).join(" → ")}${o.finishedAt ? `<div class="k">last run ${hhmm(finished(o.finishedAt))} MST</div>` : ""}`;
       }
       case "galaxy":
@@ -872,21 +742,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         if (o.subState) return `<div class="k">state of the ${esc(o.machine!)} machine · opens ${esc(o.flow!)} ${esc(o.when ?? "")} · click to open it</div><div class="n">${esc(o.title!)}</div>${o.n} task${o.n === 1 ? "" : "s"} here now`;
         return `<div class="k">${esc(machineKicker(sourceOf(o.name)))} · click to open${o.when ? ` · ${esc(o.when)}` : ""}</div><div class="n">${esc(o.name)}</div>${Object.keys(o.states).length} states · ${o.n} task${o.n === 1 ? "" : "s"}${mv ? ` · ${mv} moving now` : ""}`;
       }
-      case "caption": {
-        const o = h.o, ev = sky.board.machine.transitions.find((t) => t.event === scene!.fold?.ledger?.event);
-        const yaml = o.role === "writer" ? [`writes: ${scene!.fold!.ledger!.event}`, `trigger: ${o.on}`] : [`cue:`, `  event: ${scene!.fold!.ledger!.event}`, `  state: ${ev?.target ?? ""}`, `  on: ${o.on}`, ...(o.resolves ? [`  resolves: ${o.resolves}`] : [])];
-        return `<div class="k">declared contract · click for the DAG</div><div class="n">${esc(o.dag)}: ${o.role === "writer" ? "writes" : "cued by"} ${esc(scene!.fold!.ledger!.event)}</div><pre>${yaml.map(esc).join("\n")}</pre>${o.resolves ? `<div class="k">a failed run clears ${o.resolves === "forced" ? "only on a green forced rerun" : "on the DAG's next green run"}</div>` : ""}`;
-      }
-      case "lrow":
-        return ensurePanel()?.mergeTip(h.o, panelCtx()) ?? "";
-      case "lstep": {
-        const star = starOfStep(h.o), p = ensurePanel();
-        return star && p ? p.stepTip(star.name, h.o.name, star.steps.find((st) => st.name === h.o.name)?.depends ?? [], focused(), panelCtx()) : "";
-      }
-      case "ljunction":
-        return ensurePanel()?.junctionTip(heldRows(), panelCtx()) ?? "";
-      case "ldoctor":
-        return ensurePanel()?.doctorTip(h.o) ?? "";
       case "link":
         return `<div class="k">machine path · ${esc(h.o.from)} → ${esc(h.o.to)}</div><div class="n">${h.o.back ? "the task returns from the skill" : "a task opens this skill"}</div>`;
       case "ltask": {
@@ -907,16 +762,15 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       case "pivot":
         return pivotTip(h.o, { sky, stateName });
       case "tie":
-        return tieTip(h.o, { sky, stateName, ev: tieLedger(boardSource(), h.o)?.ev ?? null, last: (d) => `last run ${hhmm(finished(d.finishedAt))} MST` });
+        return tieTip(h.o, { sky, stateName, last: (d) => `last run ${hhmm(finished(d.finishedAt))} MST` });
       case "bedge":
-        return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}${ledgerOfEdge(h.o) ? " · click for its Ledger" : ""}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
+        return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
     }
   }
 
   // ---- click: drill into states, machines and DAGs, open panels for tasks ----
   // the panel floats over the level, so opening or closing it never moves or zooms the view
   const openPanel = () => {
-    mergeSel = null;
     panel.classList.add("open");
     panel.querySelector<HTMLElement>(".x")!.onclick = () => closePanel();
   };
@@ -931,7 +785,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** Close the panel if one is open; whether one was. */
   function closePanel() {
     pin = null;
-    mergeSel = null;
     pinLedger(null);
     if (!panel.classList.contains("open")) return false;
     panel.classList.remove("open");
@@ -970,8 +823,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       ${o.active ? `<div class="fan" data-dag="${esc(o.name)}">${f.list}</div>` : ""}${o.startUrl ? `<a class="run" href="${esc(o.startUrl)}" target="_blank" rel="noreferrer">Run in ${esc(runner(o.name))} ↗</a>` : ""}`;
     openPanel();
   }
-  const boardSource = () => ({ flows: [S!.board], cues: S!.cues });
-  const ledgerOfEdge = (e: BEdge) => (S ? pathLedger(boardSource(), e.events) : null);
   /** A state's name in one machine of the ledger. */
   const stName = (m: string, s: string) => S?.flows[m]?.machine.states.find((x) => x.id === s)?.name ?? s;
   const boardTitle = (a: RawTask) => S?.board.agents.find((b) => b.id === a.task)?.title ?? "";
@@ -1006,24 +857,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (h.kind === "ltask") return openLedgerTask(h.o);
     pinLedger(null);
     if (h.kind === "galaxy") return push({ kind: "state", id: h.o.id }, fx, fy);
-    // a hangar drills into the Ledger of its DAGs, one level down like a state, so a right-click comes back; an orbiter opens the Ledger of its tie
-    if (h.kind === "pivot") return push(hangarLevel(boardSource(), h.o.orbs), fx, fy);
-    if (h.kind === "tie") {
-      const t = tieLedger(boardSource(), h.o);
-      return t ? push(t.led, fx, fy) : undefined;
-    }
+    // a hangar drills into its DAGs, one level down like a state, so a right-click comes back
+    if (h.kind === "pivot") return push(hangarLevel(h.o.orbs), fx, fy);
     if (h.kind === "moon" && h.o.pager) return changePage(h.o.pager);
     if (h.kind === "planet" && h.o.pager) return changePage(h.o.pager);
     if (h.kind === "planet") return push({ kind: "machine", flow: h.o.subState ? h.o.flow! : h.o.name }, fx, fy);
     // a moon opens its machine, and so does one of its sub-states (the machine the sub-state belongs to; its child opens from there)
     if (h.kind === "moon" || h.kind === "sat") return go([...path, { kind: "state", id: h.o.parent.id }, { kind: "machine", flow: h.kind === "moon" ? h.o.name : h.o.machine }], fx, fy);
-    if (h.kind === "caption") return openDagPanel(scene!.stars[h.o.dag]);
-    if (h.kind === "lrow") return openMerge(h.o);
-    if (h.kind === "lstep") return starOfStep(h.o) ? openDagPanel(starOfStep(h.o)!) : undefined;
-    if (h.kind === "ljunction" || h.kind === "ldoctor") return;
-    // a Board path opens its Ledger when a DAG writes one of its events or is cued by it
-    const ledger = h.kind === "bedge" ? ledgerOfEdge(h.o) : null;
-    if (ledger) return push(ledger, fx, fy);
     if (h.kind === "dag") return openDagPanel(h.o);
     const at = subjectOf(h);
     if (at && pinnable(at)) pin = at;
@@ -1058,7 +898,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   const boardIO = {
     get S() { return S; }, get scene() { return scene; }, get T() { return T; }, moves, get liveTasks() { return liveTasks; }, get hotEdge() { return hotEdge; },
-    events: () => EVENTS(), moving, sized, sourceOf, ties, heldRows, focused,
+    events: () => EVENTS(), moving, sized, sourceOf, ties,
   };
   const boardDrawing = boardDraw(dc, pen, boardIO);
   // the saved picture of what holds is drawn by a second Board drawing bound to its own context, reading the same frame
@@ -1067,18 +907,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (into === cx) return boardDrawing.drawStill();
     const copyDc: DrawCtx = Object.create(dc, { cx: { value: into } });
     boardDraw(copyDc, drawing(copyDc), boardIO).drawStill();
-  };
-  const foldIO = {
-    get S() { return S; }, get scene() { return scene; }, get T() { return T; }, get onFold() { return !trans && level().kind === "fold"; }, moves, get hotEdge() { return hotEdge; },
-    contract, hhmm, prefs, heldRows, focused, openRow, wake: () => loop.wake(), get doctor() { return doctor; }, set doctor(v) { doctor = v; },
-  };
-  ensureFold = (): FoldDrawing | null => {
-    if (foldDrawing) return foldDrawing;
-    void loadFold().then((mod) => {
-      if (!foldDrawing) foldDrawing = mod.foldDraw(dc, pen, foldIO);
-      loop.wake();
-    });
-    return null;
   };
   const { drawTrace, drawSource, planetName } = traceDraw(dc, pen, {
     get S() { return S; }, get scene() { return scene; }, get hover() { return hover; }, get pin() { return pin; }, get mouse() { return mouse; },
@@ -1129,7 +957,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     K = k;
     ZS = Math.max(1, k / fit.k);
     if (scene!.top) return void ensureMled()?.drawTop();
-    if (scene!.fold) ensureFold()?.drawFold();
     if (level().kind === "board") still.draw([k, x, y, dpr, cv.width, cv.height, ...boardDrawing.stillKey()], paintStill);
     else boardDrawing.drawStill();
     drawBranches(dc, pen, scene!, mouse ? { x: (mouse.ox - view.x) / view.k, y: (mouse.oy - view.y) / view.k } : null);
@@ -1158,7 +985,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     last = now;
     T = Date.now() / 1000;
-    if (scene && (grown.growing() || ((scene.fold || scene.top) && laidScale !== prefs().scale))) layout(true); // a state easing to a new size moves its neighbours, paths and the fit with it, frame by frame
+    if (scene && (grown.growing() || (scene.top && laidScale !== prefs().scale))) layout(true); // a state easing to a new size moves its neighbours, paths and the fit with it, frame by frame
     if (scene?.top && (overRows() || !!lpin) !== rowsHeld) {
       rowsHeld = !rowsHeld;
       layout(true); // the order holds from the row the pointer entered, or while a path is pinned, and is released to the newest-first order after
@@ -1226,7 +1053,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       onDrawn();
       extrasCancel ??= prefetchBoardExtras();
       const afterPaint = () => {
-        void loadLedgerPanel();
         void loadHudViews().then(() => { if (!stopped) publish(); });
       };
       if (typeof requestIdleCallback === "function") requestIdleCallback(afterPaint, { timeout: 2000 });
@@ -1239,7 +1065,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans });
   /** Eased by the frame itself, whatever the DAGs do. */
-  const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || !!foldDrawing?.scrolling() || railMoving || gliding || SIM;
+  const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || railMoving || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */
   const busy = () => !away && !!S && (animating(motion()) || easing());
   /** A running DAG is all that moves, so its frames wait `RUN_MS` instead of redrawing at the display's rate. */
@@ -1318,8 +1144,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       publishLater.cancel();
       loop.stop();
       stream?.close();
-      ledgerOpen?.stream.close();
-      ledgerOpen = null;
       notes.cancel();
       clearInterval(fanTimer);
       clearTimeout(saveT);

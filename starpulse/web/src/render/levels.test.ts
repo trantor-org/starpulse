@@ -79,17 +79,15 @@ describe("old URLs", () => {
     expect(startPath("/", "", dags, T)).toEqual(BOARD);
   });
 
-  it("reopen a fold one step below the Board while its states still exist", () => {
-    const fold: Level = { kind: "fold", dags: ["a", "b"], crit: ["a: writes X (ready → review)"], path: ["ready", "review"] };
-    const gone: Level = { ...fold, path: ["ready", "retired"] };
+  it("reopen a fold one step below the Board", () => {
+    const fold: Level = { kind: "fold", dags: ["a", "b"], crit: ["a: writes X"] };
 
     expect(startPath("/", "", [...BOARD, fold], T)).toEqual([...BOARD, fold]);
-    expect(startPath("/", "", [...BOARD, gone], T)).toEqual(BOARD);
-    expect(startPath("/", "", [...BOARD, { ...fold, path: null }], T)).toEqual([...BOARD, { ...fold, path: null }]);
+    expect(startPath("/", "", [...BOARD, { ...fold, dags: [] }], T)).toEqual(BOARD);
   });
 
   it("key a fold by the DAGs it holds", () => {
-    expect(pathKey([...BOARD, { kind: "fold", dags: ["a", "b"], crit: [], path: null }])).toBe("board/a+b");
+    expect(pathKey([...BOARD, { kind: "fold", dags: ["a", "b"], crit: [] }])).toBe("board/a+b");
   });
 });
 

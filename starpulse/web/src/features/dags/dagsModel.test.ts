@@ -158,7 +158,7 @@ describe("a DAG's Board ties", () => {
     expect(ties(data, "runs/stray")).toEqual([]);
   });
 
-  it("puts a tie that opens a transition's Ledger before one that does not", () => {
+  it("puts a tie that names a transition's event before one that does not", () => {
     const both = { ...data, cues: [...data.cues, { dag: "runs/triage", event: "retry", state: "ready", on: "a failed run" }] };
 
     expect(ties(both, "runs/triage").map((t) => t.kind)).toEqual(["cue", "launches"]);

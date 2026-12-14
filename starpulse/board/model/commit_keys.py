@@ -1,4 +1,4 @@
-"""A runs instance's `[runs.commit]` keys, which pair a run with the Board transition it applied."""
+"""A runs instance's `[runs.commit]` keys, which name the run parameters that carry what a run applies."""
 
 from dataclasses import dataclass
 
@@ -15,4 +15,4 @@ class CommitKeys:
     force: str | None = None
     """The parameter that marks a forced rerun."""
     task: str | None = None
-    """The parameter naming the task a run was started for, which pairs a run with a non-merge Board transition."""
+    """The parameter naming the task a run was started for."""

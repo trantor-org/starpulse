@@ -183,8 +183,8 @@ class PushRuns:
     def handle_entry(self, entry_id: str, fields: dict) -> None:
         """Move one workflow by an entry; a malformed one, or one for a run that is not the one drawn, is dropped.
 
-        During the startup replay the workflows are published once, at the replay's last entry: each publish rebuilds
-        the feed's Ledger under its lock, which every page request waits on.
+        During the startup replay the workflows are published once, at the replay's last entry: each publish redraws
+        the feed's workflows under its lock, which every page request waits on.
         """
         with self._lock:
             moved = self._move(fields)

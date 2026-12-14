@@ -166,7 +166,6 @@ def assemble(
         delivery_phase=delivery_phase,
         cues=board.cues(qualify),
         source=board.source,
-        commit={instance.name: instance.commit for instance in config.runs if instance.commit},
         start_urls={instance.name: instance.start_url for instance in config.runs if instance.start_url},
         standing=board.standing,
         readable=board.readable,

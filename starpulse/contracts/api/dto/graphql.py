@@ -8,7 +8,6 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task_graph import (
     GraphBoard,
     GraphTask,
-    OccurrencePage,
     PullRequest,
     SchedulerRead,
     TaskPage,
@@ -31,7 +30,6 @@ class GraphqlData(_Api):
 
     tasks: TaskPage | None = None
     task: GraphTask | None = None
-    occurrences: OccurrencePage | None = None
     pull: PullRequest | None = None
     finished: list[str] | None = None
     doneWithSource: list[str] | None = None
@@ -61,10 +59,6 @@ class GraphqlBadRequest(GraphqlResponse):
 
 class GraphqlTooLarge(GraphqlResponse):
     """A 413: the body is over the size limit."""
-
-
-class GraphqlNotFound(GraphqlResponse):
-    """A 404: a subscription for something the server holds none of."""
 
 
 class GraphqlGone(GraphqlResponse):

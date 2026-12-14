@@ -7,7 +7,6 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue, Pull
 from starpulse.contracts.api.dto.dag import DagBody, Domain
 from starpulse.contracts.api.dto.flow import FlowSnapshot, Settled
-from starpulse.contracts.api.dto.ledger import LedgerRow, MergeStrip
 
 
 class Roles(_Api):
@@ -47,10 +46,6 @@ class Snapshot(_Api):
     pools: list[Pool] | None = Field(default=None, description="The concurrency pools the DAGs run on.")
     flows: list[FlowSnapshot]
     pulls: dict[str, list[Pull]] | None = Field(default=None, description="Each open task's pull requests, by task id.")
-    mergeStrip: MergeStrip | None = None
-    mergePins: list[LedgerRow] | None = Field(
-        default=None, description="The pinned merge rows of the last day that the newest page leaves out."
-    )
     roles: Roles | None = Field(default=None, description="Which State plays which part on the board.")
     settled: dict[str, Settled]
     milestone_done: dict[str, int] | None = Field(

@@ -1,13 +1,13 @@
 // The canvas drawing primitives every level shares: text, names, rings, discs, black holes, comets, pulses, flow lines, arrows and
 // badges. `drawing(dc)` binds them to a canvas and the zoom, scale and clock of the frame being drawn; the renderer and the machine
 // ledger's drawing (machineLedgerDraw.ts) take the same set, so the two draw in one hand.
-import type { ContractReport, LedgerRow, RawTask } from "../api";
+import type { RawTask } from "../api";
 import { labelPx } from "../features/admin/adminPrefs";
 import type { Pivot, Orbiter } from "./dagTies";
 import { ACT, EXT, LABEL, MACHINE, MUTED, token } from "./palette";
 import {
   SUN_FIT, TAU, bez, terminal, textW,
-  type BEdge, type Body, type Galaxy, type GNode, type Hop, type LedgerView, type MachineTask, type MEdge, type Moon, type MState, type Planet, type Pt, type RowView, type Star, type SubState, type Sun, type SunLine,
+  type BEdge, type Body, type Galaxy, type Hop, type MachineTask, type MEdge, type Moon, type MState, type Planet, type Pt, type RowView, type Star, type SubState, type Sun, type SunLine,
 } from "./scene";
 
 export { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, OFF, PHASE, PHASE_TEXT, REVIEW, SUBM, SUBM_TEXT, TRACE, tierColor } from "./palette";
@@ -42,11 +42,6 @@ export type Hover =
   | { kind: "tie"; o: Orbiter }
   | { kind: "pivot"; o: Pivot }
   | { kind: "link"; o: Hop }
-  | { kind: "caption"; o: LedgerView["cols"][number] }
-  | { kind: "lrow"; o: LedgerRow }
-  | { kind: "lstep"; o: GNode }
-  | { kind: "ljunction"; o: LedgerView }
-  | { kind: "ldoctor"; o: ContractReport };
 
 /** What the drawing reads of the frame, each read when a primitive runs: the canvas, the absolute zoom `K`, the zoom beyond the level's fit `ZS`,
  *  the ambient clock, the Admin type scale and what the pointer is on. */
@@ -196,14 +191,6 @@ export function drawing(dc: DrawCtx) {
     cx.stroke();
     cx.setLineDash([]);
   }
-  /** A rail: the dashed stream the page draws for every action, brighter and moving while its DAG runs; a cue's dots are sparser. */
-  function rail(pts: (Pt & { c?: Pt })[], a: string, b: string, heat: number, cue: boolean) {
-    flowLine({ ...pts[0], color: a }, { ...pts[pts.length - 1], color: b }, (cue ? 0.32 : 0.45) + heat * 0.45, heat, cue ? [1.5, 7] : [2, 5]);
-    cx.beginPath();
-    pts.forEach((p, i) => (i ? (p.c ? cx.quadraticCurveTo(p.c.x, p.c.y, p.x, p.y) : cx.lineTo(p.x, p.y)) : cx.moveTo(p.x, p.y)));
-    cx.stroke();
-    cx.setLineDash([]);
-  }
   function arrow(from: Pt, to: Pt, col: string, size: number) {
     const a = Math.atan2(to.y - from.y, to.x - from.x), s = size / dc.K;
     cx.fillStyle = col;
@@ -237,7 +224,7 @@ export function drawing(dc: DrawCtx) {
     text(s, x, y + 0.5 / dc.K, 10.5 / dc.K, token("ink"), "center", 500);
   }
 
-  /** A Board state's or a fold end's body: a black hole where a task's lifecycle ends, else its disc. */
+  /** A Board state's body: a black hole where a task's lifecycle ends, else its disc. */
   const body = (o: Pt & { id: string; name: string; r: number; color: string; final: boolean }, hot: boolean) => {
     if (terminal(o)) hole(o.x, o.y, o.r, o.color, hot);
     else disc(o.x, o.y, o.r, o.color, hot);
@@ -260,7 +247,7 @@ export function drawing(dc: DrawCtx) {
     text(src, x0 + wm + gap, y, size, rgba(EXT, 0.6), "left", 300);
   }
 
-  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, fitText, stroke, rail, arrow, badge, pill, body, drawTrackRings, machine, machineName };
+  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, fitText, stroke, arrow, badge, pill, body, drawTrackRings, machine, machineName };
 }
 /** The primitives, bound to one frame's context. */
 export type Drawing = ReturnType<typeof drawing>;

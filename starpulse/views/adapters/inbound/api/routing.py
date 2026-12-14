@@ -17,7 +17,6 @@ from starpulse.views.adapters.inbound.api import (
     jobs,
     machines,
     milestones,
-    occurrences,
     openapi,
     policies,
     scheduler,
@@ -70,7 +69,6 @@ def api_routes(api: Api) -> list[ApiRoute]:
     that also matches it."""
     return [
         *board.routes(api),
-        *occurrences.routes(api),
         *scheduler.routes(api),
         *tasks.routes(api),
         *machines.routes(api),

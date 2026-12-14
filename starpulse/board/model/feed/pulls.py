@@ -17,4 +17,3 @@ class PullMethods:
                 return
             self._pulls = pulls
             self._publish("pulls", {"pulls": pulls})
-        self._refresh_ledgers()

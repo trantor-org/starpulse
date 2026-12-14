@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from starpulse.board.adapters.native_scan import NativeScan
     from starpulse.board.model.board_feed import BoardFeed, Followed, Resumable
 
-#: The feed's names load on first use: it reads the whole ledger, which an adapter that only needs the seam does not.
+#: The feed's names load on first use: it pulls in the read model, which an adapter that only needs the seam does not.
 _FEED = frozenset({"BoardFeed", "Followed", "Resumable"})
 #: The native scan pulls yaml and the file adapters (~0.1 s), which a CLI read verb never needs.
 _SCAN = frozenset({"NativeScan"})

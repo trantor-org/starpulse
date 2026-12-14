@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { applyTheme } from "../features/admin/theme/apply";
 import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 import { ACT, DAG_COLOR, MACHINE, MUTED, drawing, rgba } from "./draw";
-import { LEDGER_PALETTE } from "./ledgerPalette";
 import { BOARD_COLOR, RAMP, tierColor, token } from "./palette";
 
 /** Every fill a canvas call sets, in order, for the drawing primitives under test. */
@@ -29,11 +28,11 @@ describe("the Star Map palette", () => {
     expect([ACT, MUTED, DAG_COLOR.succeeded, BOARD_COLOR.done]).toEqual([t.run, t.slate, t.ok, t.ok]);
   });
 
-  it("follows a theme applied later, in every export and in the ledger's palette", () => {
+  it("follows a theme applied later, in every export", () => {
     const { t } = build(BUILTIN.nord, SLATE);
     applyTheme(t);
     expect([ACT, MUTED, MACHINE]).toEqual([t.run, t.slate, t.agent]);
-    expect([DAG_COLOR.failed, DAG_COLOR.not_started, LEDGER_PALETTE.overdue]).toEqual([t.fail, t.track, t.fail]);
+    expect([DAG_COLOR.failed, DAG_COLOR.not_started]).toEqual([t.fail, t.track]);
     expect([BOARD_COLOR.ready, BOARD_COLOR.archived, RAMP[0], RAMP[RAMP.length - 1]]).toEqual([t.ready, t.faint, t.slate, t.ok]);
     expect(BOARD_COLOR.in_progress).toBe(MACHINE);
     expect([tierColor("deep"), tierColor("standard"), tierColor("")]).toEqual([t["agent-text"], t.waits, t["run-text"]]);

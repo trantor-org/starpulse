@@ -46,7 +46,7 @@ const open = async (jobs?: boolean) => {
 };
 
 describe("the Board's feed on a page without the Star Map", () => {
-  it("opens a stream that asks for no other machines' rows, no merge-ledger marks and no jobs", async () => {
+  it("opens a stream that asks for no other machines' rows and no jobs", async () => {
     await open();
 
     expect([stream.opened, stream.wantJobs.mock.calls.length]).toEqual([["kanban"], 0]);

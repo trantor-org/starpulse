@@ -1,8 +1,8 @@
 """The Board writer's held snapshot: built whole once, then each change the feed publishes is folded into it.
 
-A side field (pulls, dags, the ledger marks) is replaced from its change's own payload, a `snapshot` change
+A side field (pulls, dags) is replaced from its change's own payload, a `snapshot` change
 and a local midnight build the snapshot whole again, and the writer's clock tick (`TICK`) ages what time alone moves:
-the Done window and the merge strip.
+the Done window.
 
 A task delta re-reads its Task through the whole build's query (`drawn_task`), not from the delta's own agent: a
 guarded move, the Definition of Done and the readable verdict differ between the two, and the held snapshot must equal
@@ -36,7 +36,7 @@ _TAKE_OVER = "take-over"
 _STARTED: tuple[str, dict] = ("snapshot", {})
 
 #: The kinds of change the fold takes; `tick` is the writer's clock.
-FOLDS = frozenset({"task", "move", "pulls", "dags", "ledgers", "snapshot", "tick"})
+FOLDS = frozenset({"task", "move", "pulls", "dags", "snapshot", "tick"})
 #: The change that updates each snapshot key; `build` is a key the writer's whole build holds, which no change moves.
 RULES: dict[str, tuple[str, ...]] = {
     "flows": ("task", "move", "snapshot", "tick"),
@@ -44,13 +44,11 @@ RULES: dict[str, tuple[str, ...]] = {
     "cold_done": ("task", "snapshot"),
     "milestone_done": ("task", "snapshot", "tick"),
     "archived_today": ("task", "snapshot", "tick"),
-    "now": ("task", "move", "pulls", "dags", "ledgers", "tick"),
+    "now": ("task", "move", "pulls", "dags", "tick"),
     "pulls": ("pulls", "snapshot"),
     "dags": ("dags", "snapshot"),
     "pools": ("dags", "snapshot"),
     "error": ("dags", "snapshot"),
-    "mergeStrip": ("ledgers", "snapshot", "tick"),
-    "mergePins": ("ledgers", "snapshot", "tick"),
     "domains": ("snapshot",),
     "cues": ("snapshot",),
     "reading": ("snapshot",),
@@ -228,11 +226,8 @@ class HeldSnapshot:
             fields["pulls"] = data["pulls"]
         elif kind == "dags":
             fields.update({key: data[key] for key in ("dags", "pools", "error")})
-        elif kind == "ledgers":
-            fields.update({key: data[key] for key in ("mergeStrip", "mergePins")})
         else:
             self._age()
-            fields.update(self._feed.ledger_marks())
 
     def _age(self) -> None:
         """Drop what the views' keeps have moved past, as a whole build reads only what is inside them: a Done task whose finish

@@ -1,9 +1,7 @@
 // The Board's and the state levels' drawing: the galaxies, moons and planets with their stems, states and orbiting tasks, the DAG hangars tied to a
 // state, the Board's and machines' flow lines, the sun and the DAGs' own step graphs. It draws from the frame's context and primitives (draw.ts)
 // and from what the renderer owns (`BoardIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
-import type { LedgerRow } from "../api";
 import { fanBadge, stepStatus } from "../features/fanout/fanoutModel";
-import { stepStates } from "../features/level/stepStates";
 import { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, easeO, rgba, tierColor, type Drawing, type DrawCtx } from "./draw";
 import { CORE, MACHINE_RING, NAME_INK, STEM } from "./boardPalette";
 import { ICE, token } from "./palette";
@@ -37,8 +35,6 @@ export interface BoardIO {
   sized(key: string, r: number): number;
   sourceOf(flow: string | null | undefined): string | undefined;
   ties(): Ties | null;
-  heldRows(): readonly LedgerRow[];
-  focused(): LedgerRow | undefined;
 }
 
 export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
@@ -399,9 +395,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         label(s.label, s.x, s.y + g.h / 2 + 16 / dc.K, hot, null, 11);
         // the DAG's own step graph in miniature: rounded links streaming toward the step that waits, ringed steps
         const nr = (g.nodes.length === 1 ? 5.5 : 4) * (hot ? 1.15 : 1);
-        // a step's status: on a Ledger, the merge in focus's run; else from the runs in flight when there are any
-        const folded = io.scene!.fold?.ledger && io.heldRows().length ? stepStates(io.focused(), s.name, g.nodes.map((n) => n.name)) ?? {} : null;
-        const ss = (n: GNode) => (folded ? folded[n.name] ?? "not_started" : stepStatus(s, n.name, n.status));
+        const ss = (n: GNode) => stepStatus(s, n.name, n.status);
         for (const [p, q] of g.links) {
           const a = { x: s.x + p.x, y: s.y + p.y, color: DAG_COLOR[ss(p)] || MUTED }, b = { x: s.x + q.x, y: s.y + q.y, color: DAG_COLOR[ss(q)] || MUTED };
           const running = ss(p) === "running" || ss(q) === "running", dx = (b.x - a.x) / 2;

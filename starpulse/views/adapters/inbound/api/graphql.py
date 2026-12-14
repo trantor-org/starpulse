@@ -1,4 +1,4 @@
-"""`POST /graphql`: the task list and task detail queries over the read model, the ledger's occurrences, and the subscriptions.
+"""`POST /graphql`: the task list and task detail queries over the read model, and the subscriptions.
 
 The schema (`SCHEMA`) is Strawberry's, built from the pydantic models, and is run by graphql-core's `execute`
 from this endpoint, not Strawberry's ASGI app. A resolver reads the feed on a request worker thread. The request-duration
@@ -8,9 +8,6 @@ else `other`.
 A list answers with the stream position it was read at. A `tasks`, `jobs` or `scheduler` subscription from a position is
 answered with an event stream (graphql-sse's distinct connections mode): one `next` event for each change after it, the
 document's selection run on the change. A position the store no longer holds is answered with a 410 whose error code is `REREAD`.
-
-An `occurrences` subscription holds one event's ledger: its first `next` event is the newest page (`head: true`),
-each later one the rows that changed, with the merge ledger's strip and pins whole. An event no workflow is tied to is answered with a 404.
 
 A `health` subscription takes no position: its first `next` event is the server's readiness components, build id, restarting
 announcement and clock, and each later one follows a change of the components, the build or the restart.
@@ -57,7 +54,6 @@ from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.api.dto.graphql import (
     GraphqlBadRequest,
     GraphqlGone,
-    GraphqlNotFound,
     GraphqlTooLarge,
 )
 from starpulse.contracts.api.dto.task_graph import (
@@ -66,8 +62,6 @@ from starpulse.contracts.api.dto.task_graph import (
     GraphTask,
     Health,
     JobChange,
-    OccurrenceChange,
-    OccurrencePage,
     PullRequest,
     SchedulerChange,
     SchedulerRead,
@@ -80,7 +74,6 @@ from starpulse.contracts.tool_arguments import GraphqlRequest
 # each type's module registers its resolvers as it is imported, before `Types` reads them
 from starpulse.views.adapters.inbound.api import (  # noqa: F401
     graphql_board,
-    graphql_occurrence,
     graphql_pull,
     graphql_task,
 )
@@ -117,10 +110,6 @@ async def _tasks_from(
     raise NotImplementedError  # as `_changes_from`
 
 
-async def _changes_of(event: str) -> Any:
-    raise NotImplementedError  # as `_changes_from`
-
-
 async def _health() -> Any:
     raise NotImplementedError  # as `_changes_from`
 
@@ -141,11 +130,6 @@ _Query = _types.object(
             "One open or settled Done task, or null when the board holds neither by that id (another archived task included). A\n"
             "selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches any task the board stores,\n"
             "archived ones too.",
-        ),
-        "occurrences": (
-            OccurrencePage | None,
-            "A page of an event's ledger, newest first: `limit` occurrences (1 to 100) after the first `offset`, or null when no\n"
-            "workflow is tied to `event`.",
         ),
         "pull": (
             PullRequest | None,
@@ -180,11 +164,6 @@ _Subscription = _types.object(
             "Each task change after stream position `from`, one `next` event each. A `from` the server no longer holds is answered\n"
             "with HTTP 410 and the error code `REREAD`: read the list again.",
         ),
-        "occurrences": (
-            OccurrenceChange,
-            "An event's newest page as the first event (`head`), then one event for each change to its rows. A 404 when no workflow is\n"
-            "tied to `event`.",
-        ),
         "jobs": (
             JobChange,
             "Each jobs change after stream position `from`, one `next` event each: the position `GET /api/jobs` answered. A `from`\n"
@@ -200,7 +179,7 @@ _Subscription = _types.object(
             "The server's health, sent when the subscription connects and again each time its components, build or restarting change.",
         ),
     },
-    {**_FROM_RESOLVERS, "tasks": _tasks_from, "occurrences": _changes_of, "health": _health},
+    {**_FROM_RESOLVERS, "tasks": _tasks_from, "health": _health},
     subscription=True,
 )
 
@@ -212,14 +191,6 @@ STRAWBERRY = strawberry.Schema(
 )
 #: graphql-core's schema it builds, which the route validates and executes against.
 SCHEMA = STRAWBERRY._schema
-
-
-def _change(change: Any, _info: Any, **_: Any) -> Any:
-    return change
-
-
-for _field in SCHEMA.subscription_type.fields.values():  # type: ignore[union-attr]
-    _field.resolve = _change  # Strawberry's own `lambda event, ...` collides with the `event` argument of `occurrences`
 
 
 _log = logging.getLogger(__name__)
@@ -326,11 +297,9 @@ async def _follow(
     if name == "health":
         return await on_worker(request, lambda: streams.health(request, render))
     try:
-        if name == "occurrences":
-            return await on_worker(request, lambda: streams.ledger_changes(request, args["event"], render))
         follow = {"jobs": streams.job_changes, "scheduler": streams.scheduler_changes}.get(name, streams.task_changes)
         return await on_worker(request, lambda: follow(request, args["from"], render))
-    except Refusal as gone:  # the 404 or 410 of a stream it cannot open, in GraphQL's own error shape
+    except Refusal as gone:  # the 410 of a stream it cannot open, in GraphQL's own error shape
         error = {"message": gone.model.error, "extensions": {"code": gone.model.code}}
         return answer(request, encode("graphql", {"errors": [error]}), gone.status)
 
@@ -562,23 +531,17 @@ async def serve(request: Request) -> Response:
 
 
 _DECLARED = Op(
-    "Query or subscribe to tasks, the board and ledger occurrences over GraphQL",
+    "Query or subscribe to tasks and the board over GraphQL",
     BODIES["graphql"],
     GraphqlRequest,
     extra=(
         (
             "200",
             "text/event-stream",
-            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`occurrences` and `health` first send current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays`, `pull` or `cites` is refused with 400",
+            "A subscription: one `next` event per change, after `from` for `tasks`, `jobs` and `scheduler` (`health` first sends current state); a `tasks` change its `filter` drops has null cards, and a filter naming `archived`, `doneWithinDays`, `pull` or `cites` is refused with 400",
         ),
         ("400", "application/json", "The body or the subscription is refused: `errors` says why", GraphqlBadRequest),
         ("413", "application/json", "The body is over the size limit", GraphqlTooLarge),
-        (
-            "404",
-            "application/json",
-            "An `occurrences` subscription for an event no workflow is tied to",
-            GraphqlNotFound,
-        ),
         (
             "410",
             "application/json",
@@ -587,8 +550,8 @@ _DECLARED = Op(
         ),
     ),
     description=(
-        "Reads tasks (filtered by a `TaskFilter`), the board and a ledger's occurrences; subscriptions (`tasks`, "
-        "`occurrences`, `jobs`, `scheduler`, `health`) stream changes as server-sent events. "
+        "Reads tasks (filtered by a `TaskFilter`) and the board; subscriptions (`tasks`, "
+        "`jobs`, `scheduler`, `health`) stream changes as server-sent events. "
         f"The Query and Task types it serves:\n\n```graphql\n{task_graphql.outline('Query', 'Task')}\n```"
     ),
 )

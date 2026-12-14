@@ -16,13 +16,11 @@ const LAZY_VIEWS = [
   "features/dags/Dags.tsx",
   "features/admin/Admin.tsx",
 ];
-/** Fold and machine-ledger drawing load after the Board's first paint; none belongs to the sync first-paint chunks. */
+/** Machine-ledger drawing and the other views load after the Board's first paint; none belongs to the sync first-paint chunks. */
 const LAZY_BOARD_EXTRAS = [
-  "render/foldDraw.ts",
   "render/machineLedgerDraw.ts",
   "features/kanban/kanban.ts",
   "features/dags/dags.ts",
-  "features/level/ledgerPanel.ts",
 ];
 
 const root = new URL("../..", import.meta.url).pathname;
@@ -69,7 +67,7 @@ describe("the built page", () => {
     expect(LAZY_VIEWS.filter((v) => holds(main.sources, v))).toEqual([]);
   });
 
-  it("keeps fold and machine-ledger drawing out of the sync first-paint chunks", () => {
+  it("keeps machine-ledger drawing out of the sync first-paint chunks", () => {
     const html = readFileSync(join(served, "index.html"), "utf8");
     const entry = /<script type="module"[^>]*src="\/assets\/([^"]+)"/.exec(html)![1];
     const preloads = [...html.matchAll(/modulepreload[^>]*href="\/assets\/([^"]+)"/g)].map((m) => m[1]);

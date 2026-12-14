@@ -53,10 +53,6 @@ class RunMethods:
             )
             if not moved:
                 return
-            tied = {dag for dags_ in self._ties.values() for dag in dags_}
-            runs_moved = self._tied_runs(instance, dags, tied) != self._tied_runs(
-                instance, self._dags.get(instance, []), tied
-            )
             self._dags[instance] = dags
             self._pools[instance] = pools
             if error is None:
@@ -65,15 +61,6 @@ class RunMethods:
                 self._runs_errors[instance] = error
             self._workflow_rows = self._workflows()
             self._publish("dags", {"dags": self._workflow_rows, "pools": self._drawn_pools(), "error": self._error()})
-        if runs_moved:
-            self._refresh_ledgers()
-
-    @staticmethod
-    def _tied_runs(instance: str, dags: list, tied: set[str]) -> dict[str, list]:
-        """The recent runs of the workflows of `instance` that an event ties: all the Ledger reads of its workflows."""
-        return {
-            f"{instance}/{dag['name']}": dag.get("recent", []) for dag in dags if f"{instance}/{dag['name']}" in tied
-        }
 
     def _workflows(self) -> list[dict]:
         """Every instance's workflows, each named `<instance>/<workflow>`; a pushed one an adapter lists, by its bare name

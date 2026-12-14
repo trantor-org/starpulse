@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
-from starpulse.contracts.api.dto.errors import Gone, Refusal, refusal
+from starpulse.contracts.api.dto.errors import Gone, Refusal
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
@@ -93,7 +93,7 @@ def _frame(name: str, data: str) -> bytes:
 
 
 class Streams:
-    """The streams the page holds open: the task, job and scheduler changes, the server's health and one Ledger's rows. Each
+    """The streams the page holds open: the task, job and scheduler changes, and the server's health. Each
     handler answers a `Request` with the `Events` to write, raises the `Refusal` of one it cannot open, or answers a
     503 while none is free; it takes its place among the streams open from the request's `Place`."""
 
@@ -206,19 +206,6 @@ class Streams:
 
         return self._admitted(request, open_stream)
 
-    def ledger_changes(self, request: Request, event: str, render: Callable[[dict], str]) -> Response:
-        """`event`'s newest rows as the first `next` event (`head`), then one for each change to those rows, each of
-        `render`'s text; a 404 `Refusal` when no workflow is tied to `event`. A page reads this while it has the Ledger
-        open."""
-
-        def open_stream() -> Stream:
-            if (watched := self._feed.watch_ledger(event)) is None:
-                raise refusal(404, {"error": f"no ledger for {event}"})
-            page, changes = watched
-            return Stream(self._ledger_frames(render, page, changes), lambda: self._feed.unwatch_ledger(changes))
-
-        return self._admitted(request, open_stream)
-
     def _admitted(self, request: Request, open_stream: Callable[[], Stream]) -> Response:
         if not request.scope[PLACE].take():
             return answer(
@@ -289,11 +276,3 @@ class Streams:
     def _scheduler_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
         if name == "scheduler":
             yield _frame("next", render(scheduler_change(data)))
-
-    def _ledger_frames(self, render: Callable[[dict], str], page: dict, changes: queue.Queue) -> Generator[bytes]:
-        yield _frame("next", render({"head": True, **page}))
-        while True:
-            try:
-                yield _frame("next", render({"head": False, "more": False, **changes.get(timeout=_PING_S)}))
-            except queue.Empty:
-                yield _PING

@@ -23,7 +23,7 @@ class RunsInstance:
     processes: Mapping[str, tuple[tuple[str, tuple[str, ...]], ...]] = field(default_factory=dict)
     """Each domain's ordered `(process, workflows)` packages; an empty tuple is a flat domain."""
     commit: CommitKeys | None = None
-    """The `[runs.commit]` table; none: a run pairs with a merge only by the time it started."""
+    """The `[runs.commit]` table; none: the instance declares no such parameters."""
     start_url: str | None = None
     """The runner's own start page; none: the instance's jobs have no Run in link."""
 

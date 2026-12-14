@@ -420,17 +420,14 @@ class HistoryStore:
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
 
-    def lane_rows(self, since: float | None = None) -> list[tuple[str, float, str | None, str]]:
-        """`(task, at, from, to)` for every lane change of every task at or after epoch `since` (None: all), oldest
-        first."""
+    def lane_rows(self) -> list[tuple[str, float, str | None, str]]:
+        """`(task, at, from, to)` for every lane change of every task, oldest first."""
         c = _machine_events.c
         query = (
             select(task_uuid.key_of(c.task_id), c.occurred_at, _left(_machine_events), c.state)
             .where(_LANE)
             .order_by(*_STEP_ORDER)
         )
-        if since is not None:
-            query = query.where(c.occurred_at >= since)
         with self.engine.connect() as db:
             rows = db.execute(query).all()
         return [tuple(row) for row in rows]

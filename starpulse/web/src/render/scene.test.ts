@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { build, SUN_R, counted, tally, curveDist, glyph, nearestWithin, paged, rings, stateR, terminal, textW, turnPage, type Curve, type MState, type Pt, type Scene } from "./scene";
-import { openLedger } from "../api/ledgerStream";
-import { ledgerLevel, type Level } from "./levels";
+import type { Level } from "./levels";
 import { merge, Moves } from "./sky";
 import { emptyNote } from "../features/level/machineRows";
-import type { Cue, LedgerRow, Machine, Snapshot } from "../api";
+import type { Cue, Machine, Snapshot } from "../api";
 import { dag, machine, laidOut, layoutOf, savedBoardSky } from "../tests/sceneFixtures";
 
 const sky = () => {
@@ -102,7 +101,7 @@ describe("machine paging", () => {
  * A Board with its axis (New to Done), three events and a self-transition, and one DAG per case. `writes` names the events each DAG writes,
  * `cues` the DAGs that run beside an event, `launches` DAGs that launch a machine inside In Progress and `free` the DAGs of other domains.
  */
-const boardSky = ({ writes = {}, cues = [], launches = [], free = {}, ledgers, mergePins }: { writes?: Record<string, string[]>; cues?: Cue[]; launches?: string[]; free?: Record<string, string[]>; ledgers?: Record<string, LedgerRow[]>; mergePins?: LedgerRow[] } = {}) => {
+const boardSky = ({ writes = {}, cues = [], launches = [], free = {} }: { writes?: Record<string, string[]>; cues?: Cue[]; launches?: string[]; free?: Record<string, string[]>; } = {}) => {
   const writers: Record<string, { actor: string; trigger: string }[]> = {};
   for (const [name, events] of Object.entries(writes)) for (const e of events) (writers[e] ||= []).push({ actor: name, trigger: "temporal" });
   const tied = [...new Set([...Object.keys(writes), ...cues.map((c) => c.dag), ...launches])], loose = Object.values(free).flat();
@@ -122,9 +121,9 @@ const boardSky = ({ writes = {}, cues = [], launches = [], free = {}, ledgers, m
     ],
     dags: [...tied, ...loose].map((n) => dag(n, [["run", []]])),
     domains: [{ name: "Board", dags: tied.map((name) => ({ name })) }, ...Object.entries(free).map(([name, dags]) => ({ name, dags: dags.map((d) => ({ name: d })) }))],
-    cues, mergePins, settled: {}, error: null, now: 1000,
+    cues, settled: {}, error: null, now: 1000,
   };
-  const S = { ...merge(laidOut(snap)), ledgers: ledgers ?? {} }, moves = new Moves();
+  const S = merge(laidOut(snap)), moves = new Moves();
   moves.observe(S, 1000);
   return { S, moves, W: 1920, H: 1080, T: 1000 };
 };
@@ -779,240 +778,20 @@ describe("the state level's tasks", () => {
 });
 
 describe("a fold's level", () => {
-  const fold = (path: [string, string] | null, event?: string): Level => ({ kind: "fold", event, dags: ["alpha", "beta", "delta"], crit: [], path });
-  const cues: Cue[] = [
-    { dag: "beta", event: "CLAIM", state: "in_progress", on: "each merge", resolves: "next" },
-    { dag: "delta", event: "CLAIM", state: "in_progress", on: "each claim", resolves: "forced" },
-    { dag: "beta", event: "MERGED", state: "done", on: "push to main", resolves: "next" },
-  ];
-  const sky = () => boardSky({ writes: { alpha: ["CLAIM"] }, cues, free: { Other: ["loose"] } });
-  const ledger = (level = fold(["ready", "in_progress"], "CLAIM"), scale?: number) => build({ ...sky(), scale }, level);
+  it("lays a hangar's DAGs in a row", () => {
+    const scene = build(boardSky({ free: { Other: ["loose"] } }), { kind: "fold", dags: ["alpha", "beta", "delta"], crit: [] });
+    const stars = Object.values(scene.stars);
 
-  it("lays the event's DAGs as templates in one row, the DAG that writes it first and each cue after it", () => {
-    const { stars } = ledger();
-
-    expect(Object.keys(stars)).toEqual(["alpha", "beta", "delta"]);
-    expect(stars.alpha.x).toBeLessThan(stars.beta.x);
-    expect(stars.beta.x).toBeLessThan(stars.delta.x);
-    expect(new Set(Object.values(stars).map((s) => s.y)).size).toBe(1);
-  });
-
-  it("runs the path between its two states with the event marked above the DAG that writes it", () => {
-    const f = ledger().fold!, l = f.ledger!, alpha = ledger().stars.alpha;
-
-    expect([f.a!.id, f.b!.id, f.a!.y === f.b!.y]).toEqual(["ready", "in_progress", true]);
-    expect([l.event, l.mark.x, l.mark.y]).toEqual(["CLAIM", alpha.x, f.a!.y]);
-    expect(l.mark.x).toBeGreaterThan(f.p0!.x);
-    expect(l.mark.x).toBeLessThan(f.p1!.x);
-  });
-
-  it("marks the event mid-path when no DAG writes it, only cues", () => {
-    const f = ledger(fold(["review", "done"], "MERGED")).fold!;
-
-    expect(f.ledger!.mark.x).toBeCloseTo((f.p0!.x + f.p1!.x) / 2);
-  });
-
-  it("hangs the junction under the path's first state, level with the templates, and a cue bus below them", () => {
-    const scene = ledger(), f = scene.fold!, l = f.ledger!, row = scene.stars.alpha;
-
-    expect([l.J.x, l.J.y]).toEqual([f.a!.x, row.y]);
-    expect(l.J.y).toBeGreaterThan(f.a!.y + f.a!.r);
-    expect(l.bus).toBeGreaterThan(row.y + row.glyph.h / 2);
-  });
-
-  it("gives each template a caption cell that names its role and contract, side by side without overlap", () => {
-    const scene = ledger(), cols = scene.fold!.ledger!.cols;
-
-    expect(cols.map((c) => [c.dag, c.role, c.on, c.resolves])).toEqual([["alpha", "writer", "temporal", null], ["beta", "cue", "each merge", "next"], ["delta", "cue", "each claim", "forced"]]);
-    cols.forEach((c, i) => {
-      expect([c.x0 < scene.stars[c.dag].x, scene.stars[c.dag].x < c.x1]).toEqual([true, true]);
-      if (i) expect(c.x0).toBeGreaterThanOrEqual(cols[i - 1].x1);
-    });
-  });
-
-  it("opens from every Board transition a DAG writes or is cued by, MERGED or not", () => {
-    const sk = sky(), src = { flows: [sk.S.board], cues: sk.S.cues };
-
-    for (const [event, rows] of [["CLAIM", "task"], ["MERGED", "merge"]] as const) expect(build(sk, ledgerLevel(src, event)!).fold!.ledger).toMatchObject({ event, rows });
-  });
-
-  describe("a merge Ledger's rows", () => {
-    const row = (key: string, at: number, over: Partial<LedgerRow> = {}): LedgerRow => ({ key, at, tasks: [`TASK-${at}`], sha: key.repeat(7), runs: {}, fails: {}, pinned: false, ...over });
-    const rows = [row("c", 300), row("b", 200, { appliedBy: "c" }), row("a", 100, { appliedBy: "gone" }), row("z", 50, { appliedBy: null })];
-    const merged = (list: LedgerRow[] = rows, scale?: number, mergePins?: LedgerRow[]) => {
-      const sk = boardSky({ writes: { alpha: ["MERGED"] }, cues: cues.filter((c) => c.event === "MERGED"), ledgers: { MERGED: list }, mergePins });
-      return build({ ...sk, scale }, fold(["review", "done"], "MERGED"));
-    };
-
-    it("hang a viewport under the cue bus, whole rows tall, and one cell template in each template's column", () => {
-      const scene = merged(), l = scene.fold!.ledger!, g = l.grid!;
-
-      expect(g.top).toBeGreaterThan(l.bus);
-      expect([g.view / g.rh, g.view % g.rh]).toEqual([rows.length + 1, 0]);
-      expect(g.cells.map((c) => c.dag)).toEqual(l.cols.map((c) => c.dag));
-      g.cells.forEach((c, i) => expect([c.gx > l.cols[i].x0, c.tx < l.cols[i].x1, c.room > 0]).toEqual([true, true, true]));
-    });
-
-    it("draw the panel from the rows the occurrences subscription holds, a pin bump's row keeping its null appliedBy", async () => {
-      const occurrence = (r: LedgerRow) => ({ ...r, sha: r.sha ?? null, pr: null, child: "appliedBy" in r, appliedBy: r.appliedBy ?? null, applies: null });
-      const frame = (change: object) => `event: next\ndata: ${JSON.stringify({ data: { occurrences: change } })}\n\n`;
-      const held = new TextEncoder().encode(`: ping\n\n${frame({ head: true, more: false, rows: rows.map(occurrence), mergeStrip: null, mergePins: [] })}`);
-      const sent: { url: string; body: string }[] = [];
-      const fetcher = async (url: string, init?: RequestInit) => {
-        sent.push({ url, body: String(init?.body) });
-        return new Response(new ReadableStream({ start: (c) => { c.enqueue(held); c.close(); } }));
-      };
-      const got = await new Promise<LedgerRow[]>((resolve) => {
-        const { close } = openLedger("MERGED", { head: (page) => { close(); resolve(page.rows); }, rows: () => {} }, fetcher);
-      });
-
-      const g = merged(got).fold!.ledger!.grid!;
-
-      expect(sent.map((r) => [r.url, JSON.parse(r.body).variables])).toEqual([["/graphql", { event: "MERGED" }]]);
-      expect(got).toEqual(rows);
-      expect(g.view / g.rh).toBe(rows.length + 1);
-    });
-
-    it("keep the left gutter wide enough for a row's time, task and title before the spine", () => {
-      const g = merged().fold!.ledger!.grid!, bare = merged([]).fold!.ledger!;
-
-      expect(g.label.w).toBeGreaterThan(150);
-      expect(g.label.x + g.label.w).toBeLessThan(merged().fold!.ledger!.J.x);
-      expect(bare.grid).toBeUndefined();
-    });
-
-    it("put the cross lane just past the spine", () => {
-      expect(merged().fold!.ledger!.grid!.lane).toBeGreaterThan(merged().fold!.ledger!.J.x);
-    });
-
-    it("size the viewport to the rows that fit the level, however many are loaded, and grow the fit box to hold it", () => {
-      const many = Array.from({ length: 80 }, (_, i) => row(`m${i}`, 1000 - i)), scene = merged(many), g = scene.fold!.ledger!.grid!;
-
-      expect(g.view / g.rh).toBeLessThan(80);
-      expect(g.view / g.rh).toBeGreaterThanOrEqual(1);
-      expect(g.top + g.view + g.rh / 2).toBeLessThanOrEqual(scene.box![3]);
-      expect(scene.box![3]).toBeLessThanOrEqual(scene.h);
-    });
-
-    it("reserve the 24-hour strip under the viewport, spine to the right margin, inside the fit box", () => {
-      const scene = merged(), g = scene.fold!.ledger!.grid!, { u, F } = px(scene);
-
-      expect([g.strip.x0, g.strip.x1]).toEqual([scene.fold!.ledger!.J.x, scene.w - 70 * u]);
-      expect(g.strip.y).toBeCloseTo(g.top + g.view + 44 * F);
-      expect(g.strip.y + g.strip.h / 2).toBeLessThanOrEqual(scene.box![3]);
-    });
-
-    describe("with merges pinned by an open failure", () => {
-      const open = { runId: "r", step: "apply", startedAt: "", finishedAt: "", resolves: "forced" as const, resolved: null };
-      const pin = (key: string, at: number) => row(key, at, { pinned: true, fails: { alpha: open } });
-
-      it("add the band's pins and a gap to the viewport, which still holds every row and the footer", () => {
-        const none = merged().fold!.ledger!.grid!, g = merged([row("c", 300), pin("b", 200), pin("a", 100), row("z", 50)]).fold!.ledger!.grid!;
-
-        expect([none.pins, g.pins]).toEqual([0, 2]);
-        expect(g.view).toBeCloseTo(none.view + g.gap);
-        expect(g.gap).toBeGreaterThan(0);
-      });
-
-      it("count a pin the head left out, and show no more than half the viewport's rows", () => {
-        const out = merged(rows, undefined, [pin("old", 10)]).fold!.ledger!.grid!;
-        const many = Array.from({ length: 80 }, (_, i) => pin(`m${i}`, 1000 - i)), full = merged(many).fold!.ledger!.grid!;
-
-        expect(out.pins).toBe(1);
-        expect(out.view).toBeCloseTo(merged().fold!.ledger!.grid!.view + out.rh + out.gap);
-        expect(full.pins).toBe(full.cap);
-        expect(full.cap).toBeLessThanOrEqual(Math.max(1, Math.floor(full.view / full.rh / 2)));
-      });
-    });
-
-    // the approved mockup (starpulse#95, view C) lays the Ledger out in screen pixels: u world units a pixel, F one at the reader's text size
-    const px = (scene: Scene, scale = 100) => ({ u: scene.w / 1920, F: (scene.w / 1920) * (scale / 100) });
-
-    it("lay the path, the gutter and the columns out in the mockup's proportions", () => {
-      for (const scale of [100, 150]) {
-        const scene = merged(rows, scale), f = scene.fold!, l = f.ledger!, g = l.grid!, { u, F } = px(scene, scale), lt = Math.min(340 * F, 0.26 * scene.w);
-
-        expect([f.a!.x, l.J.x, f.a!.y, f.a!.r]).toEqual([64 * u + lt, 64 * u + lt, 62 * F, 22 * u]);
-        expect(f.b!.x).toBeCloseTo(scene.w - 40 * u - 60 * F);
-        expect(l.cols[0].x0).toBeCloseTo(l.J.x + 46 * F);
-        expect(l.cols.at(-1)!.x1).toBeCloseTo(scene.w - 70 * u);
-        expect([g.label.x, g.label.w]).toEqual([64 * u, lt - 10 * u]);
-        // a one-step template is a single node 5 px in radius, so the tallest template here is 10 px
-        expect(l.J.y).toBeCloseTo(f.a!.y + 64 * F + 5 * u);
-      }
-    });
-
-    it("hang each row's mini graph under its template, rows the mockup's 60 px tall at least", () => {
-      for (const scale of [100, 200]) {
-        const scene = merged(rows, scale), l = scene.fold!.ledger!, g = l.grid!, { u, F } = px(scene, scale);
-
-        expect(g.cells.map((c) => c.gx)).toEqual(l.cols.map((c) => scene.stars[c.dag].x));
-        expect(g.rh).toBeCloseTo(Math.max(60 * u, 34 * F));
-      }
-    });
-
-    it("scale a wide fan's template and mini graph to the mockup's apply-on-merge, and grow the rows to hold the mini", () => {
-      const sk = boardSky({ writes: { alpha: ["MERGED"] }, cues: cues.filter((c) => c.event === "MERGED"), ledgers: { MERGED: rows } });
-      sk.S.dagBy.beta.steps = [{ name: "r", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] as [] }, ...Array.from({ length: 9 }, (_, i) => ({ name: `s${i}`, depends: ["r"], status: "succeeded" as const, kind: null, precondition: null, lock: null, last: [] as [] })), { name: "z", depends: Array.from({ length: 9 }, (_, i) => `s${i}`), status: "succeeded", kind: null, precondition: null, lock: null, last: [] as [] }];
-      const scene = build(sk, fold(["review", "done"], "MERGED")), g = scene.fold!.ledger!.grid!, { u } = px(scene), fan = glyph(sk.S.dagBy.beta), cell = g.cells[1];
-
-      expect([fan.w, fan.h]).toEqual([56, 144]);
-      expect(scene.stars.beta.glyph.h).toBeCloseTo(104 * u);
-      expect(scene.stars.beta.glyph.h * cell.ms).toBeCloseTo(43 * u);
-      expect(g.rh).toBeCloseTo(43 * u + 2 * g.nr + 12 * u);
-    });
-
-    it("is loading, with no grid, until the stream's first page arrives, and not once an empty page has", () => {
-      const sky = (ledgers: Record<string, LedgerRow[]>) => boardSky({ writes: { alpha: ["MERGED"] }, cues: cues.filter((c) => c.event === "MERGED"), ledgers });
-      const led = (ledgers: Record<string, LedgerRow[]>) => build(sky(ledgers), fold(["review", "done"], "MERGED")).fold!.ledger!;
-
-      expect([led({}).loading, led({}).grid]).toEqual([true, undefined]);
-      expect([led({ MERGED: [] }).loading, led({ MERGED: rows }).loading]).toEqual([false, false]);
-    });
-
-    it("never loads for a task event's Ledger, which holds no merge rows", () => {
-      const sk = boardSky({ writes: { alpha: ["CLAIM"] }, cues });
-
-      expect(build(sk, fold(["ready", "in_progress"], "CLAIM")).fold!.ledger!.loading).toBe(false);
-    });
-
-    it("draws a task event's Ledger with no rows even when merges are loaded", () => {
-      const sk = boardSky({ writes: { alpha: ["CLAIM"] }, cues, ledgers: { MERGED: rows } });
-
-      expect(build(sk, fold(["ready", "in_progress"], "CLAIM")).fold!.ledger!.grid).toBeUndefined();
-    });
-  });
-
-  it("gives a merge's Ledger rows of merges and any other event's rows of tasks", () => {
-    expect([ledger().fold!.ledger!.rows, ledger(fold(["review", "done"], "MERGED")).fold!.ledger!.rows]).toEqual(["task", "merge"]);
-  });
-
-  it("frames the path ends and every template", () => {
-    const scene = ledger(), [x0, y0, x1, y1] = scene.box!, f = scene.fold!;
-
-    for (const s of Object.values(scene.stars)) expect([s.x > x0, s.x < x1, s.y > y0, s.y < y1]).toEqual([true, true, true, true]);
-    expect([f.a!.x - f.a!.r > x0, f.b!.x + f.b!.r < x1, f.ledger!.bus < y1]).toEqual([true, true, true]);
-  });
-
-  it("leaves the gutter its junction's label needs, wider as the text scale grows, and still keeps the cells apart", () => {
-    const at = (scale: number) => ledger(undefined, scale).fold!;
-
-    expect(at(150).a!.x).toBeGreaterThan(at(100).a!.x);
-    at(150).ledger!.cols.forEach((c, i, cols) => i && expect(c.x0).toBeGreaterThanOrEqual(cols[i - 1].x1));
-  });
-
-  it("lays DAGs that sit beside one state in a row, with no path or Ledger drawn", () => {
-    const scene = ledger(fold(null)), f = scene.fold!;
-
-    expect([f.a, f.b, f.ledger]).toEqual([undefined, undefined, undefined]);
     expect(Object.keys(scene.stars)).toEqual(["alpha", "beta", "delta"]);
+    expect(new Set(stars.map((s) => s.y)).size).toBe(1);
+    expect([stars[0].x < stars[1].x, stars[1].x < stars[2].x]).toEqual([true, true]);
   });
 });
 
 describe("a Board drawn again", () => {
   const geom = (s: Scene) => ({
     edges: s.bEdges.map((e) => [e.event, e.p0, e.c, e.p1]),
-    stars: Object.values(s.stars).map((q) => [q.name, q.x, q.y, q.tether?.x, q.tether?.y]),
+    stars: Object.values(s.stars).map((q) => [q.name, q.x, q.y]),
   });
   const routedSky = () => savedBoardSky(1920, 1080), dagSky = () => boardSky({ writes: { alpha: ["CLAIM"], beta: ["CLAIM"], solo: ["MERGED"], chain: ["REVIEW"] } });
 

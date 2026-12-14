@@ -1,7 +1,7 @@
 """Following a board's event stream into the feed, and the resume and run hooks around it."""
 
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from starpulse.board.model.feed.shared import logger
@@ -25,11 +25,6 @@ class InstanceRuns:
     def keys(self) -> TaskKeys | None:
         """How the board names its tasks, which the adapter reads out of a workflow id, branch or title; None takes every key."""
         return self._feed.keys
-
-    @property
-    def tied(self) -> frozenset[str]:
-        """The workflows of this instance a Board event cues or that write one, whose recent runs the adapter reports."""
-        return self._feed.tied(self._instance)
 
     def set_dags(
         self,
@@ -100,14 +95,3 @@ def follow(
     thread = threading.Thread(target=run, name="board-feed", daemon=True)
     thread.start()
     return thread
-
-
-def _ledger_changes(sent: Mapping[str, Sequence[dict]], now: Mapping[str, Sequence[dict]]) -> dict[str, list[dict]]:
-    """Per event, the rows of `now` that differ from the same key in `sent` (or are new). A row that left the page is
-    not named: a page that holds it keeps it."""
-    changed: dict[str, list[dict]] = {}
-    for event, rows in now.items():
-        before = {row["key"]: row for row in sent.get(event, ())}
-        if found := [row for row in rows if before.get(row["key"]) != row]:
-            changed[event] = found
-    return changed

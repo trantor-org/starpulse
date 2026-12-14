@@ -453,12 +453,12 @@ describe("openStream", () => {
   const health = (over: Partial<typeof HEALTH> = {}, ready = true) => ({ ...HEALTH, components: [{ name: "board", ready, detail: "" }], ...over });
 
   describe("what each view needs", () => {
-    const followed = (s: ReturnType<typeof server>) => ["/api/jobs", "jobs", "ledger"].map((q) => s.seen.includes(q));
+    const followed = (s: ReturnType<typeof server>) => ["/api/jobs", "jobs"].map((q) => s.seen.includes(q));
 
-    it("reads no jobs and no merge Ledger marks for the Kanban's view", async () => {
+    it("reads no jobs for the Kanban's view", async () => {
       const { s, last, stream } = await open(READ, {}, "kanban");
 
-      expect([followed(s), last().jobsRead]).toEqual([[false, false, false], false]);
+      expect([followed(s), last().jobsRead]).toEqual([[false, false], false]);
       stream.close();
     });
 
@@ -475,7 +475,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("keeps the jobs read across a switch from the Star Map's view to the Kanban's once asked, and asks for no marks there", async () => {
+    it("keeps the jobs read across a switch from the Star Map's view to the Kanban's once asked", async () => {
       const { s, stream } = await open(READ, {}, "kanban");
       stream.wantJobs();
       await settle();
@@ -488,7 +488,7 @@ describe("openStream", () => {
       stream.view("kanban");
       await settle();
 
-      expect(followed(s)).toEqual([true, true, false]);
+      expect(followed(s)).toEqual([true, true]);
       stream.close();
     });
   });

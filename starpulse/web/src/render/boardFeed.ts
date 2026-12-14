@@ -1,6 +1,6 @@
 // The Board's data for a page that does not draw the Star Map: the stream, the sky it merges to and the HUD's fields and Recent feed, with
 // no canvas, no layout and no renderer. The page builds the renderer when the Star Map is selected, and the renderer takes the stream over.
-import type { Delta, Snapshot } from "../api";
+import type { Snapshot } from "../api";
 import { openStream, type BoardView } from "../api/stream";
 import type { AdminPrefs } from "../features/admin/adminPrefs";
 import { clockHm } from "../shared/clock";
@@ -37,12 +37,11 @@ export function boardFeed(hud: HudStore, prefs: () => AdminPrefs, keeps: () => B
       const next = compose();
       return () => writeHud(hud, next);
     });
-  function apply(next: Snapshot, kind?: Delta["kind"]) {
-    if (kind === "ledgers") return;
+  function apply(next: Snapshot) {
     const first = !sky;
     snap = next;
     kept = keeps();
-    sky = { ...merge(next), keeps: kept, ledgers: {} };
+    sky = { ...merge(next), keeps: kept };
     moves.observe(sky, now(), skew);
     if (first) void loadHudViews().then(() => !stopped && publish());
     publish();
