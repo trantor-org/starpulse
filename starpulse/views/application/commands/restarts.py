@@ -4,8 +4,10 @@ Nothing writes the holder: the resumed process declares the id the task already 
 lease through the stop the checkpoint comment announces.
 """
 
+import threading
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -18,6 +20,21 @@ from starpulse.views.application.commands.guard import held_task, not_held, with
 from starpulse.views.ports.services import SessionRestarts
 
 _REVIEW_REFUSED = "Review refused:"
+_RESTARTING: set[str] = set()  # the holders a restart is stopping or resuming now
+_RESTARTING_LOCK = threading.Lock()
+
+
+@contextmanager
+def _restarting(task: str, holder: str) -> Generator[None]:
+    with _RESTARTING_LOCK:
+        if holder in _RESTARTING:
+            raise refusal(409, {"error": f"{task}: session {holder} is already being restarted"})
+        _RESTARTING.add(holder)
+    try:
+        yield
+    finally:
+        with _RESTARTING_LOCK:
+            _RESTARTING.discard(holder)
 
 
 def _checkpoint_text(checkpoint: str, state: str, record: Mapping[str, Any]) -> str:
@@ -53,8 +70,8 @@ def restart_task(
 ) -> Restarted:
     """Restart the session holding `task`, `record` reading the task whole and `comment` writing as a holder.
 
-    A 409 before anything is written when no session holds the task, none is running under its holder, or the one that
-    is cannot be cut off now; a 502 after the checkpoint when it does not stop or does not resume.
+    A 409 before anything is written when no session holds the task, none is running under its holder, the one that
+    is cannot be cut off now, or a restart of that holder is already under way; a 502 after the checkpoint when it does not stop or does not resume.
     """
     if sessions is None:
         raise refusal(409, {"error": "this server starts and resumes no session (start_sessions = false)"})
@@ -62,6 +79,18 @@ def restart_task(
         raise not_held(feed, task)
     if not (holder := str(agent.get("assignee") or "")):
         raise refusal(409, {"error": f"{task}: no session holds it"})
+    with _restarting(task, holder):
+        return _restart(task, holder, agent, sessions, record, comment)
+
+
+def _restart(
+    task: str,
+    holder: str,
+    agent: Mapping[str, Any],
+    sessions: SessionRestarts,
+    record: Callable[[], Mapping[str, Any]],
+    comment: Callable[[str, str], None],
+) -> Restarted:
     if (running := sessions.running(holder)) is None:
         raise refusal(409, {"error": f"{task}: session {holder} is not running; start {task} resumes it"})
     if running.busy:
