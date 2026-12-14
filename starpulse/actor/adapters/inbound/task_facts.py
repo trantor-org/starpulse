@@ -2,7 +2,7 @@
 the actor's memory, and commands its effects, through the actor this adapter wraps."""
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
