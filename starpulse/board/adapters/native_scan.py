@@ -15,7 +15,7 @@ import yaml
 from starpulse.board.adapters import project_machines
 from starpulse.board.model.bindings import Watches, waits_of
 from starpulse.board.model.claims import assignee_of
-from starpulse.contracts.classification import profile_of, split_profile
+from starpulse.contracts.classification import split_profile
 from starpulse.contracts.task_keys import DEFAULT_PREFIX, native_keys
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
@@ -123,12 +123,6 @@ def assigned_fields(frontmatter: Mapping[str, Any]) -> dict[str, Any]:
     if frontmatter.get("model") or not (legacy := _strings(frontmatter.get("profile"))):
         return {"model": frontmatter.get("model"), "effort": frontmatter.get("effort")}
     return dict(zip(("model", "effort"), split_profile(legacy[0]), strict=True))
-
-
-def _profile(frontmatter: dict) -> str:
-    """The profile a task is routed to: a file's legacy `profile` field, else the one its `model` and `effort` make, else empty."""
-    profiles = _strings(frontmatter.get("profile"))
-    return profiles[0] if profiles else profile_of(frontmatter.get("model"), frontmatter.get("effort")) or ""
 
 
 def _criteria(body: str) -> list[tuple[bool, str]]:
@@ -295,7 +289,6 @@ class NativeScan:
             created_at=_when(frontmatter.get("created_date")),
             settled_at=_when(frontmatter.get("updated_date")) if settled else None,
             observed_at=_when(frontmatter.get("updated_date")) if lane == self._roles.done else None,
-            profile=_profile(frontmatter),
             **{field: str(value or "") for field, value in assigned_fields(frontmatter).items()},
             assignee=assignee_of(frontmatter) or _marked(body),
             labels=_strings(frontmatter.get("labels")),

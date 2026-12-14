@@ -66,7 +66,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "dependencies": ("dependencies", "dependency_kinds"),
     "machineStates": ("entered_at",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
-    **dict.fromkeys(("model", "effort", "profile"), ("model", "effort", "kind", "size")),
+    **dict.fromkeys(("model", "effort"), ("model", "effort", "kind", "size")),
     "previousLane": ("previous",),
     "skill": ("skill", "substate"),
     "sessionActivity": ("assignee", "active"),
@@ -87,7 +87,6 @@ _FILTER_READS = {
     "q": ("title", "labels"),
     "label": ("labels",),
     "type": ("type",),
-    "profile": ("model", "effort", "kind", "size"),
     "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
@@ -100,7 +99,7 @@ _UNFOLLOWED = ("archived", "doneWithinDays", "pull", "cites")
 
 
 #: The `TaskFilter` fields that only narrow the board's live tasks, so SQL writes the cards of a read naming these.
-_WRITABLE = frozenset({"status", "q", "label", "type", "profile", "source", "milestone", "assignee"})
+_WRITABLE = frozenset({"status", "q", "label", "type", "source", "milestone", "assignee"})
 
 
 _DAY = 86400.0
@@ -130,9 +129,6 @@ class TaskFilter:
     )
     label: str | None = strawberry.field(default=None, description="The tasks carrying this label.")
     type: str | None = strawberry.field(default=None, description="The tasks of this type (`spike`).")
-    profile: str | None = strawberry.field(
-        default=None, description="The tasks routed to this agent profile (`Task.profile`)."
-    )
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
     assignee: str | None = strawberry.field(
         default=None, description="The tasks this session holds, named by any of its ids."
@@ -186,7 +182,6 @@ def _keeps(
         and ("label" not in narrowing or narrowing["label"] in agent["labels"])
         and all(agent.get(name) == narrowing[name] for name in ("milestone", "source", "type") if name in narrowing)
         and ("assignee" not in narrowing or same_session(agent.get("assignee"), narrowing["assignee"]))
-        and ("profile" not in narrowing or agent["profile"] == narrowing["profile"])
         and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
         and ("doneWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])
     )

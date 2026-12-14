@@ -107,10 +107,6 @@ class RawTask(_Api):
         description="The class of model the task's sessions run on (`standard`, `deep`); empty when none."
     )
     effort: str = Field(default="", description="The effort the task's sessions run at; empty when none.")
-    profile: str | None = Field(
-        default=None,
-        description="The one string `model` and `effort` make, for a reader that parses it; null when none, absent off the Board.",
-    )
     assignee: str | None = Field(
         default=None,
         description="The session that last claimed a Board task; empty when none has, absent off the Board.",

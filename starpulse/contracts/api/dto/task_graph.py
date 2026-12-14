@@ -316,10 +316,6 @@ class GraphTask(_Api):
         None, description="The class of model the task's sessions run on; null when it names none."
     )
     effort: str | None = Field(None, description="The effort the task's sessions run at; null when it names none.")
-    profile: str | None = Field(
-        None,
-        description="The one string `model` and `effort` make, for a reader that parses it; null with no model.",
-    )
     impact: str
     urgency: str
     tier: str
@@ -474,7 +470,6 @@ class SettledTask(_Api):
     title: str
     model: str
     effort: str = ""
-    profile: str | None = None
     milestone: str
     labels: list[str]
 

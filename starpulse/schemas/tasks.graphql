@@ -1056,7 +1056,9 @@ type SchedulerSession {
   task: String!
   title: String!
 
-  """The task's agent profile, empty when it has none."""
+  """
+  The class of model the task's session runs on, empty when it names none.
+  """
   model: String!
 
   """When the loop started the session, in epoch seconds."""
@@ -1101,7 +1103,6 @@ type SettledTask {
   title: String!
   model: String!
   effort: String!
-  profile: String
   milestone: String!
   labels: [String!]!
 }
@@ -1137,11 +1138,6 @@ type SpendPhase {
   compactions: Int!
   models: [String!]!
 
-  """
-  `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
-  """
-  profile: String!
-
   """`wte` summed over the task's phases."""
   task_wte: Float!
 
@@ -1159,12 +1155,12 @@ type SpendPhase {
   above_norm: Boolean!
 
   """
-  The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, or of its kind and size when that profile has under five; null under five.
+  The median `wte` of this phase over the tasks of the task's kind and size that ran it on the same model and effort, or of its kind and size when those have under five; null under five.
   """
   phase_norm_wte: Float
 
   """
-  The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; null when there is no norm.
+  The `<model>-<effort>` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every one; null when there is no norm.
   """
   norm_profile: String
 
@@ -1364,11 +1360,6 @@ type Task {
 
   """The effort the task's sessions run at; null when it names none."""
   effort: String
-
-  """
-  The one string `model` and `effort` make, for a reader that parses it; null with no model.
-  """
-  profile: String
   impact: String!
   urgency: String!
   tier: String!
@@ -1622,9 +1613,6 @@ input TaskFilter {
 
   """The tasks of this type (`spike`)."""
   type: String = null
-
-  """The tasks routed to this agent profile (`Task.profile`)."""
-  profile: String = null
 
   """The tasks of this milestone."""
   milestone: ID = null

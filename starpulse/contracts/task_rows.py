@@ -112,7 +112,6 @@ class SessionTaskRow(_Row):
     session: SessionId
     task_id: str
     at: float | None
-    profile: str | None
     dispatch_name: str | None
     replaces: str | None
     rebind: bool | None

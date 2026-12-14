@@ -14,7 +14,7 @@ and a hand edit skips it.
 ## Pick what to work on
 
 1. Call `board_query` for `{ tasks(filter: {status: "<state>"}) { items { id title workable } } }`; narrow the filter with
-   `label`, `profile`, `assignee` or `milestone`. Take the state ids from the board rather than assuming them.
+   `label`, `assignee` or `milestone`. Take the state ids from the board rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
    has not completed: read its `dependencies`.
 3. Read the task with `board_query` for its `description`, `prs` and `moves` before starting.

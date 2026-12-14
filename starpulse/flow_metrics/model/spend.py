@@ -181,7 +181,7 @@ def task_spend(
         {
             "task": task,
             "phase": phase,
-            **row,
+            **{name: value for name, value in row.items() if name != "profile"},
             "kind": cells[task][0],
             "size": cells[task][1],
             "task_wte": total[task],

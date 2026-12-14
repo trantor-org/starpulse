@@ -29,6 +29,7 @@ from starpulse.runtime.hold import (
 )
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
 from starpulse.runtime.nats_server import CHILD, bridge_commands, runs_on
+from starpulse.runtime.nats_server import listening as nats_listening
 from starpulse.runtime.supervisor import Supervisor, worker_commands
 lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
@@ -93,6 +94,11 @@ def main(argv: list[str] | None = None) -> None:
         LISTEN_FD_ENV, None
     )  # the workers started below are handed what they hold, not what this process was
     adopted = adopted_from_env(os.environ)  # the children the previous image handed over: the Page API, the contexts
+    port = config.bridge.port
+    if CHILD not in adopted and nats_listening(
+        port
+    ):  # a child would connect to it and keep its pid in that server's `state`
+        parser.exit(os.EX_CONFIG, f"serve: port {port} is taken: another NATS server holds the [bridge] port\n")
     # one token per start, which each context stamps once it has started; a re-exec that adopts a child keeps the one
     # that child checks, and drops the stamps of the contexts the old image started unless it keeps the contexts child,
     # whose stamps are still true

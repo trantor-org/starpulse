@@ -212,12 +212,6 @@
       "description": "When the board saw the task in this state, in epoch seconds; None when it does not say. A move read live is dated by it, not by when StarPulse read it.",
       "title": "Observed At"
     },
-    "profile": {
-      "default": "",
-      "description": "Which agent profile or model the task is routed to; empty when unrouted.",
-      "title": "Profile",
-      "type": "string"
-    },
     "model": {
       "default": "",
       "description": "The class of model the task's sessions run on; empty when unrouted.",
@@ -232,7 +226,7 @@
     },
     "assignee": {
       "default": "",
-      "description": "The session that last claimed the task, as its harness names it; empty when none has. `profile` is who or which agent model the task is for.",
+      "description": "The session that last claimed the task, as its harness names it; empty when none has. `model` and `effort` say which agent the task is for.",
       "title": "Assignee",
       "type": "string"
     },

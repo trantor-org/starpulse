@@ -7,7 +7,7 @@ hand, a board adapter whose writer does not say the lane it set) as `external`. 
 agree on one entry per change.
 An entry carries `task`, `lane` (the Board machine state id) and `time` (epoch seconds when the task entered the lane),
 the task's facets `team`, `milestone` and `labels` (absent when empty; a change recorded at write time carries none),
-`profile` when the task has one and `actor` (`operator`, `agent`, `anonymous`, `<instance>/<workflow>`,
+`actor` (`operator`, `agent`, `anonymous`, `<instance>/<workflow>`,
 `starpulse/task-actor` or `external`), with the `session`, `harness` and task `type` the write named. It never carries a title, a
 description or a holder.
 """
@@ -31,7 +31,7 @@ EXTERNAL_ACTOR = "external"
 
 
 def entry(task: BoardTask, at: float, actor: str = "", session: str = "", harness: str = "") -> dict[str, Any]:
-    """The entry's fields for `task` entering its lane at epoch `at`; a facet, profile, actor, session or harness it
+    """The entry's fields for `task` entering its lane at epoch `at`; a facet, actor, session or harness it
     lacks is absent."""
     fields: dict[str, Any] = {"task": task.id, "lane": task.lane, "time": at}
     if task.team:
@@ -40,8 +40,6 @@ def entry(task: BoardTask, at: float, actor: str = "", session: str = "", harnes
         fields["milestone"] = task.milestone
     if task.labels:
         fields["labels"] = list(task.labels)
-    if task.profile:
-        fields["profile"] = task.profile
     fields.update(
         {name: value for name, value in (("actor", actor), ("session", session), ("harness", harness)) if value}
     )

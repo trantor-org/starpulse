@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
-from starpulse.contracts.classification import ALLOWED, profile_of
+from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.legacy_lanes import PARKED_PHASE
 from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.phase import phase_of
@@ -84,7 +84,6 @@ def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float |
         "id": task_id,
         "title": record["title"],
         "state": done,
-        "profile": profile_of(record.get("model"), record.get("effort")),
         "milestone": record["milestone"],
         "type": record["type"],
         "impact": record.get("impact", ""),
@@ -181,7 +180,6 @@ def task_view(agent: dict[str, Any], snapshot: dict[str, Any], done: set[str] | 
         "done_at": datetime.fromtimestamp(entered, UTC).isoformat()
         if _at(agent["state"], roles.done) and entered
         else None,
-        "profile": agent["profile"],
         "assignee": agent.get("assignee", ""),
         "milestone": agent["milestone"],
         "type": agent.get("type", ""),

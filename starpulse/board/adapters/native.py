@@ -75,7 +75,7 @@ from starpulse.board.model.seam import (
     Written,
     lane_request,
 )
-from starpulse.contracts.classification import ALLOWED, TaskType, profile_of
+from starpulse.contracts.classification import ALLOWED, TaskType
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
@@ -629,7 +629,6 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "tier": derived_tier(frontmatter.get("tier"), str(frontmatter.get("type") or ""), frontmatter.get("kind")),
         **{field: frontmatter.get(field) for field in ALLOWED},
         **assigned,
-        "profile": profile_of(*assigned.values()) or "",
         "labels": list(_strings(frontmatter.get("labels"))),
         "milestone": str(frontmatter.get("milestone") or ""),
         "source": str(frontmatter.get("source") or ""),
@@ -960,7 +959,6 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "urgency": row["urgency"] or "",
         "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
         **{field: row.get(field) for field in ALLOWED},
-        "profile": profile_of(row.get("model"), row.get("effort")) or "",  # for the readers that parse one string
         "labels": list(row["labels"]),
         "milestone": row["milestone"],
         "source": row["source"] or "",

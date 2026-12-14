@@ -24,9 +24,6 @@ class SpendPhase(_Api):
     wte: float = Field(description="Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.")
     compactions: int = Field(description="The compactions that fell in the phase.")
     models: list[str]
-    profile: str = Field(
-        "", description="`<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded."
-    )
     task_wte: float = Field(description="`wte` summed over the task's phases.")
     overcounted: bool = Field(
         description="The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored "
@@ -37,12 +34,12 @@ class SpendPhase(_Api):
     )
     above_norm: bool = Field(description="`task_wte` is over three times `norm_wte`.")
     phase_norm_wte: float | None = Field(
-        description="The median `wte` of this phase over the tasks of the task's kind, size and `profile` that ran it, "
-        "or of its kind and size when that profile has under five; null under five."
+        description="The median `wte` of this phase over the tasks of the task's kind and size that ran it on the same "
+        "model and effort, or of its kind and size when those have under five; null under five."
     )
     norm_profile: str | None = Field(
-        description="The `profile` of the cell `phase_norm_wte` came from, or `mixed` for the kind and size cell pooling every profile; "
-        "null when there is no norm."
+        description="The `<model>-<effort>` of the cell `phase_norm_wte` came from, or `mixed` for the kind and "
+        "size cell pooling every one; null when there is no norm."
     )
     no_norm_reason: str | None = Field(
         description="Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; "

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
-from starpulse.contracts.classification import profile_of
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
@@ -23,7 +22,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
 #: The fields of a Task in the Summary shape (`contracts.api.dto.task_list.TaskSummary`), the same for every list.
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind source impact urgency model "
-    "effort profile labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
+    "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
     "sessionActivity awaiting frozen skill startCriteria pauseReason rel",
     dependencies=_fields("kind task criterion question", task=_fields("id key")),
     frozen=_fields("by at reason"),
@@ -75,14 +74,14 @@ class SummaryMethods(ViewMethods):
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
 
     def _held_fields(self, row: Any) -> str:
-        """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but the profile's three
+        """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
         held = row.lane == self._roles.working and bool(row.assignee)
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
         archived = row.lane is None  # `_card_row` draws an archived Task no lane
-        fields = {"model": model, "effort": effort, "profile": profile_of(model, effort)}
+        fields = {"model": model, "effort": effort}
         for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
             # an archived Task still names what it awaited, as `task(id)` answers it
             drawn = held or (archived and name == "awaiting")
