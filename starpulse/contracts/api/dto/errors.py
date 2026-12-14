@@ -41,14 +41,6 @@ class ApiError(_Api):
         return Refusal(self.status, self)
 
 
-class WindowTooLong(ApiError):
-    """A level or telemetry window longer than its history, with the history's length."""
-
-    status: ClassVar[int] = 400
-    code: Literal["window_too_long"] = "window_too_long"
-    history_s: float
-
-
 class SkillRefusal(ApiError):
     """A refusal a skill satisfies: the skill that produces what the guard needs. A refused create the server searched
     for duplicates also carries that search's record, which names the open candidates."""
