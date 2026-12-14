@@ -1,9 +1,9 @@
-// The Kanban view's model: the Board's open tasks laid out as columns of milestone buckets. Pure, so the view only draws it.
+// The Kanban view's cards and Interaction state: a Board task as a card, what the operator filters, folds and hides, and what a card says of
+// its session. The columns are the server's (the View model); `host/derive.ts` places the changes since on them.
 import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
 import type { TaskRecord } from "./taskViewModel";
-import type { Option } from "../../shared/ChoiceMenu";
 import type { Frozen, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
@@ -13,15 +13,6 @@ const lifecycleStates = ({ ready, waiting, working, review, verifying, attention
 
 /** The role a State plays in the lifecycle columns, when it plays one. */
 export const roleOf = (roles: Roles, state: string): string | undefined => Object.entries(lifecycleStates(roles)).find(([, s]) => s === state)?.[0];
-
-/** The lanes drawn as columns: the snapshot's `roles.lanes` as the server sends them, which it derives from the machine file (a native board's statuses when it has none). None before the snapshot arrives. */
-export const columnsOf = (roles: Roles): string[] => roles.lanes ?? [];
-
-/** How many of `tasks` the Kanban draws: the cards in its columns, none in the Done or Proposed lane. */
-export const boardCount = (tasks: KanbanTask[], roles: Roles): number => {
-  const lanes = columnsOf(roles);
-  return tasks.filter((t) => lanes.includes(t.lane)).length;
-};
 
 /** The reason the task actor parked the task with, empty when the pause reason is not a fault: the card draws the actor-error chip for a non-empty one. */
 export const actorFault = (pauseReason: string): string => pauseReason.startsWith("Task actor fault:") ? pauseReason : "";
@@ -94,6 +85,8 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   parks: Object.entries(record.dependencyKinds ?? {}).map(([id, { source }]) => ({ id, source })),
 });
 
+const numbered = (items: { text: string; checked: boolean }[]) => items.map((item, i) => ({ n: i + 1, text: item.text, checked: item.checked }));
+
 /** What the operator chose to filter, fold or hide; each change returns a new value. */
 export interface Prefs {
   /** The search bar's text: words matched against id, title and labels, `label:<name>` against labels alone. */
@@ -132,7 +125,7 @@ export const showAll = (p: Prefs): Prefs => ({ ...p, hiddenMilestones: new Set()
 export const filtersActive = (p: Prefs) => p.query.trim() !== "" || p.assignee !== null || p.milestone !== null;
 export const clearFilters = (p: Prefs): Prefs => ({ ...p, query: "", assignee: null, milestone: null });
 
-const LABEL = "label:";
+export const LABEL = "label:";
 const words = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** Whether a task answers every word of the bar: a plain word is a substring of its id, title, a label or its holder's nickname, a `label:` word of a label alone. */
@@ -143,16 +136,8 @@ const matches = (t: KanbanTask, query: string) =>
     return t.labels.some((l) => l.toLowerCase().includes(name));
   });
 
-const options = (tasks: KanbanTask[], columns: string[], of: (t: KanbanTask) => string, order: (a: Option, b: Option) => number): Option[] => {
-  const counts = new Map<string, number>();
-  for (const t of tasks.filter((x) => columns.includes(x.lane))) counts.set(of(t), (counts.get(of(t)) ?? 0) + 1);
-  return [...counts].map(([value, count]) => ({ value, count })).sort(order);
-};
-/** Busiest first, the unassigned after the named. */
-export const assigneeOptions = (tasks: KanbanTask[], columns: string[]) =>
-  options(tasks, columns, (t) => t.assignee, (a, b) => Number(a.value === "") - Number(b.value === "") || b.count - a.count || a.value.localeCompare(b.value));
-/** Newest first, as the buckets run, with No milestone last. */
-export const milestoneOptions = (tasks: KanbanTask[], columns: string[]) => options(tasks, columns, (t) => t.milestone, (a, b) => milestoneNumber(b.value) - milestoneNumber(a.value));
+/** The bar with the word being typed written as `label:<name>`, ready for the next word. */
+export const applySuggestion = (query: string, label: string) => `${query.replace(/\S*$/, "")}${LABEL}${label} `;
 
 /** One open milestone of the navigator's outline: how many of its tasks are done. */
 export interface Outline {
@@ -160,36 +145,6 @@ export interface Outline {
   done: number;
   total: number;
 }
-/**
- * The milestones with a task not Done, by milestone number; tasks with no milestone have no row. A completed task has left the Board for
- * `settled`, so it is counted in `completed`, each milestone's count of them, done, or finishing a task would shrink its milestone's total
- * instead of raising its done count.
- */
-const numbered = (items: { text: string; checked: boolean }[]) => items.map((item, i) => ({ n: i + 1, text: item.text, checked: item.checked }));
-
-export function milestoneOutline(tasks: KanbanTask[], roles: Roles, completed: Record<string, number> = {}): Outline[] {
-  const counts = new Map<string, Outline>();
-  const count = (milestone: string, done: boolean, n = 1) => {
-    const row = counts.get(milestone) ?? { milestone, done: 0, total: 0 };
-    row.total += n;
-    if (done) row.done += n;
-    counts.set(milestone, row);
-  };
-  for (const t of tasks) if (t.milestone) count(t.milestone, t.lane === roles.done);
-  for (const [milestone, n] of Object.entries(completed)) if (milestone && n > 0) count(milestone, true, n);
-  return [...counts.values()].filter((r) => r.done < r.total).sort((a, b) => milestoneNumber(a.milestone) - milestoneNumber(b.milestone));
-}
-
-/** The labels containing the word being typed (the last word of the bar, after a `label:` prefix), most used first. */
-export function labelSuggestions(tasks: KanbanTask[], query: string, columns: string[]): { label: string; count: number }[] {
-  const word = /\S+$/.exec(query)?.[0].toLowerCase().replace(LABEL, "") ?? "";
-  if (!word) return [];
-  const counts = new Map<string, number>();
-  for (const t of tasks.filter((x) => columns.includes(x.lane))) for (const l of t.labels) counts.set(l, (counts.get(l) ?? 0) + 1);
-  return [...counts].filter(([l]) => l.toLowerCase().includes(word)).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-}
-/** The bar with the word being typed written as `label:<name>`, ready for the next word. */
-export const applySuggestion = (query: string, label: string) => `${query.replace(/\S*$/, "")}${LABEL}${label} `;
 
 /**
  * Waiting tasks of one bucket folded along their dependency chains. A stack's top waits on nothing else Waiting in the bucket and the rest
@@ -229,19 +184,12 @@ export interface Layout {
   hidden: number;
 }
 
-/** The number in a key like `m-76`; a task with no milestone sorts below every one. */
-const milestoneNumber = (milestone: string) => (milestone ? Number(/^m-(\d+)/.exec(milestone)?.[1] ?? 0) : -1);
-
 /** Whether a task passes the search bar and the assignee and milestone filters. */
-const filtered = (t: KanbanTask, prefs: Prefs) =>
+export const filtered = (t: KanbanTask, prefs: Prefs) =>
   matches(t, prefs.query) && (prefs.assignee === null || t.assignee === prefs.assignee) && (prefs.milestone === null || t.milestone === prefs.milestone);
 
 /** A task in the working lane that no session holds, whatever released it. */
 export const unheld = (t: KanbanTask, roles: Roles) => t.lane === roles.working && t.assignee === "";
-
-/** The working lane's unheld tasks that the bar, assignee and milestone filters and the hidden folds leave on the board. */
-export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
-  tasks.filter((t) => unheld(t, roles) && !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
 
 /** What a held working card says of its session: the event the task awaits, else how long it has sat idle since its last turn, `unknown` when no running session holds the task, nothing while it works. */
 export type SessionChip = { kind: "awaiting"; what: string } | { kind: "slot" } | { kind: "idle"; age: string } | { kind: "unknown" };
@@ -280,53 +228,6 @@ export const byId = (a: string, b: string) => {
   return i < 0 ? m.length - n.length : Number(m[i]) - Number(n[i] ?? -1);
 };
 
-/** Whether the lane's tasks fold into stacks: the Waiting lane. */
-export const stacked = (roles: Roles, lane: string) => lane === roles.waiting;
-
-/**
- * A bucket's Waiting tasks as stacks. A Waiting task folds under its first blocker: of its Waiting dependencies in the bucket, the one
- * that unblocks first (lowest chain depth, then id). A dependency in another milestone, or in another lane, does not stack.
- */
-export function stacksOf(tasks: KanbanTask[]): Stack[] {
-  const here = new Map(tasks.map((t) => [t.id, t]));
-  const links = new Map(tasks.map((t) => [t.id, [] as string[]]));
-  for (const t of tasks) {
-    for (const d of t.dependencies) {
-      if (d !== t.id && here.has(d)) links.get(t.id)!.push(d);
-    }
-  }
-  const depth = new Map<string, number>();
-  // a cycle stops counting where it closes
-  const depthOf = (id: string, path: string[] = []): number => {
-    if (path.includes(id)) return 0;
-    let d = depth.get(id);
-    if (d === undefined) depth.set(id, d = Math.max(-1, ...links.get(id)!.map((x) => depthOf(x, [...path, id]))) + 1);
-    return d;
-  };
-  const first = (id: string) => [...links.get(id)!].sort((a, b) => depthOf(a) - depthOf(b) || byId(a, b))[0];
-  const rootOf = (id: string, path: string[] = []): string => {
-    const f = path.includes(id) ? undefined : first(id);
-    return f === undefined ? id : rootOf(f, [...path, id]);
-  };
-  const roots = new Map(tasks.map((t) => [t.id, rootOf(t.id)]));
-  return tasks.filter((t) => roots.get(t.id) === t.id).map((top) => ({
-    top,
-    members: tasks.filter((t) => roots.get(t.id) === top.id).sort((a, b) => depthOf(a.id) - depthOf(b.id) || byId(a.id, b.id)),
-    links,
-  }));
-}
-
-/** Each Waiting task's Waiting dependencies in other milestones, among `visible` cards: they cannot stack, so the card links to each instead. */
-export function crossOf(visible: KanbanTask[], roles: Roles): Map<string, KanbanTask[]> {
-  const waiting = new Map(visible.filter((t) => t.lane === roles.waiting).map((t) => [t.id, t]));
-  const cross = new Map<string, KanbanTask[]>();
-  for (const t of waiting.values()) {
-    const held = t.dependencies.map((d) => waiting.get(d)).filter((d): d is KanbanTask => d !== undefined && d.milestone !== t.milestone);
-    if (held.length) cross.set(t.id, held);
-  }
-  return cross;
-}
-
 /** What holds a stack unstacked: the pointer over it or focus inside it. Escape drops both, so it folds under a pointer that has not left. */
 export interface StackOpen { hover: boolean; focus: boolean }
 export type StackEvent = "enter" | "leave" | "focus" | "blur" | "escape";
@@ -334,41 +235,6 @@ export const CLOSED: StackOpen = { hover: false, focus: false };
 export const stackStep = (s: StackOpen, e: StackEvent): StackOpen =>
   e === "escape" ? CLOSED : e === "enter" || e === "leave" ? { ...s, hover: e === "enter" } : { ...s, focus: e === "focus" };
 export const unstacked = (s: StackOpen) => s.hover || s.focus;
-
-/** The stack a task sits in, when it has company. */
-export const stackOf = (l: Layout, id: string): Stack | undefined =>
-  l.columns.flatMap((c) => c.buckets).flatMap((b) => b.stacks).find((s) => s.members.length > 1 && s.members.some((t) => t.id === id));
-
-export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs): Layout {
-  const lanes = columnsOf(roles);
-  const drawn = tasks.filter((t) => lanes.includes(t.lane));
-  const visible = drawn.filter(
-(t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
-  const columns = lanes.map((id): Column => {
-    const here = visible.filter((t) => t.lane === id).sort((a, b) => b.entered - a.entered || byId(b.id, a.id));
-    const keys = [...new Set(here.map((t) => t.milestone))].sort((a, b) => milestoneNumber(b) - milestoneNumber(a));
-    const buckets = keys.map((milestone): Bucket => {
-      const inBucket = here.filter((t) => t.milestone === milestone);
-      return { milestone, tasks: inBucket, stacks: stacked(roles, id) ? stacksOf(inBucket) : [], folded: prefs.folded.has(milestone) };
-    });
-    return { id, name: names[id] ?? id, role: roleOf(roles, id), count: here.length, buckets };
-  });
-  return {
-    columns, cross: crossOf(visible, roles), shown: visible.length, total: drawn.length,
-    hidden: prefs.hiddenMilestones.size + prefs.hiddenTasks.size,
-  };
-}
-
-/** Why task `id` has no card in view: Done, hidden, its milestone hidden, filtered out or folded away; null when its card is drawn. */
-export function whyHidden(tasks: KanbanTask[], roles: Roles, prefs: Prefs, id: string): string | null {
-  const t = tasks.find((x) => x.id === id);
-  if (t && t.lane === roles.done) return "Done";
-  if (!t || !columnsOf(roles).includes(t.lane)) return "not on the board";
-  if (prefs.hiddenTasks.has(id)) return "hidden";
-  if (prefs.hiddenMilestones.has(t.milestone)) return "its milestone is hidden";
-  if (!filtered(t, prefs)) return "filtered out";
-  return prefs.folded.has(t.milestone) ? "in a folded milestone" : null;
-}
 
 /** What the dialog draws of a cited pull request: its state, check result and unread reviews, or why it has not been read. */
 export type PrReadState =
@@ -460,57 +326,4 @@ export function storedPhase(flows: Sky["flows"], task: RawTask): PhaseAt | null 
   if (!machine || !state) return null;
   const track = flows[machine]?.machine.states ?? (task.skill?.states ?? []).map((id, i, all) => ({ id, name: id, initial: i === 0, final: i === all.length - 1 }));
   return { chain: [machine], state, at: task.entered ?? 0, track, skill: skillOf(flows, machine) };
-}
-
-/** The dependency edges between open tasks: each task's open dependencies, and each task's Waiting dependents. */
-function edges(tasks: KanbanTask[], roles: Roles) {
-  const open = new Set(tasks.filter((t) => t.lane !== roles.done).map((t) => t.id));
-  const waitsOn = new Map<string, string[]>(), heldBy = new Map<string, string[]>();
-  for (const t of tasks) {
-    const deps = t.dependencies.filter((d) => open.has(d));
-    if (t.lane === roles.done || !deps.length) continue;
-    waitsOn.set(t.id, deps);
-    if (t.lane === roles.waiting) for (const d of deps) heldBy.set(d, [...(heldBy.get(d) ?? []), t.id]);
-  }
-  return { waitsOn, heldBy };
-}
-
-/** Every task reachable from `id` along `next`, `id` itself left out, each once. */
-function reach(id: string, next: Map<string, string[]>): Set<string> {
-  const seen = new Set<string>(), todo = [id];
-  for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
-    for (const n of next.get(at) ?? []) {
-      if (n === id || seen.has(n)) continue;
-      seen.add(n);
-      todo.push(n);
-    }
-  }
-  return seen;
-}
-
-/** A task's chain: the Waiting tasks it holds and the open tasks it waits on, both transitively. */
-export function chainOf(tasks: KanbanTask[], id: string, roles: Roles): { holds: Set<string>; waitsOn: Set<string> } {
-  const e = edges(tasks, roles);
-  return { holds: reach(id, e.heldBy), waitsOn: reach(id, e.waitsOn) };
-}
-
-/** Where each card sits in the hovered card's chain: the hovered card itself ("alone" when its chain is empty), a Waiting task it holds, an open task it waits on. */
-export function chainRole(tasks: KanbanTask[], hovered: string, roles: Roles): (id: string) => "self" | "alone" | "holds" | "waits" | undefined {
-  const c = chainOf(tasks, hovered, roles);
-  const self = c.holds.size || c.waitsOn.size ? "self" : "alone";
-  return (id) => (id === hovered ? self : c.holds.has(id) ? "holds" : c.waitsOn.has(id) ? "waits" : undefined);
-}
-
-/** How many Waiting tasks each task holds: those that depend on it while it is not Done, directly or through other Waiting tasks, each counted once. */
-export function holdCounts(tasks: KanbanTask[], roles: Roles): Map<string, number> {
-  const { heldBy } = edges(tasks, roles);
-  return new Map([...heldBy.keys()].map((id) => [id, reach(id, heldBy).size]));
-}
-
-/** The tasks at the bottom of the Waiting chains, most held first: each holds Waiting work and is not itself waiting on open work. */
-export function holders(tasks: KanbanTask[], roles: Roles, counts = holdCounts(tasks, roles)): { task: KanbanTask; holds: number }[] {
-  return tasks
-    .filter((t) => (counts.get(t.id) ?? 0) > 0 && !(t.lane === roles.waiting && t.openDeps > 0))
-    .map((task) => ({ task, holds: counts.get(task.id)! }))
-    .sort((a, b) => b.holds - a.holds || byId(a.task.id, b.task.id));
 }

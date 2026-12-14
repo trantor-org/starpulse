@@ -5,7 +5,7 @@ from pydantic import Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
-from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill
+from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill, Worked
 from starpulse.contracts.task_rows import Checks, Mergeable, PullState
 
 
@@ -64,6 +64,7 @@ class TaskFields(_Api):
     frozen: Frozen | None
     startCriteria: list[JsonValue]
     pauseReason: str
+    worked: Worked | None
 
 
 class TaskSummary(TaskFields):
@@ -91,6 +92,7 @@ class TaskEvent(_Api):
     from_: str = Field(..., alias="from")
     to: str
     at: float
+    id: str | None = None
 
 
 class TaskChange(_Api):

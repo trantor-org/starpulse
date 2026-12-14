@@ -1,7 +1,7 @@
 """The Tasks in the Summary shape, the fixed one a list answers: SQL writes each row's JSON and the feed adds the fields
 it alone holds."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
@@ -14,6 +14,10 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.machine_engine.model.state_roles import StateRoles
 
 
+#: The `seconds` and count of the closed stays each named Task made in a lane (`HistoryStore.worked`).
+Worked = Callable[[Sequence[str], str | None], Mapping[str, Mapping[str, Any]]]
+
+
 def _fields(names: str, **nested: Shape) -> Shape:
     """A selection of `names`, each under its own, a nested object's as `nested` gives it."""
     return tuple((name, name, nested.get(name)) for name in names.split())
@@ -23,7 +27,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
-    "sessionActivity awaiting frozen skill startCriteria pauseReason rel",
+    "sessionActivity awaiting frozen skill startCriteria pauseReason worked rel",
     dependencies=_fields("kind task criterion question", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
@@ -45,14 +49,20 @@ class SummaryMethods(ViewMethods):
         def done_since(self, now: float | None = None) -> float: ...
 
     def summaries(
-        self, selection: Selection, limit: int, after: tuple[float, str] | None = None
+        self,
+        selection: Selection,
+        limit: int,
+        worked: Worked,
+        after: tuple[float, str] | None = None,
+        skip: Collection[str] = (),
     ) -> tuple[str, tuple[float, str] | None]:
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
-        `after` of the following page, None when this is the last."""
+        `after` of the following page, None when this is the last. `worked` reads the closed stays of those in the working
+        lane, the only Cards that draw them. `skip` names fields the caller does not read, which SQL then does not write."""
         rows = self._read_model.page(
             self._roles.done or "",
             self.done_since(),
-            _WRITTEN,
+            tuple(field for field in _WRITTEN if field[1] not in skip),
             selection,
             limit=limit + 1,  # one past the page says whether another follows
             after=after,
@@ -62,8 +72,10 @@ class SummaryMethods(ViewMethods):
         if len(rows) > limit:
             rows = rows[:limit]
             following = (from_json(rows[-1].card)["updatedAt"], rows[-1].id)
+        working = [row.id for row in rows if row.lane == self._roles.working]
+        stays = worked(working, self._roles.working) if working else {}
         # each row's object less its `}`, then the held fields' object less its `{`
-        return f"[{','.join(row.card[:-1] + ',' + self._held_fields(row) for row in rows)}]", following
+        return f"[{','.join(row.card[:-1] + ',' + self._held_fields(row, stays) for row in rows)}]", following
 
     def assignees(self) -> list[str]:
         """Every id a task is held under."""
@@ -73,7 +85,7 @@ class SummaryMethods(ViewMethods):
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
 
-    def _held_fields(self, row: Any) -> str:
+    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]]) -> str:
         """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
         held = row.lane == self._roles.working and bool(row.assignee)
@@ -81,7 +93,7 @@ class SummaryMethods(ViewMethods):
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
         archived = row.lane is None  # `_card_row` draws an archived Task no lane
-        fields = {"model": model, "effort": effort}
+        fields = {"model": model, "effort": effort, "worked": stays.get(row.id)}
         for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
             # an archived Task still names what it awaited, as `task(id)` answers it
             drawn = held or (archived and name == "awaiting")

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
-import { NO_PREFS, applySuggestion, boardCount, applyTaskRecord, assigneeOptions, chainOf, chainRole, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, kanbanTasks, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll, stackOf, toggleFold, whyHidden, withRecordPulls, type KanbanTask } from "./kanbanModel";
+import { boardCount, assigneeOptions, chainOf, chainRole, columnsOf, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, stackOf, whyHidden } from "../../host/derive";
+import { NO_PREFS, applySuggestion, applyTaskRecord, filtersActive, hideMilestone, hideTask, kanbanTasks, show, showAll, toggleFold, withRecordPulls, type KanbanTask } from "./kanbanModel";
 import { byId, climb, offBoardTask, prReadState, storedPhase } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
 import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";

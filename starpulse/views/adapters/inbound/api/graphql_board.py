@@ -23,6 +23,7 @@ from starpulse.views.adapters.inbound.api.graphql_selection import (
 )
 from starpulse.views.adapters.inbound.api.scheduler import status_at
 from starpulse.views.model.board_layout import board_layout
+from starpulse.views.model.machine_shape import drawn, prioritised
 
 
 @query("scheduler")
@@ -40,12 +41,7 @@ def _board() -> dict:
 
 @board("columns")
 def _columns(info: strawberry.Info) -> list[dict]:
-    return _prioritised([s for s in info.context["feed"].machines["board"]["states"] if not s.get("hidden")])
-
-
-def _prioritised(states: list[dict]) -> list[dict]:
-    """`states` each with its `priority`, zero where the machine declares none, as the page draws it."""
-    return [{"priority": 0, **state} for state in states]
+    return prioritised(s for s in info.context["feed"].machines["board"]["states"] if not s.get("hidden"))
 
 
 @board("roles")
@@ -64,23 +60,8 @@ async def _layout(info: strawberry.Info) -> list[dict]:
     return await _worker(info, board_layout, feed.machines, feed.roles.wire().get("lanes"))
 
 
-def _link(link: dict) -> dict:
-    return {**link, "routes": link.get("routes", {}), "skill": link.get("skill", "")}
-
-
 def _machine_definitions(feed: Any, only: str | None) -> list[dict]:
-    machines = feed.machines
-    names = ("board", *(name for name in machines if name != "board"))
-    return [
-        {
-            **machines[name],
-            "name": name,
-            "states": _prioritised(machines[name]["states"]),
-            "submachines": [_link(link) for link in machines[name].get("submachines", ())],
-        }
-        for name in names
-        if only in (None, name)
-    ]
+    return [machine for machine in drawn(feed.machines) if only in (None, machine["name"])]
 
 
 @lru_cache(maxsize=16)  # a feed's machines are fixed when it starts, so each selection of them is written once

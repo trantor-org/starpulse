@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Kanban } from "./Kanban";
+import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
@@ -121,7 +121,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).toContain("RED_PROVEN");
   });
 
-  it("reads every row of a task whose view holds only some, keeping the newer of the two for a machine", async () => {
+  it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
     const trail = (...steps: [string, number][]) => steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
     const row = (machine: string, steps: [string, number][]) => ({ machine, state: "x", model: "opus", steps: steps.length, trail: trail(...steps) });
     const machines = [{ ...row("deliver", [["PUSHED", 40]]), at: 40 }, { ...row("ci", [["CI_PASSED", 90]]), at: 90 }];
@@ -139,7 +139,7 @@ describe("opening a task's modal", () => {
 
     expect(dialog()?.textContent).toContain("COMMITTED");
     expect(dialog()?.textContent).toContain("CI_PASSED");
-    expect(dialog()?.textContent).not.toContain("CI_FAILED");
+    expect(dialog()?.textContent).toContain("CI_FAILED");
   });
 
   it("draws the held record's notes at once when it is past the fresh window, then reads it again", async () => {

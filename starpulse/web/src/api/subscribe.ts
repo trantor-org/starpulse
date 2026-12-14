@@ -17,13 +17,30 @@ export function follow<T>(
   post: Post = apiFetch,
   operationName?: string,
 ): { close(): void } {
+  return listen(
+    (signal) => post("/graphql", { method: "POST", body: JSON.stringify({ query, operationName, variables: { from } }), signal }),
+    (frame) => (frame as { data?: Record<string, T | undefined> }).data?.[field],
+    on,
+  );
+}
+
+/** Follow the event stream `url` answers (`GET`, `Accept: text/event-stream`): each `next` event's data goes to `change`, and `end` says why it stopped, unless `close` stopped it. */
+export function followEvents<T>(url: string, on: { change(data: T): void; end(why: Ended): void }, post: Post = apiFetch): { close(): void } {
+  return listen((signal) => post(url, { headers: { accept: "text/event-stream" }, signal }), (frame) => frame as T, on);
+}
+
+function listen<T>(
+  open: (signal: AbortSignal) => Promise<Response>,
+  read: (frame: unknown) => T | undefined,
+  on: { change(data: T): void; end(why: Ended): void },
+): { close(): void } {
   const stop = new AbortController(), quiet = hush(stop.signal);
   const run = async (): Promise<Ended> => {
-    const resp = await post("/graphql", { method: "POST", body: JSON.stringify({ query, operationName, variables: { from } }), signal: quiet.signal });
+    const resp = await open(quiet.signal);
     if (resp.status === 410) return "reread";
     if (!resp.ok || !resp.body) return "closed";
     for await (const frame of frames(resp.body, quiet.heard)) {
-      const change = (frame as { data?: Record<string, T | undefined> }).data?.[field];
+      const change = read(frame);
       if (change && !stop.signal.aborted) on.change(change);
     }
     return "closed";

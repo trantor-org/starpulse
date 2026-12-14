@@ -25,7 +25,7 @@ beforeEach(async () => {
   history.replaceState(null, "", "/?view=constellation");
   host = document.body.appendChild(document.createElement("div"));
   // the views load on demand: have this one loaded, so a mount that opens it draws it at once
-  await import("../features/kanban/Kanban");
+  await import("../templates/kanban/Kanban");
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));

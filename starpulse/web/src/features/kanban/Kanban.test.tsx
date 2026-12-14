@@ -1,8 +1,9 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { Card, HeldBy, StackList, StackView, Stacks } from "./Kanban";
-import { CLOSED, NO_PREFS, layout, stackOf, stackStep, stacksOf, type KanbanTask, type StackEvent } from "./kanbanModel";
+import { Card, HeldBy, StackList, StackView, Stacks } from "../../templates/kanban/Kanban";
+import { layout, stackOf, stacksOf } from "../../host/derive";
+import { CLOSED, NO_PREFS, stackStep, type KanbanTask, type StackEvent } from "./kanbanModel";
 import type { Pull } from "../../api/types.gen";
 import { place } from "./move";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
@@ -153,7 +154,7 @@ describe("what holds the Waiting lane", () => {
 
   it("lists the top three holders with their counts, flags a Needs attention one and counts the rest", () => {
     const html = renderToStaticMarkup(
-      <HeldBy holders={[holder("TASK-2706", 23, "needs_attention"), holder("TASK-2875", 3), holder("TASK-2873", 3), holder("TASK-1878", 2)]} roles={LIFECYCLE_ROLES} open={() => {}} />,
+      <HeldBy blockers={[holder("TASK-2706", 23, "needs_attention"), holder("TASK-2875", 3), holder("TASK-2873", 3), holder("TASK-1878", 2)]} roles={LIFECYCLE_ROLES} open={() => {}} />,
     );
 
     expect(html).toContain("Held by");
@@ -178,7 +179,7 @@ describe("what holds the Waiting lane", () => {
   });
 
   it("draws nothing when no task holds Waiting work", () => {
-    expect(renderToStaticMarkup(<HeldBy holders={[]} roles={LIFECYCLE_ROLES} open={() => {}} />)).toBe("");
+    expect(renderToStaticMarkup(<HeldBy blockers={[]} roles={LIFECYCLE_ROLES} open={() => {}} />)).toBe("");
   });
 });
 

@@ -3,7 +3,8 @@ import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, typ
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
-import { ciTone, columnsOf, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
+import { columnsOf } from "../../host/derive";
+import { ciTone, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows, useDocs } from "./DocReader";

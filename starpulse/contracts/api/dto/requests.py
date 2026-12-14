@@ -92,28 +92,23 @@ class TaskRestartRequest(_Request):
 class TaskPatchRequest(_Writer):
     """`PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.
 
-    `changes` is checked against `base`: a field another writer changed since is refused 409. What else a change does
-    follows from the field it names, and the task actor carries out any lane move:
+    A field changed since `base` is refused 409. The task actor makes lane moves:
 
-    - `dependencies`, `needsAttention` or `startCriteria` alone and with no `base` parks the task on that wait, the
-      `comment` beside it: tasks that must reach Done (or `TASK-N#K` for one open criterion), what only the operator can
-      do, or events an alert, a deploy or a job emits;
-    - `status` of a Done task back to In Progress or Ready, with the `reason`, reopens it (`archived: false` beside it
-      when it was archived); a task that is not Done is refused 409; a task an open pull request cites reopens into Ready;
-    - `archived: false` alone returns an archived task to the board;
-    - `completed: true` moves the Done task into the board's completed tasks;
-    - `retired: true` takes the finished task off the board into the history store's retired tasks;
-    - `frozen: {"reason": ...}` asks the task actor to freeze the task in its lane, and `frozen: null` to lift the
-      freeze, which only the operator or the freezer may ask (anyone may lift an agent's freeze of a never-started task);
-    - `landedBy: {"repo": ..., "number": ...}` asks the task actor to close the task Done as landed by another task's
-      pull request, which the actor checks merged on the default branch with every criterion checked, and answers with a
-      comment when it is not;
-    - `assignee` is refused: `POST /api/tasks/{id}/start` pins the session it launches.
+    - `dependencies`, `needsAttention` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
+      it: tasks (`TASK-N#K`: one criterion), what only the operator can do, or events;
+    - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
+      not Done: 409; cited by an open pull request: into Ready;
+    - `archived: false` alone unarchives;
+    - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
+    - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
+      (anyone lifts an agent's freeze of a never-started task);
+    - `landedBy: {"repo": ..., "number": ...}` asks to close Done as landed by another task's pull request, merged to the
+      default branch, all criteria checked, else it comments;
+    - `assignee` is refused: `POST /api/tasks/{id}/start` pins it.
 
-    A move to Done carries a `reason` when the board's machine `policy.close_with_reason` names the writer's role
-    (`operator`, `actor`, `holder`, `non_holder` or `anyone`; a machine that names none refuses it): the move skips the
-    machine's writers, the comment `Closed with a reason: <reason>` with a `Requested by:` line records it, and the
-    board's Done guard still judges the write.
+    A move to Done takes `reason` when the machine's `policy.close_with_reason` names the writer's role (`operator`,
+    `actor`, `holder`, `non_holder` or `anyone`; naming none refuses): it skips the writers, records
+    `Closed with a reason: <reason>` and `Requested by:`; the Done guard still judges it.
     """
 
     base: EditBase = Field(default_factory=EditBase)

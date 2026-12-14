@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Kanban } from "./Kanban";
+import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
@@ -15,8 +15,8 @@ vi.mock("./start", async (actual) => {
   const start = await actual<typeof import("./start")>();
   return { ...start, startLane: vi.fn((...a: Parameters<typeof start.startLane>) => (drawn.push("card"), start.startLane(...a))) };
 });
-vi.mock("./kanbanModel", async (actual) => {
-  const model = await actual<typeof import("./kanbanModel")>();
+vi.mock("../../host/derive", async (actual) => {
+  const model = await actual<typeof import("../../host/derive")>();
   return { ...model, layout: vi.fn((...a: Parameters<typeof model.layout>) => (drawn.push("layout"), model.layout(...a))) };
 });
 vi.mock("./TaskView", async (actual) => {

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const UNSPLIT_ENTRY_BYTES = 566_872;
 /** The views the Board does not draw first: each loads on demand, so none belongs to the entry chunk. */
 const LAZY_VIEWS = [
-  "features/kanban/Kanban.tsx",
+  "templates/kanban/Kanban.tsx",
   "features/dags/Dags.tsx",
   "features/admin/Admin.tsx",
 ];

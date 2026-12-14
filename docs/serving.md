@@ -378,7 +378,7 @@ an operator ask outside its shape is the same 422; any other refusal a command m
 
 GET /              the page, built by `pnpm --filter @starpulse/web build` into static/: one view
                    that drills Board → Board state → machine, or Board → workflow. After its first
-                   reads it asks for nothing but its `/graphql` subscriptions
+                   reads it asks for nothing but its `/graphql` subscriptions and, on the Kanban, the `GET /api/tasks` event stream
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
 POST /graphql      the reads of `starpulse doctor` and of every client: they ask its
@@ -388,6 +388,10 @@ GET /api/jobs      {position, items, total, domains, cues, pools, error}; the qu
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
+GET /api/views/kanban/model
+                   The Kanban's first load: `{view, template, shaper, position, model}`. `model` holds the columns in lane order, each
+                   with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
+                   `GET /api/tasks` event stream from `position`. 404 for a key that names no built-in view
 GET /api/occurrences?event=<event>
                    {rows, more, total, mergeStrip, mergePins}: a page of the event's ledger (see The Ledger), newest first;
                    `offset` (0) and `limit` (50, at most 100). 404 when no workflow is tied to the event, 422 for no event, an
@@ -925,7 +929,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 #### [[views]]
 
 - `name` (text, required): The view's name, which `GET /api/views/<name>` reads its document by; unique.
-- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) the page runs in order right after it, and a named subscription for the changes after them; it replaces the shipped view of the same name (`kanban`, `star-map`). The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
+- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) the page runs in order right after it, and a named subscription for the changes after them; it replaces the shipped `star-map` view. The page's Kanban reads no view (it draws `GET /api/views/kanban/model`), so a `kanban` entry changes nothing there. The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
 
 #### [worker_memory.<context>]
 
