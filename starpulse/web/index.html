@@ -8,8 +8,8 @@
 <!--starpulse:boot-->
 <script>
 (function () {
-  // The Board's first read, asked for now so it runs while the bundle loads: the query of the stored view the page opens on. The server writes
-  // that query and the Admin's "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
+  // The Board's first read, asked for now so it runs while the bundle loads: the Kanban's View model, or on the Star Map the query of its
+  // stored view. The server writes that query and the Admin's "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
   // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answer over instead of asking again, and reads
   // the change cursor from it. A page no server filled, as the development server's, asks for nothing here.
@@ -21,14 +21,17 @@
     var phone = !!(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
     var chosen = named !== null ? named : retired ? "constellation" : boot.opensOn;
     var name = !phone && chosen !== "kanban" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
-    var query = boot.views[name];
     // Each body is parsed as it ends, while the bundle loads, so the stream finds data and not bytes: the answer is the Response's ok and its parsed body.
     var parsed = function (resp) {
       var body = resp.json();
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    var read = fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: query, operationName: /^\s*query\s+(\w+)/m.exec(query)[1] }) }).then(parsed);
+    var query = name === "star-map" ? boot.query : undefined;
+    var read = (query
+      ? fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: query, operationName: /^\s*query\s+(\w+)/m.exec(query)[1] }) })
+      : fetch("/api/views/kanban/model", { headers: { "X-StarPulse-Client": "web" } })
+    ).then(parsed);
     read.catch(function () {});
     window.__earlyRead = { name: name, query: query, read: read };
     // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.

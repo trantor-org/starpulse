@@ -3,7 +3,7 @@
 import { lazy } from "react";
 
 const load = {
-  kanban: () => import("./features/kanban/Kanban"),
+  kanban: () => import("./templates/kanban/Kanban"),
   dags: () => import("./features/dags/Dags"),
   admin: () => import("./AdminPage"),
   drill: () => import("./features/level/SunsDrillIn"),

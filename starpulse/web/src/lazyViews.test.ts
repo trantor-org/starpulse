@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { prefetchViews } from "./lazyViews";
 
-vi.mock("./features/kanban/Kanban", () => ({}));
+vi.mock("./templates/kanban/Kanban", () => ({}));
 vi.mock("./features/dags/Dags", () => ({}));
 vi.mock("./AdminPage", () => ({}));
 vi.mock("./features/level/SunsDrillIn", () => ({}));

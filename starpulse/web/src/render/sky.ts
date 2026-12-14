@@ -5,7 +5,7 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Cue, Dag, FlowSnapshot, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
+import type { BoardLevel, Column, Cue, Dag, FlowSnapshot, LedgerRow, MergeStrip, Pool, Pull, RawTask, Roles, Settled, Snapshot, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -39,6 +39,8 @@ export interface Sky {
   flows: Record<string, FlowSnapshot>;
   board: FlowSnapshot;
   dags: Dag[];
+  /** The Kanban's columns as the server grouped and ordered them; empty while the page reads the Star Map's view. */
+  columns: Column[];
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** Whether the view's phase-machine rows are in: false on the sky the page draws ahead of them. */
@@ -205,6 +207,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     dagGroup: Object.fromEntries(groups.flatMap((g) => g.dags.map((d) => [d, g.name]))),
     roles: snap.roles ?? {},
     layout: snap.layout ?? [],
+    columns: snap.columns ?? [],
     tree: t,
     subs: t.subs,
     child,

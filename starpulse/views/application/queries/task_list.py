@@ -7,6 +7,7 @@ from dataclasses import replace
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.board.model.feed.summaries import Worked
 from starpulse.contracts.api.dto.errors import refusal
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
@@ -18,32 +19,34 @@ from starpulse.sessions.identity import assignees_naming
 _DAY = 86400.0
 
 
-def task_list(asked: TaskListRequest, feed: BoardFeed, now: float, position: Callable[[], int]) -> bytes | TaskCount:
+def task_list(
+    asked: TaskListRequest, feed: BoardFeed, worked: Worked, now: float, position: Callable[[], int]
+) -> bytes | TaskCount:
     """The page of Tasks `asked` for as its JSON bytes, holding the stream `position` it was read at, or with `limit=0`
     their count; 422 for a pull or cursor the list does not take."""
-    selection = _selection(asked, feed, now)
+    selection = selection_of(asked, feed, now)
     if not asked.limit:
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    items, following = feed.summaries(selection, asked.limit, after)
+    items, following = feed.summaries(selection, asked.limit, worked, after)
     return b'{"items":%s,"next":%s,"position":%d}' % (items.encode(), to_json(_cursor(following)), at)
 
 
 class TaskChanges:
     """What a stream of `asked`'s Tasks sends for each change of the Board."""
 
-    def __init__(self, asked: TaskListRequest, feed: BoardFeed, clock: Callable[[], float]) -> None:
-        self._asked, self._feed, self._clock = asked, feed, clock
+    def __init__(self, asked: TaskListRequest, feed: BoardFeed, worked: Worked, clock: Callable[[], float]) -> None:
+        self._asked, self._feed, self._worked, self._clock = asked, feed, worked, clock
         self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor"}, exclude_none=True))
-        _selection(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
+        selection_of(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
 
     def change(self, position: int, kind: str, data: dict) -> bytes | None:
         """The `TaskChange` at `position` as JSON, or None when the change is none of a Task the list holds."""
         if kind not in ("task", "move"):
             return None
         task = data["id"]
-        selection = _selection(self._asked, self._feed, self._clock())
+        selection = selection_of(self._asked, self._feed, self._clock())
         if selection.ids is not None and task not in selection.ids:
             return None
         # naming ids reaches archived Tasks too, which the list asked for holds only when it names them itself
@@ -53,7 +56,9 @@ class TaskChanges:
             if not self._feed.summary_count(one):
                 return None
             return _change(position, task, self._event(task, data), b"null")
-        card = self._feed.summaries(one, 1)[0][1:-1].encode()  # the one row of the array, empty when it holds none
+        card = self._feed.summaries(one, 1, self._worked)[0][
+            1:-1
+        ].encode()  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
         return _change(position, task, b"null", card or b"null")
@@ -68,6 +73,8 @@ class TaskChanges:
         step = trail[-1]
         before = trail[-2]["state"] if len(trail) > 1 else Table(self._feed.machines[machine]).initial
         moved = {"task": task, "machine": machine, "event": step["event"], "from": before}
+        if named := step.get("id"):
+            moved["id"] = named  # a ci step's names the pull request it moved
         return to_json(moved | {"to": step["state"], "at": step["at"]})
 
 
@@ -75,7 +82,7 @@ def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
     return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(task), event, card)
 
 
-def _selection(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
+def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
     pull = None
     if asked.pull is not None:
         if not (named := cited_pull(asked.pull)):

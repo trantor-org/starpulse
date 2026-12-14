@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { StartQuestion } from "./Kanban";
+import { StartQuestion } from "../../templates/kanban/Kanban";
 import type { KanbanTask } from "./kanbanModel";
 import type { Harnesses } from "./start";
 

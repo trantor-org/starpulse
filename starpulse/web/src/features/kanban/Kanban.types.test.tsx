@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { Kanban } from "./Kanban";
+import { Kanban } from "../../templates/kanban/Kanban";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 

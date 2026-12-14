@@ -11,6 +11,7 @@
 """
 
 from collections.abc import Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
@@ -85,17 +86,20 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
     return found
 
 
+def stream_position(api: Api) -> int:
+    """The stream position a read is taken at; 503 while the Board's changes are unavailable."""
+    try:
+        return api.snapshots.position()
+    except Unavailable as exc:
+        raise refusal(503, {"error": "the Board's changes are unavailable; retry shortly"}) from exc
+
+
 @answers("tasks")
 def listed(request: Request) -> TaskCount | Encoded:
     api = seams(request)
 
-    def position() -> int:
-        try:
-            return api.snapshots.position()
-        except Unavailable as exc:
-            raise refusal(503, {"error": "the Board's changes are unavailable; retry shortly"}) from exc
-
-    found = task_list(checked_query(TaskListRequest, query(request)), api.feed, api.clock(), position)
+    asked = checked_query(TaskListRequest, query(request))
+    found = task_list(asked, api.feed, api.history.worked, api.clock(), partial(stream_position, api))
     # a page is already the JSON the document declares; the server's middleware compresses it for a caller that takes gzip
     return Encoded(found, None) if isinstance(found, bytes) else found
 
@@ -103,7 +107,9 @@ def listed(request: Request) -> TaskCount | Encoded:
 def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(TaskStreamRequest, query(request))
-    return api.streams.summary_changes(request, asked.from_, TaskChanges(asked, api.feed, api.clock).change)
+    return api.streams.summary_changes(
+        request, asked.from_, TaskChanges(asked, api.feed, api.history.worked, api.clock).change
+    )
 
 
 def history_key(task: str, feed: BoardFeed) -> str:
@@ -126,7 +132,7 @@ def detail(request: Request) -> TaskDetail:
     key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
     past, rows = history_key(key, feed), machine_rows(feed, key)
     return TaskDetail.model_validate(
-        from_json(feed.summaries(Selection(ids=[key]), 1)[0])[0]
+        from_json(feed.summaries(Selection(ids=[key]), 1, history.worked)[0])[0]
         | {
             "record": record,
             "criteria": record.get("acceptanceCriteria") or [],

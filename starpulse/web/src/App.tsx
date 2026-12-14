@@ -18,7 +18,7 @@ import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
 import { useBoardDrawn } from "./shared/boardDrawn";
-import { boardCount } from "./features/kanban/kanbanModel";
+import { boardCount } from "./host/derive";
 import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
 import { AdminPage, Dags, Kanban, SunsDrillIn, prefetchViews } from "./lazyViews";

@@ -327,12 +327,19 @@ export async function fetchMachineRows(id: string, fetcher: typeof apiFetch = ap
   }
 }
 
-/** The rows `read` for a task over those the view's stream `held`: one a machine, the newer of the two, the read one on a tie, since a first load cuts a held trail short. */
+/**
+ * The rows `read` for a task over those the view's stream `held`: one a machine, the read one unless the held one has moved since,
+ * whose later steps then follow the read trail: a first load cuts a held trail short and a move builds only its own step.
+ */
 export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machines"]): KanbanTask["machines"] {
   const rows = new Map(held.map((r) => [r.machine, r]));
   for (const r of read) {
     const had = rows.get(r.machine);
     if (!had || r.at >= had.at) rows.set(r.machine, { ...had, ...r });
+    else {
+      const since = had.trail.filter((s) => s.at > r.at);
+      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...r.trail, ...since] });
+    }
   }
   return [...rows.values()];
 }

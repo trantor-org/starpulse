@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import description from "./fixtures/task-9251.md?raw";
-import { Card } from "./Kanban";
+import { Card } from "../../templates/kanban/Kanban";
 import { SECTIONS_KEY } from "./Markdown";
 import { TaskView } from "./TaskView";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";

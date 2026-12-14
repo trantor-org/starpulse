@@ -1,38 +1,17 @@
 // The Kanban view: the Board's open tasks as six columns of milestone buckets, with drag and modal moves and sessions started from a card.
-// The model is kanban.ts, move.ts and start.ts; this draws them.
+// Its host (host/kanban.ts) answers what it draws; this draws it and keeps the operator's Interaction state.
 import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { archiveDialogKey, withoutArchived } from "./archive";
-import { ChoiceMenu } from "../../shared/ChoiceMenu";
-import { ArchiveDialog } from "./ArchiveConfirm";
-import { WarnConfirm } from "./WarnConfirm";
-import { useViewActive } from "../../shared/Kept";
-import { Viewport, ViewportRow } from "../../shared/ViewportRows";
-import { ago } from "../../shared/clock";
-import type { HudState } from "../../render/hud";
 import {
-  CLOSED, actorFault, applySuggestion, ciTone, applyTaskRecord, assigneeOptions, chainRole, sessionChip, workedTotal, clearFilters, columnsOf, filtersActive, hideMilestone, hideTask, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, show, showAll,
-  offBoardTask, stacked as stacksState, withRecordPulls, stackOf, stackStep, toggleFold, unheld, unheldShown, unstacked, whyHidden,
-  type KanbanTask, type Layout, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
-} from "./kanbanModel";
-import { sessionNickname } from "./nickname";
-import { linkedTask, loadPrefs, savePrefs, withoutFilters } from "./kanbanPrefs";
-import { codeParts, judgedBy, place, targets, warnsOf, type MoveStore, type Refusal, type Target } from "./move";
-import { browserStorage, PHONE } from "../../shared/nav";
-import {
-  canDrag, dropAsks, modelsOf, placeClaims, runsOn, startLane, startable,
-  type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore,
-} from "./start";
-import { MilestoneOutline } from "./MilestoneOutline";
-import { NewTaskAction } from "./NewTask";
-import { postFreeze } from "./freeze";
-import { frozenNote } from "../../shared/frozen";
-import { SearchClear } from "../../shared/SearchClear";
-import { useScrollRest } from "../../shared/scrollRest";
-import { TaskView } from "./TaskView";
-import { PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, fetchMachineRows, mergeRows, fetchRecord, fetchRevisions, type TaskRecord } from "./taskViewModel";
-import type { Pull, Roles } from "../../api";
-import { pageBuild } from "../../api/pageBuild";
+  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, SearchClear,
+  TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
+  codeParts, dropAsks, fetchMachineRows, fetchRecord, fetchRevisions, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
+  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
+  showAll, stackStep, startLane, startable, targets, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
+  withRecordPulls, withoutFilters, workedTotal,
+  type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
+  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskRecord,
+} from "../../host/kanban";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
 const milestoneName = (milestone: string) => milestone || "No milestone";
@@ -356,8 +335,8 @@ export function StackList({ stack, id, open }: { stack: Stack; id: string; open:
 }
 
 /** The Waiting column's strip: the tasks at the bottom of its chains, most held first, each opening its card. */
-export function HeldBy({ holders: held, roles, open, hover }: {
-  holders: { task: KanbanTask; holds: number }[]; roles: Roles; open: (id: string) => void; hover?: (id: string | null) => void;
+export function HeldBy({ blockers: held, roles, open, hover }: {
+  blockers: { task: KanbanTask; holds: number }[]; roles: Roles; open: (id: string) => void; hover?: (id: string | null) => void;
 }) {
   if (!held.length) return null;
   return (
@@ -645,9 +624,6 @@ function ModalHost({ store, cards, roles, draw }: { store: OpenTask; cards: Kanb
 /** Pixels a press travels before it lifts the card instead of opening it. */
 const LIFT_PX = 5;
 /** What the board-only derivations hold until the board's own render: a direct link's modal draws first. */
-const NO_LAYOUT: Layout = { columns: [], cross: new Map(), shown: 0, total: 0, hidden: 0 };
-const NO_HOLDS: ReturnType<typeof holdCounts> = new Map();
-const NO_CARDS: KanbanTask[] = [];
 
 /**
  * The Kanban view. `spot` is the task a Recent line is hovered for: its card lights as a hovered card does and its column scrolls to it,
@@ -786,24 +762,14 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     return () => document.body.classList.remove("dragging");
   }, [lift]);
   const { roles } = hud;
-  const cards = useMemo(() => withoutArchived(placeClaims(place(hud.cards, moved), started, roles).map((card) => {
-    const saved = edited[card.id];
-    return saved?.source === hud.cards ? applyTaskRecord(card, saved.record) : card;
-  }), gone), [edited, gone, hud.cards, moved, started, roles]);
-  const unheldCount = unheldShown(cards, roles, prefs).length;
   const [unheldOnly, setUnheldOnly] = useState(false);
-  // the filter ends with the last unheld task, so the next one to lapse does not arrive on a board already filtered
-  if (unheldOnly && unheldCount === 0) setUnheldOnly(false);
-  const lane = useMemo(() => (unheldOnly ? cards.filter((t) => t.lane !== roles.working || unheld(t, roles)) : cards), [cards, roles, unheldOnly]);
-  // the board-only derivations wait for the board's own render: a direct link's modal draws without them
-  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs) : NO_LAYOUT), [drawBoard, lane, hud.names, roles, prefs]);
-  const holds = useMemo(() => (drawBoard ? holdCounts(cards, roles) : NO_HOLDS), [drawBoard, cards, roles]);
-  const blockers = useMemo(() => holders(cards, roles, holds), [cards, roles, holds]);
   const [pointed, setHovered] = useState<string | null>(null);
   // a card the Recent rail points at draws as the hovered one, since no pointer is on it
   const hovered = pointed ?? spot;
-  const chain = useMemo(() => (hovered && !lift ? chainRole(cards, hovered, roles) : null), [cards, hovered, lift, roles]);
-  const hiddenWhy = useMemo(() => (spot ? whyHidden(cards, roles, prefs, spot) : null), [spot, cards, roles, prefs]);
+  const { cards, unheldCount, view, holds, blockers, chain, hiddenWhy, lanes, suggestions, assignees, milestones, outline, stackWith } =
+    useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging: lift !== null, spot, drawBoard });
+  // the filter ends with the last unheld task, so the next one to lapse does not arrive on a board already filtered
+  if (unheldOnly && unheldCount === 0) setUnheldOnly(false);
   useEffect(() => void note?.(hiddenWhy), [hiddenWhy, note]);
   // a new spot, or its card first drawn, scrolls: a board event or clock tick must not yank the operator's scroll back to a card already shown
   const spotDrawn = !!spot && hiddenWhy === null;
@@ -823,12 +789,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     return () => clearTimeout(timer);
   }, [toast]);
   const marksOf = useCallback((id: string): Marks => ({ saving: moved.pending[id]?.saving, refusal: moved.refused[id], claim: started.claiming[id], failed: started.failed[id] }), [moved, started]);
-  const lanes = useMemo(() => columnsOf(roles), [roles]);
-  const drawn = drawBoard ? cards : NO_CARDS;
-  const suggestions = useMemo(() => labelSuggestions(drawn, prefs.query, lanes), [drawn, prefs.query, lanes]);
   const at = Math.min(pick, suggestions.length - 1);
-  const assignees = useMemo(() => assigneeOptions(drawn, lanes), [drawn, lanes]);
-  const milestones = useMemo(() => milestoneOptions(drawn, lanes), [drawn, lanes]);
   const choose = (label: string) => {
     setPrefs((p) => ({ ...p, query: applySuggestion(p.query, label) }));
     setPick(0);
@@ -961,14 +922,13 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
       onHover={(on) => { rest(t.id, on); setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
       dismiss={() => moves.dismiss(t.id)} dismissStart={() => starts.dismiss(t.id)} />
   );
-  const outline = useMemo(() => milestoneOutline(cards, roles, hud.milestoneDone), [cards, roles, hud.milestoneDone]);
   // phone width: the lane showing, the working lane first as the lane a phone is most often opened to check, else the board's first
   const [phoneLane, setPhoneLane] = useState<string | null>(null);
   const wanted = phoneLane ?? roles.working;
   const shownLane = view.columns.some((c) => c.id === wanted) ? wanted : view.columns[0]?.id;
   // the same function until something the modal draws changes: the board renders again as its cover ends the card's hover, and that must not draw the modal
   const drawModal = useCallback((task: KanbanTask) => {
-    const taskStack = stackOf(view, task.id);
+    const taskStack = stackWith(task.id);
     return <Modal key={task.id} task={task} guarded={moves.guarded} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
     milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
     hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
@@ -976,7 +936,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
     dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
     saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
-  }, [view, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, constellation, setPrefs, setArchiving, setToast, setEdited]);
+  }, [stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, constellation, setPrefs, setArchiving, setToast, setEdited]);
   return (
     <main id="kb" className={compact ? "compact" : undefined}>
       <header><span className="title">Kanban</span><span className="count">{view.shown} open · {hud.doneCount} done</span></header>
@@ -1059,7 +1019,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
                 )}
               </h2>
               {target?.kind === "guard" && <div className="why"><Reason text={target.reason} /></div>}
-              {col.id === roles.waiting && !lift && <HeldBy holders={blockers} roles={roles} open={(id) => setOpen(id)} hover={setHovered} />}
+              {col.id === roles.waiting && !lift && <HeldBy blockers={blockers} roles={roles} open={(id) => setOpen(id)} hover={setHovered} />}
               <Viewport className="body">
                 {col.buckets.length === 0 && <div className="empty">no tasks</div>}
                 {col.buckets.map((b) => (
@@ -1069,7 +1029,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
                       <span className="tw">▾</span><span className="bn">{milestoneName(b.milestone)}</span><span className="c">{b.tasks.length}</span>
                       <button className="hide" title="Hide this milestone" onClick={(e) => { e.stopPropagation(); setPrefs((p) => hideMilestone(p, b.milestone)); }}>hide</button>
                     </div>
-                    {!b.folded && (stacksState(roles, col.id)
+                    {!b.folded && (b.stacks.length > 0
                       ? b.stacks.map((s) => {
                         const at = row++;
                         return <ViewportRow key={s.top.id} initial={at < 12} estimate={96} force={s.members.some((t) => t.id === spot)}>
@@ -1123,7 +1083,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
 }
 
 /** The `hud` fields the view draws. The rest of the HUD (the clock, the DAGs, the feed) changes on most stream events and none of it is on the Kanban. */
-const SHOWN = ["cards", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
+const SHOWN = ["cards", "columns", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
 
 /** `KanbanView`, drawn again only when a field it shows or another prop changes, so an event that moves no card draws none. */
 export const Kanban = memo(KanbanView, ({ hud: before, ...a }, { hud: after, ...b }) =>

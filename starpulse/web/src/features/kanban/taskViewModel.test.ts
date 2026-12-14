@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
   title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -360,6 +360,17 @@ describe("a task's CI history", () => {
     const bare = [step(null, "", "PUSHED", "running", 2), step(null, "", "CHECKS_FAILED", "failing", 3)];
     expect(ciHistory(task({ prs: [], machines: [{ machine: "ci", state: "running", at: 3, trail: bare }] }))?.pulls)
       .toEqual([{ number: null, url: null, runs: 1, reruns: 0, rebases: 0, conflicts: 0, state: "failing" }]);
+  });
+});
+
+describe("a task's rows read over those the stream held", () => {
+  const step = (at: number) => ({ state: "s" + at, event: "E", at });
+
+  it("appends the moves held since the read to the read trail, which holds the steps a held row never saw", () => {
+    const read = [{ machine: "ci", state: "s2", at: 2, steps: 2, trail: [step(1), step(2)] }];
+    const held = [{ machine: "ci", state: "s3", at: 3, steps: 1, trail: [step(3)] }];
+
+    expect(mergeRows(read, held)).toEqual([{ machine: "ci", state: "s3", at: 3, steps: 3, trail: [step(1), step(2), step(3)] }]);
   });
 });
 

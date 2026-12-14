@@ -2,7 +2,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { READ_TIMEOUT_MS } from "../api/jobs";
-import kanban from "../../../schemas/views/kanban.graphql?raw";
 import starMap from "../../../schemas/views/star-map.graphql?raw";
 
 const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
@@ -39,17 +38,19 @@ describe("index.html's first paint", () => {
   });
 });
 
+const MODEL = "/api/views/kanban/model";
+
 describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
   const start = (search = "", { pathname = "/", hash = "", phone = false, opensOn = "constellation", filled = true } = {}) => {
     const win: {
       location: { search: string; pathname: string; hash: string };
       matchMedia: (q: string) => { matches: boolean };
-      __boot?: { opensOn: string; views: Record<string, string> };
+      __boot?: { opensOn: string; query: string };
       __earlyRecord?: { id: string; read: unknown };
-      __earlyRead?: { name: string; query: string; read: Promise<{ ok: boolean; json: () => Promise<unknown> }>; jobs?: Promise<{ ok: boolean; json: () => Promise<unknown> }> };
+      __earlyRead?: { name: string; query?: string; read: Promise<{ ok: boolean; json: () => Promise<unknown> }>; jobs?: Promise<{ ok: boolean; json: () => Promise<unknown> }> };
     } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
-    if (filled) win.__boot = { opensOn, views: { kanban, "star-map": starMap } };
+    if (filled) win.__boot = { opensOn, query: starMap };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
     const parsed: string[] = [];
     const signals: Record<string, AbortSignal | null | undefined> = {};
@@ -69,12 +70,12 @@ describe("index.html's early reads", () => {
     expect(page.indexOf("<!--starpulse:boot-->")).toBeLessThan(page.indexOf("<script>"));
   });
 
-  it("asks for the Kanban's query by name while the bundle loads, as its one read, and holds it for the stream", async () => {
+  it("asks for the Kanban's View model while the bundle loads, as its one read, and holds it for the stream", async () => {
     const { win, asked } = start("?view=kanban");
     const read = await win.__earlyRead!.read;
 
-    expect([win.__earlyRead!.name, win.__earlyRead!.query, read.ok, await read.json()]).toEqual(["kanban", kanban, true, "read /graphql"]);
-    expect(asked).toEqual([{ url: "/graphql", query: kanban, operationName: "Kanban" }]);
+    expect([win.__earlyRead!.name, win.__earlyRead!.query, read.ok, await read.json()]).toEqual(["kanban", undefined, true, `read ${MODEL}`]);
+    expect(asked).toEqual([{ url: MODEL }]);
   });
 
   it("parses the read's body as soon as it answers, while the bundle loads, so the stream finds it parsed", async () => {
@@ -83,7 +84,7 @@ describe("index.html's early reads", () => {
     expect(parsed).toEqual([]);
     await win.__earlyRead!.read;
 
-    expect(parsed).toEqual(["/graphql"]);
+    expect(parsed).toEqual([MODEL]);
   });
 
   it("reads the Star Map for a bare address when the server wrote that the Admin opens on it", async () => {
@@ -118,7 +119,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.map((a) => a.query).filter(Boolean)).toEqual([view === "kanban" ? kanban : starMap]);
+    expect(asked.filter((a) => a.url !== "/api/jobs").map((a) => a.query ?? a.url)).toEqual([view === "kanban" ? MODEL : starMap]);
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {

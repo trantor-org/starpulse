@@ -53,6 +53,7 @@ from starpulse.contracts.api.dto.task_graph import (
 from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.trajectories import Trajectories
 from starpulse.contracts.api.dto.transitions import Spend
+from starpulse.contracts.api.dto.view_model import ViewModel
 
 
 def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
@@ -131,6 +132,7 @@ BODIES: dict[str, Any] = {
     "doc_batch": DocsBatched | ApiError,
     "graphql": GraphqlResponse | ApiError,
     "view": ViewShown | ApiError,
+    "view_model": ViewModel | ApiError,
     "ingest": Accepted | ApiError,
 }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { archiveDialogKey, archiveKey, archiveWarnings, postArchive, withoutArchived } from "./archive";
 import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { NO_PREFS, layout, type KanbanTask } from "./kanbanModel";
+import { layout } from "../../host/derive";
+import { NO_PREFS, type KanbanTask } from "./kanbanModel";
 
 const task = (id: string, lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({
   id, title: id, lane, milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null,
