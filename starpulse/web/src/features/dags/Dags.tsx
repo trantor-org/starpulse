@@ -5,11 +5,10 @@
 // children, placed by transform, so a DAG whose state changes glides to its other pane rather than being drawn there afresh.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { same } from "../../api/same";
 import { DAG_PREFS_KEY, NO_DAG_FILTERS, useFilters } from "../../shared/viewPrefs";
 import { DagModal } from "./DagModal";
 import { IdleCells, Orb, RunCells, Strip } from "./DagParts";
-import { captions, filterRows, panes, places, rows, runNote, runner, short, type DagData, type DagFacts, type Row } from "./dagsModel";
+import { captions, filterRows, panesOf, places, runner, short, type DagData, type Row } from "./dagsModel";
 import { ChoiceMenu } from "../../shared/ChoiceMenu";
 import { useViewActive } from "../../shared/Kept";
 import { SearchClear } from "../../shared/SearchClear";
@@ -52,43 +51,46 @@ function useNarrow(el: HTMLElement | null, need: (fs: number) => number) {
 
 /** Run in <runner> ↗: the row's edge link to the runner's start page, in a new tab; none for a runner with no start page. It never opens the modal. */
 function RunIn({ r }: { r: Row }) {
-  if (!r.d.startUrl) return <span />;
-  const label = `Run in ${runner(r.d.name)}`;
+  if (!r.job.startUrl) return <span />;
+  const label = `Run in ${runner(r.name)}`;
   return (
-    <a className="runin edge" href={r.d.startUrl} target="_blank" rel="noreferrer" title={`${label}: opens its start page in a new tab`}
-      aria-label={`Run ${short(r.d.name)} in ${runner(r.d.name)}, opens in a new tab`}
-      onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><span>Run in <span className="nw">{runner(r.d.name)} ↗</span></span></a>
+    <a className="runin edge" href={r.job.startUrl} target="_blank" rel="noreferrer" title={`${label}: opens its start page in a new tab`}
+      aria-label={`Run ${short(r.name)} in ${runner(r.name)}, opens in a new tab`}
+      onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><span>Run in <span className="nw">{runner(r.name)} ↗</span></span></a>
   );
 }
 
 /** The rows a pane draws before the stage reports what is on screen; a row's body mounts when it nears the viewport, so the first open builds a screenful rather than every job. */
 const ROWS_AT_OPEN = 14;
 
-interface RowProps { r: Row; now: number; f: DagFacts | undefined; open: (r: Row) => void; pane: Pane; col: number; hs: number; slot: number; k: number; band: boolean; caption: string | null; glide: Glide | undefined }
+interface RowProps { r: Row; now: number; open: (r: Row) => void; pane: Pane; col: number; hs: number; slot: number; k: number; band: boolean; caption: string | null; glide: Glide | undefined }
 
-/** One DAG's row, a slot on the stage: where it sits is three custom properties, so a move between panes is its transform's transition and the one element is the whole animation. It draws again only when what it shows changed: its row's reference holds while its DAG does, and its facts are compared by what they say. */
-const DagRow = memo(function DagRow({ r, now, f, open, pane, col, hs, slot, k, band, caption, glide }: RowProps) {
-  const note = runNote(r.d);
+/** One DAG's row, a slot on the stage: where it sits is three custom properties, so a move between panes is its transform's transition and the one element is the whole animation. It draws again only when what it shows changed: its row's reference holds while its job does. */
+const DagRow = memo(function DagRow({ r, now, open, pane, col, hs, slot, k, band, caption, glide }: RowProps) {
+  const note = r.note;
   const at = { "--c": col, "--hs": hs, "--s": slot, "--k": k, "--b": Number(band) } as CSSProperties;
   return (
-    <div className={`drow p-${r.phase}`} data-dag={r.d.name} data-pane={pane} data-glide={glide} style={at} tabIndex={0} onClick={() => open(r)}
+    <div className={`drow p-${r.phase}`} data-dag={r.name} data-pane={pane} data-glide={glide} style={at} tabIndex={0} onClick={() => open(r)}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open(r)}>
       {caption && <span className="cap">{caption}</span>}
       <ViewportRow initial={slot < ROWS_AT_OPEN} estimate={0}>
       <div className="body">
         <Orb phase={r.phase} />
-        <span className="who"><span className="nm" title={r.d.name}>{short(r.d.name)}</span>
-          <span className="sub" title={note || undefined}>{note || `${f?.schedule ?? "manual"} · ${r.d.pool ? `pool ${short(r.d.pool)}` : "no pool"}`}</span></span>
+        <span className="who"><span className="nm" title={r.name}>{short(r.name)}</span>
+          <span className="sub" title={note || undefined}>{note || `${r.facts.schedule} · ${r.job.pool ? `pool ${short(r.job.pool)}` : "no pool"}`}</span></span>
         <Strip r={r} w={220} h={30} />
-        {pane === "processing" ? <RunCells r={r} now={now} /> : <IdleCells r={r} f={f} now={now} />}
+        {pane === "processing" ? <RunCells r={r} now={now} /> : <IdleCells r={r} now={now} />}
         <RunIn r={r} />
       </div>
       </ViewportRow>
     </div>
   );
-}, (a, b) => (Object.keys(a) as (keyof RowProps)[]).every((k) => (k === "f" ? same(a.f, b.f) : a[k] === b[k])));
+});
 
 type Pane = "processing" | "idle";
+
+const NO_ROWS: Row[] = [];
+const NO_PANES = { processing: NO_ROWS, idle: NO_ROWS };
 
 /** Each pane's column labels after the status and DAG columns, as the mockup heads them. */
 const COLUMNS: Record<Pane, string[]> = { processing: ["Steps", "Elapsed", "Progress"], idle: ["Steps", "Last run", "Runs/week", "Duration"] };
@@ -140,10 +142,11 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
     return () => clearInterval(id);
   }, [active]);
 
-  const all = useMemo(() => (data ? rows(data) : []), [data]);
-  // each snapshot decides the panes again, so a DAG whose run ended with no event to say so leaves Processing with the next one
+  const model = data?.model;
+  const all = model?.rows ?? NO_ROWS;
+  // each change of the jobs brings the server's panes again, so a DAG whose run ended with no event to say so leaves Processing with the next one
   const rs = useMemo(() => filterRows(all, { q, dom }), [all, q, dom]);
-  const split = useMemo(() => panes(rs), [rs]);
+  const split = useMemo(() => (model ? panesOf(model, rs) : NO_PANES), [model, rs]);
   const [page, setPage] = useState<HTMLElement | null>(null);
   const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const phoned = useSyncExternalStore(onPhone, phone);
@@ -153,14 +156,14 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
   const tight = useNarrow(stageEl, stackedNeed);
   const compact = phoned || (narrow && tight);
   const { at, bands } = useMemo(() => places(split, small), [split, small]);
-  const pane = useMemo(() => new Map<string, Pane>([...split.processing.map((r) => [r.d.name, "processing"] as const), ...split.idle.map((r) => [r.d.name, "idle"] as const)]), [split]);
-  const caps = useMemo(() => new Map([...captions(split.processing, split.fresh).map((c, i) => [split.processing[i].d.name, c] as const), ...captions(split.idle, split.fresh).map((c, i) => [split.idle[i].d.name, c] as const)]), [split]);
+  const pane = useMemo(() => new Map<string, Pane>([...split.processing.map((r) => [r.name, "processing"] as const), ...split.idle.map((r) => [r.name, "idle"] as const)]), [split]);
+  const caps = useMemo(() => new Map([...captions(split.processing).map((c, i) => [split.processing[i].name, c] as const), ...captions(split.idle).map((c, i) => [split.idle[i].name, c] as const)]), [split]);
   const gliding = useGlides(pane);
   // the handlers a row holds keep their reference, so a row draws again for its own change and not for the view's
-  const openRow = useCallback((r: Row) => setOpened(r.d.name), []);
+  const openRow = useCallback((r: Row) => setOpened(r.name), []);
   if (!data) return <main id="dg" ref={setPage}><header><span className="title">Jobs</span><span className="count">no jobs read</span></header></main>;
 
-  const shown = opened ? all.find((r) => r.d.name === opened) : undefined;
+  const shown = opened ? all.find((r) => r.name === opened) : undefined;
   const chip = (label: string, text: string | null) => (
     <span className={`fchip${text !== null ? " set" : ""}`} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={menu}
       onClick={() => setMenu((m) => !m)} onKeyDown={(e) => e.key === "Enter" && setMenu((m) => !m)}>
@@ -184,7 +187,7 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
     <main id="dg" ref={setPage}>
       <header>
         <span className="title">Jobs</span>
-        <span className="count">{plural(all.length, "job")} · {plural(new Set(all.map((r) => r.domain)).size, "domain")}</span>
+        <span className="count">{plural(all.length, "job")} · {plural(data.model.domainCounts.length, "domain")}</span>
       </header>
       {filterSlot && createPortal(
         <div className="fw">
@@ -198,7 +201,7 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
         <div className="fw">
           {chip("Domain", dom)}
           {menu && (
-            <ChoiceMenu title="Domain" options={[...new Set(all.map((r) => r.domain))].map((d) => ({ value: d, count: all.filter((r) => r.domain === d).length }))} value={dom}
+            <ChoiceMenu title="Domain" options={data.model.domainCounts.map((c) => ({ value: c.domain, count: c.count }))} value={dom}
               name={(v) => v} set={setDom} close={() => setMenu(false)} />
           )}
         </div>
@@ -212,9 +215,9 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
             {head("idle", "Idle", split.idle.length)}
             {!split.processing.length && <div className="phint" style={{ "--c": 0, "--hs": 1, "--s": 0, "--k": at.get("processing-hint")!.k } as CSSProperties}>Nothing is running</div>}
             {rs.map((r) => {
-              const w = at.get(r.d.name)!;
-              return <DagRow key={r.d.name} r={r} now={now} f={data.facts[r.d.name]} open={openRow}
-                pane={pane.get(r.d.name)!} col={w.col} hs={w.hs} slot={w.slot} k={w.k} band={w.band} caption={caps.get(r.d.name) ?? null} glide={gliding.get(r.d.name)} />;
+              const w = at.get(r.name)!;
+              return <DagRow key={r.name} r={r} now={now} open={openRow}
+                pane={pane.get(r.name)!} col={w.col} hs={w.hs} slot={w.slot} k={w.k} band={w.band} caption={caps.get(r.name) ?? null} glide={gliding.get(r.name)} />;
             })}
           </div>
         </Viewport>

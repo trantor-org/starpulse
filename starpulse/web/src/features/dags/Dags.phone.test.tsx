@@ -3,12 +3,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dag } from "../../api";
-import type { DagData } from "./dagsModel";
+import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
 const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({ name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "" });
 const dags = [dag("runs/job-0", "running"), dag("runs/job-1"), dag("runs/job-2")];
-const data: DagData = { now: 3600, facts: {}, dags, domains: [{ name: "Ops", dags: dags.map((d) => ({ name: d.name })) }], pools: [], cues: [], flows: [] };
+const spec: JobsSpec = { now: 3600, dags, domains: [{ name: "Ops", dags: dags.map((d) => ({ name: d.name })) }] };
 
 let host: HTMLDivElement, root: Root;
 const phone = (narrow: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: narrow && query === "(max-width: 900px)", addEventListener() {}, removeEventListener() {} }));
@@ -16,7 +16,7 @@ const place = (name: string) => {
   const el = host.querySelector<HTMLElement>(`.drow[data-dag="${name}"]`)!;
   return ["--c", "--hs", "--s"].map((k) => el.style.getPropertyValue(k)).join(" ");
 };
-const draw = () => act(async () => root.render(<Dags data={data} />));
+const draw = () => act(async () => root.render(<Dags data={jobsData(spec)} />));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -94,8 +94,7 @@ describe("the DAGs view's panes by width", () => {
 
   it("keeps a slot for the empty Processing pane's hint, so Idle starts below it", async () => {
     phone(true);
-    const idle = { ...data, dags: [dag("runs/job-0")] };
-    await act(async () => root.render(<Dags data={idle} />));
+    await act(async () => root.render(<Dags data={jobsData({ ...spec, dags: [dag("runs/job-0")] })} />));
     expect(host.querySelector(".phint")!.textContent).toBe("Nothing is running");
     expect(place("runs/job-0")).toBe("0 2 1");
   });

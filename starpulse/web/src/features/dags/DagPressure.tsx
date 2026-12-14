@@ -1,6 +1,6 @@
 // The DAGs view's run pressure, drawn in the navigator below the Queues: the DAGs that spent the most run-hours in a week.
 import { Card } from "../../shared/Card";
-import { runHours, short, type DagData } from "./dagsModel";
+import { short, type DagData } from "./dagsModel";
 
 /** Run-hours as a figure: one decimal below ten, whole above. */
 const hours = (h: number) => `${h < 10 ? Math.round(h * 10) / 10 : Math.round(h)}h`;
@@ -14,7 +14,7 @@ const Bar = ({ label, text, fill, tone, title }: { label: string; text: string; 
 );
 
 export function DagPressure({ data }: { data: DagData | null }) {
-  const spent = data ? runHours(data.facts) : [];
+  const spent = data?.model.runHours ?? [];
   return (
     <>
       <Card title="Run-hours" id="runhours">

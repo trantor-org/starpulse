@@ -1,27 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Dag } from ".";
+import { jobsData } from "../tests/jobsFixtures";
 import { followJobs, readJobs } from "./jobs";
+import type { Dag, JobsViewModel } from ".";
 
 const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, steps: [], startUrl });
+const modelOf = (...names: string[]) => jobsData({ now: 0, dags: names.map((n) => job(n)) }).model;
 
 const sse = (...frames: [string, unknown][]) =>
   new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 
 describe("the jobs read", () => {
-  it("is one GET /api/jobs: the position, then each job with its runner's start page", async () => {
-    const get = vi.fn(async () => Response.json({ position: 7, items: [job("temporal/nightly", "http://runner.test/")], total: 1, error: null }));
+  it("is one GET of the Jobs View model: the position, then each job's row", async () => {
+    const read: JobsViewModel = { view: "jobs", template: "jobs", shaper: "list", position: 7, model: modelOf("temporal/nightly") };
+    const get = vi.fn(async () => Response.json(read));
     const jobs = await readJobs(get);
     expect(get).toHaveBeenCalledOnce();
-    expect(get.mock.calls[0]).toEqual(["/api/jobs", { signal: expect.any(AbortSignal) }]);
-    expect(jobs).toMatchObject({ position: 7, error: null, items: [{ name: "temporal/nightly", startUrl: "http://runner.test/" }] });
+    expect(get.mock.calls[0]).toEqual(["/api/views/jobs/model", { signal: expect.any(AbortSignal) }]);
+    expect(jobs).toMatchObject({ position: 7, model: { error: null, rows: [{ name: "temporal/nightly" }] } });
   });
 
-  it("asks again for every job when the first page holds fewer than the total", async () => {
-    const all = [job("a"), job("b"), job("c")];
-    const get = vi.fn(async (url: string) => Response.json({ position: 7, items: all.slice(0, Number(new URL(url, "http://board.test").searchParams.get("limit") ?? 2)), total: 3, error: null }));
-    const jobs = await readJobs(get);
-    expect(get.mock.calls.map(([url]) => url)).toEqual(["/api/jobs", "/api/jobs?limit=3"]);
-    expect(jobs?.items.map((j) => j.name)).toEqual(["a", "b", "c"]);
+  it("takes a read the page's head asked for ahead instead of asking again", async () => {
+    const get = vi.fn();
+    const ahead = Promise.resolve({ ok: true, json: async () => ({ position: 3 }) });
+    expect(await readJobs(get, ahead)).toEqual({ position: 3 });
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("is null when the server refuses the read", async () => {
@@ -29,16 +31,13 @@ describe("the jobs read", () => {
   });
 });
 
-describe("the jobs subscription", () => {
-  it("opens jobs from the position the list returned and hands over each change's full job list", async () => {
-    const post = vi.fn(async () => sse(["next", { data: { jobs: { jobs: [job("a")], error: null } } }], ["next", { data: { jobs: { jobs: [job("a"), job("b")], error: "x: refused" } } }]));
+describe("the jobs event stream", () => {
+  it("opens GET /api/jobs from the position the read returned and hands over the Jobs View model of each change", async () => {
+    const post = vi.fn(async () => sse(["next", modelOf("a")], ["next", { ...modelOf("a", "b"), error: "x: refused" }]));
     const seen: [string[], string | null][] = [];
-    const ended = new Promise<string>((done) => followJobs(7, { jobs: (list, error) => seen.push([list.map((d) => d.name), error]), end: done }, post));
+    const ended = new Promise<string>((done) => followJobs(7, { jobs: (m) => seen.push([m.rows.map((r) => r.name), m.error]), end: done }, post));
     expect(await ended).toBe("closed");
-    const body = JSON.parse((post.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body.variables).toEqual({ from: 7 });
-    expect(body.query).toContain("jobs(from: $from)");
-    expect(body.query).toMatch(/jobs\(from: \$from\) \{ jobs \{ name status .*runId.* steps \{ name depends .*\} stats \{ .*\} rerun \{ .*\} active \{ .*\} failed \{ .*\} closed \{ .*\} \} error domains \{.*\} cues \{.*\} pools \{.*\} \}/);
+    expect(post.mock.calls[0]).toEqual(["/api/jobs?from=7", { headers: { accept: "text/event-stream" }, signal: expect.any(AbortSignal) }]);
     expect(seen).toEqual([[["a"], null], [["a", "b"], "x: refused"]]);
   });
 
@@ -49,7 +48,7 @@ describe("the jobs subscription", () => {
 
   it("stops handing over once closed", async () => {
     const seen: unknown[] = [];
-    const run = followJobs(1, { jobs: (l) => seen.push(l), end: () => {} }, async () => sse(["next", { data: { jobs: { jobs: [job("a")], error: null } } }]));
+    const run = followJobs(1, { jobs: (m) => seen.push(m), end: () => {} }, async () => sse(["next", modelOf("a")]));
     run.close();
     await new Promise((r) => setTimeout(r, 20));
     expect(seen).toEqual([]);

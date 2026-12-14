@@ -5,6 +5,7 @@ import type { Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { ADMIN_DEFAULTS } from "../features/admin/adminPrefs";
 import { BoardKeepStore } from "../features/admin/boardKeep";
+import { jobsData } from "../tests/jobsFixtures";
 
 const stream = vi.hoisted(() => ({ opened: [] as unknown[], snapshot: null as null | ((s: Snapshot) => void), close: vi.fn(), wantJobs: vi.fn() }));
 vi.mock("../api/stream", async (original) => ({
@@ -27,7 +28,7 @@ const snap = (jobsRead?: boolean): Snapshot => ({
   settled: {},
   error: null,
   now: 1_700_000_000,
-  ...(jobsRead === undefined ? {} : { jobsRead }),
+  ...(jobsRead === undefined ? {} : { jobsRead, ...(jobsRead && { jobs: jobsData({ now: 0, dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] }], domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }] }).model }) }),
 });
 
 beforeEach(() => {
@@ -84,7 +85,7 @@ describe("the Board's feed on a page without the Star Map", () => {
     stream.snapshot!(snap(true));
 
     await vi.waitFor(() => expect(hud.get().jobsRead).toBe(true));
-    expect(hud.get().dagData?.dags.map((d) => d.name)).toEqual(["temporal/deliver"]);
+    expect(hud.get().dagData?.model.rows.map((r) => r.name)).toEqual(["temporal/deliver"]);
     feed.stop();
   });
 

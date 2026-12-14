@@ -2,7 +2,7 @@
 // the last-run line, the pool text and a Board tie's chip. Steps and links are drawn as the Star Map draws a DAG body's (boardDraw drawStars), in DAG_COLOR.
 import type { CSSProperties, ReactNode } from "react";
 import type { DagStep, Rerun } from "../../api";
-import { ago, bigPlace, chartHeight, place, stepLabels, stepNote, took, type DagFacts, type Phase, type Row, type Tie } from "./dagsModel";
+import { ago, bigPlace, chartHeight, place, stepLabels, stepNote, took, type Phase, type Row, type Tie } from "./dagsModel";
 import { DAG_COLOR } from "../../render/draw";
 import { orbiterLook } from "../../render/boardDraw";
 import { useId } from "react";
@@ -68,9 +68,9 @@ export const labelPx = () => 6.1 * (Number(document.documentElement.style.getPro
 /** The modal chart's size for a DAG in `room` pixels: as wide as its steps and their names need, or as the steps spread when nothing squeezes them up
  *  to `room`, and as high as its widest column; a DAG whose steps need more than `room` wraps onto bands below. The modal's own width follows it. */
 export function chartBox(r: Row, room = Infinity) {
-  const px = labelPx(), least = bigPlace(r.d.steps, 0, 100, px, room);
+  const px = labelPx(), least = bigPlace(r.job.steps, 0, 100, px, room);
   if (least.tops.length > 1) return { w: least.span, h: least.tall, room };
-  return { w: Math.min(room, Math.max(least.span, bigPlace(r.d.steps, 1e6, 100, px).span)), h: chartHeight(least.wide), room };
+  return { w: Math.min(room, Math.max(least.span, bigPlace(r.job.steps, 1e6, 100, px).span)), h: chartHeight(least.wide), room };
 }
 
 /** How many past runs a step's history strip has room for. */
@@ -103,7 +103,7 @@ export function StepHistory({ steps, rerun }: { steps: DagStep[]; rerun: Rerun |
 /** A DAG's steps as a constellation: one star per step in its status colour, joined by its dependencies; the running step burns
  *  and an agent step is ringed. `big` is the modal's chart: larger stars, each named, a fan folded into sub-columns. */
 export function Strip({ r, w = 220, h = 20, big = false, room = Infinity }: { r: Row; w?: number; h?: number; big?: boolean; room?: number }) {
-  const st = r.d.steps;
+  const st = r.job.steps;
   // a folded fan's sub-columns sit a small star's width and a gap apart, and a strip whose column stacks draws small stars
   const p = big ? bigPlace(st, w, h - 12, labelPx(), room) : place(st, w, h, 7, 3, 8, 34, Math.min(7, (h - 6) / 2));
   const rr = big ? 6 : st.length > 9 || p.wide > 1 ? 3 : 4, uid = useId().replace(/:/g, "");
@@ -136,7 +136,7 @@ export function lastLine(r: Row, now: number): ReactNode {
   if (r.phase === "idle") return "never run";
   if (r.phase === "failed") {
     const at = Object.entries(r.steps).find(([, v]) => v === "failed" || v === "aborted")?.[0];
-    return <><span className="bad">{r.d.status === "aborted" ? "aborted" : "failed"}{at ? ` at ${at}` : ""}</span>{r.finishedAt ? ` · ${ago(now, r.finishedAt)}` : ""}</>;
+    return <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}{at ? ` at ${at}` : ""}</span>{r.finishedAt ? ` · ${ago(now, r.finishedAt)}` : ""}</>;
   }
   if (!r.finishedAt) return "ran";
   return <>{ago(now, r.finishedAt)}{r.startedAt ? ` · ${took(r.startedAt, r.finishedAt)}` : ""}</>;
@@ -154,15 +154,16 @@ export function RunCells({ r, now }: { r: Row; now: number }) {
 }
 
 /** An Idle row's Last run, Runs/week and Duration cells: how the last run ended and when, the week's runs, and the p95 run time with its failure share (red from 10%). */
-export function IdleCells({ r, f, now }: { r: Row; f: DagFacts | undefined; now: number }) {
+export function IdleCells({ r, now }: { r: Row; now: number }) {
+  const f = r.facts;
   const when = r.finishedAt ? ` ${ago(now, r.finishedAt)}` : "";
-  const fail = f?.failureShare == null ? null : Math.round(f.failureShare * 100);
+  const fail = f.failureShare == null ? null : Math.round(f.failureShare * 100);
   return (
     <>
       <span className="last">{r.phase === "idle" ? <span className="none">never run</span>
-        : r.phase === "failed" ? <><span className="bad">{r.d.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
-      <span className="num">{f?.runs == null ? "—" : f.runs.toLocaleString()}</span>
-      <span className={`num${fail !== null && fail >= 10 ? " bad" : ""}`}>{f?.p95Seconds == null ? "—" : `p95 ${took(0, f.p95Seconds)}`}{fail !== null && <span className="k"> · {fail}% fail</span>}</span>
+        : r.phase === "failed" ? <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
+      <span className="num">{f.runs == null ? "—" : f.runs.toLocaleString()}</span>
+      <span className={`num${fail !== null && fail >= 10 ? " bad" : ""}`}>{f.p95Seconds == null ? "—" : `p95 ${took(0, f.p95Seconds)}`}{fail !== null && <span className="k"> · {fail}% fail</span>}</span>
     </>
   );
 }

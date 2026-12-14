@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { BOARD_DRAWN } from "./boardDrawn";
 import type { DagData } from "../features/dags/dagsModel";
+import { jobsData } from "../tests/jobsFixtures";
 import type { HudStore } from "../render/hud";
 
 // the canvas renderer needs a browser's 2D context; the navigator around it does not. It hands the HUD store to the test, which writes what a snapshot would.
@@ -17,8 +18,8 @@ vi.mock("../render/renderer", async (original) => ({
   },
 }));
 
-const dagData: DagData = {
-  now: 100, facts: {},
+const dagData: DagData = jobsData({
+  now: 100,
   dags: [
     { name: "runs/pr-watch", status: "succeeded", runId: "", startedAt: "", finishedAt: "1970-01-01T00:01:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "runs/main" },
     { name: "runs/sweep", status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] }] },
@@ -27,7 +28,7 @@ const dagData: DagData = {
   pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }],
   cues: [],
   flows: [],
-};
+});
 
 let host: HTMLDivElement, root: Root;
 const q = (sel: string) => host.querySelector<HTMLElement>(sel);
@@ -51,7 +52,7 @@ beforeEach(async () => {
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));
-  act(() => stores[0].set({ dags: dagData.dags.map((d) => d.name), dagData, jobsRead: true, pools: dagData.pools }));
+  act(() => stores[0].set({ dags: dagData.model.rows.map((r) => r.name), dagData, jobsRead: true, pools: dagData.model.pools }));
 });
 afterEach(() => {
   act(() => root.unmount());

@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
+import * as dagsModel from "../features/dags/dagsModel";
 
 // A built-in template draws what its host hands it: it holds no grouping, count or layout function, and imports its own folder and
 // `src/host/` alone. The templates are whatever folders `src/templates` holds, so a new one is bounded without being named here.
 const sources = import.meta.glob<string>("/src/templates/**/*.{js,jsx,ts,tsx}", { query: "?raw", import: "default", eager: true });
 
+/** What the Jobs view derived in the page and the server's `list` Shaper now decides (`runHours` is the model's own field, so it is not named here). */
+const JOBS_DERIVATIONS = ["dagFacts", "jobRuns", "runLine", "runNote", "withJobs"];
+
 /** The functions that grouped, counted or laid out a board in the page, and whose work the server or the host now does. */
 const DERIVATIONS = [
   "assigneeOptions", "boardCount", "chainOf", "chainRole", "columnsOf", "crossOf", "holdCounts", "holders", "labelSuggestions", "layout",
   "milestoneOptions", "milestoneOutline", "stackOf", "stacksOf", "unheldShown", "whyHidden",
+  ...JOBS_DERIVATIONS,
 ];
 const DERIVATION = new RegExp(`\\b(${DERIVATIONS.join("|")})\\b`, "g");
 
@@ -38,5 +43,21 @@ describe("built-in templates", () => {
     expect(offenders({ [kanban]: 'import { a } from "../../features/kanban/kanbanModel";\nimport b from "./own";\nimport c from "../../host/kanban";' })).toEqual([
       `${kanban} imports ../../features/kanban/kanbanModel`,
     ]);
+  });
+});
+
+describe("the Jobs view", () => {
+  const JOBS = new RegExp(`\\b(${JOBS_DERIVATIONS.join("|")})\\b`, "g");
+  const code = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.*", "!/src/tests/**", "!/src/api/types.gen.ts"], { query: "?raw", import: "default", eager: true });
+
+  it("holds no derivation the server's `list` Shaper now does, in any source file", () => {
+    expect(Object.keys(code)).not.toEqual([]);
+    expect(Object.entries(code).flatMap(([path, text]) => [...text.matchAll(JOBS)].map(([name]) => `${path} holds ${name}`))).toEqual([]);
+  });
+
+  it("exports from dagsModel none of the functions that built a row, a pane, an order or a group", () => {
+    const gone = ["rows", "panes", "order", "group", "runNote", "runLine", "jobRuns", "dagFacts", "withJobs", "runHours", "FRESH"];
+
+    expect(Object.keys(dagsModel).filter((name) => gone.includes(name))).toEqual([]);
   });
 });

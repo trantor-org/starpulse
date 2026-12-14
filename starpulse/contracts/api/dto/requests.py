@@ -396,6 +396,12 @@ class MachineBatchRequest(_Request):
     ops: list[Annotated[CreateMachineOp | PutMachineOp | ArchiveMachineOp, Field(discriminator="op")]]
 
 
+class JobStreamRequest(_Request):
+    """The query of the event stream of `GET /api/jobs`: the stream position to follow from."""
+
+    from_: Annotated[int, Field(ge=0, alias="from")]
+
+
 class JobListRequest(_Request):
     """The query of `GET /api/jobs`: the page of the workflows the runs adapters report from `offset`, at most `limit`
     of them."""

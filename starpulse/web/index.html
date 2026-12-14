@@ -37,7 +37,7 @@
     // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
     if (name === "star-map") {
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), so one that never answers fails and is asked again
-      window.__earlyRead.jobs = fetch("/api/jobs", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
+      window.__earlyRead.jobs = fetch("/api/views/jobs/model", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
       window.__earlyRead.jobs.catch(function () {});
     }
   }

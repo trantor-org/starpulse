@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DagData } from "./dagsModel";
+import { jobsData } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 import type { Dag, Machine } from "../../api";
 
@@ -18,14 +19,14 @@ const board: Machine = {
   dagActors: ["runs/pr-watch", "runs/reaper"],
   launches: { "runs/triage": { skill: "triaging", machine: "" } },
 };
-const data: DagData = {
-  now: 3600, facts: {},
+const data: DagData = jobsData({
+  now: 3600,
   dags: [dag("runs/pr-watch"), dag("runs/reaper"), dag("runs/triage"), dag("runs/cued")],
   domains: [{ name: "Board", dags: ["runs/pr-watch", "runs/reaper", "runs/triage", "runs/cued"].map((name) => ({ name })) }],
   pools: [{ name: "runs/main", cap: 2, running: 0, queued: 0 }],
   cues: [{ dag: "runs/pr-watch", event: "task_ready", state: "ready", on: "a push to main" }, { dag: "runs/cued", event: "ghost", state: "ready", on: "never" }],
   flows: [{ name: "board", machine: board }],
-};
+});
 
 let host: HTMLDivElement, root: Root;
 const q = <T extends Element>(sel: string) => host.querySelector<T>(sel);

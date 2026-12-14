@@ -3,9 +3,9 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import type { RunStatus } from "../../api";
 import { chartBox, lastLine, Orb, StepHistory, Strip, TieChip } from "./DagParts";
-import { ago, jobRuns, rerunLine, runner, short, ties, type DagData, type Row } from "./dagsModel";
+import { ago, rerunLine, runTook, runner, short, ties, type DagData, type Row } from "./dagsModel";
 
-const STATE = (r: Row) => (r.phase === "ok" ? "healthy" : r.phase === "idle" ? "never run" : r.phase === "failed" ? r.d.status : r.phase);
+const STATE = (r: Row) => (r.phase === "ok" ? "healthy" : r.phase === "idle" ? "never run" : r.phase === "failed" ? r.job.status : r.phase);
 
 /** The colour class of a run's status word in the Runs list: `bad` for a failed or aborted run, `hot` while it runs, `q` while it waits. */
 const RUN_CLASS: Partial<Record<RunStatus, string>> = { failed: "bad", aborted: "bad", running: "hot", queued: "q" };
@@ -31,28 +31,28 @@ export function DagModal({ data, r, now, close }: {
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, []);
-  const pool = data.pools.find((p) => p.name === r.d.pool), board = ties(data, r.d.name), box = chartBox(r, roomFor(vw)), rerun = rerunLine(r.d.rerun), live = r.d.active ?? [];
-  const runs = jobRuns(r.d, now), where = runner(r.d.name), openRun = runs[0]?.url;
+  const pool = data.model.pools.find((p) => p.name === r.job.pool), board = ties(data, r.name), box = chartBox(r, roomFor(vw)), rerun = rerunLine(r.job.rerun), live = r.job.active ?? [];
+  const runs = r.runs, where = runner(r.name), openRun = runs[0]?.url;
   return (
     <div id="kbm" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal tv dgm" role="dialog" aria-label={r.d.name} style={{ "--dgw": `${Math.max(MIN_WIDTH, Math.ceil(box.w) + CHROME)}px` } as CSSProperties}>
+      <div className="modal tv dgm" role="dialog" aria-label={r.name} style={{ "--dgw": `${Math.max(MIN_WIDTH, Math.ceil(box.w) + CHROME)}px` } as CSSProperties}>
         <button className="x" onClick={close} aria-label="Close">✕</button>
         <div className="tvhead">
-          <h2><Orb phase={r.phase} big />{short(r.d.name)}</h2>
-          <div className="k">{r.d.name} · {STATE(r)} · {r.domain}{r.d.pool ? ` · pool ${short(r.d.pool)}` : ""}</div>
+          <h2><Orb phase={r.phase} big />{short(r.name)}</h2>
+          <div className="k">{r.name} · {STATE(r)} · {r.domain}{r.job.pool ? ` · pool ${short(r.job.pool)}` : ""}</div>
           {rerun && <div className="rerun k">{rerun}</div>}
         </div>
         <div className="tvbody">
-          <section className="sec"><div className="sh"><span className="t">Steps</span><span className="n">{r.d.steps.length}</span></div>
+          <section className="sec"><div className="sh"><span className="t">Steps</span><span className="n">{r.job.steps.length}</span></div>
             <div className="chart"><Strip r={r} w={box.w} h={box.h} room={box.room} big /></div>
           </section>
           <section className="sec"><div className="sh"><span className="t">Step history</span></div>
-            <StepHistory steps={r.d.steps} rerun={r.d.rerun} />
+            <StepHistory steps={r.job.steps} rerun={r.job.rerun} />
           </section>
           {!!runs.length && (
             <section className="sec runs"><div className="sh"><span className="t">Runs</span><span className="n">{runs.length}</span></div>
               {runs.map((x) => (
-                <div className="k" key={x.key}><b className={RUN_CLASS[x.status]}>{x.status}</b> {[x.line, x.took].filter(Boolean).join(" · ")}
+                <div className="k" key={x.key}><b className={RUN_CLASS[x.status]}>{x.status}</b> {[x.line, runTook(x, now)].filter(Boolean).join(" · ")}
                   {x.url && <> · <a href={x.url} target="_blank" rel="noreferrer">run ↗</a></>}</div>
               ))}
             </section>
@@ -60,7 +60,7 @@ export function DagModal({ data, r, now, close }: {
           <table><tbody>
             <tr><td>{r.phase === "running" || r.phase === "queued" ? "this run" : "last run"}</td><td>{lastLine(r, now)}</td></tr>
             <tr><td>started</td><td>{r.startedAt ? `${new Date(r.startedAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} (${ago(now, r.startedAt)})` : "—"}</td></tr>
-            <tr><td>run</td><td className="mono">{live[0]?.runId || r.d.runId || "—"}{live.length > 1 ? ` + ${live.length - 1} more` : ""}</td></tr>
+            <tr><td>run</td><td className="mono">{live[0]?.runId || r.job.runId || "—"}{live.length > 1 ? ` + ${live.length - 1} more` : ""}</td></tr>
             <tr><td>queue</td><td>{pool ? <span className="slots">{Array.from({ length: Math.min(pool.cap, 12) }, (_, i) => <i key={i} className={i < pool.running ? "on" : ""} />)}{pool.cap > 12 && <em>…</em>}<span>{short(pool.name)}: {pool.running} of {pool.cap} running{pool.queued ? `, ${pool.queued} queued` : ""}</span></span> : "no pool"}</td></tr>
           </tbody></table>
           <section className="sec"><div className="sh"><span className="t">Board</span></div>
@@ -70,9 +70,9 @@ export function DagModal({ data, r, now, close }: {
             {!board.length && <div className="k">No Board tie: this DAG neither moves a task nor is cued by one.</div>}
           </section>
         </div>
-        {(r.d.startUrl || openRun) && (
+        {(r.job.startUrl || openRun) && (
           <div className="tvfoot">
-            {r.d.startUrl && <a className="startbtn" href={r.d.startUrl} target="_blank" rel="noreferrer" title={`Opens ${where}'s start page in a new tab`}>Run in {where} ↗</a>}
+            {r.job.startUrl && <a className="startbtn" href={r.job.startUrl} target="_blank" rel="noreferrer" title={`Opens ${where}'s start page in a new tab`}>Run in {where} ↗</a>}
             {openRun && <a className="ghost" href={openRun} target="_blank" rel="noreferrer" title={`Opens this run on ${where} in a new tab`}>Open run ↗</a>}
           </div>
         )}

@@ -7,7 +7,7 @@ import { pageBuild } from "../api/pageBuild";
 import { UPDATING, linkHud } from "./connection";
 import { feedOf, heldTasks } from "./feed";
 import type { FeedLine, HudState, HudStore } from "./hud";
-import { dagData, kanbanTasks, withJobs } from "./hudViews";
+import { dagData, kanbanTasks } from "./hudViews";
 import { TRAVEL, hosted, stateCount, type Move, type Sky } from "./sky";
 
 /** What the stream said it is doing and when it last drew data: the note beside the dot is worded from them. */
@@ -51,7 +51,7 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     hostCounts: Object.fromEntries(Object.entries(sky.tree.subs).flatMap(([state, flows]) => flows.map((f) => [`${state}/${f}`, hosted(sky, f, state).length]))),
     dags: sky.dags.map((d) => d.name),
     // the jobs sit in the sky once the page has asked for them; the data the Jobs view draws is that sky's, and null until then
-    ...(dagData && kanbanTasks && withJobs ? { dagData: sky.jobsRead ? withJobs(dagData(sky), sky.dags) : dagData(sky), jobsRead: sky.jobsRead, cards: kanbanTasks(sky) } : {}),
+    ...(dagData && kanbanTasks ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards: kanbanTasks(sky) } : {}),
     pools: sky.pools,
     columns: sky.columns,
     milestoneDone: sky.milestoneDone,
