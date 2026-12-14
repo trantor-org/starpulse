@@ -225,14 +225,19 @@ class StartMixin:
         """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the
         actor's is; of these, only a send-back out of Review tells the holder. Say whether the task moved."""
 
-        def again() -> None:  # the database was locked: the moment is acked, so the move itself is tried again
-            now = self._feed.task(name, lean=True)
-            if now is not None and now["state"] == source:
-                self.policy_move(name, source, target, event)
-
         with self._lock:
             sent_back = source == self._feed.roles.review
-            return self._write(name, target, "", self._clock(), source, event=event, wake=sent_back, again=again)
+            return self._write(
+                name,
+                target,
+                "",
+                self._clock(),
+                source,
+                event=event,
+                wake=sent_back,
+                again=lambda: None,
+                raise_locked=True,
+            )
 
     def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
         """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
