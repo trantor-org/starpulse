@@ -2,13 +2,16 @@
 
 The phases of a task's peers, which its norm is drawn over, are kept in the `state` bucket (`kept`) by `SpendNorm`, which
 the `signal-folds` context runs: it recomputes only a task a new machine event or new spend names, so a read computes no
-other task's Stays.
+other task's Stays. A reader (`SignalFolds.follow`) holds them in memory as the bucket hands them on, so a read fetches
+none.
 
 `counting` is what a `SessionLedger` calls once a fold is written: it adds what the session's `cost` and `calls` results
 gained to the skill series (`skill_cost`), which reach the Page API's `/metrics` from this process in multiprocess mode.
 The ledger holds what it counted, so an export folds into the series once whatever the order it is delivered in.
 """
 
+import json
+import logging
 import threading
 from collections.abc import Callable, Collection, Mapping
 from functools import cache
@@ -16,6 +19,7 @@ from typing import Any
 
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
 
+from starpulse.contracts.bucket import Changes
 from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
@@ -30,6 +34,8 @@ from starpulse.views.adapters.outbound import skill_cost
 from starpulse.views.ports.signal_folds import Spend, Weighed
 
 __all__ = ["PEER_STATE", "SignalFolds", "SpendNorm", "counting"]
+
+logger = logging.getLogger(__name__)
 
 _EVENT = machine_events.c
 #: The event's task, under SQLite's unary `+` so the pass seeks by `seq`: through the task index it reads every event.
@@ -70,11 +76,6 @@ def counting(titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]]) -> C
     return count
 
 
-def _kept(state: Bucket, since: float = 0.0) -> dict[str, list]:
-    """Each task's weights under `PEER_STATE` that entered a board state at or after `since`, by task."""
-    return {task: value for task, value in kept.load_map(state, PEER_STATE).items() if value[0] >= since}
-
-
 class SpendNorm:
     """Keeps the phase weights of each task that entered a board state lately."""
 
@@ -101,7 +102,7 @@ class SpendNorm:
 
     def _refresh(self, since: float) -> None:
         if self._held is None:
-            self._held = _kept(self._state)
+            self._held = kept.load_map(self._state, PEER_STATE)
         held = self._held
         with self._events.engine.connect() as db:
             appended = db.execute(_APPENDED, {"seq": self._seq, "since": since}).all()
@@ -144,9 +145,30 @@ class SignalFolds:
         self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
         self._state = state
+        self._peers: dict[str, list] = {}  # the weights kept under `PEER_STATE`, by task
         self._in_cell = in_cell or (
             lambda *_: {}
         )  # the board's tasks, of those with rows, in a (kind, size) cell, by id
+
+    def follow(self, stop: StopEvent) -> None:
+        """Hold the peers' weights `SpendNorm` keeps, as they are now and at each change, until `stop`: a read fetches
+        none of them, so a reader that does not follow has no peers."""
+        keys = f"{PEER_STATE}.>"
+        try:  # held before the first request, which the watch's replay may not be
+            self._take(self._state.entries(keys))
+        except Exception:
+            logger.warning("StarPulse: the peers' weights were not read", exc_info=True)
+        self._state.watch(self._take, stop, keys)
+
+    def _take(self, changes: Changes) -> None:
+        peers = dict(self._peers)
+        for key, value in changes.items():
+            task = kept.entry_of(PEER_STATE, key)
+            if value is None:
+                peers.pop(task, None)
+            else:
+                peers[task] = json.loads(value)
+        self._peers = peers  # swapped whole and never changed after, so a read on another thread sees one map
 
     def task_spend(self, task: str, since: float) -> Spend:
         """`tasks_spend` of `task` alone."""
@@ -169,7 +191,7 @@ class SignalFolds:
         @cache
         def peers_of(cells_of: frozenset[tuple[str, int]]) -> tuple[dict[str, Mapping[str, Any]], Weighed]:
             if cells_of and not recent:
-                recent.update(_kept(self._state, since))
+                recent.update({peer: value for peer, value in self._peers.items() if value[0] >= since})
             peers: dict[str, Mapping[str, Any]] = {}
             for cell in cells_of:
                 peers |= in_cell(cell)

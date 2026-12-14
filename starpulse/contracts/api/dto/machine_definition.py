@@ -77,6 +77,7 @@ class MachineState(_Request):
     label: Text | None = None
     aliases: list[Text] | None = None
     priority: Annotated[StrictInt, Field(ge=0)] | None = None
+    hidden: StrictBool | None = None
     sle: MachineSle | None = None
     role: Literal["ready", "working", "review", "attention", "done"] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
@@ -114,6 +115,18 @@ class MachineNext(_Request):
     name: Text
 
 
+class MachinePolicy(_Request):
+    """Who may do what to a task beyond the moves its events allow, by role."""
+
+    close_with_reason: list[Literal["operator", "actor", "holder", "non_holder", "anyone"]] | None = None
+
+    @model_validator(mode="after")
+    def _role_once(self) -> MachinePolicy:
+        if self.close_with_reason and len(set(self.close_with_reason)) != len(self.close_with_reason):
+            raise ValueError("close_with_reason names a role once")
+        return self
+
+
 class MachineDefinition(_Request):
     """A machine document: its states, the events that move a task between them, and what it declares around them."""
 
@@ -133,6 +146,7 @@ class MachineDefinition(_Request):
     submachines: Annotated[list[MachineSubmachine], Field(min_length=1)] | None = None
     next: MachineNext | None = None
     launches: dict[str, MachineLaunch] | None = Field(None, min_length=1)
+    policy: MachinePolicy | None = None
 
     def document(self) -> dict[str, JsonValue]:
         """The document as written: the keys the caller named, under their names in the file."""

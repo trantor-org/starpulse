@@ -241,6 +241,7 @@ def serve_page(
         phase_machine=feed.phase_machine,
         counted_once_since=config.analytics.counted_once_since,
     )
+    signal_folds.follow(stop)
     # `starpulse worker runs` runs the run adapters and the pushed-runs follower; this process
     # draws the workflows that worker keeps in the bucket, and starts a run only when the page asks; an opt-in
     # worker's instance also shows the page whether that worker's process runs

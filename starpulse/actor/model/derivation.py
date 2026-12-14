@@ -140,7 +140,6 @@ class TaskFacts(Protocol):
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
-    def progress_marks(self, agent: Agent) -> Sequence[str]: ...
     def comments(self, agent: Agent) -> list[str] | None: ...
     def request(self, agent: Agent) -> LaneRequest | None: ...
     def dependency_needs(self, name: str) -> Sequence[str]: ...
@@ -567,24 +566,9 @@ def unanswered(agent: Agent) -> str:
     return text if (text := question(agent)) and answer_to(agent, text) is None else ""
 
 
-def lifted(facts: TaskFacts, agent: Agent) -> str:
-    """The unanswered question the task left Needs attention with for its working holder, else empty. The actor keeps
-    it: the board drops a task's stored ask when it leaves that lane. The idle escalation's own question is owed no
-    longer once `progress_marks` reads something it did not at the park; a removal is no progress."""
-    memory = facts.memory(agent["id"])
-    text = memory.get("lifted")
-    if not text or answer_to(agent, text) is not None:
-        return ""
-    parked = memory.get("stalled")
-    idle = f"Blocker: {SPENT_NUDGE}" in text
-    return "" if idle and parked is not None and set(facts.progress_marks(agent)) - set(parked) else text
-
-
 def asking(facts: TaskFacts, agent: Agent) -> str:
     """The unanswered question a task outside Needs attention owes the operator once its holder's turn ends: the one
-    it was lifted with, or the one its pending ask request holds. Empty with neither."""
-    if text := lifted(facts, agent):
-        return text
+    its pending ask request holds, else empty."""
     if not (text := unanswered(agent)):
         return ""
     request = facts.request(agent)
@@ -597,25 +581,6 @@ def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
     (`ATTENTION_QUESTION`) and no-progress (`DEFAULT_QUESTION`) questions are settled by it."""
     reason = question(agent) if agent["state"] == facts.roles.attention else asking(facts, agent)
     return bool(reason) and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
-
-
-def holder_working(facts: TaskFacts, agent: Agent) -> Held:
-    """The unanswered question of a Needs attention task whose holder is mid-turn: the task waits on the operator only
-    while that turn has ended."""
-    if facts.memory(agent["id"]).get("stuck") or not (facts.mid_turn(agent["id"]) and (text := unanswered(agent))):
-        return None
-    return (
-        entered(agent),
-        text,
-    ), "Its holder is at work: In Progress until the turn ends with the question unanswered."
-
-
-def holder_idle_asking(facts: TaskFacts, agent: Agent) -> Held:
-    """The question a task lifted out of Needs attention for its working holder still owes once that turn ended, which
-    takes it back there."""
-    if not (text := lifted(facts, agent)):
-        return None
-    return (entered(agent), text), text
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -1431,8 +1396,6 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "deps_done_asked": deps_done_asked,
     "deps_done_unasked": deps_done_unasked,
     "answer_recorded": answer_recorded,
-    "holder_working": holder_working,
-    "holder_idle_asking": holder_idle_asking,
     "deps_unresolved": deps_unresolved,
     "criteria_met": criteria_met,
     "owner_stale": owner_stale,

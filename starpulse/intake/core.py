@@ -1,6 +1,6 @@
 """The core assembled: an adapter's consumers first, then its route, so no route accepts a POST no consumer would see.
 
-An adapter is enabled or disabled while the core runs: disabling closes its route first and deletes its consumers last."""
+An adapter change applies at the next start: a disabled adapter opens no route, and `Intake.retire` deletes its consumers."""
 
 import socket
 import threading
@@ -47,13 +47,6 @@ class Running:
                 raise
             self._running[adapter.name] = (stop, threads)
             self._routes[adapter.name] = adapter
-
-    def disable(self, name: str) -> None:
-        """Close `name`'s route, stop its consumers, then delete them; nothing for an adapter not enabled."""
-        with self._guard:
-            self._routes.pop(name, None)
-            self._end(name)
-            self.intake.disable(name)
 
     def stop(self) -> None:
         self._receiver.stop()
@@ -105,7 +98,7 @@ def start(
     exposition: Callable[[], str] = str,
 ) -> Running:
     """Serve `adapters` at `/ingest/<name>` on `listening` (a socket `serve` holds) or `host:port`, publishing to the NATS server at `url` while `store` reads,
-    and run each adapter's consumers against `store`; `Running.enable` and `disable` change them after. `routes` are
+    and run each adapter's consumers against `store`. `routes` are
     served beside them from the start, so whoever reads what they publish is enabled before this call, and `exposition` is
     theirs at `GET /metrics`. Raises `Unavailable` when the server does not answer."""
     intake, metrics = Intake(url), Metrics()

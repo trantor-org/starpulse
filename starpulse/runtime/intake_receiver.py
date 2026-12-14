@@ -18,6 +18,7 @@ from collections.abc import Callable
 from functools import cache, partial
 from typing import Any
 
+from starpulse.bridge.intake import Intake
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.head_rollups import last_rollup
 from starpulse.event_log.stream import Unavailable
@@ -59,12 +60,17 @@ def start(
     checked: Callable[[], None],
     listening: socket.socket | None = None,
 ) -> None:
-    """Serve the receiver until `stop` is set, which closes it and ends the consumers. Raises `ValueError` without the
+    """Serve the receiver until `stop` is set, which closes it and ends the consumers; with no `github` table it deletes the
+    adapter's consumers too, and with no `claude_code` table either it opens no receiver. Raises `ValueError` without the
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
     so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
     if config.github and not os.environ.get(config.github.secret_env):
         raise ValueError(f"github: the environment variable {config.github.secret_env} holds no webhook secret")
+    if not config.github:
+        _retire(config, stop)
+        if not config.claude_code:
+            return
 
     def open_receiver() -> None:
         publisher = cache(otel.publisher)  # one NATS client across the tries: a failed one is not kept
@@ -79,6 +85,23 @@ def start(
                 return
 
     threading.Thread(target=open_receiver, name="intake-receiver-open", daemon=True).start()
+
+
+def _retire(config: Any, stop: StopEvent) -> None:
+    """Delete the `github` consumers a disabled adapter leaves on the stream, on a thread that tries again every
+    `RETRY_S` while the NATS server does not answer."""
+
+    def delete() -> None:
+        while not stop.is_set():
+            try:
+                Intake(buckets.url(config)).retire("github")
+            except Unavailable as exc:
+                log.warning("github start: the stream is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
+                stop.wait(RETRY_S)
+            else:
+                return
+
+    threading.Thread(target=delete, name="github-retire", daemon=True).start()
 
 
 def _serve(
