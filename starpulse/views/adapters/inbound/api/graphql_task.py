@@ -13,7 +13,6 @@ from graphql import (
 )
 
 from starpulse.board.model.view import skill_of
-from starpulse.contracts.adapters import Move
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 from starpulse.views.adapters.inbound.api.graphql_board import _runs
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
@@ -23,8 +22,9 @@ from starpulse.views.adapters.inbound.api.graphql_runtime import (
     task,
 )
 from starpulse.views.adapters.inbound.api.graphql_selection import _PROJECTED, _fields
-from starpulse.views.adapters.inbound.api.tasks import stored_record, stored_records
+from starpulse.views.adapters.inbound.api.tasks import history_key, machine_rows, stored_record, stored_records
 from starpulse.views.application.queries.responses import spend_response
+from starpulse.views.application.queries.task_detail import move_rows
 
 #: The `Task` fields whose resolver costs a store read a card of a list, which a stored view query must not select.
 RECORD_FIELDS: set[str] = set()
@@ -42,8 +42,7 @@ def _pins(api: Any, keys: set[str]) -> dict[str, list[dict]]:
 
 @task("machineTasks")
 async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    placed = await _worker(info, info.context["feed"].machine_agents, None, agent["id"])
-    return [{"machine": name, **row} for name, row in placed]
+    return await _worker(info, machine_rows, info.context["feed"], agent["id"])
 
 
 #: The fields the task's id alone answers: its spend reads its Stays by that id, its split-out members the read
@@ -256,7 +255,7 @@ async def _listed_by_key(
     """`_listed` of a read the History answers for many task keys at once."""
 
     def listed(cards: list[dict]) -> dict[str, Any]:
-        keys = {card["id"]: _history_key(card["id"], info.context["feed"]) for card in cards}
+        keys = {card["id"]: history_key(card["id"], info.context["feed"]) for card in cards}
         found = read(set(keys.values()))
         return {card: found[held] for card, held in keys.items()}
 
@@ -423,12 +422,7 @@ async def _moves(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
         with feed.pinned_rows():
             return {card["id"]: feed.moves_of(card["id"]) for card in cards}
 
-    out = []
-    for to, raw in (await _listed(agent, info, "moves", read)).items():
-        move = Move.read(raw)
-        actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
-        out.append({"to": to, **move.model_dump(exclude={"actors"}), "actors": actors})
-    return out
+    return move_rows(await _listed(agent, info, "moves", read))
 
 
 def _week(api: Any, task: str) -> tuple[bytes, int]:
@@ -460,10 +454,6 @@ def _task_prs(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _listed(agent, info, "prs", lambda cards: feed.stored_prs([card["id"] for card in cards]))
 
 
-def _history_key(task: str, feed: Any) -> str:
-    return feed.keys.canonical(task) if feed.keys else task
-
-
 @task("lanePath")
 async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     return await _listed_by_key(agent, info, "lanePath", info.context["api"].history.lane_paths)
@@ -471,7 +461,7 @@ async def _lane_path(agent: strawberry.Parent[dict], info: strawberry.Info) -> l
 
 @task("creation")
 async def _creation(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict | None:
-    return await _worker(info, info.context["api"].history.creation, _history_key(agent["id"], info.context["feed"]))
+    return await _worker(info, info.context["api"].history.creation, history_key(agent["id"], info.context["feed"]))
 
 
 @task("machineStates")
@@ -484,7 +474,7 @@ async def _machine_states(agent: strawberry.Parent[dict], info: strawberry.Info)
         lambda cards: {
             card["id"]: [
                 {"machine": "board", "state": card["state"], "since": card["entered"]},
-                *states(_history_key(card["id"], info.context["feed"])),
+                *states(history_key(card["id"], info.context["feed"])),
             ]
             for card in cards
         },
@@ -496,7 +486,7 @@ async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, m
     if machine not in info.context["feed"].machines:
         raise GraphQLError(f"unknown machine {machine}")
     path, steps = await _worker(
-        info, info.context["api"].history.machine_path, _history_key(agent["id"], info.context["feed"]), machine
+        info, info.context["api"].history.machine_path, history_key(agent["id"], info.context["feed"]), machine
     )
     return {"path": path, "steps": steps}
 
@@ -504,7 +494,7 @@ async def _machine_path(agent: strawberry.Parent[dict], info: strawberry.Info, m
 @task("planRevisions")
 async def _plan_revisions(agent: strawberry.Parent[dict], info: strawberry.Info) -> int:
     return await _worker(
-        info, info.context["api"].history.plan_revisions, _history_key(agent["id"], info.context["feed"])
+        info, info.context["api"].history.plan_revisions, history_key(agent["id"], info.context["feed"])
     )
 
 
@@ -536,5 +526,5 @@ async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
 @task("events")
 async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: float) -> list[dict]:
     return await _worker(
-        info, info.context["api"].history.task_events, _history_key(agent["id"], info.context["feed"]), since
+        info, info.context["api"].history.task_events, history_key(agent["id"], info.context["feed"]), since
     )

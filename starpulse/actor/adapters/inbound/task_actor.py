@@ -59,7 +59,6 @@ from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model import TaskTouched, Trigger, derivation, incident_park
 from starpulse.actor.model.derivation import (
-    SPENT_NUDGE,
     ATTENTION_QUESTION,
     DEFAULT_ASK,
     DEFAULT_OPTIONS,
@@ -133,7 +132,7 @@ lazy from starpulse.sessions.identity import same_session
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "SPENT_NUDGE", "TaskActor", "moves_of"]
+__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "moves_of"]
 
 #: The actor every write of the task actor names.
 ACTOR = "starpulse/task-actor"
@@ -1823,7 +1822,7 @@ class TaskActor:
                 return self._fault(agent, f"fact {fact}", error)
             if held is None:
                 continue
-            idle = fact == "deps_unresolved" and derivation.idle_escalated(agent)
+            idle = fact == "deps_unresolved" and derivation.no_progress_ask(agent)
             if (
                 fact == "deps_unresolved"
                 and target
@@ -2994,7 +2993,7 @@ class TaskActor:
     def _park_on_incident(
         self, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
     ) -> tuple[dict[str, str], bool]:
-        """Park on `owner` each Ready task, Waiting task, held working task and idle-escalated one `reach` selects that does
+        """Park on `owner` each Ready task, Waiting task, held working task and one parked for no progress `reach` selects that does
         not wait on it yet: never the owner, a task it depends on directly or transitively, or, unless `failing`, a task a session that opened
         the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
         Answers each parked task's holder, empty for one nobody holds, and whether a locked board left one unparked: its
@@ -3007,7 +3006,7 @@ class TaskActor:
         for agent in self._feed.open_tasks():
             name, waits = agent["id"], list(agent.get("dependencies", ()))
             parkable = agent["state"] in lanes or (
-                agent["state"] == self._feed.roles.attention and derivation.idle_escalated(agent)
+                agent["state"] == self._feed.roles.attention and derivation.no_progress_ask(agent)
             )
             if name in exempt or owner in waits or not parkable or not reach.selects(agent):
                 continue

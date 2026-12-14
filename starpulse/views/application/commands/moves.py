@@ -145,7 +145,7 @@ def holding_refusal(feed: BoardFeed, task: str, session: str) -> Refusal | None:
     """The 409 for a session that already holds a task In Progress other than `task`: a session holds one."""
     others = [
         a["id"]
-        for a in feed.open_tasks()
+        for a in feed.open_tasks({"assignee"})  # alone: a whole card also judges each task's `readable` rules
         if a["state"] == feed.roles.working and same_session(a.get("assignee"), session) and a["id"] != task
     ]
     if not others:

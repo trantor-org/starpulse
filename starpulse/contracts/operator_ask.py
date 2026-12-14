@@ -14,9 +14,19 @@ __all__ = [
     "OperatorAsk",
     "fallback_ask",
     "from_text",
+    "NO_PROGRESS",
     "parse",
     "render",
+    "SPENT_NUDGE",
+    "SPENT_RESUME",
 ]
+
+#: How the blocker of the task actor's ask for a holder still idle after its one nudge opens.
+SPENT_NUDGE = "it settled idle again after its one nudge"
+#: The blocker of its ask for a holder whose session ended again after its one resume with no progress.
+SPENT_RESUME = "its session ended again after its one resume with no progress"
+#: The blocker openings of the actor's no-progress asks: each asks only whether anyone is working on the task.
+NO_PROGRESS = (SPENT_NUDGE, SPENT_RESUME)
 
 
 #: The no-break space `render` puts before a question of several sentences, and after both labels when a field holds

@@ -3,6 +3,7 @@
 - `GET /api/tasks`: a page of tasks in the Summary shape, narrowed by filters; `limit=0` answers only `total`.
 - The same with `Accept: text/event-stream` and `from`: a `next` event holding a `TaskChange` for each change past that
   position to a Task the filters keep; 410 `REREAD` when the position is no longer held.
+- `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
@@ -11,6 +12,7 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from pydantic_core import from_json
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -26,7 +28,9 @@ from starpulse.contracts.api.dto.requests import (
     TaskStartRequest,
     TaskStreamRequest,
 )
+from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_list import TaskChange, TaskCount
+from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import answers, client, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
@@ -43,10 +47,12 @@ from starpulse.views.application.commands.tasks import (
     task_record,
     write_tasks,
 )
-from starpulse.views.application.queries.responses import cited_pulls
+from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
+from starpulse.views.application.queries.task_detail import finished_rounds, move_rows
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
 
 if TYPE_CHECKING:  # annotation only
+    from starpulse.board.model.board_feed import BoardFeed
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
@@ -95,6 +101,51 @@ def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(TaskStreamRequest, query(request))
     return api.streams.summary_changes(request, asked.from_, TaskChanges(asked, api.feed, api.clock).change)
+
+
+def history_key(task: str, feed: BoardFeed) -> str:
+    """The key `task`'s history is filed under."""
+    return feed.keys.canonical(task) if feed.keys else task
+
+
+def machine_rows(feed: BoardFeed, task: str) -> list[dict[str, Any]]:
+    """`task`'s row on each machine but the board, each with its machine's name."""
+    return [{"machine": machine, **row} for machine, row in feed.machine_agents(None, task)]
+
+
+@answers("task_detail")
+def detail(request: Request) -> TaskDetail:
+    """The Detail of the task a key, alias or UUID names; its record's refusal for one the board does not hold."""
+    api = seams(request)
+    status, stored = stored_record(api, request.path_params["id"])
+    if status != 200:
+        raise refusal(status, stored)
+    key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
+    past, rows = history_key(key, feed), machine_rows(feed, key)
+    return TaskDetail.model_validate(
+        from_json(feed.summaries(Selection(ids=[key]), 1)[0])[0]
+        | {
+            "record": record,
+            "criteria": record.get("acceptanceCriteria") or [],
+            "moves": move_rows(feed.moves_of(key)),
+            "spend": _spend(api, key),
+            "lanePath": history.lane_paths([past])[past],
+            "planRevisions": history.plan_revisions(past),
+            "creation": history.creation(past),
+            "machineTasks": rows,
+            "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
+            "rel": {"pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False)},
+        }
+    )
+
+
+def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
+    body, status = spend_response(api.services.telemetry, task, api.clock())
+    if status == 501:  # this server receives no harness telemetry
+        return None
+    if status != 200:
+        raise refusal(status, {"error": from_json(body)["error"]})  # the body's own code is the causeless one
+    return from_json(body)["spend"]
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -151,6 +202,11 @@ def routes(api: Api) -> list[ApiRoute]:
                     ),
                 ),
             ),
+        ),
+        ReadRoute(
+            "/tasks/{id}",
+            detail,
+            op=Op("A task's Detail: its Summary and everything it owns, an archived task's too", BODIES["task_detail"]),
         ),
         WriteRoute(
             "/tasks/{id:path}/start",

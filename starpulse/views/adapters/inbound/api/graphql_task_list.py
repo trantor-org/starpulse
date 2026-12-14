@@ -37,7 +37,8 @@ from starpulse.views.adapters.inbound.api.graphql_selection import (
     _spread,
     _Unplain,
 )
-from starpulse.views.adapters.inbound.api.graphql_task import _history_key, _pins
+from starpulse.views.adapters.inbound.api.graphql_task import _pins
+from starpulse.views.adapters.inbound.api.tasks import history_key
 from starpulse.views.model.encoding import milestone_done, recent_settled
 
 #: The row columns and derived parts (`BoardFeed.listed`) each `Task` field of a listed card is drawn from, beyond its
@@ -271,7 +272,7 @@ _HISTORY_LISTS: dict[str, Callable[[Any, GraphQLSchema, Shape, set[str]], dict[s
 
 # The History field `name` of each task in `ids`, as the JSON the executor answers its `shape` with.
 def _history_list(api: Any, schema: GraphQLSchema, name: str, shape: Shape, ids: list[str]) -> dict[str, str]:
-    keys = {task: _history_key(task, api.feed) for task in ids}
+    keys = {task: history_key(task, api.feed) for task in ids}
     found = _HISTORY_LISTS[name](api, schema, shape, set(keys.values()))
     return {task: found[key] for task, key in keys.items()}
 
