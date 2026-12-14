@@ -262,6 +262,10 @@ BOARD_MACHINE = "board"
 #: No machine-event row, Stay or Trajectory point is stored for them.
 STATE_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
 
+#: The run-keyed machines whose events are all kept: an unattended job's trail starts at its first step. Any other event
+#: with no task keeps only its latest state.
+RUN_TRAIL_MACHINES = frozenset({"alert-investigation", "dependency-update-review"})
+
 #: Each milestone as the API last wrote it, keyed by its UUID `id`, minted at the create, with its `key` (`m-N`) unique
 #: beside it. `at` is the last write's. Read by `stored_milestones`, the only milestone source.
 milestones = Table(
