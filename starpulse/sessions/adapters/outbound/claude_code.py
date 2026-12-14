@@ -6,13 +6,21 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import psutil
+
 from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
 from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
+from starpulse.sessions.ports.harness import RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
+from starpulse.sessions.ports.session import SessionRefused
 
+#: A session record's `status` other than `idle`, with the reason a restart names.
+_BUSY = {"busy": "a turn or tool call is running", "shell": "a background shell is running"}
+#: Seconds a stopped session's process is given to exit.
+_STOP_TIMEOUT_S = 30.0
 #: A consumer named for a claude.ai URL holder: its bridge id.
 _URL_HOLDER = re.compile(r"https_claude_ai_code_((?:session|cse)_\w+)")
 
@@ -69,6 +77,25 @@ class ClaudeCodeSessions:
 
     def process(self, session: str) -> tuple[str, int] | None:
         return self._process(self._identity.resolve(session))
+
+    def running_session(self, holder: str) -> RunningSession | None:
+        record = claude_sessions.record_of(self._sessions, self._identity.resolve(holder))
+        if not record or not record.get("sessionId"):
+            return None
+        status = str(record.get("status") or "")
+        return RunningSession(
+            str(record["sessionId"]), int(record["pid"]), str(record.get("cwd") or ""), _BUSY.get(status, "")
+        )
+
+    def stop(self, running: RunningSession) -> None:
+        try:
+            process = psutil.Process(running.pid)
+            process.terminate()
+            process.wait(_STOP_TIMEOUT_S)
+        except psutil.NoSuchProcess:
+            return
+        except psutil.TimeoutExpired as exc:
+            raise SessionRefused(f"pid {running.pid} still runs {_STOP_TIMEOUT_S:.0f} s after SIGTERM") from exc
 
     def socket(self, session: str) -> str | None:
         return self._socket(self._identity.resolve(session))

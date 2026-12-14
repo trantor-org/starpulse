@@ -33,7 +33,11 @@ def follow_until_events(
     def run() -> None:
         if after is not None:
             stop.listen(after.set)  # a stop wakes the wait below, which then sees it
-            after.wait()
+            try:
+                if not stop.is_set():  # a stop set before the listener was added calls nothing
+                    after.wait()
+            finally:
+                stop.unlisten(after.set)
         if not stop.is_set():
             tail.run(handle, stop)
 

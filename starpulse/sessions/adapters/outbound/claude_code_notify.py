@@ -48,17 +48,18 @@ def post_inbox(sock: str, token: str, text: str) -> None:
             pass
 
 
-def resume_with(command: Sequence[str]) -> Callable[[Registration, str], bool]:
+def resume_with(command: Sequence[str], why: str = "event") -> Callable[[Registration, str], bool]:
     """Resume by running `command` with the session id and the prompt appended, in the session's directory.
 
-    `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory; a session whose
-    directory is gone is not resumed.
+    `{session}` and `{cwd}` in an element of `command` are replaced by the session's id and directory, and `{why}` by
+    `why`; a session whose directory is gone is not resumed.
     """
 
     def resume(registration: Registration, prompt: str) -> bool:
         if not Path(registration.cwd).is_dir():
             return False
-        argv = [part.replace("{session}", registration.session).replace("{cwd}", registration.cwd) for part in command]
+        session, cwd = registration.session, registration.cwd
+        argv = [part.replace("{session}", session).replace("{cwd}", cwd).replace("{why}", why) for part in command]
         try:
             done = subprocess.run(  # fixed argv, no shell
                 [*argv, registration.session, prompt],

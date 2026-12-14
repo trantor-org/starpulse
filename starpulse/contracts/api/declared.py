@@ -35,6 +35,7 @@ from starpulse.contracts.api.dto.results import (
     MilestonesBatched,
     Parked,
     Reopened,
+    Restarted,
     Restored,
     Retired,
     Started,
@@ -102,6 +103,7 @@ BODIES: dict[str, Any] = {
     "tasks": TaskSummaryPage | TaskCount | ApiError,
     "task_detail": TaskDetail | ApiError,
     "start": Started | ApiError,
+    "restart": Restarted | ApiError,
     "create": Created | ApiError,
     "task_batch": TasksBatched | ApiError,
     "task_patch": Edited

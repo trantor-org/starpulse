@@ -66,6 +66,10 @@ class SummaryMethods(ViewMethods):
         # each row's object less its `}`, then the held fields' object less its `{`
         return f"[{','.join(row.card[:-1] + ',' + self._held_fields(row) for row in rows)}]", following
 
+    def assignees(self) -> list[str]:
+        """Every id a task is held under."""
+        return self._read_model.assignees()
+
     def summary_count(self, selection: Selection) -> int:
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
