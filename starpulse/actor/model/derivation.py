@@ -142,6 +142,7 @@ class TaskFacts(Protocol):
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
+    def progress_marks(self, agent: Agent) -> Sequence[str]: ...
     def comments(self, agent: Agent) -> list[str] | None: ...
     def request(self, agent: Agent) -> LaneRequest | None: ...
     def dependency_needs(self, name: str) -> Sequence[str]: ...
@@ -570,9 +571,15 @@ def unanswered(agent: Agent) -> str:
 
 def lifted(facts: TaskFacts, agent: Agent) -> str:
     """The unanswered question the task left Needs attention with for its working holder, else empty. The actor keeps
-    it: the board drops a task's stored ask when it leaves that lane."""
-    text = facts.memory(agent["id"]).get("lifted")
-    return text if text and answer_to(agent, text) is None else ""
+    it: the board drops a task's stored ask when it leaves that lane. The idle escalation's own question is owed no
+    longer once `progress_marks` reads something it did not at the park; a removal is no progress."""
+    memory = facts.memory(agent["id"])
+    text = memory.get("lifted")
+    if not text or answer_to(agent, text) is not None:
+        return ""
+    parked = memory.get("stalled")
+    idle = f"Blocker: {SPENT_NUDGE}" in text
+    return "" if idle and parked is not None and set(facts.progress_marks(agent)) - set(parked) else text
 
 
 def asking(facts: TaskFacts, agent: Agent) -> str:

@@ -4,6 +4,7 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from starpulse.contracts.api.dto.errors import Unavailable
 from starpulse.flow_metrics.model.spend import task_spend
 from starpulse.github.model.pulls import pull_at
 from starpulse.views.model.encoding import encode
@@ -17,6 +18,10 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 
 def _error(message: str) -> bytes:
     return encode("error", {"error": message})
+
+
+def _unavailable(message: str) -> bytes:
+    return encode("error", Unavailable(error=message))
 
 
 def _cited(links: list[str]) -> list[tuple[str, int]]:

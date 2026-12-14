@@ -53,7 +53,7 @@ from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.application.commands.settings import opens_on
-from starpulse.views.model.encoding import encode
+from starpulse.views.application.queries.responses import _unavailable
 from starpulse.views.ports.services import Services
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
@@ -283,7 +283,7 @@ class _Admitted:
             pool = self._reserve
         if not pool.available_tokens:
             self._inflight.refused(scope)
-            busy = encode("error", {"error": "too many requests in flight; retry shortly"})
+            busy = _unavailable("too many requests in flight; retry shortly")
             headers = {"content-type": "application/json", "cache-control": "no-store"}
             await Reply(busy, 503, {**headers, "retry-after": str(_BUSY_RETRY_S)})(scope, receive, send)
             return
