@@ -5,9 +5,9 @@ store it leaves: a running release opens a store a newer release migrated past i
 A revision that must rename or drop declares `renames_or_drops = True` and a `downgrade` restoring the earlier schema and
 rows, and a rollback past it runs `downgrade` before the older release starts.
 
-A store the last release before the squash left, at `PRE_SQUASH_HEAD`, is stamped at the baseline without DDL, and the
-tables the chain made and nothing declares are dropped; a store below it is refused, naming `BRIDGE_RELEASE`, the
-release that carries it there.
+The baseline keeps the id of the head the last squash replaced, `PRE_SQUASH_HEAD`: a store at that head is at the
+baseline with no stamp and no DDL, and the release before the squash still opens it. A store at a revision the squash
+deleted (`migrations/squashed.py`) is refused, naming `BRIDGE_RELEASE`, the release that carries it to that head.
 
 A SQLite store is opened by many owners (the log, the history, the pulls readers, each in its own thread
 or process), so the chain runs under SQLite's write lock: the first opener builds the schema and the rest find it done.
@@ -25,6 +25,7 @@ lazy from alembic import command
 lazy from alembic.config import Config as AlembicConfig
 
 from starpulse.event_log import lock_holders
+from starpulse.event_log.migrations.squashed import SQUASHED
 from starpulse.event_log.tables import VERSION_TABLE
 
 __all__ = [
@@ -45,19 +46,9 @@ __all__ = [
 
 #: Resolved at import: a release switch moving `current` under a running worker never changes the chain it checks.
 _MIGRATIONS = Path(__file__).resolve().parent / "migrations"
-#: The last revision before the squash, and the release that carries a store there.
-PRE_SQUASH_HEAD = "0057"
-BRIDGE_RELEASE = "v0.5.0-04d5169"
-#: The prefix every table carried until revision 4aec4004eced dropped it.
-_PREFIX = "starpulse_"
-#: Where a store below that revision records its own. Alembic writes the version after a revision returns, so this table
-#: is renamed here, outside the chain.
-_OLD_VERSION_TABLE = _PREFIX + VERSION_TABLE
-#: The tables the chain before the squash made and nothing has declared or read since.
-_RETIRED = tuple(_PREFIX + name for name in ("summary_basis", "source_instances", "forward_instances"))
-#: The table an older release kept to record a reader floor, which no release reads now. Its name is spelled in parts so
-#: no source line names the retired floor.
-_FLOOR_TABLE = "_".join(("starpulse", "reader", "floor"))
+#: The head the last squash replaced, which the baseline keeps as its id, and the release that carries a store there.
+PRE_SQUASH_HEAD = "d7a2f4c9b6e1"
+BRIDGE_RELEASE = "v0.5.0-5972f42"
 #: Alembic's environment is process-global, so two threads of one process cannot run the chain at once.
 _RUNNING = threading.Lock()
 #: A revision id a chain writes: numbered before generated ids, Alembic's twelve hex digits since.
@@ -73,14 +64,11 @@ class StoreNotMigrated(RuntimeError):
     """The store is not at the schema revision the chain declares; `starpulse migrate` brings it there."""
 
 
-def alembic_config(db: Connection, migrations: Path = _MIGRATIONS, *, board: str | None = None) -> AlembicConfig:
-    """The configuration of the chain in `migrations` (the event log's by default); its environment runs on `db`.
-
-    `board` is the board's name, which a revision that derives a UUID from it reads as `config.attributes["board"]`."""
+def alembic_config(db: Connection, migrations: Path = _MIGRATIONS) -> AlembicConfig:
+    """The configuration of the chain in `migrations` (the event log's by default); its environment runs on `db`."""
     config = AlembicConfig()
     config.set_main_option("script_location", str(migrations))
     config.attributes["connection"] = db
-    config.attributes["board"] = board
     return config
 
 
@@ -140,35 +128,19 @@ def pending_marked(engine: Engine) -> list[str]:
     return sorted(marked() - applied)
 
 
-def _squashed(recorded: str | None) -> bool:
-    """Whether the store records a revision of the chain before the squash, which this release no longer holds: those were
-    numbered, so a generated id a newer release wrote never reads as one, however it sorts."""
-    return (
-        recorded is not None
-        and recorded not in _revisions(_MIGRATIONS)
-        and recorded.isdigit()
-        and len(recorded) == len(PRE_SQUASH_HEAD)
-        and recorded <= PRE_SQUASH_HEAD
-    )
-
-
-def _below_squash(recorded: str | None) -> bool:
-    return _squashed(recorded) and recorded != PRE_SQUASH_HEAD
-
-
 def _ahead(recorded: str | None) -> bool:
-    return recorded is not None and recorded not in _revisions(_MIGRATIONS) and not _squashed(recorded)
+    return recorded is not None and recorded not in _revisions(_MIGRATIONS) and recorded not in SQUASHED
 
 
 def _newer(recorded: str | None) -> bool:
-    """Whether the store records a revision a newer release's chain migrated it to: one this chain lacks, numbered past
-    the squash or generated, since the chain holds every revision a release before it wrote."""
+    """Whether the store records a revision a newer release's chain migrated it to: one neither this chain nor a squash
+    before it holds, numbered or generated."""
     return _ahead(recorded) and _REVISION_ID.fullmatch(recorded or "") is not None
 
 
 def _settled(db: Connection) -> bool:
-    """Whether `migrate` has nothing to do: the store is at the head and holds no reader floor table."""
-    return _recorded(db) == _head(_MIGRATIONS) and not inspect(db).has_table(_FLOOR_TABLE)
+    """Whether `migrate` has nothing to do: the store is at the head."""
+    return _recorded(db) == _head(_MIGRATIONS)
 
 
 def settled(engine: Engine) -> bool:
@@ -179,7 +151,7 @@ def settled(engine: Engine) -> bool:
 
 def _refusal(engine: Engine, recorded: str | None) -> StoreNotMigrated:
     url = engine.url.render_as_string(hide_password=True)
-    if _below_squash(recorded):
+    if recorded in SQUASHED:
         return StoreNotMigrated(
             f"{url} is at revision {recorded}, below the squash: run release {BRIDGE_RELEASE} on it first, "
             f"which carries it to {PRE_SQUASH_HEAD}, then this one"
@@ -190,15 +162,12 @@ def _refusal(engine: Engine, recorded: str | None) -> StoreNotMigrated:
 
 
 def _recorded(db: Connection, version_table: str = VERSION_TABLE) -> str | None:
-    for table in (version_table, _PREFIX + version_table):
+    # a store below revision 4aec4004eced records it under the prefixed name: read so it is refused, never built over
+    tables = (version_table, "starpulse_" + version_table) if version_table == VERSION_TABLE else (version_table,)
+    for table in tables:
         if inspect(db).has_table(table):
             return db.execute(text(f"SELECT version_num FROM {table}")).scalar()
     return None
-
-
-def _move_version_table(db: Connection, old: str, new: str) -> None:
-    if inspect(db).has_table(old):
-        db.exec_driver_sql(f"ALTER TABLE {old} RENAME TO {new}")
 
 
 def revision(engine: Engine) -> str:
@@ -207,44 +176,31 @@ def revision(engine: Engine) -> str:
         return _recorded(db) or ""
 
 
-def migrate(engine: Engine, board: str | None = None, *, through: str = "head") -> None:
-    """Bring the SQLite store `engine` opens to the chain's head, building it, or to revision `through` when one is named.
-    `board` names the board the store's Tasks belong to, which revision 0074 needs when a Task has no UUID
-    (`starpulse migrate` passes the config's)."""
+def migrate(engine: Engine, *, through: str = "head") -> None:
+    """Bring the SQLite store `engine` opens to the chain's head, building it, or to revision `through` when one is
+    named."""
     with _RUNNING, engine.connect() as db:
         if through == "head" and _settled(db):
             return
         with _rewriting(db):
             recorded = _recorded(db)
-            if _ahead(recorded) or _below_squash(recorded):
+            if _ahead(recorded) or recorded in SQUASHED:
                 raise _refusal(engine, recorded)
-            _move_version_table(db, _OLD_VERSION_TABLE, VERSION_TABLE)
-            db.exec_driver_sql(f"DROP TABLE IF EXISTS {_FLOOR_TABLE}")
-            if recorded == PRE_SQUASH_HEAD:
-                for table in _RETIRED:
-                    db.exec_driver_sql(f"DROP TABLE IF EXISTS {table}")
-                db.execute(
-                    text(f"UPDATE {VERSION_TABLE} SET version_num = :base"),
-                    {"base": next(rev for rev, parents in _graph(_MIGRATIONS).items() if not parents)},
-                )
-            command.upgrade(alembic_config(db, board=board), through)
+            command.upgrade(alembic_config(db, _MIGRATIONS), through)
 
 
 def downgrade(engine: Engine, to: str) -> None:
     """Take the store `engine` opens back to revision `to`, in one transaction: a revision that cannot go back raises and
     leaves the store as it was."""
     with _RUNNING, engine.connect() as db, _rewriting(db):
-        _move_version_table(db, _OLD_VERSION_TABLE, VERSION_TABLE)
         command.downgrade(alembic_config(db, _MIGRATIONS), to)
-        if inspect(db).has_table(f"{_PREFIX}events"):  # below the rename: the older release reads the old name
-            _move_version_table(db, VERSION_TABLE, _OLD_VERSION_TABLE)
 
 
 @contextmanager
 def _rewriting(db: Connection) -> Generator[None]:
     """The one transaction a chain rewrites the store in, committed unless the body raises."""
-    # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children
-    # (0113 emptied the criteria this way). SQLite ignores the pragma inside a transaction, so it goes first.
+    # A revision that rebuilds a table drops the old one, which with foreign keys on cascades into its children.
+    # SQLite ignores the pragma inside a transaction, so it goes first.
     database = db.engine.url.database
     announced = lock_holders.migrating(database) if database and database != ":memory:" else nullcontext()
     db.exec_driver_sql("PRAGMA foreign_keys=OFF")

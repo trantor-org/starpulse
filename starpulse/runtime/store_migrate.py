@@ -85,11 +85,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
         done = settled(url)
         print(json.dumps({"store": shown, "settled": done, "renames_or_drops": _pending_renames(url)}))
         return 0 if done else 1
-    maintain(
-        url,
-        base=base,
-        board_name=config.bridge.board,
-    )
+    maintain(url, base=base)
     print(json.dumps({"store": shown}))
     return 0
 
@@ -119,22 +115,15 @@ def settled(url: str) -> bool:
         engine.dispose()
 
 
-def maintain(
-    url: str,
-    *,
-    base: Path | None = None,
-    board_name: str | None = None,
-) -> None:
+def maintain(url: str, *, base: Path | None = None) -> None:
     """The work `HistoryStore` used to do on every open: the schema.
-
-    With `board_name` (the config's `[bridge] board`) a Task stream with no UUID takes the v5 of it and its key; a store holding one is refused without it.
 
     With a `base` (the config's directory) it also imports the operator files found there.
     It never rebuilds a row: a table's shape changes by a migration.
     """
     engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
     try:
-        migrate(engine, board_name)
+        migrate(engine)
         log = EventLog(url, engine=engine)  # opened after the migration: an unmigrated store refuses its events
         if base is not None:
             import_files(log, base)

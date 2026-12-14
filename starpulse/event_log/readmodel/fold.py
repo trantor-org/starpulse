@@ -12,7 +12,7 @@ from typing import Any
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, CHECKED, settled, split_profile
 from starpulse.event_log.store import StoredEvent
-from starpulse.event_log.store.event_store import MIGRATION, UUID
+from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import StateIndex
 
 Row = dict[str, Any]
@@ -322,8 +322,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             role != "done" and row["archived_at"] is not None and states.final_label() is None
         )
     row["version"] = event.version
-    if event.writer != MIGRATION:  # a migration rewrites how a Task is held, not the Task
-        row["updated_at"] = event.at
+    row["updated_at"] = event.at
     return row
 
 
@@ -363,17 +362,9 @@ def fold(row: Row | None, event: StoredEvent) -> Row:
     return apply(copy.deepcopy(row), event)
 
 
-class _Replayed(Row):
-    """A replayed row. Revision 0074 reads its UUID as `meta.uuid`, and a revision on main is never changed: `get`
-    answers that one read, and the row holds no such key."""
-
-    def get(self, key: object, default: Any = None, /) -> Any:
-        return {"uuid": self["uuid"]} if key == "meta" else super().get(key, default)
-
-
 def replay(events: Iterable[StoredEvent], *, strict: bool = True, states: StateIndex | None = None) -> Row:
     """The row some Events fold into; empty for no Events. `strict` and `states` as `apply` takes them."""
     row: Row | None = None
     for event in events:
         row = apply(row, event, strict=strict, states=states)
-    return _Replayed(row) if row else {}
+    return row or {}

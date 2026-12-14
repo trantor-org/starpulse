@@ -135,13 +135,13 @@ is `archive`, `redeliver` or `wait`, else `other`) and the line `Operator answer
 ## Migrating the store
 
 `starpulse migrate --config <c>` brings the event log to the head of its Alembic chain, builds it when empty, and runs the
+one-time imports. The chain starts at one baseline revision that creates every table ([Squashing the migration
+chain](serving.md#squashing-the-migration-chain)): a store older than it is refused naming the release to run on it
+first. Migrations are expand/contract for durable tables: one that only adds keeps the store readable by the release
+before it, and a test fails a migration that both adds and drops, or drops a column the release before it still declares. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
+the rollback steps refuse such a target before the install.
 
 `starpulse migrate --check` migrates nothing. It prints `{"store", "settled", "renames_or_drops"}`, the last naming the revisions marked as renaming or dropping that a migrate would run, and exits 0 when settled, else 1. A deploy holds the running `serve` when that list is not empty.
-one-time imports. The chain starts at one baseline revision (`0058`) that creates every table: a store at the last pre-squash
-revision (`0057`) is stamped at it with no DDL and the tables nothing declares are dropped, and a store below `0057` is
-refused naming the bridge release (`migrate.BRIDGE_RELEASE`), the release that carries it to `0057` first. Migrations are expand/contract for durable tables: one that only adds keeps the store readable by the release before it, and
-a test fails a migration that both adds and drops, or drops a column the release before it still declares. A release whose chain lacks the store's revision refuses it with `StoreNotMigrated`;
-the rollback steps refuse such a target before the install. `migrate` drops the floor table an older release left.
 
 `starpulse revisions` prints one JSON line, `{"head": <revision or null>, "revisions": {<revision>: [<parent>, ...]}}`: the chain the installed release ships, which a deploy reads to tell whether that release opens a store at a revision. It reads no store and no config; `head` is null for an empty or forked chain.
 

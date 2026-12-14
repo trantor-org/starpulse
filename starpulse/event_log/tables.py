@@ -22,8 +22,6 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
-    column,
-    table,
     text,
 )
 
@@ -282,15 +280,6 @@ milestones = Table(
     #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
     Column("version", Integer, nullable=False, server_default="0"),
     Column("at", Float, nullable=False),
-)
-
-#: The dropped task stream as the released revisions 0074 and a7c3e9f5b2d1 read it, which import it and never change. It
-#: is no part of the schema: a store at the head has no such table.
-stream_events = table(
-    "stream_events",
-    *map(column, ("id", "event_id", "subject_kind", "subject_id", "version", "type", "schema_version", "at", "actor")),
-    *map(column, ("writer", "definition_hash", "causation_id", "correlation_id")),
-    column("payload", JSON),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
