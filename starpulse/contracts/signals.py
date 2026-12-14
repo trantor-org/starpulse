@@ -22,9 +22,11 @@ QUIETED = frozenset({"SESSION_STOPPED", "SESSION_SETTLED"})
 _TRAILING = frozenset({"SKILL_USED", "TOOL_USED"})
 
 
-def trails(event: str, at: float, quieted: float | None) -> bool:
-    """Whether a harness `event` that happened at `at` is older than the session's newest turn end, `quieted`: it was
-    exported late, so it wakes nothing."""
+def trails(event: str, at: float, quieted: float | None, ended: float | None = None) -> bool:
+    """Whether a harness `event` that happened at `at` was exported late, so it moves nothing: a tool or skill use older
+    than the session's newest turn end, `quieted`, or that or a turn end older than the session's end, `ended`."""
+    if ended is not None and at < ended and event in _TRAILING | QUIETED:
+        return True
     return event in _TRAILING and quieted is not None and at < quieted
 
 

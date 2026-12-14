@@ -102,8 +102,8 @@ class Placer:
         return tables(self._drawn)
 
     def place(self, before: dict | None, event: MachineEvent) -> tuple[str, str, dict] | None:
-        """The (machine, task, agent) the event leaves, or None when it places nothing, as a tool or skill event older
-        than the harness session's newest turn end does."""
+        """The (machine, task, agent) the event leaves, or None when it places nothing, as a harness event exported after
+        the session went quiet or ended does (`trails`)."""
         flow, run = event.machine, event.run
         task = event.task or run
         table = self._tables.get(flow)
@@ -111,7 +111,8 @@ class Placer:
             return None
         if flow == "harness" and before:
             quieted = max((step["at"] for step in before["trail"] if step["event"] in QUIETED), default=None)
-            if trails(event.event, event.time, quieted):
+            ended = max((step["at"] for step in before["trail"] if step["event"] == "SESSION_ENDED"), default=None)
+            if trails(event.event, event.time, quieted, ended):
                 return None
         if event.event_id and before and any(step.get("id") == event.event_id for step in before["trail"]):
             return None  # an event the stream acked appends again when sent again; its step is placed already

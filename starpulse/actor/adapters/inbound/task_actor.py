@@ -2119,13 +2119,13 @@ class TaskActor:
 
     def session_moved(self, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
-        wake and until it stops, settles or ends. A tool or skill event older than its newest stop or settle was exported
-        late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
+        wake and until it stops, settles or ends. A tool or skill event older than its newest stop, settle or end was
+        exported late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
         at = self._wall() if at is None else at
         with self._lock:
             if trails(event, at, self._quiet.get(name)):
                 return
-            if event in QUIETED:
+            if event in QUIETED or event == derivation.SESSION_ENDED:
                 self._quiet[name] = max(at, self._quiet.get(name, at))
             if (
                 event == _STOPPED

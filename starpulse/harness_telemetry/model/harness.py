@@ -10,17 +10,20 @@ from starpulse.machine_engine.model.machine_definition import compile_document
 from starpulse.machine_engine.model.snapshot import describe
 
 _ALL = ["idle", "active", "stopped", "ended"]
+#: A session already heard of. A turn's own events have no move from `idle`, so a policy cannot post one to a task no
+#: session has worked; `ended` is here because a task's row is shared by its sessions.
+_HEARD = ["active", "stopped", "ended"]
 _TABLE = {
     "name": "harness",
     "states": {"idle": {"initial": True}, "active": {}, "stopped": {}, "ended": {}},
     "events": {
         "SESSION_STARTED": [{"from": _ALL, "to": "active"}],
         "SESSION_DISPATCHED": [{"from": _ALL, "to": "active"}],
-        "SKILL_USED": [{"from": ["active", "stopped"], "to": "active"}],
-        "TOOL_USED": [{"from": ["active", "stopped"], "to": "active"}],
-        "SESSION_STOPPED": [{"from": "active", "to": "stopped"}],
-        "SESSION_ENDED": [{"from": ["active", "stopped"], "to": "ended"}],
-        "SESSION_SETTLED": [{"from": ["idle", "active", "stopped"], "to": "stopped"}],
+        "SKILL_USED": [{"from": _HEARD, "to": "active"}],
+        "TOOL_USED": [{"from": _HEARD, "to": "active"}],
+        "SESSION_STOPPED": [{"from": _HEARD, "to": "stopped"}],
+        "SESSION_ENDED": [{"from": _ALL, "to": "ended"}],
+        "SESSION_SETTLED": [{"from": _ALL, "to": "stopped"}],
     },
 }
 #: The session table as a machine document, served beside the declared machines.
