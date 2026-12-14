@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING
 from starlette.requests import Request
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    IncidentCitesNothing,
+    IncidentOwnerNotOpen,
+    NoIncidentOpen,
+    NoIncidentSession,
+)
 from starpulse.contracts.api.dto.requests import IncidentRequest
 from starpulse.contracts.api.dto.results import Accepted
 from starpulse.views.adapters.inbound.api.answering import client
@@ -30,21 +35,15 @@ def routes(api: Api) -> list[ApiRoute]:
     @with_request(IncidentRequest, "Opening an incident")
     def request(incident: IncidentRequest) -> Accepted:
         if open_incident is None:
-            raise refusal(501, {"error": "this server opens no incident: its task actor is off"})
+            raise NoIncidentOpen().refused()
         if not incident.session:
-            raise refusal(400, {"error": "an incident open names the finder's `session`"})
+            raise NoIncidentSession().refused()
         cited = {ref.partition(":")[0] for ref in incident.cites}
         if missing := [kind for kind in api.services.incident_requires.get(incident.type, ()) if kind not in cited]:
-            raise refusal(
-                400,
-                {
-                    "error": f"incident {incident.type} cites no `{missing[0]}` ref: "
-                    f"`[bridge.incidents.{incident.type}]` requires one in `cites`"
-                },
-            )
+            raise IncidentCitesNothing(incident=incident.type, kind=missing[0]).refused()
         owner = feed.task(feed.locate(incident.owner)[0], lean=True) if incident.owner else None
         if incident.owner and (owner is None or owner["state"] == feed.roles.done):
-            raise refusal(404, {"error": f"the incident owner {incident.owner} is not an open task"})
+            raise IncidentOwnerNotOpen(owner=incident.owner).refused()
         row = {
             "type": incident.type,
             "key": incident.key,

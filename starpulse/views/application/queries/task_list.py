@@ -8,7 +8,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import Worked
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import BadCursor, BadPull
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
 from starpulse.event_log.readmodel.hot_sql import Selection
@@ -86,7 +86,7 @@ def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selecti
     pull = None
     if asked.pull is not None:
         if not (named := cited_pull(asked.pull)):
-            raise refusal(422, {"error": f"pull takes `owner/name#N`, not {asked.pull!r}"})
+            raise BadPull(pull=asked.pull).refused()
         pull = f"change:github:{named.repo}:{named.number}"
     return Selection(
         ids=None if asked.ids is None else asked.ids.split(","),
@@ -113,4 +113,4 @@ def _after(cursor: str | None) -> tuple[float, str] | None:
         at, task = from_json(base64.urlsafe_b64decode(cursor))
         return float(at), str(task)
     except (ValueError, TypeError) as exc:
-        raise refusal(422, {"error": f"cursor takes a page's `next`, not {cursor!r}"}) from exc
+        raise BadCursor(cursor=cursor).refused() from exc

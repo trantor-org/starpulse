@@ -4,7 +4,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    NotHere,
+)
 from starpulse.contracts.api.dto.requests import JobListRequest
 from starpulse.views.application.commands.guard import checked_query
 
@@ -30,5 +32,5 @@ def jobs_list(query: Mapping[str, list[str]], read: Callable[[], dict[str, Any]]
 def job_record(read: Callable[[], dict[str, Any]], name: str) -> DagBody:
     """The job `name` (`<instance>/<workflow>`) with its runner's start page."""
     if (job := next((dag for dag in read()["dags"] if dag["name"] == name), None)) is None:
-        raise refusal(404, {"error": f"{name} is not a job here"})
+        raise NotHere(noun="job", ref=name).refused()
     return DagBody.model_validate(job)

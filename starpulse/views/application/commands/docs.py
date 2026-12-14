@@ -6,7 +6,15 @@ from typing import Any
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.seam import Board
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    ArchivedNeedsRestore,
+    NoDocSelector,
+    NotARecord,
+    NotOpen,
+    SkillBadRequest,
+    SkillConflict,
+    TitleMissing,
+)
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs
 from starpulse.contracts.api.dto.requests import (
     ArchiveDocOp,
@@ -32,7 +40,7 @@ def docs_list(asked: Mapping[str, list[str]], board: Board) -> Docs:
     values = {name: given[-1] for name, given in asked.items()}
     kept = checked(DocListRequest, lambda: DocListRequest.model_validate(values))
     if bool(kept.ids) == bool(kept.type):
-        raise refusal(400, {"error": "name the docs or their type: ?ids=doc-1,doc-2 or ?type=guide"})
+        raise NoDocSelector().refused()
     if kept.type:
         page, total = board.docs(kept.type, kept.offset, kept.limit)
     else:
@@ -69,7 +77,7 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
         write_steps.step("load")
         if current["archived"]:
             if "archived" not in fields:
-                raise refusal(409, {"error": f"{ident} is archived: PATCH it with archived false to restore it"})
+                raise ArchivedNeedsRestore(ident=ident).refused()
             taken(board.restore_doc(ident, fields.get("folder", "")))
         elif "folder" in fields:
             taken(board.move_doc(ident, fields["folder"]))
@@ -83,7 +91,7 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
                 back = board.move_doc(ident, held["folder"])
             if back is not None and not back.ok:
                 stays = f"{ident} stays at {_filed_as(board, ident)['path']}: {back.output}"
-                raise refusal(409, {"error": f"{written.output}; {stays}", "skill": written.skill})
+                raise SkillConflict(error=f"{written.output}; {stays}", skill=written.skill).refused()
             taken(written)
         write_steps.step("land")
     return Accepted.model_validate(accepted(current))
@@ -94,7 +102,7 @@ def delete_doc(doc: str, board: Board) -> Accepted:
     with PATCH_LOCK:
         write_steps.step("lock")
         if (current := board.read_doc(doc)) is None or current["archived"]:
-            raise refusal(404, {"error": f"{doc} is not an open doc"})
+            raise NotOpen(noun="doc", ref=doc).refused()
         write_steps.step("load")
         taken(board.archive_doc(current["id"]))
         write_steps.step("land")
@@ -118,15 +126,15 @@ def batch_docs(request: DocBatchRequest, board: Board) -> DocsBatched:
 
 def _filed_as(board: Board, doc: str) -> Mapping[str, Any]:
     if (record := board.read_doc(doc)) is None:
-        raise refusal(404, {"error": f"{doc} is not a doc"})
+        raise NotARecord(noun="doc", ref=doc).refused()
     return record
 
 
 def _filed(request: DocCreateRequest, board: Board) -> Accepted:
     if not request.title.strip():
-        raise refusal(400, {"error": 'an add needs {"title": "<text>"}'})
+        raise TitleMissing().refused()
     written = board.create_doc(request.title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
     write_steps.step("land")
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
-        raise refusal(400, {"error": written.output, "skill": written.skill})
+        raise SkillBadRequest(error=written.output, skill=written.skill).refused()
     return Accepted.model_validate(accepted(board.read_doc(written.output) or {"id": written.output, "uuid": ""}))

@@ -4,14 +4,20 @@
 from collections.abc import Callable
 
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs, AdapterDocument
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    ApiError,
+    InvalidAdapterSettings,
+    NoAdapterConfig,
+    NoAdapterStore,
+    NotHere,
+)
 from starpulse.intake.configured import Adapters, InvalidSettings, Stored, UnknownAdapter
 
 
-def _held(adapters: Adapters | None, status: int = 404) -> Adapters:
+def _held(adapters: Adapters | None, refused: type[ApiError] = NoAdapterConfig) -> Adapters:
     """`adapters`, else the refusal a server keeping none answers: 404 for a read and 503 for a write."""
     if adapters is None:
-        raise refusal(status, {"error": "this server keeps no adapter configuration"})
+        raise refused().refused()
     return adapters
 
 
@@ -19,11 +25,9 @@ def _known[T](adapters: Adapters, name: str, act: Callable[[], T]) -> T:
     try:
         return act()
     except UnknownAdapter:
-        raise refusal(
-            404, {"error": f"{name} is not an adapter here; known: {', '.join(a.name for a in adapters.listing())}"}
-        ) from None
+        raise NotHere(noun="adapter", ref=name, known=[a.name for a in adapters.listing()]).refused() from None
     except InvalidSettings as exc:
-        raise refusal(422, {"error": str(exc)}) from exc
+        raise InvalidAdapterSettings(error=str(exc)).refused() from exc
 
 
 def _model(stored: Stored) -> AdapterConfig:
@@ -45,5 +49,5 @@ def adapter_record(name: str, adapters: Adapters | None) -> AdapterConfig:
 def put_adapter(document: AdapterDocument, name: str, adapters: Adapters | None) -> AdapterConfig:
     """Enable, configure or disable the adapter `name`; 404 for a name that is no adapter here and 422, with nothing
     stored, for settings it cannot run. The next reload applies the row."""
-    held = _held(adapters, 503)
+    held = _held(adapters, NoAdapterStore)
     return _model(_known(held, name, lambda: held.put(name, document.enabled, document.settings)))

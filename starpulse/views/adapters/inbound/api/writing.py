@@ -13,7 +13,14 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
-from starpulse.contracts.api.dto.errors import InvalidBody, Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    BodyTooLarge,
+    InvalidBody,
+    MovedMethod,
+    Refusal,
+    StoreMigrating,
+    relayed,
+)
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker, operation_key
 from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import (
@@ -118,7 +125,7 @@ def create_body[M: BaseModel](request: Request, model: type[M], listing: Callabl
     with suppress(ValueError):
         sent = json.loads(raw)
     if listing(sent):
-        elsewhere = refusal(405, {"error": moved})
+        elsewhere = MovedMethod(moved=moved).refused()
         elsewhere.headers["Allow"] = "GET, HEAD, POST"
         raise elsewhere
     return checked(model, lambda: model.model_validate_json(raw, strict=True))
@@ -151,10 +158,10 @@ def pushed(request: Request, ingest: Pushed, limit: int) -> dict:
     except ValueError:
         declared = 0
     if declared > limit:
-        raise refusal(413, {"error": f"a body is at most {limit} bytes"}, close=True)
+        raise BodyTooLarge(limit=limit).refused(close=True)
     status, result = ingest(request.headers.get("Authorization"), body(request, max(declared, 0)))
     if status >= 400:
-        raise InvalidBody.model_validate(result).refused() if "detail" in result else refusal(status, result)
+        raise InvalidBody.model_validate(result).refused() if "detail" in result else relayed(status, result["error"])
     return result
 
 
@@ -184,4 +191,4 @@ async def refuse_locked(request: Request, error: Exception) -> Response:
     migration; any other store error is raised on."""
     if not (named := getattr(error, "detail", None)):
         raise error
-    return await refuse(request, refusal(503, {"error": f"the database is locked: {named[0]}"}))
+    return await refuse(request, StoreMigrating(holds=named[0]).refused())

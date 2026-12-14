@@ -6,7 +6,9 @@ from functools import partial
 from starlette.requests import Request
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    NoView,
+)
 from starpulse.contracts.api.dto.graphql import ViewShown
 from starpulse.views.adapters.inbound.api.answering import answers, seams
 from starpulse.views.adapters.inbound.api.board import task_prefix
@@ -21,7 +23,7 @@ def view(request: Request) -> ViewShown:
     name = request.path_params["id"]
     query = seams(request).services.views.get(name)
     if query is None:
-        raise refusal(404, {"error": f"no view named {name}"})
+        raise NoView(name=name).refused()
     return ViewShown(name=name, query=query)
 
 

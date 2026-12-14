@@ -8,7 +8,15 @@ from pydantic import BaseModel
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    AdminUsage,
+    HarnessesUsage,
+    InvalidSetting,
+    NoDisplaySettings,
+    NoHarnessConfig,
+    NoScheduler,
+    SelectedCannotStart,
+)
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.settings import UiPreferences
@@ -23,14 +31,6 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
 logger = logging.getLogger(__name__)
 
 
-_ADMIN_USAGE = (
-    'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '
-    '"quietHours": {"start", "end", "timezone"}|null, '
-    '"sessionCap": <whole number above zero>|null, "cpuLimit": <percent above 0, at most 100>|null, '
-    '"memoryLimit": <percent above 0, at most 100>|null, "theme": {"pack", "background", "imported"}, '
-    '"prefs": {"scale", "motion", "opensOn", "density", "clock"}, '
-    '"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}}; pauses are the scheduler\'s to set'
-)
 _LIMIT_FIELDS = {"cpuLimit": "cpu", "memoryLimit": "memory"}
 #: The fields a write may name but never null: each holds a value, and none clears it.
 _VALUED = ("autopilot", "harness", "fullAccounts", "theme", "prefs", "board")
@@ -57,7 +57,7 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
         if limits := {name: getattr(request, field) for field, name in _LIMIT_FIELDS.items() if field in named}:
             runtime.set_limits(limits)
     except ValueError as exc:
-        raise refusal(400, {"error": str(exc)}) from exc
+        raise InvalidSetting(error=str(exc)).refused() from exc
     if request.autopilot is not None:
         runtime.set_enabled(request.autopilot)
 
@@ -138,7 +138,7 @@ def _display(request: Admin, store: DisplaySettings) -> UiPreferences:
 def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
     named = request.model_fields_set
     if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
-        raise refusal(400, {"error": _ADMIN_USAGE})
+        raise AdminUsage().refused()
     display = _display(request, store) if {"prefs", "theme", "board"} & named else None  # checked before any setter
     _set_scheduler(request, runtime)
     if display is not None:
@@ -155,20 +155,10 @@ def admin(
     A read answers any address; a write answers only the `writers` networks. A body with anything wrong changes nothing.
     """
     if runtime is None or store is None:
-        raise refusal(
-            404,
-            {
-                "error": "this instance runs no scheduler"
-                if runtime is None
-                else "this instance keeps no display settings"
-            },
-        )
+        raise (NoScheduler() if runtime is None else NoDisplaySettings()).refused()
     if method == "PUT":
         return _put_admin(_taken(Admin, "Admin's settings", source, raw), runtime, store)
     return _state(runtime, store)
-
-
-_HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"selected": <harness name>} and/or {"harnesses": [<harness as GET answers it>, ...]}'
 
 
 def put_harnesses(
@@ -178,12 +168,12 @@ def put_harnesses(
     answer the whole config it keeps; raises its `Refusal`, as of a body that would leave a harness the harness rules
     refuse or the selected harness unable to start sessions, which changes nothing."""
     if store is None:
-        raise refusal(404, {"error": "this instance keeps no harness config (harnesses_file)"})
+        raise NoHarnessConfig().refused()
     request = _taken(HarnessesRequest, "The harness config", source, raw)
     if request.tiers is None and request.selected is None and request.harnesses is None:
-        raise refusal(400, {"error": _HARNESSES_USAGE})
+        raise HarnessesUsage().refused()
     if request.selected is not None and runtime is None:
-        raise refusal(404, {"error": "this instance runs no scheduler"})
+        raise NoScheduler().refused()
     kept = store.current().as_toml()
     if request.tiers is not None:
         kept["tiers"] = request.tiers
@@ -193,15 +183,15 @@ def put_harnesses(
     try:
         harnesses = parse_harnesses(kept)
     except HarnessError as exc:
-        raise refusal(400, {"error": str(exc)}) from exc
+        raise InvalidSetting(error=str(exc)).refused() from exc
     if runtime is not None and (request.harnesses is not None or request.selected is not None):
         chosen = request.selected or runtime.settings()["harness"]
         if not harnesses.can_start(chosen):
-            raise refusal(400, {"error": f"the selected harness must be one that can start sessions, not {chosen!r}"})
+            raise SelectedCannotStart(chosen=chosen).refused()
     store.write(harnesses)
     if request.selected is not None and runtime is not None:
         try:  # reads the config just written, which the check above passed
             runtime.set_harness(request.selected)
         except ValueError as exc:
-            raise refusal(400, {"error": str(exc)}) from exc
+            raise InvalidSetting(error=str(exc)).refused() from exc
     return Harnesses.model_validate(harnesses.as_json())

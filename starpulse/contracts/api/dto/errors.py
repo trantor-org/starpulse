@@ -4,11 +4,23 @@
 its `code` and typed fields, and renders `error` from them; nothing parses `error`. The base and the body a request
 model refuses are `contracts.refusals`, which every tier reads."""
 
-from typing import Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal, Union
+
+from pydantic import Field, TypeAdapter
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.refusals import ApiError, InvalidBody, Refusal, Unprocessable
 from starpulse.contracts.refusals import FieldFault as FieldFault
+
+_ADMIN_USAGE = (
+    'admin takes any of {"autopilot": true|false, "harness": "<name>", "fullAccounts": true|false, '
+    '"quietHours": {"start", "end", "timezone"}|null, '
+    '"sessionCap": <whole number above zero>|null, "cpuLimit": <percent above 0, at most 100>|null, '
+    '"memoryLimit": <percent above 0, at most 100>|null, "theme": {"pack", "background", "imported"}, '
+    '"prefs": {"scale", "motion", "opensOn", "density", "clock"}, '
+    '"board": {"starmap"|"kanban": {"keep": "midnight"|"hours"|"off", "hours": <1 to 720>}}}; pauses are the scheduler\'s to set'
+)
+_HARNESSES_USAGE = 'harnesses takes {"tiers": [<name>, ...]} and/or {"selected": <harness name>} and/or {"harnesses": [<harness as GET answers it>, ...]}'
 
 
 class SkillRefusal(ApiError):
@@ -107,6 +119,81 @@ class ReopenWithOthers(BadRequest):
         return "a reopen changes only `status`, and `archived` when it was archived"
 
 
+class TitleMissing(BadRequest):
+    """An add with no title."""
+
+    code: Literal["title_missing"] = "title_missing"
+
+    def _message(self) -> str:
+        return 'an add needs {"title": "<text>"}'
+
+
+class NoDocSelector(BadRequest):
+    """A docs read naming neither ids nor a type, or both."""
+
+    code: Literal["no_doc_selector"] = "no_doc_selector"
+
+    def _message(self) -> str:
+        return "name the docs or their type: ?ids=doc-1,doc-2 or ?type=guide"
+
+
+class NoIncidentSession(BadRequest):
+    """An incident open that names no finder session."""
+
+    code: Literal["no_incident_session"] = "no_incident_session"
+
+    def _message(self) -> str:
+        return "an incident open names the finder's `session`"
+
+
+class IncidentCitesNothing(BadRequest):
+    """An incident open lacking the `kind` of ref its `incident` type requires."""
+
+    code: Literal["incident_cites_nothing"] = "incident_cites_nothing"
+    incident: str
+    kind: str
+
+    def _message(self) -> str:
+        return (
+            f"incident {self.incident} cites no `{self.kind}` ref: "
+            f"`[bridge.incidents.{self.incident}]` requires one in `cites`"
+        )
+
+
+class InvalidSetting(BadRequest):
+    """A setting its owner refuses, worded by the owner."""
+
+    code: Literal["invalid_setting"] = "invalid_setting"
+
+
+class AdminUsage(BadRequest):
+    """An admin write naming no settings, or one with no value."""
+
+    code: Literal["admin_usage"] = "admin_usage"
+
+    def _message(self) -> str:
+        return _ADMIN_USAGE
+
+
+class HarnessesUsage(BadRequest):
+    """A harnesses write naming none of its fields."""
+
+    code: Literal["harnesses_usage"] = "harnesses_usage"
+
+    def _message(self) -> str:
+        return _HARNESSES_USAGE
+
+
+class SelectedCannotStart(BadRequest):
+    """A selected harness that cannot start sessions."""
+
+    code: Literal["selected_cannot_start"] = "selected_cannot_start"
+    chosen: str
+
+    def _message(self) -> str:
+        return f"the selected harness must be one that can start sessions, not {self.chosen!r}"
+
+
 class Unauthorized(ApiError):
     """A 401: a push whose bearer token is missing or wrong."""
 
@@ -176,6 +263,76 @@ class NoSessionStart(NotFound):
 
     def _message(self) -> str:
         return "no session-start service is configured (session_start_url)"
+
+
+class NotHere(NotFound):
+    """A 404: `ref` names no `noun` here; `known` lists those that exist."""
+
+    code: Literal["not_here"] = "not_here"
+    noun: str
+    ref: str
+    known: list[str] | None = None
+
+    def _message(self) -> str:
+        article = "an" if self.noun[0] in "aeiou" else "a"
+        listed = "" if self.known is None else f"; known: {', '.join(self.known)}"
+        return f"{self.ref} is not {article} {self.noun} here{listed}"
+
+
+class NoView(NotFound):
+    """A view read by a name no view has."""
+
+    code: Literal["no_view"] = "no_view"
+    name: str
+
+    def _message(self) -> str:
+        return f"no view named {self.name}"
+
+
+class NoScheduler(NotFound):
+    """A request of the scheduler on an instance running none."""
+
+    code: Literal["no_scheduler"] = "no_scheduler"
+
+    def _message(self) -> str:
+        return "this instance runs no scheduler"
+
+
+class NoDisplaySettings(NotFound):
+    """A display-settings request on an instance keeping none."""
+
+    code: Literal["no_display_settings"] = "no_display_settings"
+
+    def _message(self) -> str:
+        return "this instance keeps no display settings"
+
+
+class NoHarnessConfig(NotFound):
+    """A harness-config request on an instance keeping none."""
+
+    code: Literal["no_harness_config"] = "no_harness_config"
+
+    def _message(self) -> str:
+        return "this instance keeps no harness config (harnesses_file)"
+
+
+class NoAdapterConfig(NotFound):
+    """An adapter read on a server keeping no adapter configuration."""
+
+    code: Literal["no_adapter_config"] = "no_adapter_config"
+
+    def _message(self) -> str:
+        return "this server keeps no adapter configuration"
+
+
+class IncidentOwnerNotOpen(NotFound):
+    """An incident whose `owner` is no open task."""
+
+    code: Literal["incident_owner_not_open"] = "incident_owner_not_open"
+    owner: str
+
+    def _message(self) -> str:
+        return f"the incident owner {self.owner} is not an open task"
 
 
 class Conflict(ApiError):
@@ -486,6 +643,85 @@ class OnlyDoneReopens(Conflict):
         return f"only a Done task reopens, into {' or '.join(self.lanes)}: {self.task} does not"
 
 
+class AlreadyOpen(Conflict):
+    """A restore of a record that is already open."""
+
+    code: Literal["already_open"] = "already_open"
+    ident: str
+
+    def _message(self) -> str:
+        return f"{self.ident} is already open: it has nothing to restore"
+
+
+class ArchivedNeedsRestore(Conflict):
+    """An edit of an archived record that does not restore it."""
+
+    code: Literal["archived_needs_restore"] = "archived_needs_restore"
+    ident: str
+
+    def _message(self) -> str:
+        return f"{self.ident} is archived: PATCH it with archived false to restore it"
+
+
+class NoSessionService(Conflict):
+    """A restart on a server that starts and resumes no session."""
+
+    code: Literal["no_session_service"] = "no_session_service"
+
+    def _message(self) -> str:
+        return "this server starts and resumes no session (start_sessions = false)"
+
+
+class NoHolder(Conflict):
+    """A restart of a task no session holds."""
+
+    code: Literal["no_holder"] = "no_holder"
+    task: str
+
+    def _message(self) -> str:
+        return f"{self.task}: no session holds it"
+
+
+class HolderNotRunning(Conflict):
+    """A restart of a task whose holding `session` is not running."""
+
+    code: Literal["holder_not_running"] = "holder_not_running"
+    task: str
+    session: str
+
+    def _message(self) -> str:
+        return f"{self.task}: session {self.session} is not running; start {self.task} resumes it"
+
+
+class HolderBusy(Conflict):
+    """A restart of a task whose holding `session` is not idle, with what it is `busy` with."""
+
+    code: Literal["holder_busy"] = "holder_busy"
+    task: str
+    session: str
+    busy: str
+
+    def _message(self) -> str:
+        return f"{self.task}: session {self.session} is not idle: {self.busy}"
+
+
+class HolderRestarting(Conflict):
+    """A restart of a task whose holding `session` another restart is already stopping or resuming."""
+
+    code: Literal["holder_restarting"] = "holder_restarting"
+    task: str
+    session: str
+
+    def _message(self) -> str:
+        return f"{self.task}: session {self.session} is already being restarted"
+
+
+class MachineRefused(Conflict):
+    """A machine write the store's state refuses, worded by the store."""
+
+    code: Literal["machine_refused"] = "machine_refused"
+
+
 class Gone(ApiError):
     """A 410: the stream position the client resumes from is no longer held, so it reads the collection again."""
 
@@ -493,11 +729,32 @@ class Gone(ApiError):
     code: Literal["REREAD"]
 
 
+class MovedMethod(ApiError):
+    """A 405: a method the route moved, with where its caller goes instead."""
+
+    status: ClassVar[int] = 405
+    code: Literal["moved_method"] = "moved_method"
+    moved: str
+
+    def _message(self) -> str:
+        return self.moved
+
+
 class TooLarge(ApiError):
     """A 413: a body over the limit of the route."""
 
     status: ClassVar[int] = 413
     code: Literal["too_large"] = "too_large"
+
+
+class BodyTooLarge(TooLarge):
+    """A body over the route's byte `limit`."""
+
+    code: Literal["body_too_large"] = "body_too_large"
+    limit: int
+
+    def _message(self) -> str:
+        return f"a body is at most {self.limit} bytes"
 
 
 class UnsupportedMedia(ApiError):
@@ -508,6 +765,115 @@ class UnsupportedMedia(ApiError):
 
     def _message(self) -> str:
         return "A write must be sent as Content-Type: application/json"
+
+
+class InvalidMachine(Unprocessable):
+    """A machine definition that does not compile, worded by the compiler."""
+
+    code: Literal["invalid_machine"] = "invalid_machine"
+
+
+class InvalidAdapterSettings(Unprocessable):
+    """Settings an adapter cannot run, worded by the adapter."""
+
+    code: Literal["invalid_adapter_settings"] = "invalid_adapter_settings"
+
+
+class BindingUnknownMachine(Unprocessable):
+    """A policy binding naming a machine that does not exist."""
+
+    code: Literal["binding_unknown_machine"] = "binding_unknown_machine"
+    binding: str
+    machine: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: {self.machine} is not a machine here"
+
+
+class BindingUnknownEvent(Unprocessable):
+    """A policy binding naming an event its machine lacks."""
+
+    code: Literal["binding_unknown_event"] = "binding_unknown_event"
+    binding: str
+    machine: str
+    event: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: {self.machine} has no event {self.event}"
+
+
+class BindingUnknownState(Unprocessable):
+    """A policy binding naming a state its machine lacks."""
+
+    code: Literal["binding_unknown_state"] = "binding_unknown_state"
+    binding: str
+    machine: str
+    state: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: {self.machine} has no state {self.state}"
+
+
+class BindingNeedsCondition(Unprocessable):
+    """A refuse binding with no condition."""
+
+    code: Literal["binding_needs_condition"] = "binding_needs_condition"
+    binding: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: a refuse binding needs a condition"
+
+
+class BindingRuleUnloadable(Unprocessable):
+    """A refuse binding whose write rule the board cannot load, with the loader's `reason`."""
+
+    code: Literal["binding_rule_unloadable"] = "binding_rule_unloadable"
+    binding: str
+    reason: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: {self.reason}"
+
+
+class BindingTwice(Unprocessable):
+    """A policy listing one binding twice."""
+
+    code: Literal["binding_twice"] = "binding_twice"
+    binding: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding} is listed twice"
+
+
+class PolicyNameMismatch(Unprocessable):
+    """A policy body naming another policy than its path."""
+
+    code: Literal["policy_name_mismatch"] = "policy_name_mismatch"
+    named: str
+    path: str
+
+    def _message(self) -> str:
+        return f"the body names {self.named}, the path {self.path}"
+
+
+class BadPull(Unprocessable):
+    """A pull filter that is no `owner/name#N`."""
+
+    code: Literal["bad_pull"] = "bad_pull"
+    pull: str
+
+    def _message(self) -> str:
+        return f"pull takes `owner/name#N`, not {self.pull!r}"
+
+
+class BadCursor(Unprocessable):
+    """A cursor that is no page's `next`."""
+
+    code: Literal["bad_cursor"] = "bad_cursor"
+    cursor: str
+
+    def _message(self) -> str:
+        return f"cursor takes a page's `next`, not {self.cursor!r}"
 
 
 class StaleClient(_Api):
@@ -552,6 +918,15 @@ class NoDispatchEvents(Unimplemented):
         return f"{only}, so a create takes no claim" if self.claim else only
 
 
+class NoIncidentOpen(Unimplemented):
+    """An incident open on a server whose task actor is off."""
+
+    code: Literal["no_incident_open"] = "no_incident_open"
+
+    def _message(self) -> str:
+        return "this server opens no incident: its task actor is off"
+
+
 class BadGateway(ApiError):
     """A 502: a service the write relies on refused it."""
 
@@ -589,6 +964,29 @@ class NotPinned(BadGateway):
 
     def _message(self) -> str:
         return f"{self.task} is running at {self.session} but was not pinned: start again"
+
+
+class SessionNotStopped(BadGateway):
+    """A restart whose session did not stop, with its `reason`."""
+
+    code: Literal["session_not_stopped"] = "session_not_stopped"
+    task: str
+    session: str
+    reason: str
+
+    def _message(self) -> str:
+        return f"{self.task}: session {self.session} did not stop: {self.reason}"
+
+
+class SessionNotResumed(BadGateway):
+    """A restart whose session stopped but did not resume."""
+
+    code: Literal["session_not_resumed"] = "session_not_resumed"
+    task: str
+    session: str
+
+    def _message(self) -> str:
+        return f"{self.task}: session {self.session} stopped but did not resume"
 
 
 class Unavailable(ApiError):
@@ -863,6 +1261,52 @@ class Replaying(Unavailable):
         return f"{self.task} is not on the board yet: the board is replaying its feed, retry"
 
 
+class NoPolicyStore(Unavailable):
+    """A policy request on a server keeping no policy store."""
+
+    code: Literal["no_policy_store"] = "no_policy_store"
+
+    def _message(self) -> str:
+        return "this server keeps no policy store"
+
+
+class NoMachineStore(Unavailable):
+    """A machine write on a server keeping no machine store."""
+
+    code: Literal["no_machine_store"] = "no_machine_store"
+
+    def _message(self) -> str:
+        return "this server keeps no machine store"
+
+
+class NoAdapterStore(Unavailable):
+    """An adapter write on a server keeping no adapter configuration."""
+
+    code: Literal["no_adapter_store"] = "no_adapter_store"
+
+    def _message(self) -> str:
+        return "this server keeps no adapter configuration"
+
+
+class StoreMigrating(Unavailable):
+    """A write refused while `starpulse migrate` holds the store, with what it `holds`."""
+
+    code: Literal["store_migrating"] = "store_migrating"
+    holds: str
+
+    def _message(self) -> str:
+        return f"the database is locked: {self.holds}"
+
+
+class ChangesUnavailable(Unavailable):
+    """A changes read the Board cannot serve now."""
+
+    code: Literal["changes_unavailable"] = "changes_unavailable"
+
+    def _message(self) -> str:
+        return "the Board's changes are unavailable; retry shortly"
+
+
 #: The refusals of each status, the plain one first then each cause. Every write route declares these; a read declares
 #: its 4xx ones together.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
@@ -880,10 +1324,33 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NeedsTaskIds,
         NeedsEventSubjects,
         InvalidAsk,
+        TitleMissing,
+        NoDocSelector,
+        NoIncidentSession,
+        IncidentCitesNothing,
+        InvalidSetting,
+        AdminUsage,
+        HarnessesUsage,
+        SelectedCannotStart,
     ),
     401: (Unauthorized,),
     403: (Forbidden, MoveRequestRefused, SourceRefused, ForeignOrigin),
-    404: (NotFound, NotARecord, NotOpen, NoRecord, NoSessionStart, NotOnBoard),
+    404: (
+        NotFound,
+        NotARecord,
+        NotOpen,
+        NoRecord,
+        NoSessionStart,
+        NotHere,
+        NoView,
+        NoScheduler,
+        NoDisplaySettings,
+        NoHarnessConfig,
+        NoAdapterConfig,
+        NotOnBoard,
+        IncidentOwnerNotOpen,
+    ),
+    405: (MovedMethod,),
     409: (
         Conflict,
         SkillConflict,
@@ -926,27 +1393,58 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         CriterionWaitLane,
         NoParkLane,
         HeldByAnother,
+        AlreadyOpen,
+        ArchivedNeedsRestore,
+        NoSessionService,
+        NoHolder,
+        HolderNotRunning,
+        HolderBusy,
+        HolderRestarting,
+        MachineRefused,
     ),
-    413: (TooLarge,),
+    413: (TooLarge, BodyTooLarge),
     415: (UnsupportedMedia,),
-    422: (Unprocessable, InvalidBody, UnknownField, UnknownDependency),
-    501: (Unimplemented, NoDispatchEvents),
-    502: (BadGateway, DispatchNotAppended, StartFailed, NotPinned),
-    503: (Unavailable, DatabaseLocked, Replaying),
+    422: (
+        Unprocessable,
+        InvalidBody,
+        UnknownField,
+        UnknownDependency,
+        InvalidMachine,
+        InvalidAdapterSettings,
+        BindingUnknownMachine,
+        BindingUnknownEvent,
+        BindingUnknownState,
+        BindingNeedsCondition,
+        BindingRuleUnloadable,
+        BindingTwice,
+        PolicyNameMismatch,
+        BadPull,
+        BadCursor,
+    ),
+    501: (Unimplemented, NoDispatchEvents, NoIncidentOpen),
+    502: (BadGateway, DispatchNotAppended, StartFailed, NotPinned, SessionNotStopped, SessionNotResumed),
+    503: (
+        Unavailable,
+        DatabaseLocked,
+        Replaying,
+        NoPolicyStore,
+        NoMachineStore,
+        NoAdapterStore,
+        StoreMigrating,
+        ChangesUnavailable,
+    ),
 }
 
-#: The causes `refusal` picks by the fields a body carries; any other is raised as its class.
-_SNIFFED = (SkillBadRequest, SkillConflict, StaleEdit, NotLive)
+
+def reraised(status: int, body: dict[str, Any]) -> Refusal:
+    """The `Refusal` of `status` whose `body` an earlier read dumped: its cause told apart by `code`."""
+    causes = REFUSED[status]
+    if len(causes) == 1:
+        return Refusal(status, causes[0].model_validate(body))
+    union = Annotated[Union[*causes], Field(discriminator="code")]  # ty: ignore[invalid-type-form]
+    return Refusal(status, TypeAdapter(union).validate_python(body))  # ty: ignore[invalid-argument-type]
 
 
-def _named(model: type[ApiError]) -> set[str]:
-    return {name for name, field in model.model_fields.items() if field.is_required()}
-
-
-def refusal(status: int, body: dict[str, Any], close: bool = False) -> Refusal:
-    """The `Refusal` of `status` with `body`, as the cause its `code` names, else the model of that status naming the
-    most of `body` (`ApiError` where the status has none). For a site whose cause has no class yet."""
-    plain, *causes = REFUSED.get(status, (ApiError,))
-    named = next((m for m in causes if m.model_fields["code"].default == body.get("code")), None)  # a body re-raised
-    model = named or next((m for m in reversed(causes) if m in _SNIFFED and _named(m) <= body.keys()), plain)
-    return Refusal(status, model.model_validate(body), close)
+def relayed(status: int, error: str, close: bool = False) -> Refusal:
+    """The plain `Refusal` of `status` for an `error` another service worded."""
+    return Refusal(status, REFUSED.get(status, (ApiError,))[0](error=error), close)

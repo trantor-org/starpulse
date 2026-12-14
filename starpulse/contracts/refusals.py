@@ -41,9 +41,9 @@ class ApiError(Sent):
     def _message(self) -> str:
         raise ValueError("a refusal with no cause states its `error`")
 
-    def refused(self) -> Refusal:
-        """This refusal, to raise."""
-        return Refusal(self.status, self)
+    def refused(self, close: bool = False) -> Refusal:
+        """This refusal, to raise; `close` closes the connection after it."""
+        return Refusal(self.status, self, close)
 
 
 class FieldFault(Sent):
