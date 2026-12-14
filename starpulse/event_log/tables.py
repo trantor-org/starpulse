@@ -73,6 +73,7 @@ event_outbox = Table(
     Column("fields", JSON, nullable=False),
     Column("at", Float, nullable=True),  # when the event was appended; a row an earlier release wrote has none
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
+    Column("claimed_by", String, nullable=True),  # the relay publishing the row, which the drain leaves it to
 )
 
 #: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration

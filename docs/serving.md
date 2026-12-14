@@ -1419,6 +1419,11 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   the pin walk included.
 - `starpulse_task_actor_handoff_seconds`: a histogram of the seconds from a store save to the actor reading it. The
   bounds run to 600 s, so a handoff or projection past the 10 s bound shows.
+- `starpulse_task_actor_lock_hold_seconds{holder}`: a histogram of the seconds each caller held the actor's lock per
+  outermost take, `holder` naming the function that took it (`_read_pulls_of` reads a saved pull request from the fact stream,
+  `pulls_changed` is the pass after a projection).
+- `starpulse_task_actor_lock_blocked_seconds_total{waiter,holder}`: the seconds each caller waited for the lock, counted
+  against the holder seen as the wait began, so a wait spanning several holds names the first.
 - `starpulse_task_park_release_seconds`: a histogram of the seconds from the first event a Waiting task was released on
   to the write that released it. The actor logs each event subject with the Waiting tasks it matched, and each release.
 - `starpulse_task_merge_move_seconds`: a histogram of the seconds from a pull request's merge time to the actor's write

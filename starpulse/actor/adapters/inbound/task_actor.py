@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from starpulse.actor.adapters.inbound.actor_metrics import OTHER_REFUSAL, ActorMetrics
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
+from starpulse.actor.adapters.inbound.timed_lock import TimedLock
 from starpulse.actor.model import TaskTouched, Trigger, derivation, incident_park
 from starpulse.actor.model.derivation import (
     SPENT_NUDGE,
@@ -629,7 +630,7 @@ class TaskActor:
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
         )
         self._port = ActorFacts(self)
-        self._lock = threading.RLock()
+        self._lock = TimedLock(clock, self.metrics.lock_hold, self.metrics.lock_blocked)
         #: Each open task's lane, dependencies and pull requests as the actor last saw them.
         self._seen: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...]]] = {}
         self._catching_up: set[str] = set()  # tasks whose lane change `_derive` is handling, so it runs once

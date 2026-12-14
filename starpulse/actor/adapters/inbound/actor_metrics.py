@@ -18,6 +18,8 @@ __all__ = [
     "IDLE_HOLDERS_METRIC",
     "IDLE_SINCE_METRIC",
     "LATENCY_METRIC",
+    "LOCK_BLOCKED_METRIC",
+    "LOCK_HOLD_METRIC",
     "MERGED_WAITING_METRIC",
     "MERGE_BOARD_WRITE_METRIC",
     "MERGE_LOCK_WAIT_METRIC",
@@ -63,6 +65,10 @@ RECEIPT_DONE_METRIC = "starpulse_task_receipt_done_seconds"
 MERGE_RECEIPT_LOCK_METRIC = "starpulse_task_actor_merge_receipt_lock_seconds"
 MERGE_LOCK_WAIT_METRIC = "starpulse_task_actor_merge_lock_wait_seconds"
 MERGE_BOARD_WRITE_METRIC = "starpulse_task_actor_merge_board_write_seconds"
+LOCK_HOLD_METRIC = "starpulse_task_actor_lock_hold_seconds"
+LOCK_BLOCKED_METRIC = "starpulse_task_actor_lock_blocked_seconds_total"
+#: Few bounds: one series per bound per caller, and the sum and count already give each caller's time and passes.
+HOLD_BUCKETS_S = (0.05, 0.25, 1.0, 2.5, 10.0)
 #: The bounds of the projection and handoff histograms: a pin walk takes seconds, and the 10 s bound is the measure.
 SLOW_BUCKETS_S = (0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0)
 #: The bounds of the park-release histogram: a release takes seconds, and a late one hours.
@@ -117,6 +123,14 @@ class ActorMetrics:
             MERGE_BOARD_WRITE_METRIC,
             "Seconds the board write that moved a merged pull request's task took.",
             buckets=BUCKETS_S,
+        )
+        self.lock_hold = histogram(
+            LOCK_HOLD_METRIC, "Seconds each caller held the task actor's lock.", ["holder"], buckets=HOLD_BUCKETS_S
+        )
+        self.lock_blocked = counter(
+            LOCK_BLOCKED_METRIC,
+            "Seconds a caller waited for the task actor's lock behind each holder.",
+            ["waiter", "holder"],
         )
         self.derive = histogram(
             DERIVE_METRIC,

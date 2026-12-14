@@ -4,6 +4,8 @@ __pycache__/
 node_modules/
 # Built by `pnpm --dir starpulse/web build`.
 starpulse/static/
+# Built from schemas/openapi.json by `pnpm --dir starpulse/web run gen:types`, which vite and `typecheck` run.
+starpulse/web/src/api/types.gen.ts*
 *.sqlite
 *.egg-info/
 .tmp/
