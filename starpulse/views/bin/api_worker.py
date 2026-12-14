@@ -48,7 +48,6 @@ from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
-from starpulse.intake.metrics import Metrics as IntakeMetrics
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.pulls.adapters.inbound.delivery import Projected, refresh_on_save
 from starpulse.pulls.adapters.outbound.card_prs import restater
@@ -128,6 +127,19 @@ class Host:
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
     #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.hold.go_event`)
     predecessor_gone: Callable[[MutableMapping[str, str]], threading.Event | None] = lambda environ: None
+
+
+def worker_series() -> Callable[[], str]:
+    """What every `serve` process counted, the intake's receivers and consumers included, but the families this process
+    renders itself or a receiver serves on its own `/metrics` (Claude Code's step and model series)."""
+    return worker_metrics.metrics_of(
+        worker_metrics.families(
+            process_gauges(),
+            request_durations.exposition(),
+            write_durations.exposition(),
+            step_seconds.exposition().decode(),
+        )
+    )
 
 
 def _tell_listen_child(
@@ -291,17 +303,7 @@ def serve_page(
             base / str(config.board["machine"]) if "machine" in config.board else None,
         ),
         scrape_cache_s=SCRAPE_CACHE_S,
-        # what every `serve` process counted, but the families this process renders itself or a receiver serves on its
-        # own `/metrics` (Claude Code's step and model series, the intake's)
-        worker_metrics=worker_metrics.metrics_of(
-            worker_metrics.families(
-                process_gauges(),
-                request_durations.exposition(),
-                write_durations.exposition(),
-                step_seconds.exposition().decode(),
-                IntakeMetrics().exposition(),
-            )
-        ),
+        worker_metrics=worker_series(),
         alert_owner_metrics=lambda: alert_owner_exposition(
             feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
         ),

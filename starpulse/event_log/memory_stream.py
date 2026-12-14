@@ -151,11 +151,6 @@ class MemoryStream:
         held = self.unacked[consumer]
         return Lag(len(held), time.time() - held[0].at if held else 0.0)
 
-    def last_sequence(self) -> int:
-        if self.down:
-            raise Unavailable("down")
-        return self._last
-
     def consumers(self) -> Sequence[str]:
         return [name for name in self.filters if not name.startswith("live-")]
 
