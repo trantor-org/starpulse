@@ -129,6 +129,8 @@ def _handler(
     exposition: Callable[[], str],
 ) -> type[BaseHTTPRequestHandler]:
     class Ingest(BaseHTTPRequestHandler):
+        #: Keep-alive: every reply sends its length, and one sent before the body was read closes the connection.
+        protocol_version = "HTTP/1.1"
         #: A client that declares a body and stops sending it frees its thread when the read times out.
         timeout = limits.read_timeout_s
 
@@ -167,6 +169,7 @@ def _handler(
 
         def _reply(self, status: int, content_type: str = "", body: bytes = b"") -> None:
             self.send_response(status)
+            self.send_header("Connection", "close" if status >= 400 else "keep-alive")
             if content_type:
                 self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
