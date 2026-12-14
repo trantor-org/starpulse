@@ -19,9 +19,10 @@ import threading
 from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
 
+from starpulse.bridge.delivery import session_event
 from starpulse.bridge.reach import Reach
 from starpulse.bridge.subjects import CLAIMS, INCIDENT, INCIDENTS, LANES, MACHINE, pull_number, pull_of, token
-from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, expand
+from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, covers, expand
 from starpulse.event_log.event_log import Entry
 
 OPENED = "PR_OPENED"
@@ -41,6 +42,12 @@ class Store(Protocol):
     def sessions(self) -> dict[str, Subscription]: ...
 
 
+def _named_events(subscription: Subscription) -> frozenset[str]:
+    return frozenset(
+        subject for subjects in subscription.origins.values() for subject in subjects if session_event(subject)
+    )
+
+
 class Subscriber:
     def __init__(
         self,
@@ -57,6 +64,9 @@ class Subscriber:
         self._reach = reach or {}
         self._settle = settle
         self._lock = threading.Lock()
+        #: The session events each session's subscription names, by session: replaced whole, never changed in place, so
+        #: `asks` reads it with no lock.
+        self._named: dict[str, frozenset[str]] = {}
 
     def handle(self, entry: Entry) -> None:
         with self._lock:
@@ -84,6 +94,18 @@ class Subscriber:
                 data = entry.fields.get("data") or {}
                 self._dispatched(task, token(data.get("session") or ""), token(data.get("replaces") or ""))
 
+    def asks(self, subject: str) -> bool:
+        """Whether a message on `subject` is worth publishing: a task's session event is, only when a session's subscription
+        names it. A wildcard such as `task.<id>.>` covers one but delivery acks it with no line, so publishing it only
+        wakes a pass over the consumers."""
+        return not session_event(subject) or any(
+            covers(held, subject) for named in self._named.values() for held in named
+        )
+
+    def _put(self, session: str, subscription: Subscription) -> None:
+        self._store.put(session, subscription)
+        self._named = {**self._named, session: _named_events(subscription)}
+
     def uuid_of(self, key: str) -> str:
         """The stored UUID the board holds for the task `key` names, else `key`: the token its subjects carry."""
         return self._feed().uuid_of(key) or key
@@ -99,7 +121,7 @@ class Subscriber:
             else:
                 changed = any([subscription.remove(subject) for subject in subjects])
             if changed:
-                self._store.put(session, subscription)
+                self._put(session, subscription)
             return changed, subscription.filters
 
     def register(self, session: str) -> bool:
@@ -109,7 +131,7 @@ class Subscriber:
             subscription = self._store.get(session := token(session))
             changed = bool(session) and subscription.add(DEFAULT, [INCIDENTS])
             if changed:
-                self._store.put(session, subscription)
+                self._put(session, subscription)
             return changed
 
     def _unregister(self, session: str) -> None:
@@ -117,7 +139,7 @@ class Subscriber:
         would resume for the next incident, goes with it unless a task keeps it."""
         subscription = self._store.get(session)
         if subscription.drop(DEFAULT):
-            self._store.put(session, subscription)
+            self._put(session, subscription)
 
     def _by_uuid(self, subject: str) -> str:
         head, found, rest = subject.partition(f"starpulse.{self._board}.task.")
@@ -142,6 +164,7 @@ class Subscriber:
         on the UUID, is rewritten to the UUID form."""
         with self._lock:
             sessions = self._store.sessions()
+            self._named = {session: _named_events(subscription) for session, subscription in sessions.items()}
             unheld: dict[str, tuple[str, list[str], list[str]]] = {}
             for session, subscription in sessions.items():
                 explicit = subscription.origins.get(EXPLICIT, set())
@@ -171,7 +194,7 @@ class Subscriber:
                         changed |= subscription.add(origin, self._held(origin, rules))
                         changed |= subscription.replace_prefixed(origin, INCIDENT, incidents)
                 if changed:
-                    self._store.put(session, subscription)
+                    self._put(session, subscription)
             for origin, (holder, subjects, incidents) in unheld.items():
                 self._grant(holder, origin, subjects, incidents)
             self._settled()
@@ -198,7 +221,7 @@ class Subscriber:
         for session in dropping:
             subscription = self._store.get(session)
             subscription.drop(token(task))
-            self._store.put(session, subscription)
+            self._put(session, subscription)
         self._grant(holder, task, self._held(task, rules) if holder else [], incidents)
 
     def _dispatched(self, task: str, session: str, replaces: str) -> None:
@@ -231,4 +254,4 @@ class Subscriber:
         if incidents is not None:
             changed |= subscription.replace_prefixed(token(task), INCIDENT, incidents)
         if changed:
-            self._store.put(session, subscription)
+            self._put(session, subscription)

@@ -632,7 +632,7 @@ class TaskActor:
         self._catching_up: set[str] = set()  # tasks whose lane change `_derive` is handling, so it runs once
         self._by_pr: dict[str, set[str]] = {}
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
-        self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
+        self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool]] = {}
         self._log = log
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
@@ -1712,10 +1712,10 @@ class TaskActor:
             and derivation.pr_closed_unmerged_complete(self._port, agent) is None
         )
 
-    def _pull_state(self, url: str) -> tuple[str, str | None, bool, str, str, str, str, int]:
+    def _pull_state(self, url: str) -> tuple[str, str | None, bool, str, str, str, str, int, bool]:
         record = self._record(url)
         if record is None:
-            return "", None, False, "", "", "", "", 0
+            return "", None, False, "", "", "", "", 0, False
         return (
             record["state"],
             record["mergeSha"],
@@ -1727,6 +1727,7 @@ class TaskActor:
             ),
             record.get("updatedAt") or "",
             record["threads"],
+            any(check["result"] == "pending" for check in record["requiredChecks"]),
         )
 
     def _heads(self, agent: dict[str, Any]) -> dict[str, str]:
@@ -1840,6 +1841,8 @@ class TaskActor:
             self._answer_request(agent, dropped, digest)
         if "landed_requested" in waits and (refused := derivation.landed_refused(self._port, agent)):
             self._answer_request(agent, refused, digest)
+        if agent["state"] == self._feed.roles.ready and not frozen and self._park_on_covering(name):
+            return False  # the dependency it wrote moves it to Waiting on its own derive
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             if fact in _RESUMES:  # started work resumes where it was; the rest is picked up again
@@ -2565,11 +2568,12 @@ class TaskActor:
         self._park_on_covering(name)
 
     def _park_on_covering(self, name: str) -> bool:
-        """Park a claimed or releasing task on the owner of each open incident whose scope covers it, so it never starts
-        into the fault; whether it must not start now."""
+        """Park a claimed, releasing or Ready task on the owner of each open incident whose scope covers it, so it never
+        starts into the fault and Ready holds only startable work; whether it must not start now."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] not in (self._feed.roles.working, self._feed.roles.waiting):
+            roles = self._feed.roles
+            if agent is None or agent["state"] not in (roles.working, roles.waiting, roles.ready):
                 return False
             waits = list(agent.get("dependencies", ()))
             owners = [owner for owner in self._covering_blockers(name) if owner not in waits]
@@ -3651,7 +3655,7 @@ class TaskActor:
 
     def _awaits(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none
-        does: its open pull request's checks still pending (a CI pass,
+        does: its open pull request's checks still pending, or a required one still running under a failing verdict (a CI pass,
         fail or merge), a pull request of its own the store holds no record of yet (the record landing), a delivery run
         not yet finished (its `DELIVER_FINISHED`), a task citing
         none whose deliver machine opened its pull request (the cite or the record landing) until the run's
@@ -3662,9 +3666,11 @@ class TaskActor:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, draft, _, mergeable, checks, _, _ = self._pull_state(url)
+            state, _, draft, _, mergeable, checks, _, _, required_running = self._pull_state(url)
             unjudged = state == "OPEN" and not draft and checks == "pass" and mergeable not in JUDGED
-            if not state or state == "OPEN" and checks == "pending" and mergeable != "CONFLICTING" or unjudged:
+            # a rerun's checks report before the head's rollup leaves `failing`: a required check still running is a wait
+            running = checks == "pending" or checks == "failing" and required_running
+            if not state or state == "OPEN" and running and mergeable != "CONFLICTING" or unjudged:
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
                 # mergeability still computing hold Review, whose read lands as the event
                 found = PULL_URL.fullmatch(url)

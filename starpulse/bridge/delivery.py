@@ -24,6 +24,7 @@ from starpulse.bridge.subscriptions import covers
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.stream import Lag
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.harness_telemetry.model.harness import SESSION_EVENTS
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,13 @@ _FETCH_TIMEOUT_S = 0.2
 def _one_time(subject: str) -> bool:
     """A holder's resume, a move and an incident, which a session subscribing after it was published has nothing to do with."""
     return subject.endswith(ONE_TIME) or subject.startswith(INCIDENT)
+
+
+def session_event(subject: str) -> bool:
+    """Whether `subject` is a task's session event (`tool_used`, `session_stopped` and the rest), which a session hears only
+    through a subscription that names it."""
+    parts = subject.split(".")
+    return parts[2:3] == ["task"] and parts[-1].upper() in SESSION_EVENTS
 
 
 def _named(subject: str, asked: set[str]) -> bool:

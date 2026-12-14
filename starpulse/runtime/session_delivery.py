@@ -44,7 +44,7 @@ import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path
 
-from starpulse.bridge.delivery import Event, Route
+from starpulse.bridge.delivery import Event, Route, session_event
 from starpulse.bridge.subjects import INCIDENT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
@@ -54,7 +54,7 @@ from starpulse.event_log.kept import keep, load
 from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
-from starpulse.harness_telemetry.model.harness import SESSION_EVENTS, ended_id
+from starpulse.harness_telemetry.model.harness import ended_id
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
@@ -193,8 +193,7 @@ def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: 
 
 
 def _unasked(event: Event) -> bool:
-    parts = event.subject.split(".")
-    return not event.named and parts[2:3] == ["task"] and parts[-1].upper() in SESSION_EVENTS
+    return not event.named and session_event(event.subject)
 
 
 def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:

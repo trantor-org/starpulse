@@ -54,8 +54,10 @@ class BoardChanges:
         self._lock = threading.Lock()
         #: Holds `_STOPPING_S` once `stopping` was called.
         self._stopping: concurrent.futures.Future[float] = concurrent.futures.Future()
-        #: The position last read from the server, None before the first.
+        #: The newest position seen, whether read, published or followed: None before the first.
         self._head: int | None = None
+        #: Whether a subscription keeps `_head` current, so a read of it asks the server nothing.
+        self._following = False
 
     def _run(self, operation: Callable[[Any], Awaitable[T]], *give_up: concurrent.futures.Future[float]) -> T:
         """`Publisher.run`, which tells every attachment open (a `None` on its queue) when a call failed: its page
@@ -66,6 +68,7 @@ class BoardChanges:
             with self._lock:
                 lost, self._open = self._open, []
                 self._dropped += 1
+                self._following = False  # the subscription went with the connection
             for stream in lost:
                 stream.put(None)
             raise
@@ -92,6 +95,7 @@ class BoardChanges:
 
         head = self._run(publish)
         self._sent += len(batch)
+        self._seen(head)
         return head
 
     def stopping(self) -> None:
@@ -100,17 +104,37 @@ class BoardChanges:
         self._stopping.set_result(_STOPPING_S)
 
     def head(self) -> int:
-        """The position of the newest change, 0 while there is none. A stopping process the server does not answer gets
-        the position last read here: a reader from an older position misses no change."""
+        """The position of the newest change this process has seen, 0 while there is none: the first call, and the first
+        after a lost connection, asks the server and starts following the stream, and the others answer from what it
+        delivered. A position that lags the stream replays changes a reader holds, never misses one. A stopping process
+        the server does not answer gets the position last seen: a reader from an older position misses no change."""
+        if self._following and self._head is not None:
+            return self._head
         try:
-            self._head = self._run(lambda js: self._last(js), self._stopping)
+            self._run(self._follow, self._stopping)
         except Unavailable:
             if not self._stopping.done() or self._head is None:
                 raise
+        assert self._head is not None
         return self._head
 
-    async def _last(self, js: Any) -> int:
-        return (await js.stream_info(self._name)).state.last_seq
+    def _seen(self, seq: int) -> None:
+        with self._lock:
+            self._head = max(self._head or 0, seq)
+
+    async def _follow(self, js: Any) -> None:
+        with self._lock:
+            dropped = self._dropped
+        last = (await js.stream_info(self._name)).state.last_seq
+        self._seen(last)
+
+        async def receive(message: Any) -> None:
+            self._seen(message.metadata.sequence.stream)
+
+        config = ConsumerConfig(deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=last + 1)
+        await js.subscribe(SUBJECTS, stream=self._name, cb=receive, ordered_consumer=True, config=config)
+        with self._lock:
+            self._following = self._dropped == dropped  # a connection that dropped meanwhile took the subscription
 
     def attach(self, after: int) -> Attached | None:
         """The changes after position `after`, and the queue of each one after those; None when the stream no longer holds

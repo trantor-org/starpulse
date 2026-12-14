@@ -449,6 +449,9 @@ class PageApp:
                 await to_thread.run_sync(seams.exposition)
             except Exception:  # a gauge that fails fails its scrape, as before, never the child's start
                 logger.exception("StarPulse: the first /metrics render failed")
+        # the same for the OpenAPI document: built on first use, it cost the new child about 2 s of its interpreter
+        # in the seconds after it accepted, to every request it answered then
+        await to_thread.run_sync(self._app.rendered)
         async with self._mcp.lifespan(self._mcp) if self._mcp is not None else contextlib.nullcontext():
             yield
 

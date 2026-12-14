@@ -33,7 +33,7 @@ from starpulse.bridge.subjects import (
     subject_for,
     wake_subject,
 )
-from starpulse.bridge.subscriber import Subscriber
+from starpulse.bridge.subscriber import DISPATCHED, ENDED, Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log import outbox, readers
 from starpulse.event_log.bucket import Bucket
@@ -67,7 +67,11 @@ def run(
     published = published or Published()
 
     def handle(entry: Entry) -> None:
-        if subject := subject_for(board, entry, subscriber.uuid_of):
+        subject = subject_for(board, entry, subscriber.uuid_of)
+        # an event no session asks for is left out of the stream: each publish costs the bridge a round trip, and each one
+        # waiting on a wildcard consumer a delivery pass
+        asked = subject is None or subscriber.asks(subject)
+        if subject and asked:
             try:
                 publisher.publish(subject, payload(entry), entry.event_id, headers_for(board, subject, entry))
             except MaxPayloadError:  # no retry can land it; the entry stays in the event log
@@ -89,7 +93,9 @@ def run(
             subscriber.handle(entry)
         except BadRequestError as exc:  # the server refuses this subscription for good; retrying only stalls the tail
             logger.error("bridge: entry %s subscription is refused and skipped: %s", entry.id, exc)
-        woke()
+        grants = entry.fields.get("event") in (DISPATCHED, ENDED)  # a dispatch's new consumer replays what it holds
+        if asked or grants:
+            woke()
 
     try:
         _reconcile(subscriber, stop)
