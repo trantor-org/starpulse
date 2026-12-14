@@ -193,17 +193,19 @@ def _keeps(
 
 
 def _archived_page(
-    feed: Any, milestone: str | None, limit: int, offset: int, label: str | None
+    feed: Any, milestone: str | None, limit: int, offset: int, label: str | None, described: bool
 ) -> tuple[list[dict], int]:
-    return feed.archived_cards(None, None, milestone, limit, offset, label), feed.archived_count(milestone, label)
+    cards = feed.archived_cards(None, None, milestone, limit, offset, label, described)
+    return cards, feed.archived_count(milestone, label)
 
 
 def _candidates(feed: Any, reads: set[str], narrowing: Mapping[str, Any], since: float | None) -> list[dict]:
     """The cards `narrowing` picks from before it narrows them: the archived ones, the board's, or both when it names
     tasks by id or finish, the board's first. Ids it names are the only cards read."""
     archived, ids = narrowing.get("archived"), narrowing.get("ids")
+    described = "description" in reads
     if archived:
-        return feed.archived_cards(ids, since, label=narrowing.get("label"))
+        return feed.archived_cards(ids, since, label=narrowing.get("label"), described=described)
     board = feed.listed(reads, only=ids)
     if archived is False:
         done = feed.roles.done
@@ -212,7 +214,7 @@ def _candidates(feed: Any, reads: set[str], narrowing: Mapping[str, Any], since:
     if ids is None and since is None:
         return board
     held = {agent["id"] for agent in board}
-    return board + [card for card in feed.archived_cards(ids, since) if card["id"] not in held]
+    return board + [card for card in feed.archived_cards(ids, since, described=described) if card["id"] not in held]
 
 
 def _placed(feed: Any, narrowing: Mapping[str, Any], cards: list[dict]) -> dict[str, str] | None:
@@ -335,7 +337,8 @@ async def _tasks(
         # the labels, so with no milestone a labelled page or count reads no row of a Task without the label
         milestone, label = narrowing.get("milestone"), narrowing.get("label")
         # one hop for both: each hop waits for the loop and the interpreter again, a wait that is most of this read's own
-        items, total = await _worker(info, _archived_page, feed, milestone, limit, offset, label)
+        described = "description" in _card_reads(info._raw_info, narrowing)
+        items, total = await _worker(info, _archived_page, feed, milestone, limit, offset, label, described)
         listed = {agent["id"]: agent for agent in items}
         info.context.setdefault("lists", {}).update({id(agent): listed for agent in items})
         return {"position": position, "asked": asked, "items": items, "total": total}

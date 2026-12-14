@@ -188,7 +188,7 @@ def summary_agent(
         "prs": [],
         "stored": {key: summary.get(key) for key in STORED},
         "runs": [],
-        "description": "",
+        "description": summary.get("description") or "",
         "criteria": [],
         "pause_reason": None,
         "awaiting": awaited if isinstance(awaited := summary["actor_memory"].get("awaited"), dict) else None,
@@ -278,12 +278,13 @@ class ViewMethods:
         limit: int | None = None,
         offset: int = 0,
         label: str | None = None,
+        described: bool = False,
     ) -> list[dict]:
         """The archived Tasks as cards, newest first: those `ids` names, changed at or after `since`, of `milestone` and
-        carrying `label`, when given, and only the `limit` of them after the newest `offset`."""
+        carrying `label`, when given, and only the `limit` of them after the newest `offset`. A card's description is empty unless `described`."""
         return [
             summary_agent(summary, defaults=self._default_profiles)
-            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset, label)
+            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset, label, described)
         ]
 
     def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:

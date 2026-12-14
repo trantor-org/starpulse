@@ -552,10 +552,11 @@ def archived(
     since: float | None = None,
     offset: int = 0,
     label: str | None = None,
+    described: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """The archived Tasks changed before `before` (None: any time), newest first: one range of the
     archive index; `milestone` keeps those of that milestone, `ids` those it names, `since` those changed at or after
-    it and `label` those carrying it. A page (`limit` after `offset`) orders by the index alone, so it sorts none and
+    it and `label` those carrying it; `described` adds each one's description. A page (`limit` after `offset`) orders by the index alone, so it sorts none and
     reads on only until that many match past the earlier ones; a read of every one breaks a tie by id. They come as
     one JSON array in one row: `sqlite3` gives up the GIL at every step, and a server's busy threads hand it back late."""
     params: dict[str, Any] = {}
@@ -582,9 +583,10 @@ def archived(
         order += f", {_column('id')}"
     else:
         params["limit"], params["offset"] = limit, offset
-    selected = ", ".join(_named(str(column.key)) for column in SUMMARY)
+    columns = (*SUMMARY, tasks.c.description) if described else SUMMARY
+    selected = ", ".join(_named(str(column.key)) for column in columns)
     page = "" if limit is None else " LIMIT :limit OFFSET :offset"
     rows = f"SELECT {selected} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order}{page}"
-    members = ", ".join(f"'{column.key}', {_json_value(column)}" for column in SUMMARY)
+    members = ", ".join(f"'{column.key}', {_json_value(column)}" for column in columns)
     # an outer aggregate keeps an ordered subquery's order: SQLite never flattens the two together
     return f"SELECT json_group_array(json_object({members})) FROM ({rows}) AS anon_2", params
