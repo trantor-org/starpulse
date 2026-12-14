@@ -11,7 +11,15 @@ from contextlib import contextmanager
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    HolderBusy,
+    HolderNotRunning,
+    HolderRestarting,
+    NoHolder,
+    NoSessionService,
+    SessionNotResumed,
+    SessionNotStopped,
+)
 from starpulse.contracts.api.dto.requests import TaskRestartRequest
 from starpulse.contracts.api.dto.results import Restarted
 from starpulse.contracts.operator_ask import AUTOMATED_NOTICE, RESTART_CHECKPOINT
@@ -28,7 +36,7 @@ _RESTARTING_LOCK = threading.Lock()
 def _restarting(task: str, holder: str) -> Generator[None]:
     with _RESTARTING_LOCK:
         if holder in _RESTARTING:
-            raise refusal(409, {"error": f"{task}: session {holder} is already being restarted"})
+            raise HolderRestarting(task=task, session=holder).refused()
         _RESTARTING.add(holder)
     try:
         yield
@@ -74,11 +82,11 @@ def restart_task(
     is cannot be cut off now, or a restart of that holder is already under way; a 502 after the checkpoint when it does not stop or does not resume.
     """
     if sessions is None:
-        raise refusal(409, {"error": "this server starts and resumes no session (start_sessions = false)"})
+        raise NoSessionService().refused()
     if (agent := held_task(feed, task)) is None:
         raise not_held(feed, task)
     if not (holder := str(agent.get("assignee") or "")):
-        raise refusal(409, {"error": f"{task}: no session holds it"})
+        raise NoHolder(task=task).refused()
     with _restarting(task, holder):
         return _restart(task, holder, agent, sessions, record, comment)
 
@@ -92,19 +100,19 @@ def _restart(
     comment: Callable[[str, str], None],
 ) -> Restarted:
     if (running := sessions.running(holder)) is None:
-        raise refusal(409, {"error": f"{task}: session {holder} is not running; start {task} resumes it"})
+        raise HolderNotRunning(task=task, session=holder).refused()
     if running.busy:
-        raise refusal(409, {"error": f"{task}: session {holder} is not idle: {running.busy}"})
+        raise HolderBusy(task=task, session=holder, busy=running.busy).refused()
     checkpoint = f"ckpt-{uuid.uuid4().hex[:8]}"
     comment(holder, _checkpoint_text(checkpoint, agent["state"], record()))
     try:
         sessions.stop(running)
     except SessionRefused as exc:
-        raise refusal(502, {"error": f"{task}: session {running.session} did not stop: {exc}"}) from exc
+        raise SessionNotStopped(task=task, session=running.session, reason=str(exc)).refused() from exc
     prompt = (
         f"{AUTOMATED_NOTICE} Restarted. Read the task comment `{checkpoint}` on {task} "
         f"(`board_query` of {task}), then continue from its next line."
     )
     if not sessions.resume(running, prompt):
-        raise refusal(502, {"error": f"{task}: session {running.session} stopped but did not resume"})
+        raise SessionNotResumed(task=task, session=running.session).refused()
     return Restarted(task=task, session=running.session, checkpoint=checkpoint, cwd=running.cwd)

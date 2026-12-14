@@ -7,7 +7,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import Worked
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.encoding import milestone_done, recent_settled
@@ -34,7 +34,7 @@ def view_model(
 ) -> bytes:
     """The View model of the built-in View `key` as JSON; 404 for a key that names none."""
     if key not in BUILT_IN:
-        raise refusal(404, {"error": f"no view named {key}"})
+        raise NoView(name=key).refused()
     template, shaper = BUILT_IN[key]
     at = position()  # before the rows: a change after it is replayed, none is missed
     selection = selection_of(TaskListRequest(), feed, now)

@@ -11,7 +11,10 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import Gone, refusal
+from starpulse.contracts.api.dto.errors import (
+    Gone,
+    NoScheduler,
+)
 from starpulse.contracts.api.dto.requests import SchedulerStreamRequest
 from starpulse.contracts.api.dto.task_graph import SchedulerRead
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
@@ -34,7 +37,7 @@ def status_at(api: Api, scheduler: Any) -> dict:
 def status(request: Request) -> SchedulerRead:
     api = seams(request)
     if (scheduler := api.services.scheduler) is None:
-        raise refusal(404, {"error": "this instance runs no scheduler"})
+        raise NoScheduler().refused()
     return SchedulerRead.model_validate(status_at(api, scheduler))
 
 

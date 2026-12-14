@@ -5,7 +5,17 @@ from collections.abc import Callable, Iterator, Mapping
 
 from starpulse.board.model import rules
 from starpulse.board.model.bindings import guards_of, policy_of
-from starpulse.contracts.api.dto.errors import refusal
+from starpulse.contracts.api.dto.errors import (
+    BindingNeedsCondition,
+    BindingRuleUnloadable,
+    BindingTwice,
+    BindingUnknownEvent,
+    BindingUnknownMachine,
+    BindingUnknownState,
+    NoPolicyStore,
+    NotHere,
+    PolicyNameMismatch,
+)
 from starpulse.contracts.api.dto.policy_definition import (
     Binding,
     Policy,
@@ -37,7 +47,7 @@ _GITHUB: Documents = {
 
 def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
     if registry is None:
-        raise refusal(503, {"error": "this server keeps no policy store"})
+        raise NoPolicyStore().refused()
     return registry
 
 
@@ -59,7 +69,7 @@ def policies_list(query: Mapping[str, list[str]], registry: PolicyRegistry | Non
 def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
     """The governing version of the policy `name`; 404 for a name with none."""
     if not (found := registry.governing(name) if registry else []):
-        raise refusal(404, {"error": f"{name} is not a policy here"})
+        raise NotHere(noun="policy", ref=name).refused()
     return _policy(found[0])
 
 
@@ -79,12 +89,12 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
     for binding in bindings:
         for machine, event, states in _named(binding):
             if machine not in known:
-                raise refusal(422, {"error": f"binding {binding.name}: {machine} is not a machine here"})
+                raise BindingUnknownMachine(binding=binding.name, machine=machine).refused()
             declared = known[machine]
             if event is not None and event not in declared["events"]:
-                raise refusal(422, {"error": f"binding {binding.name}: {machine} has no event {event}"})
+                raise BindingUnknownEvent(binding=binding.name, machine=machine, event=event).refused()
             if missing := next((state for state in states.values() if state not in declared["states"]), None):
-                raise refusal(422, {"error": f"binding {binding.name}: {machine} has no state {missing}"})
+                raise BindingUnknownState(binding=binding.name, machine=machine, state=missing).refused()
             held = {}
             if machines and states:
                 stored = stored_name(machine, known)
@@ -100,12 +110,12 @@ def _loaded(bindings: list[Binding]) -> None:
         if binding.refuse is None:
             continue
         if binding.condition is None:
-            raise refusal(422, {"error": f"binding {binding.name}: a refuse binding needs a condition"})
+            raise BindingNeedsCondition(binding=binding.name).refused()
         held = policy_of([binding.model_dump(mode="json", by_alias=True, exclude_unset=True)])
         try:
             rules.load(guards_of(held))
         except ValueError as error:
-            raise refusal(422, {"error": f"binding {binding.name}: {error}"}) from error
+            raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
 
 
 def bound(request: PolicyDocument, known: Documents, machines: MachineStore | None = None) -> list[StateRef]:
@@ -115,7 +125,7 @@ def bound(request: PolicyDocument, known: Documents, machines: MachineStore | No
     with no server."""
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
-        raise refusal(422, {"error": f"binding {twice} is listed twice"})
+        raise BindingTwice(binding=twice).refused()
     _loaded(request.bindings)
     return _resolved(request.bindings, {**_GITHUB, **known}, machines)
 
@@ -132,7 +142,7 @@ def put_policy(
     key that does not exist, or a write rule the board cannot load."""
     registry = _held(registry)
     if request.name != name:
-        raise refusal(422, {"error": f"the body names {request.name}, the path {name}"})
+        raise PolicyNameMismatch(named=request.name, path=name).refused()
     states = bound(request, known_machines(documents, machines), machines)
     return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states))
 
@@ -140,5 +150,5 @@ def put_policy(
 def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:
     """Archive the policy `name`, keeping every version; 404 for a name with no governing one."""
     if not _held(registry).retire(name):
-        raise refusal(404, {"error": f"{name} is not a policy here"})
+        raise NotHere(noun="policy", ref=name).refused()
     return PolicyRetired(policy=name)

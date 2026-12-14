@@ -20,7 +20,14 @@ from starlette.responses import Response
 
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import ApiError, Gone, Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    ApiError,
+    ChangesUnavailable,
+    Gone,
+    Refusal,
+    relayed,
+    reraised,
+)
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
@@ -91,7 +98,7 @@ def stream_position(api: Api) -> int:
     try:
         return api.snapshots.position()
     except Unavailable as exc:
-        raise refusal(503, {"error": "the Board's changes are unavailable; retry shortly"}) from exc
+        raise ChangesUnavailable().refused() from exc
 
 
 @answers("tasks")
@@ -128,7 +135,7 @@ def detail(request: Request) -> TaskDetail:
     api = seams(request)
     status, stored = stored_record(api, request.path_params["id"])
     if status != 200:
-        raise refusal(status, stored)
+        raise reraised(status, stored)
     key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
     past, rows = history_key(key, feed), machine_rows(feed, key)
     return TaskDetail.model_validate(
@@ -155,7 +162,7 @@ def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
     if status == 501:  # this server receives no harness telemetry
         return None
     if status != 200:
-        raise refusal(status, {"error": from_json(body)["error"]})  # the body's own code is the causeless one
+        raise relayed(status, from_json(body)["error"])  # the body's own code is the causeless one
     return from_json(body)["spend"]
 
 

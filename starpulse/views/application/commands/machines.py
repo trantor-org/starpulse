@@ -3,7 +3,13 @@ model and raises the `Refusal` of what it will not do."""
 
 from collections.abc import Callable, Mapping
 
-from starpulse.contracts.api.dto.errors import Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    InvalidMachine,
+    MachineRefused,
+    NoMachineStore,
+    NotHere,
+    Refusal,
+)
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage, MachineRow
 from starpulse.contracts.api.dto.requests import (
@@ -68,7 +74,7 @@ def machine_record(name: str, store: MachineStore | None) -> MachineRecord:
     store holds no active machine of."""
     known = _stored(store)
     if name not in known:
-        raise refusal(404, {"error": f"{name} is not a machine here"})
+        raise NotHere(noun="machine", ref=name).refused()
     digest = store.active_hash(name) if store else None
     if store and digest:
         # the version the hash names, not one a write since replaced
@@ -79,17 +85,17 @@ def machine_record(name: str, store: MachineStore | None) -> MachineRecord:
 def _held(store: MachineStore | None) -> MachineStore:
     """The store a write needs; 503 where the server keeps none."""
     if store is None:
-        raise refusal(503, {"error": "this server keeps no machine store"})
+        raise NoMachineStore().refused()
     return store
 
 
 def _refusal(error: Exception) -> Refusal:
     """The refusal of a machine write: 409 for a change the store's state refuses, 404 for a machine it lacks, 422 for a definition that does not compile."""
     if isinstance(error, MissingMachine):
-        return refusal(404, {"error": f"{error} is not a machine here"})
+        return NotHere(noun="machine", ref=str(error)).refused()
     if isinstance(error, StrandedTasks | StaleBase | RefusedRetire | StaleVersion):
-        return refusal(409, {"error": str(error)})
-    return refusal(422, {"error": str(error)})
+        return MachineRefused(error=str(error)).refused()
+    return InvalidMachine(error=str(error)).refused()
 
 
 def create_machine(
