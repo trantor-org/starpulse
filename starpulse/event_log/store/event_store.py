@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue, TypeAdapter
 
+    from starpulse.contracts.refusals import InvalidBody
+
 #: An Event's payload: what its JSON column holds.
 type Payload = Mapping[str, JsonValue]
 
@@ -35,7 +37,12 @@ class StaleVersion(Exception):
 
 
 class InvalidPayload(ValueError):
-    """A write carried an Event whose payload breaks its subject's model; nothing was written."""
+    """A write carried an Event whose payload breaks its subject's model; nothing was written. A payload its model
+    refuses also carries that `invalid` body."""
+
+    def __init__(self, message: str, invalid: InvalidBody | None = None) -> None:
+        super().__init__(message)
+        self.invalid = invalid
 
 
 @dataclass(frozen=True)
@@ -223,8 +230,12 @@ def _check(type: str, payload: Mapping[str, Any]) -> None:
     try:
         model.validate_python(dict(payload), strict=True)
     except ValidationError as error:
-        fields = "; ".join(f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in error.errors())
-        raise InvalidPayload(f"{type} payload refused at {fields}") from error
+        from starpulse.contracts.refusals import InvalidBody
+
+        invalid = InvalidBody.of(error)
+        raise InvalidPayload(
+            f"{type} payload refused: {invalid.model_dump_json(exclude_unset=True)}", invalid
+        ) from error
 
 
 def _stored(row: Mapping[str, Any]) -> StoredEvent:

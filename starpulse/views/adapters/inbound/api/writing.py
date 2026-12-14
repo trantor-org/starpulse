@@ -13,7 +13,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
-from starpulse.contracts.api.dto.errors import Refusal, refusal
+from starpulse.contracts.api.dto.errors import InvalidBody, Refusal, refusal
 from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker, operation_key
 from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import (
@@ -154,7 +154,7 @@ def pushed(request: Request, ingest: Pushed, limit: int) -> dict:
         raise refusal(413, {"error": f"a body is at most {limit} bytes"}, close=True)
     status, result = ingest(request.headers.get("Authorization"), body(request, max(declared, 0)))
     if status >= 400:
-        raise refusal(status, result)
+        raise InvalidBody.model_validate(result).refused() if "detail" in result else refusal(status, result)
     return result
 
 

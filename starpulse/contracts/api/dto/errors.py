@@ -1,44 +1,14 @@
 # Each class narrows `code` to its own literal, which OpenAPI tells a status's causes apart by.
 # ty: ignore[incompatible-attribute-override, incompatible-mutable-override]
 """The bodies a route answers with when it refuses: one class per status, and under it one per cause. A cause states
-its `code` and typed fields, and renders `error` from them; nothing parses `error`."""
+its `code` and typed fields, and renders `error` from them; nothing parses `error`. The base and the body a request
+model refuses are `contracts.refusals`, which every tier reads."""
 
-from typing import Any, ClassVar, Literal, Self
-
-from pydantic import ConfigDict, Field, model_validator
+from typing import Any, ClassVar, Literal
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.tool_arguments import FieldFault
-
-
-def _always_sent(schema: dict[str, Any]) -> None:
-    schema["required"] = sorted({*schema.get("required", []), "code", "error"})
-
-
-class ApiError(_Api):
-    """Every refusal: its cause's `code` and what went wrong. A 422 for a body its request model refuses also names that
-    `model` and the JSON `schema` a valid value of the refused field meets."""
-
-    model_config = ConfigDict(json_schema_extra=_always_sent)
-    status: ClassVar[int]
-
-    code: str = "refused"
-    error: str = ""
-    model: str | None = None
-    field_schema: dict[str, Any] | None = Field(None, alias="schema")
-
-    @model_validator(mode="after")
-    def _sent(self) -> Self:
-        # assigned even when unchanged: the routes dump with `exclude_unset`, so an assignment is what sends them
-        self.code, self.error = self.code, self.error if "error" in self.model_fields_set else self._message()
-        return self
-
-    def _message(self) -> str:
-        raise ValueError("a refusal with no cause states its `error`")
-
-    def refused(self) -> Refusal:
-        """This refusal, to raise."""
-        return Refusal(self.status, self)
+from starpulse.contracts.refusals import ApiError, InvalidBody, Refusal, Unprocessable
+from starpulse.contracts.refusals import FieldFault as FieldFault
 
 
 class SkillRefusal(ApiError):
@@ -537,27 +507,6 @@ class UnsupportedMedia(ApiError):
     code: Literal["unsupported_media"] = "unsupported_media"
 
 
-class Unprocessable(ApiError):
-    """A 422: a body its request model, or the store, refuses. A fault of the body's shape lists each `detail`."""
-
-    status: ClassVar[int] = 422
-    code: Literal["unprocessable"] = "unprocessable"
-    detail: list[FieldFault] | None = None
-
-
-class InvalidBody(Unprocessable):
-    """A 422: a body its request model refuses, worded by its first fault."""
-
-    code: Literal["invalid_body"] = "invalid_body"
-    detail: list[FieldFault] = Field(min_length=1)
-    model: str
-
-    def _message(self) -> str:
-        fault = self.detail[0]
-        where = ".".join(str(part) for part in fault.loc)
-        return f"invalid request: {where + ': ' if where else ''}{fault.msg}"
-
-
 class StaleClient(_Api):
     """The commit a client older than the served release sent, "" when it sent none, and the release's."""
 
@@ -717,16 +666,6 @@ _SNIFFED = (SkillBadRequest, SkillConflict, StaleEdit, NotLive)
 
 def _named(model: type[ApiError]) -> set[str]:
     return {name for name, field in model.model_fields.items() if field.is_required()}
-
-
-class Refusal(Exception):
-    """A write refused: the `model` its body is answered with under `status`, any `headers` its status calls for, and
-    whether the connection closes."""
-
-    def __init__(self, status: int, model: ApiError, close: bool = False) -> None:
-        super().__init__(status)
-        self.status, self.model, self.close = status, model, close
-        self.headers: dict[str, str] = {}
 
 
 def refusal(status: int, body: dict[str, Any], close: bool = False) -> Refusal:

@@ -18,7 +18,7 @@ from starpulse.board.model.seam import (
 )
 from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
-from starpulse.contracts.api.dto.errors import Refusal, refusal
+from starpulse.contracts.api.dto.errors import InvalidBody, Refusal, refusal
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
 from starpulse.contracts.operator_ask import from_text as ask_fields
@@ -258,11 +258,7 @@ def _wait_on_operator(reason: Any) -> tuple[str, OperatorAsk]:
     try:
         ask = ASK.validate_python(ask_fields(reason))
     except ValidationError as error:
-        fault = error.errors()[0]
-        where = ".".join(["operator", *(str(part) for part in fault["loc"])])
-        raise refusal(
-            400, {"error": f"invalid request: {where}: {fault['msg']}", "schema": ASK.json_schema()}
-        ) from error
+        raise InvalidBody.of(error, "operator", schema=ASK.json_schema()).refused() from error
     text = render(ask)
     return text, ask
 

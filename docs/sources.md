@@ -239,7 +239,7 @@ events add up to, and that graph is kept in the history store across restarts. E
 `last` outcomes, up to five, newest first; a pushed workflow serves no `schedule` (empty), `stats`, `rerun`, `precondition` or
 `lock`, which the events do not carry. A token writes only as its own
 producer: a missing or wrong token answers 401, another producer's `source` 403, an event the contract does not allow
-400, and none of them writes anything; the other answers are the machine events' table below.
+400 (422 for one its model refuses), and none of them writes anything; the other answers are the machine events' table below.
 
 A qa lens's verdict rides the ingest too: `type` `VerdictRecorded`, no `machine`, `subject` the task and `data` holding
 the `lens`, the `round` (an integer from 1), the `outcome` (`PASS` or `CHANGES`) and optionally a `reason`. A verdict
@@ -307,7 +307,8 @@ refused message with its status and drops it; a 503 one is delivered again. The 
 | Status | Meaning |
 |---|---|
 | 201 | every event is in the log |
-| 400 | not JSON, a wrong content type, `specversion` other than `1.0`, an event or actor the machine does not declare, a machine the server does not draw, an entry keyed by neither or both of `subject` and `run`, a bad `time`, or `data` that is not an object |
+| 400 | not JSON, a wrong content type, an event or actor the machine does not declare, a machine the server does not draw, or an entry keyed by neither or both of `subject` and `run` |
+| 422 | an envelope or verdict its model refuses, such as `specversion` other than `1.0`, a bad `time`, or `data` that is not an object: `{code: "invalid_body", error, detail, model}`, `detail` listing each fault's `loc`, `type`, `msg` and `ctx` |
 | 401 | a missing or unknown token |
 | 403 | a `source`, `machine` or `actor` the producer is not declared for |
 | 413 | `data` over 8 KiB, or a body over the ingest's size limit |

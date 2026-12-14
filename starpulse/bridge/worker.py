@@ -21,8 +21,6 @@ from starpulse.bridge import down_incidents, ingest
 from starpulse.bridge.consumers import Consumers
 from starpulse.bridge.delivery import Delivery, JetStreamMailbox, Route
 from starpulse.bridge.durable import events_stream, events_stream_name
-from starpulse.bridge.intake import STREAM as INTAKE
-from starpulse.bridge.intake import Intake
 from starpulse.bridge.metrics import ConsumerLag, Published
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.reach import Reach
@@ -159,8 +157,6 @@ def start(
     if delivery and mailbox:
         lagged.append((stream, mailbox, delivery.stuck))
     consumer_lag = ConsumerLag(*lagged)
-    intake = Intake(url)
-    intake_lag = ConsumerLag((INTAKE, intake, intake.consumers), kind="intake")
     threading.Thread(
         target=outbox.follow, args=(log, events_log, stop), name="bridge-event-outbox", daemon=True
     ).start()
@@ -174,7 +170,7 @@ def start(
             board,
             subscriber,
             stop,
-            lambda: consumer_lag.exposition() + intake_lag.exposition(),
+            consumer_lag.exposition,
         ),
         name="bridge-requests",
         daemon=True,
