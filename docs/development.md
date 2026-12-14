@@ -105,8 +105,8 @@ and siblings on one line never import each other. `runtime` and `cli` are the on
 imports them, and `runtime` owns the root config loader (`starpulse/runtime/config.py`) that reads `starpulse.toml` and
 hands each context its typed section, which lives in that context (`[scheduler]` in `scheduler/model/config.py`, for
 one); `cli` reads the same loader. The `store-table-private` contract lets only the event store import its tables, so
-every stream write goes through `EventStore`. The `context-*` contracts hold each bounded context to the contexts
-upstream of it; `event_log`, `analytics`, `github`, `signals` and `contracts` are the shared kernel and belong to none.
+every stream write goes through `EventStore`. The `context-layers` contract keeps each context's
+`model` and `ports` from importing its `application`, `adapters` or `bin`.
 The top level holds only the public modules the [Public surface](public-surface.md#public-surface) lists, each a facade over its feature.
 `pnpm --dir starpulse/web run check` typechecks, lints, tests and builds the page.
 The page's `web/src` is organized by feature: `api/` (types, `apiFetch`, the event stream), `features/<name>/` (a view with its
