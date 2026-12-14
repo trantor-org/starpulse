@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError
 
@@ -18,7 +18,31 @@ from starpulse.board.model.seam import (
 )
 from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
-from starpulse.contracts.api.dto.errors import InvalidBody, Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    AlreadyDone,
+    Archived,
+    AskRepeated,
+    BlockCycle,
+    CriterionChecked,
+    CriterionWaitLane,
+    InvalidAsk,
+    InvalidBody,
+    MissingReason,
+    NeedsEventSubjects,
+    NeedsTaskIds,
+    NeverFires,
+    NoCriterion,
+    NoParkLane,
+    NoRecord,
+    NotBlockable,
+    NotMoved,
+    NotParkable,
+    Refusal,
+    SelfWait,
+    UnknownDependency,
+    WaitCycle,
+    WaitsOnOpen,
+)
 from starpulse.contracts.api.dto.results import Parked
 from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
 from starpulse.contracts.operator_ask import from_text as ask_fields
@@ -66,8 +90,8 @@ def _lifecycle_edit(
     """
     with EDIT_LOCK, afresh(task):  # `plan` builds whole fields, so it draws them from the record as it is now
         if (current := read(task)) is None:
-            raise refusal(404, {"error": f"{task} has no record to read"})
-        changes = {**({"status": column_status(column)} if moves else {}), **plan(current)}
+            raise NoRecord(task=task).refused()
+        changes = {**({"status": column_status(column)} if moves else {}), **plan(dict(current))}
         with requesting(request) if request else nullcontext():
             written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
         if (
@@ -76,8 +100,7 @@ def _lifecycle_edit(
             and (after := read(task)) is not None
             and feed.roles.key_of(after.get("status")) != column
         ):
-            still = f"{task} is still {after.get('status')}: the board accepted the write to {changes['status']} "
-            raise refusal(409, {"error": f"{still}but did not move it"})
+            raise NotMoved(task=task, state=after.get("status"), to=changes["status"]).refused()
     taken(written)
     return Parked(task=task, to=column)
 
@@ -88,18 +111,16 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
     An id `TASK-N#K` waits on the task for its criterion K alone: the edit records that need beside the dependency,
     and the task actor releases the dependent once the criterion is checked, whatever the task still has open."""
     if not (isinstance(ids, list) and ids and all(isinstance(name, str) and name.strip() for name in ids)):
-        shape = '{"changes": {"dependencies": ["TASK-N"]}}'
-        raise refusal(400, {"error": f"a park on tasks needs a non-empty list of task ids: {shape}"})
+        raise NeedsTaskIds().refused()
     named = list(dict.fromkeys(name.strip() for name in ids))
     waits = list(dict.fromkeys(name.partition("#")[0] for name in named))
     for name in waits:
         if name.casefold() == task.casefold():
-            raise refusal(409, {"error": f"{task} cannot wait on itself"})
+            raise SelfWait(task=task).refused()
         if refused := _closed(feed, name, "there is nothing to wait for"):
             raise refused
         if route := _route_to(feed, name, task):
-            chain = " -> ".join([task, *route])
-            raise refusal(409, {"error": f"{task} cannot wait on {name}: it closes a cycle {chain}"})
+            raise WaitCycle(task=task, on=name, chain=[task, *route]).refused()
     needs = [name for name in named if "#" in name]
     for need in needs:
         _open_criterion(feed, need)
@@ -111,11 +132,11 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
 
 def _closed(feed: BoardFeed, name: str, done: str) -> Refusal | None:
     if feed.is_done(name):
-        return refusal(409, {"error": f"{name} is already Done: {done}"})
+        return AlreadyDone(task=name, consequence=done).refused()
     if held_task(feed, name) is not None:
         return None
     if feed.is_archived(name):
-        return refusal(409, {"error": f"{name} is archived, so it never reaches Done"})
+        return Archived(task=name).refused()
     return not_held(feed, name)
 
 
@@ -137,7 +158,7 @@ def dependency_refusal(feed: BoardFeed, names: Iterable[str]) -> Refusal | None:
     """The 422 for a task that would wait on a task nothing answers to, naming each such key, or None: a dependency is a
     row naming a task, archived or not."""
     if unknown := [name for name in dict.fromkeys(names) if not any(feed.locate(name)[1:3])]:
-        return refusal(422, {"error": f"depends on {', '.join(unknown)}, which no task answers to"})
+        return UnknownDependency(tasks=unknown).refused()
     return None
 
 
@@ -152,12 +173,10 @@ def blocks_refusal(feed: BoardFeed, blocks: list[str], dependencies: list[str]) 
         if refused := _closed(feed, name, "there is nothing left to block"):
             return refused
         if (agent := held_task(feed, name) or {}).get("state") not in lanes:
-            only = "only a Ready, Waiting or started task can be blocked"
-            return refusal(409, {"error": f"{name} is {agent['state']}: {only}"})
+            return NotBlockable(task=name, state=agent["state"]).refused()
         for dependency in dependencies:
             if route := _route_to(feed, dependency, name):
-                chain = " -> ".join(["the new task", *route, "the new task"])
-                return refusal(409, {"error": f"the new task cannot block {name}: it closes a cycle {chain}"})
+                return BlockCycle(on=name, chain=["the new task", *route, "the new task"]).refused()
     return None
 
 
@@ -189,10 +208,9 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
     name, _, number = need.partition("#")
     criteria = (feed.task(name) or {}).get("criteria", [])
     if not (number.isascii() and number.isdigit() and 0 < int(number) <= len(criteria)):
-        raise refusal(409, {"error": f"{name} has no criterion #{number} to wait for"})
+        raise NoCriterion(task=name, number=number).refused()
     if criteria[int(number) - 1]["checked"]:
-        checked = f"{name} criterion #{number} is already checked"
-        raise refusal(409, {"error": f"{checked}: there is nothing to wait for"})
+        raise CriterionChecked(task=name, number=number).refused()
 
 
 def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: list[StartCriterion]) -> dict[str, Any]:
@@ -204,23 +222,16 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     task actor wakes a task on events only.
     """
     if not found or not all(each["kind"] == "event" and readable(each["subject"]) for each in found):
-        shape = (
-            "until needs a non-empty list of event subjects an alert, a deploy or a job emits, as in "
-            "`--until starpulse.<board>.deploy.web.applied`; a task wakes on events only, so a data condition "
-            "(a prom query, a date) needs an alert rule that emits one; to wait on a task use "
-            "`--until-task TASK-N`, and use `--operator` only for a question the operator must answer"
-        )
-        raise refusal(400, {"error": shape})
+        raise NeedsEventSubjects().refused()
     refusals = (
         (feed.alert_rules and unpublished(feed.alert_rules, each["subject"]))
         or never_fires(feed.engine, each["subject"])
         for each in found
     )
     if silent := next(filter(None, refusals), None):
-        raise refusal(409, {"error": silent})
+        raise NeverFires(reason=str(silent)).refused()
     if open_ := [name for name in current["dependencies"] if not feed.is_done(name)]:
-        waits = f"{task} already waits on {', '.join(open_)}"
-        raise refusal(409, {"error": f"{waits}; a task is gated by one reason, never both"})
+        raise WaitsOnOpen(task=task, waits=open_).refused()
     return {
         "startCriteria": found,
         **({"dependencies": []} if current["dependencies"] else {}),  # Done dependencies gate nothing
@@ -254,7 +265,7 @@ def _wait_on_operator(reason: Any) -> tuple[str, OperatorAsk]:
     """The question that asks the task actor to put the task in front of the operator, and the four-field ask `reason` is;
     one outside the ask's shape is refused naming the field it lacks."""
     if not _nonblank(reason):
-        raise refusal(400, {"error": "operator needs the reason, in text, that only the operator can clear"})
+        raise MissingReason().refused()
     try:
         ask = ASK.validate_python(ask_fields(reason))
     except ValidationError as error:
@@ -278,17 +289,12 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     since, citing the newest answer. An unanswered ask is asked again: an In Progress task holding one left the lane
     unanswered (a redispatch), and the re-park returns it there."""
     if (broken := ask_refusal(ask, current)) is not None:
-        raise refusal(
-            400,
-            {"error": f"invalid request: operator.{broken.field}: {broken.message}"},
-        )
+        raise InvalidAsk(field=f"operator.{broken.field}", message=broken.message).refused()
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):
         return
     if answered := criteria.answer_of(current.get("startCriteria") or [], render(stored)):
-        raise refusal(
-            409, {"error": f"this ask is already recorded on the task; act on its answer: {answered['evidence']}"}
-        )
+        raise AskRepeated(evidence=answered["evidence"]).refused()
 
 
 def _operators_ask(current: dict[str, Any], ask: OperatorAsk) -> dict[str, Any]:
@@ -313,8 +319,7 @@ def _not_parkable(feed: BoardFeed, task: str, state: str) -> Refusal:
         feed.roles.ready: f"; start it first (`board_start` of {task}), then park it",
         feed.roles.attention: "; the operator's answer returns it to work",
     }
-    only = "only an In Progress task can be parked (one waiting on a task or an event settles in Waiting)"
-    return refusal(409, {"error": f"{only}: {task} is {state}{way.get(state, '')}"})
+    return NotParkable(task=task, state=state, way=way.get(state, "")).refused()
 
 
 def park_task(
@@ -358,12 +363,10 @@ def park_task(
     if state not in parkable:
         raise _not_parkable(feed, task, state)
     if reason == "untilTask" and state != roles.working and (crit := [n for n in value if "#" in str(n)]):
-        raise refusal(
-            409, {"error": f"a criterion wait ({crit[0]}) parks In Progress work only; wait on the whole task"}
-        )
+        raise CriterionWaitLane(criterion=str(crit[0])).refused()
     column = _park_lane(feed, reason)
     if column is None:
-        raise refusal(409, {"error": f"this board's machine has no lane to park {task} in for {reason}"})
+        raise NoParkLane(task=task, reason=reason).refused()
     requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
     ask: OperatorAsk | None = None
     if reason == "operator":
@@ -387,7 +390,7 @@ def park_task(
             | _waiting_on_task(current, keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value))
         ),
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
-        "operator": lambda current: _operators_ask(current, ask),
+        "operator": lambda current: _operators_ask(current, cast(OperatorAsk, ask)),
     }
     moves = state == roles.ready
     return _lifecycle_edit(

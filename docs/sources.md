@@ -9,10 +9,9 @@ through the event log of the history database the server reads, so give it the s
 (`starpulse-history.sqlite` beside that file; without one, the working directory's). Port 4318, OpenTelemetry's
 default, is often taken: `--port` moves the receiver, and the endpoint below follows it.
 
-`starpulse serve` runs the receiver itself, as a thread of its `contexts` child, when the `claude_code` adapter is enabled
-(`host`, `port`, `redactor`, set through the Admin API or `starpulse init --adapter claude_code`; see
-[Adapters](serving.md#adapters)): it restarts with that child under its
-memory limit and closes its port when `serve` stops, and no second process or unit is needed.
+`starpulse serve` takes the export itself when the `claude_code` adapter is enabled (`host`, `redactor`, set through the
+Admin API or `starpulse init --adapter claude_code`; see [Adapters](serving.md#adapters)): the routes are on its intake
+receiver, on the `github` adapter's port or else 4318, and no second process or unit is needed.
 
 ```sh
 uvx --from starpulse python -m starpulse.runtime.claude_code --config starpulse.toml --port 4319
@@ -157,8 +156,9 @@ If the variable `secret_env` names is unset or empty, or the address is taken, t
 `GET /metrics` on the receiver serves `starpulse_intake_requests{adapter,verdict}` and `starpulse_intake_applied{adapter,consumer,outcome}`, and
 the server's `/metrics` serves the same two, summed over every process, with `starpulse_intake_dead_letters` (the messages
 `intake-dead` holds) and, for each durable consumer of the stream, `starpulse_intake_consumer_pending{consumer}` and
-`starpulse_intake_consumer_oldest_pending_seconds{consumer}`. The receiver shares its port with the metrics without authentication: keep `host` on loopback, or have the proxy that
-faces GitHub forward only `POST`.
+`starpulse_intake_consumer_oldest_pending_seconds{consumer}`. The receiver shares its port with the metrics, and with Claude Code's routes when `claude_code` is enabled, without
+authentication: keep `host` on loopback or a network you trust, and have the proxy that faces GitHub forward only the
+`/ingest/github` route.
 
 ### Turn deliveries into machine events and pull requests
 

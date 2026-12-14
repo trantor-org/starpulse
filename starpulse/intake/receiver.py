@@ -1,4 +1,5 @@
 """The receiver: `POST /ingest/<adapter>` checks the adapter's signature and publishes the payload as a CloudEvent.
+An adapter whose sender cannot sign, such as Claude Code's OTLP export and hooks, is served by `routes` of its own.
 
 The order is the ADR's: the route, the declared length against the limit, the store (503 while it cannot be read), the
 body, the adapter's signature over the raw body (nothing parsed before it matches), then the publish. The answer is 202
@@ -25,7 +26,11 @@ from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Adapter, Delivery, Refusal
 
-__all__ = ["Limits", "Receiver", "bind", "store_readable"]
+__all__ = ["Limits", "Receiver", "Route", "bind", "store_readable"]
+
+#: A route served beside the adapters' `/ingest` routes, by its method and path: it reads the request and returns the
+#: status, content type and body to reply with.
+Route = Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]
 
 log = logging.getLogger("starpulse.intake")
 _ROUTE = re.compile(r"/ingest/([\w-]+)")
@@ -115,23 +120,28 @@ def _read(rfile: Any, length: int, timeout_s: float) -> bytes:
 
 
 def _handler(
-    adapters: Mapping[str, Adapter], intake: Publishes, readable: Callable[[], bool], limits: Limits, metrics: Metrics
+    adapters: Mapping[str, Adapter],
+    intake: Publishes,
+    readable: Callable[[], bool],
+    limits: Limits,
+    metrics: Metrics,
+    routes: Mapping[tuple[str, str], Route],
+    exposition: Callable[[], str],
 ) -> type[BaseHTTPRequestHandler]:
     class Ingest(BaseHTTPRequestHandler):
         #: A client that declares a body and stops sending it frees its thread when the read times out.
         timeout = limits.read_timeout_s
 
         def do_GET(self) -> None:
+            if served := routes.get(("GET", self.path)):
+                return self._reply(*served(self))
             if self.path != "/metrics":
                 return self._reply(404)
-            body = metrics.exposition().encode()
-            self.send_response(200)
-            self.send_header("Content-Type", CONTENT_TYPE_LATEST)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._reply(200, CONTENT_TYPE_LATEST, (metrics.exposition() + exposition()).encode())
 
         def do_POST(self) -> None:
+            if served := routes.get(("POST", self.path)):
+                return self._reply(*served(self))
             route = _ROUTE.fullmatch(self.path)
             adapter = adapters.get(route.group(1)) if route else None
             if adapter is None:
@@ -155,10 +165,13 @@ def _handler(
                 return Refusal(408, "timeout"), b""
             return _checked(adapter.verify(self.headers.get, body)), body
 
-        def _reply(self, status: int) -> None:
+        def _reply(self, status: int, content_type: str = "", body: bytes = b"") -> None:
             self.send_response(status)
-            self.send_header("Content-Length", "0")
+            if content_type:
+                self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, format: str, *args: Any) -> None:
             """Requests are counted at `/metrics`, not logged."""
@@ -187,11 +200,14 @@ def bind(
     port: int = 0,
     metrics: Metrics | None = None,
     listening: socket.socket | None = None,
+    routes: Mapping[tuple[str, str], Route] | None = None,
+    exposition: Callable[[], str] = str,
 ) -> Receiver:
-    """The receiver serving `adapters` on `listening` when `serve` holds the socket, else on `host:port` (0 picks a free
-    one), publishing to `intake` while `readable`. Raises `OSError` for an address that cannot be bound."""
+    """The receiver serving `adapters`, and `routes` beside them, on `listening` when `serve` holds the socket, else on
+    `host:port` (0 picks a free one), publishing to `intake` while `readable`. `GET /metrics` answers the per-adapter
+    series followed by `exposition()`. Raises `OSError` for an address that cannot be bound."""
     metrics = metrics or Metrics()
-    handler = _handler(adapters, intake, readable, limits, metrics)
+    handler = _handler(adapters, intake, readable, limits, metrics, routes or {}, exposition)
     server = _Held(listening, handler) if listening is not None else ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return Receiver(server, metrics)

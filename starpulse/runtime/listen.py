@@ -14,7 +14,6 @@ from starpulse.runtime.hold import LISTEN_FD_ENV
 logger = logging.getLogger(__name__)
 
 
-
 #: The first file descriptor a service manager passes (`sd_listen_fds(3)`): 0, 1 and 2 are stdio.
 _LISTEN_FDS_START = 3
 
@@ -72,7 +71,7 @@ def listen(parser: argparse.ArgumentParser, args: argparse.Namespace) -> socket.
         parser.exit(1, f"cannot listen on {args.host}:{args.port}: {reason}; pass --port to serve elsewhere\n")
 
 
-def _bound_to(sock: socket.socket, host: str, port: int) -> bool:
+def bound_to(sock: socket.socket, host: str, port: int) -> bool:
     """Whether `sock` is bound to `port` on an address `host` names, a hostname included."""
     address, bound_port = sock.getsockname()[:2]
     try:
@@ -83,7 +82,7 @@ def _bound_to(sock: socket.socket, host: str, port: int) -> bool:
 
 
 def handed_socket(env_name: str) -> socket.socket | None:
-    """The socket `serve` handed this `contexts` child on the descriptor `env_name` names, forgetting the name so a
+    """The socket `serve` handed this child on the descriptor `env_name` names, forgetting the name so a
     process this one starts reads no descriptor it does not hold; `None` when none was handed."""
     if (handed := os.environ.pop(env_name, None)) is None:
         return None
@@ -92,19 +91,21 @@ def handed_socket(env_name: str) -> socket.socket | None:
 
 
 def held_socket(environ: Mapping[str, str], env_name: str, host: str, port: int, what: str) -> socket.socket | None:
-    """The `what` socket `serve` holds for the `contexts` child: the one the previous image handed over on the
-    descriptor `env_name` names when it listens on `host`:`port`, else one bound now. `None` when the address cannot be
-    bound, which leaves the child to bind it and retry as it does without `serve` holding the socket."""
+    """The `what` socket `serve` holds for a child: the one the previous image handed over on the descriptor `env_name`
+    names when it listens on `host`:`port`, else one bound now. `None` when the address cannot be bound, or has moved
+    since the previous image held it, which leaves the child to bind it and retry as it does without `serve` holding it: a
+    child that same image started holds the old socket, so it binds the new address itself."""
     if (handed := environ.get(env_name)) is not None:
         try:
             adopted = socket.socket(fileno=int(handed))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             logger.warning("%s=%s is no socket; binding the %s port instead", env_name, handed, what)
         else:
             adopted.set_inheritable(False)
-            if _bound_to(adopted, host, port):
+            if bound_to(adopted, host, port):
                 return adopted
-            adopted.close()  # the table now names another address: the contexts child that held this one is replaced
+            adopted.close()
+            return None  # held here with no acceptor, the new address would refuse the child's own bind
     try:
         return socket.create_server((host, port), backlog=BACKLOG)
     except OSError as exc:

@@ -166,7 +166,7 @@ class Supervisor:
         grace: float = 10.0,
         warm: float = 30.0,
         execute: Callable[[], None] = launch.exec_self,
-        control: int | None = None,
+        control: Path | None = None,
         limits: Mapping[str, MemoryLimit] | None = None,
         memory: Callable[[int], int] | None = memory_reader(),
         sample_every: float = 5.0,
@@ -312,6 +312,8 @@ class Supervisor:
 
     def start(self) -> None:
         """Start every child and keep them running on a background thread until `stop`."""
+        if self._control:
+            self._control.listen()  # before any child: each would inherit the signals a re-executing serve blocked
         now = time.monotonic()
         for name, proc in self._adopted.items():  # the previous image's child, kept in place of one started now
             child = self._children.get(name)
@@ -574,7 +576,7 @@ class Supervisor:
         The new image adopts the socket it holds (`LISTEN_FD_ENV`), so a connection made meanwhile queues in its backlog,
         and the Page API child that `reload` started beside the old one (`ADOPT_ENV`), which keeps answering meanwhile."""
         if self._control:
-            self._control.stop()
+            self._control.hand_over()
         handed = []
         for name, listening in self._sockets.items():  # only the Page API's: one descriptor to name
             listening.set_inheritable(True)

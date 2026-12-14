@@ -1,0 +1,190 @@
+"""The shared intake receiver, started in the `pulls` worker with what its enabled adapters put on it: the `github`
+adapter's `/ingest/github` route and consumers, and the `claude_code` adapter's OTLP and hook routes.
+
+The receiver takes the socket `serve` holds for it (`listening`) or `Config.receiver_address`. The `github` consumers
+(`events`, `pulls`, `pull-reads`) and the relay's durable consumer are created on the `intake` stream before the route
+accepts a POST, and the OTel `session-ledger` consumer (run by the `contexts` child) before the OTLP route does. It runs
+in the task actor's process because a merge or a finished main checks run the GitHub adapter learns of wakes the actor in
+place (`merged`, `checked`). The cursors and ETags of the adapter's reads live in the `github-reads` bucket, the
+redelivery's pass in `github`.
+"""
+
+import logging
+import os
+import socket
+import threading
+import time
+from collections.abc import Callable
+from functools import cache, partial
+from typing import Any
+
+from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.head_rollups import last_rollup
+from starpulse.event_log.stream import Unavailable
+from starpulse.event_log.wake import StopEvent
+from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACHINE
+from starpulse.github.adapters.inbound.head_checks import HeadChecks
+from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
+from starpulse.github.adapters.outbound.app_jwt import app_jwt
+from starpulse.github.adapters.outbound.head_reader import GitHubReader
+from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.rest import connect, connect_client
+from starpulse.github.ports.events import Ingest, Links
+from starpulse.harness_telemetry.adapters.inbound import claude_code
+from starpulse.harness_telemetry.adapters.outbound import step_seconds
+from starpulse.intake import core, otel
+from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter
+from starpulse.pulls.adapters.outbound.pull_reads import PullReads, kept_required
+from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.runtime import buckets
+from starpulse.runtime.listen import bound_to
+from starpulse.views.adapters.outbound import worker_metrics
+
+__all__ = ["start"]
+
+log = logging.getLogger(__name__)
+
+#: Seconds between tries to open the receiver while its NATS server or address is not there.
+RETRY_S = 2.0
+
+
+def start(
+    config: Any,
+    events: EventLog,
+    stop: StopEvent,
+    store: PullStore,
+    ingest: Ingest,
+    links: Links,
+    merged: Callable[[float], None],
+    checked: Callable[[], None],
+    listening: socket.socket | None = None,
+) -> None:
+    """Serve the receiver until `stop` is set, which closes it and ends the consumers. Raises `ValueError` without the
+    `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
+    `RETRY_S` while the NATS server does not answer or the address is taken,
+    so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
+    if config.github and not os.environ.get(config.github.secret_env):
+        raise ValueError(f"github: the environment variable {config.github.secret_env} holds no webhook secret")
+
+    def open_receiver() -> None:
+        publisher = cache(otel.publisher)  # one NATS client across the tries: a failed one is not kept
+        while not stop.is_set():
+            try:
+                held = listening.dup() if listening is not None else None  # a failed try closes the socket it was given
+                _serve(config, events, stop, store, ingest, links, merged, checked, publisher, held)
+            except (Unavailable, OSError) as exc:
+                log.warning("intake start: the receiver is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
+                stop.wait(RETRY_S)
+            else:
+                return
+
+    threading.Thread(target=open_receiver, name="intake-receiver-open", daemon=True).start()
+
+
+def _serve(
+    config: Any,
+    events: EventLog,
+    stop: StopEvent,
+    store: PullStore,
+    ingest: Ingest,
+    links: Links,
+    merged: Callable[[float], None],
+    checked: Callable[[], None],
+    publisher: Callable[[str], tuple[Callable[[bytes], None], Callable[[str], None]]],
+    listening: socket.socket | None = None,
+) -> None:
+    """Open the receiver and its consumers once. Raises `OSError` when the address is taken and `Unavailable` while the
+    NATS server does not answer."""
+    host, port = config.receiver_address
+    if listening is not None and not bound_to(listening, host, port):
+        listening.close()  # held for the address the config named before: bind the one it names now
+        listening = None
+    url = buckets.url(config)
+    routes, exposition = None, str
+    if config.claude_code:
+        export, end = publisher(url)
+        routes = claude_code.configured(config, events, export, end, buckets.state(config))
+        # the fold in the `contexts` child counts the step series: they are read from the files `serve`'s children share
+        exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
+    adapters, bucket = [], None
+    if config.github:
+        adapter, bucket = _github(config, events, store, ingest, links, merged, checked)
+        adapters.append(adapter)
+    try:
+        running = core.start(
+            url,
+            adapters,
+            events.engine,
+            host=host,
+            port=port,
+            listening=listening,
+            routes=routes,
+            exposition=exposition,
+        )
+    except BaseException:  # `open_receiver` tries again, and each try opens a bucket of its own
+        if bucket:
+            bucket.close()
+        raise
+    stop.listen(running.stop)
+    if config.github:
+        _redeliver(config)
+
+
+def _github(
+    config: Any,
+    events: EventLog,
+    store: PullStore,
+    ingest: Ingest,
+    links: Links,
+    merged: Callable[[float], None],
+    checked: Callable[[], None],
+) -> tuple[GitHubAdapter, Any]:
+    """The `github` adapter and the bucket its read cursors live in."""
+    settings = config.github
+    secret = os.environ[settings.secret_env]
+    bucket = buckets.github_reads(config)
+    cursors = KvCursors(bucket)
+    env = settings.reconcile_token_env
+    reads = (
+        PullReads(connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="pull_deliveries"), cursors)
+        if env
+        else None
+    )
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
+    checks = (
+        HeadChecks(
+            GitHubReader(connect(token, caller="consumer")),
+            published=partial(last_rollup, events.engine),
+            head_required=settings.required_of_head,
+        )
+        if publishes_checks
+        else None
+    )
+
+    def kept(repository: str, base: str, head_ref: str) -> frozenset[str]:
+        return kept_required(cursors, repository, base) | settings.required_of_head(repository, head_ref)
+
+    adapter = GitHubAdapter(
+        settings,
+        secret.encode(),
+        ingest,
+        links,
+        store,
+        reads=reads,
+        checks=checks,
+        merged=merged,
+        checked=checked,
+        kept=kept,
+    )
+    return adapter, bucket
+
+
+def _redeliver(config: Any) -> None:
+    env = config.github.reconcile_token_env
+    if not env:
+        log.warning("intake start: no reconcile_token_env, so no failed delivery is redelivered")
+        return
+    client = connect_client(lambda: os.environ.get(env), app_jwt, caller="redeliver")
+    args = (client, buckets.github(config), time.time())
+    threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()

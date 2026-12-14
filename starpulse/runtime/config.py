@@ -41,7 +41,12 @@ from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.location import database_url
 from starpulse.flow_metrics.model.level import Level, LevelError, parse_level
 from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
-from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode, ClaudeCodeError, parse_claude_code
+from starpulse.harness_telemetry.model.claude_code_config import (
+    OTLP_PORT,
+    ClaudeCode,
+    ClaudeCodeError,
+    parse_claude_code,
+)
 from starpulse.harness_telemetry.model.harnesses import Harnesses, load_harnesses
 from starpulse.intake.rows import enabled as enabled_adapters
 from starpulse.pulls.model.pins import Repo
@@ -213,8 +218,6 @@ class Config:
     """The address `serve` and `worker api` listen on when no `--host` is given."""
     port: int = _DEFAULTS.port
     """The port they listen on when no `--port` is given."""
-    reload_port: int = _DEFAULTS.reload_port
-    """The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls."""
     writers: tuple[IPv4Network | IPv6Network, ...] = tuple(_DEFAULTS.writers)
     """The networks a write may come from (`writers`); the API worker refuses any other source 403."""
     harness: str = _DEFAULTS.harness
@@ -246,11 +249,21 @@ class Config:
     project: Project = field(default_factory=Project)
     """The project's own command line for each step a shipped skill names (`[project.commands]`); no table: none is mapped."""
     claude_code: ClaudeCode | None = None
-    """The Claude Code adapter the `contexts` child runs, from the enabled `claude_code` adapter row; none enabled: none runs."""
+    """The Claude Code adapter, from the enabled `claude_code` adapter row: the `pulls` child receives its exports and the
+    `contexts` child folds them. None enabled: none runs."""
     github: GitHub | None = None
-    """The GitHub intake listener the `contexts` child runs, from the enabled `github` adapter row; none enabled: none runs."""
+    """The GitHub adapter the `pulls` child runs on the intake receiver, from the enabled `github` adapter row; none
+    enabled: none runs."""
     bridge: Bridge = field(default_factory=Bridge)
     """The NATS server `serve` supervises as its `nats` child (`[bridge]`), which it requires; a rehearsal starts its own on a scratch port and store."""
+
+    @property
+    def receiver_address(self) -> tuple[str, int] | None:
+        """Where the shared intake receiver listens: the `github` adapter's `host` and `port`, else, for `claude_code`
+        alone, its `host` and OTLP's own port. None while neither adapter is enabled."""
+        if self.github:
+            return self.github.host, self.github.port
+        return (self.claude_code.host, OTLP_PORT) if self.claude_code else None
 
     def reads_domains_at_start(self) -> bool:
         """Whether an instance lists no domains and its adapter reads them from its workflows as `serve` starts."""
@@ -482,7 +495,7 @@ def _without_deprecated(raw: dict[str, Any]) -> dict[str, Any]:
                 logger.warning("%s%s is deprecated and ignored; release %s removes it", where, key, _REMOVED_IN)
         return {name: value for name, value in table.items() if name not in keys}
 
-    kept = drop(raw, "", "mode")
+    kept = drop(raw, "", "mode", "reload_port")
     if "board" in kept:
         kept["board"] = drop(kept["board"], "[board].", "type")
     if "scheduler" in kept:
@@ -531,11 +544,9 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
 def _distinct_listeners(config: Config) -> None:
     """Refuse a config in which two of `serve`'s listeners resolve to one host:port, defaults included; `0.0.0.0` is
     every host."""
-    listeners = {"top level": (config.host, config.port), "reload_port": ("127.0.0.1", config.reload_port)}
-    if config.github:
-        listeners["github adapter"] = (config.github.host, config.github.port)
-    if config.claude_code:
-        listeners["claude_code adapter"] = (config.claude_code.host, config.claude_code.port)
+    listeners = {"top level": (config.host, config.port)}
+    if config.receiver_address:
+        listeners["intake receiver"] = config.receiver_address
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
     if config.bridge.mcp_listen_port:
         listeners["[bridge] mcp_listen_port"] = ("127.0.0.1", config.bridge.mcp_listen_port)
@@ -635,7 +646,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         host=file.host,
         writers=tuple(file.writers),
         port=file.port,
-        reload_port=file.reload_port,
         harness=file.harness,
     )
     _distinct_listeners(config)

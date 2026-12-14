@@ -98,7 +98,7 @@ The `api` child serves the page and the HTTP API. `serve` binds `--host` and `--
 
 The background contexts share one process so the interpreter, the imports and the database stack are paid for once, not once per context. A context that fails stops its thread alone and is restarted in place; a config-only reload sends the `contexts` child `SIGHUP` and it re-reads the changed context's settings under the same pid, while a change to code any context runs, or to a setting a context cannot take in place, replaces the child.
 
-Every child is a `subprocess` child with its own imports, on every platform, and still dies with `serve`: it holds the read end of a stdin pipe `serve` keeps the write end of. The Page API child inherits `serve`'s listening socket and the `contexts` child the GitHub webhook socket.
+Every child is a `subprocess` child with its own imports, on every platform, and still dies with `serve`: it holds the read end of a stdin pipe `serve` keeps the write end of. The Page API child inherits `serve`'s listening socket and the `pulls` child the intake receiver's socket.
 
 `starpulse reload` replaces the children whose installed code or Board machine file (`[board] machine`, by content hash) changed, tells the `contexts` child whose only change is a live config block to re-read it, and re-executes `serve` when its own code changed, handing every child whose own closure and config did not change to the new `serve` by pid and stdin pipe, so a deploy restarts only what it changed: a `serve`-only change never ends the `contexts` worker. See [Reloading a running serve](cli.md#reloading-a-running-serve).
 
@@ -419,8 +419,9 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
 GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, `criteria`,
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `creation`,
-                   `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out) and
-                   `rel.pull_requests` in full (body and refs). No Event history or machine path; 404 for a task the board does not
+                   `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
+                   (the scope of the incident it owns, else null), `spendSplits` (the batch-umbrella splits it is part of, else
+                   none) and `rel.pull_requests` in full (body and refs). No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410, and the page reads the list again
@@ -787,7 +788,7 @@ PUT /api/admin/adapters/{name}   {"enabled": true, "settings": {...}}: enable, d
 A write is checked before it is stored: 422 names the setting the adapter cannot run (a missing secret, an unknown key, a port out
 of range) and stores nothing. A secret is held by the name of its environment variable (`secret_env`, `reconcile_token_env`), never
 its value; a setting that cannot be such a name is refused. A running core opens an enabled adapter's `/ingest/<name>` route after its
-consumers exist and closes it before they are deleted. The `github` and `claude_code` listeners that `serve` starts read their row
+consumers exist and closes it before they are deleted. The receiver that `serve` starts reads the `github` and `claude_code` rows
 as `serve` starts: change it, then restart `serve` (or the child). `starpulse init --adapter github --github-organisation acme`
 scaffolds an install with the row already written in the store beside `starpulse.toml`; `--github-secret-env` names the secret's
 variable (default `GITHUB_WEBHOOK_SECRET`) and `--github-repository owner/name` adds a repository.
@@ -795,7 +796,13 @@ variable (default `GITHUB_WEBHOOK_SECRET`) and `--github-repository owner/name` 
 | Adapter | Settings (all optional unless noted) |
 | --- | --- |
 | `github` | `secret_env` (required), `organisation` or `repositories` (one required), `max_body_bytes` (default 5 MiB), `host` (127.0.0.1), `port` (8767), `reconcile_token_env`, `external_consumers`, `head_checks` |
-| `claude_code` | `host` (127.0.0.1), `port` (4318), `key`, `branch`, `key_format`, `redactor` |
+| `claude_code` | `host` (127.0.0.1), `key`, `branch`, `key_format`, `redactor` |
+
+Both adapters are served by one intake receiver, in the `pulls` child. It listens on the `github` row's `host` and `port`; with
+`claude_code` alone, on its `host` and port 4318. With `claude_code` enabled the receiver also serves Claude Code's
+`POST /v1/logs` and `POST /v1/hooks/*`, which carry no signature, so bind it to a network you trust. Enabling `github` moves
+the receiver to that row's address: point the harness's `OTEL_EXPORTER_OTLP_ENDPOINT` at it. The `claude_code` setting
+`port` is deprecated and ignored; release 0.7.0 removes it.
 
 ### Runs adapters
 
@@ -829,8 +836,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `database_url` (text): The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
 - `worker_memory` (table of `[worker_memory.<context>]` table): The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` with either key left out. Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: `api` 4096/8192, `contexts` 1536/3072, `pulls` 1024/2048.
 - `host` (text, default `"127.0.0.1"`): The address `serve` and `worker api` listen on; the default answers this machine only, and `0.0.0.0` answers the network. The `--host` flag overrides it.
-- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. A `github` or `claude_code` adapter or the `[bridge]` listener on the same host and port is refused at load.
-- `reload_port` (whole number, 1 or more, default `8768`): The loopback port `serve` answers `POST /reload` on and `starpulse reload` calls, read from the same config. Give each config on one machine its own; a port another listener holds stops `serve` at start.
+- `port` (whole number, 1 or more, default `8766`): The port `serve` listens on. The `--port` flag overrides it. The intake receiver or the `[bridge]` listener on the same host and port is refused at load.
 - `writers` (list of text, default `["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]`): The networks a write may come from (CIDR), judged by the last `X-Forwarded-For` entry behind a loopback proxy; any other source is 403. No write takes a token, so leave out any network that runs code you do not trust, such as a CI runner's. The default is loopback and the RFC 1918 ranges.
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
@@ -1491,8 +1497,8 @@ writes that row later.
 
 ## Reload
 
-`starpulse reload` that re-executes `serve` replies first and re-executes after. A caller that has timed out and left
-does not cancel the re-execution: the supervisor has halted and ended its non-socket children by then, so skipping the
+A `serve` that a `starpulse reload` re-executes writes its result first and re-executes after. A caller that has timed out and
+left does not cancel the re-execution: the supervisor has halted and ended its non-socket children by then, so skipping the
 re-execution would leave `contexts` stopped.
 
 ## The Ledger

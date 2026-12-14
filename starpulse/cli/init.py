@@ -22,6 +22,8 @@ from typing import Any
 import starpulse.event_log.migrate as migrations
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
+from starpulse.github.model.github_config import GitHub
+from starpulse.harness_telemetry.model.claude_code_config import OTLP_PORT
 from starpulse.intake.configured import Adapters
 from starpulse.intake.catalog import CATALOG
 
@@ -67,7 +69,6 @@ CLAUDE_CODE_TELEMETRY = {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
-    "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318",
     "OTEL_LOG_TOOL_DETAILS": "1",
 }
 
@@ -75,8 +76,9 @@ CLAUDE_CODE_TELEMETRY = {
 TELEMETRY = {"claude-code": (Path(".claude") / "settings.json", CLAUDE_CODE_TELEMETRY)}
 
 
-def _files(harness: str) -> dict[Path, str]:
+def _files(harness: str, receiver_port: int) -> dict[Path, str]:
     settings, env = TELEMETRY[harness]
+    env = {**env, "OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{receiver_port}"}
     return {
         Path("starpulse.toml"): CONFIG.replace("HARNESS", harness),
         Path("board.yaml"): MACHINE,
@@ -124,7 +126,9 @@ def main(argv: list[str]) -> int:
         except ValueError as exc:
             print(f"starpulse init: {exc}; nothing written", file=sys.stderr)
             return 1
-    files = {args.dir / name: text for name, text in _files(args.harness).items()}
+    # the shared receiver takes the exports only with both adapters; else the standalone `starpulse.runtime.claude_code`
+    port = GitHub.port if {"github", "claude_code"} <= chosen.keys() else OTLP_PORT
+    files = {args.dir / name: text for name, text in _files(args.harness, port).items()}
     store = args.dir / DEFAULT_FILE
     existing = [str(path) for path in [*files, *([store] if chosen else [])] if path.exists()]
     if existing:

@@ -27,7 +27,9 @@ internal and can change in any release.
 - The documented entry point `python -m starpulse.views.adapters.inbound.fastapi_document`, which writes the OpenAPI
   document of every JSON route, not tracked, to `starpulse/schemas/openapi.json` in a source checkout.
 - The documented entry point `python -m starpulse.runtime.claude_code`, which receives Claude Code's OTLP log
-  exports.
+  exports and hooks.
+- `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
+  deprecation warning until release 0.7.0.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
 - Task search by meaning is not a StarPulse surface: the `board_search` tool and `backlog-task create`'s duplicate check read memory-search's task index. The task query's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
@@ -137,7 +139,7 @@ is public for the names listed here:
 - `starpulse.bridge.consumers`: `Consumers(link, stream)`, whose `get(session)` reads a session's subscription, for that test.
 - `starpulse.bridge.subscriber`: `Subscriber(board, rules, store, feed)`, which keeps each holding session's subscription from the log, for that test.
 - `starpulse.testing`: `until(condition, within=)`, the one bounded wait a test makes on a condition, returning as soon as it holds.
-- `starpulse.event_log.memory_stream`: `streamed()`, which gives every event log opened inside it an in-memory events stream fed from its own outbox, and `appended(log, stream)`, the entries of `stream` the log took, for a test that reads the log without a NATS server.
+- `starpulse.testing.memory_stream`: `streamed()`, which gives every event log opened inside it an in-memory events stream fed from its own outbox, and `appended(log, stream)`, the entries of `stream` the log took, for a test that reads the log without a NATS server.
 
 ### Moved in 0.y
 
@@ -163,6 +165,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse._internal.*` | not public; use the context packages above |
 
 A package test pins this list and each module's names, so adding or removing one is a reviewed change.
+
+Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
 
 Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
 

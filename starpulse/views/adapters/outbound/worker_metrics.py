@@ -6,8 +6,9 @@ counter, histogram and gauge lives in files there and a scrape sums them over ev
 another process sets reads as the value set last (`multiprocess_mode="mostrecent"`). Multiprocess mode serves no
 `_created` series.
 
-A family another endpoint serves, or this process renders from its own registry, is left out: `skip` names them. With
-no directory, as under a bare `starpulse worker api`, nothing is served.
+A family another endpoint serves, or this process renders from its own registry, is left out: `skip` names them, and
+that endpoint takes its own from the same files with `only`. With no directory, as under a bare `starpulse worker api`,
+nothing is served.
 """
 
 import os
@@ -24,12 +25,16 @@ ENV = "PROMETHEUS_MULTIPROC_DIR"
 
 
 class _Kept(Collector):
-    def __init__(self, path: str, skip: frozenset[str]) -> None:
+    def __init__(self, path: str, skip: frozenset[str], only: frozenset[str] | None) -> None:
         self._files = MultiProcessCollector(None, path)
-        self._skip = skip
+        self._skip, self._only = skip, only
 
     def collect(self):  # noqa: ANN201 - prometheus_client's own collector type
-        return [family for family in self._files.collect() if family.name not in self._skip]
+        return [
+            family
+            for family in self._files.collect()
+            if family.name not in self._skip and (self._only is None or family.name in self._only)
+        ]
 
 
 def families(*texts: str) -> set[str]:
@@ -38,10 +43,11 @@ def families(*texts: str) -> set[str]:
     return {family.name for text in texts for family in text_string_to_metric_families(text)}
 
 
-def metrics_of(skip: Iterable[str]) -> Callable[[], str]:
-    """The text of every family the `serve` processes counted but `skip`; empty without the directory."""
+def metrics_of(skip: Iterable[str] = (), *, only: Iterable[str] | None = None) -> Callable[[], str]:
+    """The text of every family the `serve` processes counted but `skip`, or of the `only` ones; empty without the
+    directory."""
     if not (path := os.environ.get(ENV)):
         return lambda: ""
     registry = CollectorRegistry(auto_describe=False)
-    registry.register(_Kept(path, frozenset(skip)))
+    registry.register(_Kept(path, frozenset(skip), None if only is None else frozenset(only)))
     return lambda: generate_latest(registry).decode()

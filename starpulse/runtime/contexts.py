@@ -28,7 +28,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
 from starpulse.runtime.config import Config, rehearsing
-from starpulse.runtime.hold import BOOT_ENV, CLAUDE_CODE_FD_ENV
+from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
 
 if TYPE_CHECKING:
@@ -70,15 +70,15 @@ REHEARSED_CONTEXTS = ("board",)
 
 def contexts_of(config: Config) -> list[str]:
     """The contexts this process runs for `config`: `BACKGROUND_CONTEXTS`, Search only with an `embeddings_url`, then the
-    run Adapters its `[[runs]]` instances name, then the receivers its enabled `claude_code` adapter and the bridge ask for;
+    run Adapters its `[[runs]]` instances name, then the bridge and, with the `claude_code` adapter enabled, the fold of its exports;
     `REHEARSED_CONTEXTS` alone under a rehearsal."""
     from starpulse.runtime.supervisor import adapter_contexts
 
     if rehearsing():
         return list(REHEARSED_CONTEXTS)
     kept = list(BACKGROUND_CONTEXTS)
-    receivers = [name for name, table in (("claude-code", config.claude_code),) if table]
-    return [*kept, *adapter_contexts(config), "bridge", *receivers]
+    folds = ["claude-code"] if config.claude_code else []
+    return [*kept, *adapter_contexts(config), "bridge", *folds]
 
 
 class _Refusing(argparse.ArgumentParser):
@@ -355,18 +355,12 @@ def default_starters(
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:
-        from starpulse.harness_telemetry.adapters.inbound import claude_code as receiver
-        from starpulse.intake.otel import exports
-        from starpulse.runtime import buckets
+        from starpulse.intake.otel import fold
 
-        return receiver.start(config, log, own, exports, session_ledger(), receiving, state=buckets.state(config))
-
-    # once each: a second socket object on a descriptor would close it when the first is collected
-    receiving = None
-    if "claude-code" in names:
-        from starpulse.runtime.listen import handed_socket
-
-        receiving = handed_socket(CLAUDE_CODE_FD_ENV)
+        if (settings := config.claude_code) is None:
+            raise ValueError("the claude-code context needs the claude_code adapter enabled")
+        fold(settings, config, log, own, session_ledger())
+        return lambda: None  # nothing to re-read: enabling the adapter is a restart block
 
     known: dict[str, Starter] = {
         "board": board, "scheduler": scheduler, "runs": runs,

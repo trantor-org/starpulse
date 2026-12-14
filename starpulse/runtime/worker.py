@@ -227,8 +227,8 @@ def main(argv: list[str] | None = None) -> None:
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime import buckets
     from starpulse.runtime.delivery_wiring import start_delivery
-    from starpulse.runtime.github_intake import start as github_intake
     from starpulse.runtime.hold import GITHUB_FD_ENV, announce_ready, go_event
+    from starpulse.runtime.intake_receiver import start as intake_receiver
     from starpulse.runtime.listen import handed_socket
     from starpulse.runtime.readiness import stamp
 
@@ -244,7 +244,7 @@ def main(argv: list[str] | None = None) -> None:
         worker_board=worker_board,
         history_store=history_store,
         start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
-        github_intake=partial(github_intake, listening=handed_socket(GITHUB_FD_ENV)),
+        intake_receiver=partial(intake_receiver, listening=handed_socket(GITHUB_FD_ENV)),
         buckets=buckets.both,
         relay=event_relay.start,
         hold=hold,
