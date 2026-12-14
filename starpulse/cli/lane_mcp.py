@@ -36,18 +36,17 @@ from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool
 from fastmcp.tools.base import ToolResult
 from fastmcp.utilities.components import FastMCPComponent
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
 from mcp.types import TextContent, ToolListChangedNotification
-from pydantic import Field
+from pydantic import BaseModel, Field, ValidationError
+from pydantic.json_schema import SkipJsonSchema
 from starlette.requests import Request
 
-lazy from starpulse.board.model.lane_surface import lanes_of
+from starpulse.contracts.tool_arguments import OLD_LIST, InvalidArguments, Text, schema_of
+lazy from starpulse.board.model.lane_surface import arguments_of, lanes_of
 lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
-lazy from starpulse.cli.lane_api import ApiTool, api_tools, send, writer_of
+lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
-lazy from starpulse.cli.lane_verbs import PATTERN_RULES
 lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
@@ -65,12 +64,7 @@ __all__ = [
 ]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
-#: Ends the refusal of a session on no task: the bridge restarts only a task's holder on a tool change, so this one may
-#: call with a list from before a release.
-_OLD_LIST = (
-    "This session may hold a tool list from before a StarPulse release: call again with what is served now, or "
-    "reconnect the `starpulse` server with `/mcp` to list the new set."
-)
+_CWD = "the checkout to run in, as an absolute path (default: the session's worktree)"
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
 #: import the service's release over the worktree's code, and its `PROMETHEUS_MULTIPROC_DIR` would have a step's tests
 #: count into the live series.
@@ -88,13 +82,18 @@ _STEPS = frozenset({"command_run", "deliver"})
 
 
 class LocalTool(NamedTuple):
-    """A tool the server runs itself, in every lane: `call` answers with the reply document and whether it is an error,
-    and `again` says whether a call that got no answer may be made again while its work runs."""
+    """A tool the server runs itself, in every lane: `call` takes the arguments `model` validated and answers with the
+    reply document and whether it is an error, and `again` says whether a call that got no answer may be made again
+    while its work runs."""
 
     description: str
-    schema: dict[str, Any]
+    model: type[BaseModel]
     call: Callable[[dict[str, Any]], tuple[dict[str, Any], bool]]
     again: Callable[[dict[str, Any]], bool] = lambda arguments: False
+
+    @property
+    def schema(self) -> dict[str, Any]:
+        return schema_of(self.model)
 
 
 class LaneTools:
@@ -154,7 +153,7 @@ class LaneTools:
     def _exits(self, lane: str | None) -> list[dict[str, Any]]:
         return self._lanes().get(lane, {}).get("exits", []) if lane else []
 
-    def _call_api(self, name: str, arguments: object) -> tuple[str, bool, bool]:
+    def _call_api(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
         """The reply to an API tool's call, whether it is an error, and whether the write it made moved the task to
         another lane, which rescopes the harness's tools."""
         lane = self._lane_of()
@@ -166,10 +165,15 @@ class LaneTools:
             )
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
             gone = f"{name} is not a tool {holder}; its tools: {held}"
-            return f"{gone}. {_OLD_LIST}" if self._listed_before() else gone, True, False
-        if refusal := self._missed(name, tool.schema, arguments):
-            return refusal, True, False
-        sent = dict(cast(Mapping[str, Any], arguments))
+            return f"{gone}. {OLD_LIST}" if self._listed_before() else gone, True, False
+        if tool.model:
+            sent = self._validated(name, tool.model, arguments)
+            if isinstance(sent, InvalidArguments):
+                return sent, True, False
+        else:
+            if refused := missed(tool, arguments, self._listed_before()):
+                return self._invalid(name, *refused), True, False
+            sent = dict(cast(Mapping[str, Any], arguments))
         if self._task and "task" in tool.params:
             sent.setdefault("task", self._task)  # a verb tool of a held task is for it
         try:
@@ -181,6 +185,8 @@ class LaneTools:
             if "request_key" in sent:
                 landed += "; send the same call again, it applies once"
             return f"{name}: no answer ({exc}){landed}", True, False
+        if status == 422 and isinstance(body, dict) and body.get("detail"):  # the server's request model refused it
+            return self._invalid(name, body["detail"], name, list(tool.schema.get("properties", {}))), True, False
         text = body if isinstance(body, str) else json.dumps(body)
         if status >= 400 or tool.method.lower() == "get" or not (moved := self._lane_of()) or moved == lane:
             return text, status >= 400, False
@@ -209,19 +215,21 @@ class LaneTools:
         """Whether the caller may hold a list from before a tool change: a session on no task, on a board that was read."""
         return self._task is None and not self.unread
 
-    def _missed(self, name: str, schema: Mapping[str, Any], arguments: object) -> str | None:
-        """The refusal of `arguments` that miss the served `schema`, None when they meet it. A caller that may hold an old
-        list is also refused an argument the schema does not name, and told the names the refusing object takes now."""
-        if old := self._listed_before():
-            schema = {**schema, "additionalProperties": False}
-        if not (refusal := _refused(schema, arguments)):
-            return None
-        if old:
-            error = best_match(Draft202012Validator(schema).iter_errors(arguments))
-            at = cast(Mapping[str, Any], error.schema if "properties" in error.schema else schema)
-            where = name if at is schema else ".".join(str(key) for key in error.path)
-            refusal += f". {_OLD_LIST} {where} takes: {', '.join(at.get('properties', {})) or 'no argument'}."
-        return f"{name}: {refusal}"
+    def _validated(self, name: str, model: type[BaseModel], arguments: object) -> dict[str, Any] | InvalidArguments:
+        """The arguments `model` reads from `arguments`, or their refusal. A caller that may hold an old list is also
+        refused an argument `model` does not name."""
+        try:
+            read = model.model_validate(arguments, strict=True, extra="forbid" if self._listed_before() else None)
+        except ValidationError as error:
+            return self._invalid(name, error.errors(include_url=False), name, list(model.model_fields))
+        return read.model_dump(exclude_unset=True, exclude_none=True)
+
+    def _invalid(self, name: str, detail: Sequence[Any], where: str, takes: list[str]) -> InvalidArguments:
+        """The refusal of the call of `name` with the faults `detail`; a caller that may hold an old list is told the
+        arguments `takes` that the refusing object `where` takes now."""
+        if not self._listed_before():
+            return InvalidArguments(tool=name, detail=detail)
+        return InvalidArguments(tool=name, detail=detail, where=where, takes=takes)
 
     def unanswered(self, name: str, arguments: dict[str, Any]) -> str:
         """What a caller is told when the server stops before its step `name` answered."""
@@ -236,22 +244,24 @@ class LaneTools:
             "check what it changed before calling it again."
         )
 
-    def call(self, name: str, arguments: object) -> tuple[str, bool, bool]:
-        """The reply text of one tool call, whether it is an error, and whether the call moved the task into a lane."""
+    def call(self, name: str, arguments: object) -> tuple[str | InvalidArguments, bool, bool]:
+        """The reply to one tool call, its text or the refusal of its arguments, whether it is an error, and whether the
+        call moved the task into a lane."""
         if local := self._local.get(name):
-            if refusal := self._missed(name, local.schema, arguments):
-                return refusal, True, False
-            document, error = local.call(dict(cast(Mapping[str, Any], arguments)))
+            read = self._validated(name, local.model, arguments)
+            if isinstance(read, InvalidArguments):
+                return read, True, False
+            document, error = local.call(read)
             return json.dumps(document), error, False
         tool = next((tool for tool in self._exits(self._lane_of()) if tool["name"] == name), None)
         if tool is None:
             return self._call_api(name, arguments)
-        refusal = _refused(tool["schema"], arguments)
-        if refusal:
-            return f"{name}: {refusal}", True, False
-        # exit tools are listed only for a held task, and their schema admits an object alone
+        read = self._validated(name, arguments_of(name), arguments)
+        if isinstance(read, InvalidArguments):
+            return read, True, False
+        # exit tools are listed only for a held task
         try:
-            body = exit_body(tool, cast(str, self._task), self._lane_of(), cast(Mapping[str, Any], arguments))
+            body = exit_body(tool, cast(str, self._task), self._lane_of(), read)
             status, reply = self._keyed(name, body, lambda: self._write(body))
         except agent_wire.CliError as exc:
             return json.dumps({"ok": False, "reason": str(exc), "skill": ""}), True, False
@@ -280,7 +290,10 @@ class _LaneTool(Tool):
             text, error, entered = await anyio.to_thread.run_sync(self.lane.call, self.name, arguments)
         if entered:
             await get_context().send_notification(ToolListChangedNotification())
-        return ToolResult(content=[TextContent(type="text", text=text)], is_error=error)
+        refused = None
+        if isinstance(text, InvalidArguments):
+            refused, text = text.model_dump(mode="json", exclude_none=True), text.error
+        return ToolResult(content=[TextContent(type="text", text=text)], structured_content=refused, is_error=error)
 
 
 def _stopping() -> asyncio.Event | None:
@@ -291,8 +304,10 @@ def _stopping() -> asyncio.Event | None:
 
 
 async def _unless(
-    stopping: asyncio.Event, call: Callable[[], tuple[str, bool, bool]], unanswered: Callable[[], str]
-) -> tuple[str, bool, bool]:
+    stopping: asyncio.Event,
+    call: Callable[[], tuple[str | InvalidArguments, bool, bool]],
+    unanswered: Callable[[], str],
+) -> tuple[str | InvalidArguments, bool, bool]:
     # a step can outlast the stop's drain, so its caller is answered as the stop begins and the step is left running
     if stopping.is_set():
         return "StarPulse is stopping and ran nothing: call again.", True, False
@@ -418,20 +433,25 @@ def shared_server(make: Callable[[Caller, str], LaneTools]) -> FastMCP:
     return server
 
 
-def _refused(schema: Mapping[str, Any], arguments: object) -> str | None:
-    error = best_match(Draft202012Validator(schema).iter_errors(arguments))
-    if error is None:
-        return None
-    argument = ".".join(str(key) for key in error.path)
-    match error.validator:
-        case "pattern":
-            return f"{argument} {PATTERN_RULES.get(error.validator_value, error.message)}"
-        case "type" if not argument:
-            return "arguments must be an object"
-        case "type":
-            return f"{argument} must be text" if error.validator_value == "string" else f"{argument}: {error.message}"
-        case _:
-            return error.message
+class _Step(BaseModel):
+    name: str = Field(description="the step's name (`deliver`)")
+    cwd: str | SkipJsonSchema[None] = Field(None, description=_CWD)
+
+
+class _Run(_Step):
+    task: str | SkipJsonSchema[None] = Field(None, description="fills {task} (default: the task the session holds)")
+    args: dict[str, str] | SkipJsonSchema[None] = Field(None, description="fills each {NAME}")
+    extra: list[str] | SkipJsonSchema[None] = Field(None, description="spliced where the argv has {args}")
+
+
+class _Deliver(BaseModel):
+    message: Text = Field(description="the commit message file; relative to `worktree`")
+    body: Text = Field(description="the PR body file; relative to `worktree`")
+    worktree: str | SkipJsonSchema[None] = Field(
+        None, description="the checkout to deliver (default: the git toplevel of `cwd`)"
+    )
+    task: str | SkipJsonSchema[None] = Field(None, description="the task (default: the task the session holds)")
+    cwd: str | SkipJsonSchema[None] = Field(None, description=_CWD)
 
 
 def command_tools(
@@ -485,29 +505,11 @@ def command_tools(
         return run({**{k: v for k, v in arguments.items() if k in ("task", "cwd")}, "name": "deliver", "args": named})
 
     template = found.relative_to(root).as_posix() if root and (found := agent_commands.pr_template(root)) else None
-    text = {"type": "string"}
-    file = {"type": "string", "pattern": r"\S"}
-    step = {
-        "name": {"type": "string", "description": "the step's name (`deliver`)"},
-        "cwd": {
-            "type": "string",
-            "description": "the checkout to run in, as an absolute path (default: the session's worktree)",
-        },
-    }
     return {
         "command_run": LocalTool(
             "Run the argv `[project.commands]` maps `name` to, with no shell, and answer with its exit and the end of "
             "its output; `pending` true is the step still waiting, and an unknown name answers with a `fallback`.",
-            {
-                "type": "object",
-                "required": ["name"],
-                "properties": {
-                    **step,
-                    "task": {"type": "string", "description": "fills {task} (default: the task the session holds)"},
-                    "args": {"type": "object", "additionalProperties": text, "description": "fills each {NAME}"},
-                    "extra": {"type": "array", "items": text, "description": "spliced where the argv has {args}"},
-                },
-            },
+            _Run,
             run,
             again,
         ),
@@ -516,27 +518,14 @@ def command_tools(
             "as `command_run` of `deliver` does: `pending` true is a required check still running. `message` is the "
             "commit message file, `body` the PR body file"
             + (f", which keeps the sections of `{template}` in order." if template else "."),
-            {
-                "type": "object",
-                "required": ["message", "body"],
-                "properties": {
-                    "message": {**file, "description": "the commit message file; relative to `worktree`"},
-                    "body": {**file, "description": "the PR body file; relative to `worktree`"},
-                    "worktree": {
-                        "type": "string",
-                        "description": "the checkout to deliver (default: the git toplevel of `cwd`)",
-                    },
-                    "task": {"type": "string", "description": "the task (default: the task the session holds)"},
-                    "cwd": step["cwd"],
-                },
-            },
+            _Deliver,
             deliver,
             partial(again, name="deliver"),
         ),
         "command_show": LocalTool(
             "What `command_run` of `name` needs before you write its files: the `args` its argv holds and, for a step "
             "with a `{body}`, the project's pull request template.",
-            {"type": "object", "required": ["name"], "properties": step},
+            _Step,
             show,
         ),
     }

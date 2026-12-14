@@ -5,10 +5,10 @@ its `code` and typed fields, and renders `error` from them; nothing parses `erro
 
 from typing import Any, ClassVar, Literal, Self
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
-from pydantic_core import to_jsonable_python
+from pydantic import ConfigDict, Field, model_validator
 
 from starpulse.contracts.api._base import _Api
+from starpulse.contracts.tool_arguments import FieldFault
 
 
 def _always_sent(schema: dict[str, Any]) -> None:
@@ -183,20 +183,6 @@ class UnsupportedMedia(ApiError):
 
     status: ClassVar[int] = 415
     code: Literal["unsupported_media"] = "unsupported_media"
-
-
-class FieldFault(_Api):
-    """One fault of a body as Pydantic reports it: where it is, what is wrong, the kind of fault and its context."""
-
-    loc: list[str | int]
-    msg: str
-    type: str
-    ctx: dict[str, Any] | None = None
-
-    @field_validator("ctx", mode="before")
-    @classmethod
-    def _as_json(cls, ctx: object) -> object:
-        return to_jsonable_python(ctx, fallback=str)  # a validator's own exception sits in `ctx`, as its text
 
 
 class Unprocessable(ApiError):

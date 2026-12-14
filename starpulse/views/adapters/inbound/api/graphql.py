@@ -58,7 +58,6 @@ from starpulse.contracts.api.dto.graphql import (
     GraphqlBadRequest,
     GraphqlGone,
     GraphqlNotFound,
-    GraphqlRequest,
     GraphqlTooLarge,
 )
 from starpulse.contracts.api.dto.task_graph import (
@@ -76,6 +75,7 @@ from starpulse.contracts.api.dto.task_graph import (
     TaskPage,
 )
 from starpulse.contracts.task_graphql import SDL
+from starpulse.contracts.tool_arguments import GraphqlRequest
 
 # each type's module registers its resolvers as it is imported, before `Types` reads them
 from starpulse.views.adapters.inbound.api import (  # noqa: F401
