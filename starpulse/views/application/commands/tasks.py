@@ -29,7 +29,27 @@ from starpulse.board.model.seam import (
     Written,
     requesting,
 )
-from starpulse.contracts.api.dto.errors import Refusal, refusal
+from starpulse.contracts.api.dto.errors import (
+    DatabaseLocked,
+    EmptyPatch,
+    MoveRequestRefused,
+    NoBase,
+    NoBlocks,
+    NoDispatchEvents,
+    NoRecord,
+    NotEditable,
+    OnlyDoneReopens,
+    ReasonWithoutDone,
+    Refusal,
+    ReopenWithOthers,
+    SessionClaimed,
+    SkillConflict,
+    StaleEdit,
+    UnclaimableLane,
+    UncreatedRef,
+    UnfreezeRefused,
+    WorkShipped,
+)
 from starpulse.contracts.api.dto.requests import (
     CREATE_LISTS,
     CREATE_TEXT,
@@ -112,7 +132,7 @@ def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: Tas
         raise not_held(feed, task)
     reader = read_archived if archived else read
     if (record := reader(task)) is None:
-        raise refusal(404, {"error": f"{task} has no record to read"})
+        raise NoRecord(task=task).refused()
     return {
         "id": record.get("uuid") or "",
         "key": task,
@@ -176,7 +196,7 @@ def _move_refused(
 ) -> Refusal | None:
     if reasoned:  # a reasoned close: skips the writers, never the holder's, recorded like a freeze
         if lane != feed.roles.done:
-            return refusal(400, {"error": "a reason goes only with a move to Done"})
+            return ReasonWithoutDone().refused()
         # a close sent again to a task already Done holds, like any move to its own lane
         return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
     if lane == agent["state"] or resume:
@@ -198,14 +218,13 @@ def _field_refusal(
 ) -> Refusal | None:
     for field in fields:
         if field not in current:
-            return refusal(400, {"error": f"{field} is not an editable field of {task}"})
+            return NotEditable(task=task, field=field).refused()
         if field not in base:
-            return refusal(400, {"error": f"the edit has no base for {field}"})
+            return NoBase(field=field).refused()
     if stale := [
         field for field in fields if _spelled(field, current[field], roles) != _spelled(field, base[field], roles)
     ]:
-        changed = f"{task} changed since it was opened: {', '.join(stale)}"
-        return refusal(409, {"error": changed, "stale": stale, "current": {field: current[field] for field in stale}})
+        return StaleEdit(opened=task, stale=stale, current={field: current[field] for field in stale}).refused()
     return None
 
 
@@ -216,8 +235,7 @@ def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mappin
         *([render(current["ask"])] if current.get("ask") else []),
     ]
     if (named := (answer or {}).get("ask")) and named not in stored:
-        error = f"{task} no longer stores the ask this answer answers"
-        return refusal(409, {"error": error, "stale": ["ask"], "current": {"ask": stored}})
+        return StaleEdit(answered=task, stale=["ask"], current={"ask": stored}).refused()
     return None
 
 
@@ -295,7 +313,7 @@ def _edited(
     """
     base, changes, comment = dict(request.base), request.changes, request.comment or ""
     if not changes and not comment.strip():
-        raise refusal(400, {"error": 'a patch needs {"base": {...}, "changes": {...}} or a "comment"'})
+        raise EmptyPatch().refused()
     who = who_of(request)
     # lean: judging the task's moves costs more than the rest of a write, and only a change of lane reads them
     if (agent := held_task(feed, task, lean=True)) is None:
@@ -315,7 +333,7 @@ def _edited(
     if request_to is not None and not (
         who.actor == OPERATOR or (request_to == feed.roles.ready and agent["state"] == feed.roles.waiting)
     ):
-        raise refusal(403, {"error": "a session asks for a move only to hand a Waiting task back to Ready"})
+        raise MoveRequestRefused().refused()
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
     if reasoned and agent["state"] != lane:
@@ -327,7 +345,7 @@ def _edited(
     with EDIT_LOCK, board.one_row(task):  # read afresh: what the stale check compares is what the edit writes over
         write_steps.step("edit_lock")
         if (current := board.read(task)) is None:
-            raise refusal(404, {"error": f"{task} has no record to read"})
+            raise NoRecord(task=task).refused()
         if refused := _answer_refusal(task, changes.get(_ANSWER), current):
             raise refused
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
@@ -432,7 +450,7 @@ def _freeze_requested(
         and frozen
         and (why := unfreeze_refusal(task, frozen, by, started=started(task), gone=_unconfirmed(frozen, live)))
     ):
-        raise refusal(409, {"error": why})
+        raise UnfreezeRefused(task=task, reason=why).refused()
     reason = freeze["reason"] if freezing else ""
     request = LaneRequest("freeze" if freezing else "unfreeze", by, str(reason or ""))
     comment = f"Asked to freeze, by {by}: {reason}" if freezing else f"Asked to lift the freeze, by {by}."
@@ -456,7 +474,7 @@ def _reopened(
     opened: Callable[[str], bool],
 ) -> Reopened:
     if landed(task):
-        raise refusal(409, {"error": f"{task} has a merged pull request: its work shipped"})
+        raise WorkShipped(task=task).refused()
     who = who._replace(actor=TASK_ACTOR) if who.actor == AGENT else who
     taken(record_written(feed, task, who, lambda: reopen(task, reason, actor=who.actor, ready=opened(task))))
     return Reopened(task=task)
@@ -500,11 +518,10 @@ class _Into(NamedTuple):
 def _claim_refusal(session: str, status: str | None, into: _Into) -> Refusal | None:
     """Why `session` may not file a task as held by it, asked before the create so a refused one leaves no task."""
     if into.feed is None or into.dispatch is None:
-        return refusal(501, {"error": "this deployment publishes no dispatch events, so a create takes no claim"})
+        return NoDispatchEvents(claim=True).refused()
     roles = into.feed.roles
     if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
-        only = "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
-        return refusal(409, {"error": only})
+        return UnclaimableLane().refused()
     task = "the new task"
     return claimer_refusal(task, session, False, into.entrypoint, into.live) or holding_refusal(
         into.feed, task, session
@@ -527,15 +544,13 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
             siblings.get(item[len(_REF) :], item) if item.startswith(_REF) else item for item in details["dependencies"]
         ]
         if unresolved := [item for item in dependencies if item.startswith(_REF)]:
-            missing = ", ".join(unresolved)
-            raise refusal(409, {"error": f"depends on {missing}, which no earlier task in the batch created"})
+            raise UncreatedRef(missing=unresolved).refused()
         details["dependencies"] = dependencies
         if feed is not None and (refused := dependency_refusal(feed, dependencies)):
             raise refused
     if spec.blocks:
         if feed is None or board is None:
-            why = "this board takes no blocks: it has no feed to check the blocked tasks against"
-            raise refusal(409, {"error": why})
+            raise NoBlocks().refused()
         if refused := blocks_refusal(feed, spec.blocks, details.get("dependencies", [])):
             raise refused
     write_steps.step("dependencies")
@@ -551,13 +566,10 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
     except OperationalError as error:
         if "database is locked" not in str(error):
             raise
-        migration = "".join(f" ({detail})" for detail in error.detail)  # `lock_holders` names a migrate holding it
-        raise refusal(503, {"error": f"the database is locked{migration}; send the create again"}) from error
+        # `lock_holders` names a migrate holding it
+        raise DatabaseLocked(holders=list(error.detail)).refused() from error
     if not written.ok:
-        raise refusal(
-            409,
-            {"error": written.output, "skill": written.skill},
-        )
+        raise SkillConflict(error=written.output, skill=written.skill).refused()
     left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
     blocks = spec.blocks if feed is not None and board is not None else None
     if blocks:
@@ -585,8 +597,7 @@ def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into,
             task = onto.feed.locate(op.task)[0]
             return _archived(op, task, onto.feed, onto.board)
         if op.claim and op.session in claimed:
-            why = f"a session claims one task: an earlier op of this batch claimed one for {op.session}"
-            raise refusal(409, {"error": why})
+            raise SessionClaimed(session=str(op.session)).refused()
         made = _REPLAYS.run(op.request_key, lambda: _create(op, into, siblings, cohort=cohort))
         if op.ref:
             siblings[op.ref] = made.task
@@ -702,12 +713,11 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _retired(task, board.retire)
     if _reopens(request, feed):
         if comment or changes.keys() - {"status", "archived"}:
-            raise refusal(400, {"error": "a reopen changes only `status`, and `archived` when it was archived"})
+            raise ReopenWithOthers().refused()
         return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
     if "archived" in changes:
         if "status" in changes:
-            lanes = f"{feed.roles.working} or {feed.roles.ready}"
-            raise refusal(409, {"error": f"only a Done task reopens, into {lanes}: {task} does not"})
+            raise OnlyDoneReopens(task=task, lanes=[str(feed.roles.working), str(feed.roles.ready)]).refused()
         return _restored(task, who, feed, board.restore)
     if (added := _commented(request, task, onto)) is not None:
         return added

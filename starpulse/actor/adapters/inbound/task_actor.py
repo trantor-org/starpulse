@@ -986,10 +986,20 @@ class TaskActor:
             changes.put(("stop", {}))  # a stop wakes the wait below, which then sees it
 
         stop.listen(stopped)
+        facts: deque[Any] = (
+            deque()
+        )  # held behind every change waiting: a record change or move never queues behind a backlog
         try:
             while not stop.is_set():
                 self.turned.set()
-                kind, data = changes.get()
+                try:
+                    kind, data = changes.get(block=not facts)
+                except queue.Empty:
+                    kind, data = "fact", facts.popleft()
+                else:
+                    if kind == "fact":
+                        facts.append(data)
+                        continue
                 if kind in ("task", "move"):
                     handle = self._changed if kind == "task" else self._moved
                     try:
@@ -998,25 +1008,41 @@ class TaskActor:
                     except Exception as error:  # one change must not end the actor
                         self._unhandled(kind, data["id"], error)
                 elif kind == "fact" and not stop.is_set():  # one left unacked is delivered again after a restart
-                    entry, ack = data
+                    entry, finish = data
                     try:
                         with self._pressing():
                             self._fact(entry, entry.at < since)
                     except Exception:  # one fact must not end the actor; unacked, a restart delivers it again
                         logger.exception("task actor: cannot handle the %s entry %s", entry.stream, entry.event_id)
+                        finish(False)
                     else:
-                        ack()
+                        finish(True)
         finally:
             stop.unlisten(stopped)
             self._end_notices()
 
     @staticmethod
     def _follow_facts(log: EventLog, changes: queue.Queue, stop: StopEvent) -> None:
-        """Put each entry of the actor's consumer, with its ack, on the queue the actor thread reads."""
+        """Put each entry of the actor's consumer, with its `finish`, on the queue the actor thread reads. `finish` acks
+        the entry when it was handled; either way the entry may be queued again by a later delivery."""
         facts = log.read(readers.TASK_ACTOR, readers.DURABLE[readers.TASK_ACTOR])
 
+        queued: dict[int, Callable[[], None]] = {}  # the newest ack of each entry the actor thread has not yet finished
+        held = threading.Lock()
+
         def received(entry: Entry, ack: Callable[[], None]) -> None:
-            changes.put(("fact", (entry, ack)))
+            with held:
+                fresh = entry.id not in queued
+                queued[entry.id] = ack  # a redelivery's ack is the one the server still waits on
+            if fresh:  # an entry still queued is not queued again: its redelivery only brings the newer ack
+
+                def finish(handled: bool) -> None:
+                    with held:
+                        newest = queued.pop(entry.id)
+                    if handled:
+                        newest()
+
+                changes.put(("fact", (entry, finish)))
 
         threading.Thread(target=facts.run_acked, args=(received, stop), name="task-actor-facts", daemon=True).start()
 
@@ -1336,7 +1362,7 @@ class TaskActor:
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
     def _moved(self, data: dict[str, Any]) -> None:
-        with self._lock:
+        with self._lock, self._feed.pinned_rows():
             self._exit_phase(data["id"])
             if self._memory.has(data["id"], "awaited") or data["id"] in self._unread_settles:  # its wait may be over
                 if self._feed.task(data["id"], lean=True) is not None:  # still unreadable: a later event derives it
@@ -1724,7 +1750,7 @@ class TaskActor:
         for each in events:
             lane = self._seen.get(each.task, ("",))[0]
             self.metrics.touches.labels(lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value).inc()
-        with self._feed.pinned_rows():
+        with self._feed.pinned_rows(names):  # one read of every row the pass starts on
             return {name for name in names if not self._waiting_unchanged(name) and self._derive(name, observed)}
 
     def _waiting_unchanged(self, name: str) -> bool:
