@@ -39,11 +39,11 @@ def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict
     return {task: [stored[key] for key in keys if key in stored] for task, keys in named.items()}
 
 
-def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, whole: each with its body and the paths it changes in `detail`."""
+def task_pulls(pulls: PullStore | None, links: list[str], detailed: bool = True) -> list[dict[str, Any]]:
+    """The stored pull requests `links` name, whole: each with its body and, `detailed`, the paths it changes in `detail`."""
     if not pulls:
         return []
-    return [record for repo, number in _cited(links) for record in pulls.find(repo, number, detailed=True, bodies=True)]
+    return [r for repo, number in _cited(links) for r in pulls.find(repo, number, detailed=detailed, bodies=True)]
 
 
 #: How far back a task's peers entered a board state, in hours, for its spend to be weighed against theirs.

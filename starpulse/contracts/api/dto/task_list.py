@@ -29,8 +29,8 @@ class TaskSummaryRel(_Api):
     pull_requests: list[PullRequestCard]
 
 
-class TaskSummary(_Api):
-    """A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history."""
+class TaskFields(_Api):
+    """What a Task answers in every shape, but its `rel`, which each shape types as far as it serves it."""
 
     id: str = Field(..., description="The Task's key, such as `TASK-12`.")
     uuid: str = Field(..., description="The identity a rename never changes.")
@@ -65,6 +65,11 @@ class TaskSummary(_Api):
     frozen: Frozen | None
     startCriteria: list[JsonValue]
     pauseReason: str
+
+
+class TaskSummary(TaskFields):
+    """A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history."""
+
     rel: TaskSummaryRel
 
 

@@ -1,0 +1,34 @@
+"""The parts of a Task's Detail worked out from what a read answers."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from starpulse.contracts.adapters import Move
+
+
+def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
+    """A card's `moves`, by column, as the rows the API lists: each with its column and its actors' verdicts."""
+    out = []
+    for to, raw in moves.items():
+        move = Move.read(raw)
+        actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
+        out.append({"to": to, **move.model_dump(exclude={"actors"}), "actors": actors})
+    return out
+
+
+def finished_rounds(
+    machines: Mapping[str, Mapping[str, Any]], points: Sequence[dict[str, Any]], rows: Sequence[dict[str, Any]]
+) -> dict[str, int]:
+    """By machine, how often the task entered a final state: in its history's `points`, and once more where its live
+    row in `rows` holds a final state the history, a copy that lags the machine, has not reached."""
+    finals = {name: {s["id"] for s in machine["states"] if s.get("final")} for name, machine in machines.items()}
+    finals.pop("board", None)  # a lane is no round
+    rounds: dict[str, int] = {}
+    last: dict[str, str] = {}
+    live = [{"machine": row["machine"], "state": row["state"]} for row in rows]
+    for point in (*points, *live):
+        machine, state = point["machine"], point["state"]
+        if state in finals.get(machine, ()) and last.get(machine) != state:
+            rounds[machine] = rounds.get(machine, 0) + 1
+        last[machine] = state
+    return rounds

@@ -9,13 +9,13 @@ from pathlib import Path
 from starpulse.event_log.claude_sessions import (
     BRIDGE_ID,
     MISS_TTL_S,
-    SESSION_ID,
     TAIL_BYTES,
     live_session,
     record_of,
     running_session_ids,
     tail,
     transcript_path,
+    transcript_paths,
 )
 
 _BRIDGE_FIELD = re.compile(r'"bridgeSessionId"\s*:\s*"([^"]+)"')
@@ -102,8 +102,7 @@ class ClaudeCodeIdentity:
         kept = self._kept.get(session)
         if kept is not None and self._clock() < kept[0]:
             return kept[1]
-        paths = self._transcripts.glob(f"*/{session}.jsonl") if SESSION_ID.fullmatch(session) else ()
-        text = "\n".join(map(_ends, paths))
+        text = "\n".join(map(_ends, transcript_paths(self._transcripts, session)))
         bridges = (match[1] for match in map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text)) if match)
         found = frozenset((*bridges, *filter(None, map(_task_name, _NAME_FIELD.findall(text)))))
         self._kept[session] = (self._clock() + MISS_TTL_S, found)

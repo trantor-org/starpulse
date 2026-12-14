@@ -41,6 +41,7 @@ from starpulse.contracts.api.dto.results import (
     TasksBatched,
 )
 from starpulse.contracts.api.dto.snapshot import BoardRead, Snapshot
+from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_graph import (
     Health,
     OccurrenceChange,
@@ -99,6 +100,7 @@ BODIES: dict[str, Any] = {
     "jobs": Jobs | ApiError,
     "job": DagBody | ApiError,
     "tasks": TaskSummaryPage | TaskCount | ApiError,
+    "task_detail": TaskDetail | ApiError,
     "start": Started | ApiError,
     "create": Created | ApiError,
     "task_batch": TasksBatched | ApiError,

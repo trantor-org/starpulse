@@ -686,130 +686,30 @@
         }
       }
     },
-    "/api/tasks/{id}/start": {
-      "post": {
+    "/api/tasks/{id}": {
+      "get": {
         "tags": [
           "tasks"
         ],
-        "summary": "Start a session on a task and pin it as the holder",
-        "operationId": "post_api_tasks_id_start",
+        "summary": "A task's Detail: its Summary and everything it owns, an archived task's too",
+        "operationId": "get_api_tasks_id",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Started"
+                  "$ref": "#/components/schemas/TaskDetail"
                 }
               }
             }
           },
-          "400": {
+          "4XX": {
             "description": "A refusal",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BadRequestCauses"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Forbidden"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundCauses"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictCauses"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnprocessableCauses"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
+                  "$ref": "#/components/schemas/ReadCauses"
                 }
               }
             }
@@ -825,161 +725,8 @@
             },
             "description": "The task's key, an alias it carries or its UUID."
           }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TaskStartRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tasks/batch": {
-      "post": {
-        "tags": [
-          "tasks"
-        ],
-        "summary": "Create, patch and archive many tasks, in order",
-        "operationId": "post_api_tasks_batch",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TaskBatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TasksBatched"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadRequestCauses"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unauthorized"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Forbidden"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundCauses"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictCauses"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TooLarge"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnsupportedMedia"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnprocessableCauses"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unimplemented"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BadGateway"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A refusal",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Unavailable"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/tasks/{id}": {
+        ]
+      },
       "patch": {
         "tags": [
           "tasks"
@@ -1301,6 +1048,299 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TaskDeleteRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/start": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Start a session on a task and pin it as the holder",
+        "operationId": "post_api_tasks_id_start",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestCauses"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundCauses"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictCauses"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableCauses"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's key, an alias it carries or its UUID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskStartRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/batch": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Create, patch and archive many tasks, in order",
+        "operationId": "post_api_tasks_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TasksBatched"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestCauses"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundCauses"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictCauses"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableCauses"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
               }
             }
           }
@@ -12722,6 +12762,109 @@
         "title": "PullRequestCard",
         "type": "object"
       },
+      "PullRequestFull": {
+        "description": "A pull request in full: its card fields, its body and its refs.",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "description": "`OPEN`, `MERGED` or `CLOSED`.",
+            "enum": [
+              "OPEN",
+              "MERGED",
+              "CLOSED"
+            ],
+            "type": "string"
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "mergeable": {
+            "enum": [
+              "MERGEABLE",
+              "CONFLICTING",
+              "UNKNOWN"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "description": "`pass`, `failing`, `pending` or `none`.",
+            "enum": [
+              "pass",
+              "pending",
+              "failing",
+              "none"
+            ],
+            "type": "string"
+          },
+          "threads": {
+            "description": "Open review threads.",
+            "type": "integer"
+          },
+          "mergedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mergeSha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The merge commit, null until merged."
+          },
+          "body": {
+            "type": "string"
+          },
+          "baseRefName": {
+            "type": "string"
+          },
+          "headRefName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "headRefOid": {
+            "description": "The head commit.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "state",
+          "isDraft",
+          "mergeable",
+          "checks",
+          "threads",
+          "body",
+          "baseRefName",
+          "headRefOid"
+        ],
+        "title": "PullRequestFull",
+        "type": "object"
+      },
       "PutMachineOp": {
         "additionalProperties": false,
         "description": "A batch op doing what `PUT /api/machines/{name}` does with `body`.",
@@ -17066,6 +17209,353 @@
           }
         },
         "title": "TaskDeleteRequest",
+        "type": "object"
+      },
+      "TaskDetail": {
+        "description": "A Task with everything it owns.",
+        "properties": {
+          "id": {
+            "description": "The Task's key, such as `TASK-12`.",
+            "type": "string"
+          },
+          "uuid": {
+            "description": "The identity a rename never changes.",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "description": "The lane, lower-cased, spaces as `_`.",
+            "type": "string"
+          },
+          "previousLane": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "substate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskSkill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "description": "The session holding the Task, empty for none.",
+            "type": "string"
+          },
+          "milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tier": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "impact": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/Dependency"
+            },
+            "type": "array"
+          },
+          "finishedDependencies": {
+            "description": "The dependencies that are Done or archived.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created": {
+            "type": "number"
+          },
+          "entered": {
+            "description": "When the Task entered its lane, epoch seconds.",
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "number"
+          },
+          "workable": {
+            "type": "boolean"
+          },
+          "waitingForRoom": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sessionActivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GraphSessionActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "awaiting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Awaiting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Frozen"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startCriteria": {
+            "items": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "array"
+          },
+          "pauseReason": {
+            "type": "string"
+          },
+          "record": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "Every field the board stores, with the pull requests it cites as `pulls`: an edit's base.",
+            "type": "object"
+          },
+          "criteria": {
+            "description": "The acceptance criteria, in order.",
+            "items": {
+              "$ref": "#/components/schemas/TaskCriterion"
+            },
+            "type": "array"
+          },
+          "moves": {
+            "description": "The verdict on each column the task may move to, judged now.",
+            "items": {
+              "$ref": "#/components/schemas/GraphMove"
+            },
+            "type": "array"
+          },
+          "spend": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SpendPhase"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task's tokens by phase over the last week; null on a server with no harness telemetry."
+          },
+          "lanePath": {
+            "items": {
+              "$ref": "#/components/schemas/LaneStep"
+            },
+            "type": "array"
+          },
+          "planRevisions": {
+            "type": "integer"
+          },
+          "creation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Creation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machineTasks": {
+            "description": "The task's rows on every machine but the board.",
+            "items": {
+              "$ref": "#/components/schemas/MachineTask"
+            },
+            "type": "array"
+          },
+          "finishedRounds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "By machine, the rounds of it the task finished; a machine with none is left out.",
+            "type": "object"
+          },
+          "rel": {
+            "$ref": "#/components/schemas/TaskDetailRel"
+          }
+        },
+        "required": [
+          "id",
+          "uuid",
+          "key",
+          "title",
+          "state",
+          "previousLane",
+          "phase",
+          "substate",
+          "skill",
+          "assignee",
+          "milestone",
+          "tier",
+          "type",
+          "kind",
+          "source",
+          "impact",
+          "urgency",
+          "model",
+          "effort",
+          "profile",
+          "labels",
+          "dependencies",
+          "finishedDependencies",
+          "created",
+          "entered",
+          "updatedAt",
+          "workable",
+          "waitingForRoom",
+          "sessionActivity",
+          "awaiting",
+          "frozen",
+          "startCriteria",
+          "pauseReason",
+          "record",
+          "criteria",
+          "moves",
+          "spend",
+          "lanePath",
+          "planRevisions",
+          "creation",
+          "machineTasks",
+          "finishedRounds",
+          "rel"
+        ],
+        "title": "TaskDetail",
+        "type": "object"
+      },
+      "TaskDetailRel": {
+        "description": "What a Task in the Detail shape links to, keyed by relation.",
+        "properties": {
+          "pull_requests": {
+            "items": {
+              "$ref": "#/components/schemas/PullRequestFull"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pull_requests"
+        ],
+        "title": "TaskDetailRel",
         "type": "object"
       },
       "TaskEvent": {

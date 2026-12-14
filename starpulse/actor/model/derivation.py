@@ -20,7 +20,7 @@ from starpulse.board.model.markdown import (
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import HELD, MERGE_EVIDENCE, LaneRequest
-from starpulse.contracts.operator_ask import parse, render
+from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, parse, render
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -29,8 +29,6 @@ DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
 DELIVERS_LINK_ASK = "Re-run deliver from its worktree to link the pull request, then resume it. Which?"
 DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
-#: How the blocker of an idle escalation's ask opens: the actor's own stall, which only that escalation writes.
-SPENT_NUDGE = "it settled idle again after its one nudge"
 DONE_HELD = "Held from Done:"
 #: The opening of the comment the actor writes as it pins a dispatched session.
 DISPATCHED_NOTE = "Dispatched:"
@@ -557,11 +555,11 @@ def question(agent: Agent) -> str:
     return render(ask) if (ask := agent.get("ask")) else ""
 
 
-def idle_escalated(agent: Agent) -> bool:
-    """Whether the task's stored ask is the actor's own, filed for a holder still idle after its one nudge: a wait
+def no_progress_ask(agent: Agent) -> bool:
+    """Whether the task's stored ask is one of the actor's own for a holder that made no progress (`NO_PROGRESS`): a wait
     replaces it with no operator answer, as it never replaces an ask a session or the operator raised."""
     ask = agent.get("ask")
-    return bool(ask) and ask["blocker"].startswith(SPENT_NUDGE)
+    return bool(ask) and ask["blocker"].startswith(NO_PROGRESS)
 
 
 def unanswered(agent: Agent) -> str:
@@ -1326,7 +1324,7 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     if count >= ONE_NUDGE and not (reentered or parked):
         if operators:
             return None
-        spent = StartFailure("its session ended again after its one resume with no progress", "keeps ending")
+        spent = StartFailure(SPENT_RESUME, "keeps ending")
     return Lost(seq, operators, parked, reentered, owed, unreachable, key, count, spent, boot)
 
 
