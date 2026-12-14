@@ -1,9 +1,8 @@
 """The read model's reads: what the page, the agent CLI, search and the Scheduler ask of the Task tables."""
 
 import sqlite3
-import threading
-from collections.abc import Collection, Generator, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Collection, Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, cast
 
 from pydantic_core import from_json, to_json
@@ -23,6 +22,7 @@ from sqlalchemy import (
 
 from starpulse.contracts.classification import profile_of
 from starpulse.event_log import fixed_sql
+from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
@@ -60,35 +60,18 @@ _AGENT = select(*_MACHINE_COLUMNS).where(
 class ReadModel:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
-        self._held = threading.local()
 
     @property
     def engine(self) -> Engine:
         """The database the read model's rows and the Events they are folded from are in."""
         return self._engine
 
-    @contextmanager
-    def pinned(self) -> Iterator[None]:
-        """Within the block this thread's reads share one pooled connection, so a pass of many small reads checks out
-        once, never waiting on the pool's lock for each. Each read still sees the database as it stands, as a statement
-        of its own does; the block is re-entrant."""
-        if getattr(self._held, "db", None) is not None:
-            yield
-            return
-        with self._engine.connect() as db:
-            self._held.db = db
-            try:
-                yield
-            finally:
-                self._held.db = None
+    def pinned(self) -> AbstractContextManager[None]:
+        """Within the block every read of the store on this thread shares one pooled connection (`pin`)."""
+        return pin(self._engine)
 
-    @contextmanager
-    def _reading(self) -> Iterator[Connection]:
-        if (held := getattr(self._held, "db", None)) is not None:
-            yield held
-            return
-        with self._engine.connect() as db:
-            yield db
+    def _reading(self) -> AbstractContextManager[Connection]:
+        return connected(self._engine)
 
     def task(self, task_id: str) -> Row | None:
         """The Task's whole row, archived or not, found by its id in any case, else by its UUID or an alias; None when it has none."""

@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import documents, milestones
 
@@ -62,7 +63,7 @@ class DocIndex:
             query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
         if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
             query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             return [Entry._make(row) for row in db.execute(query)]
 
     def filed(self, doc: str) -> list[Entry]:
@@ -87,7 +88,7 @@ class DocIndex:
         if self.engine is None:
             return [], 0
         matches = documents.c.type == kind
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             total = db.execute(select(func.count()).select_from(documents).where(matches)).scalar_one()
         return self._rows(matches, ordered=True, offset=offset, limit=limit), total
 
@@ -99,7 +100,7 @@ class DocIndex:
         """The number of the highest id the index holds, archived docs included."""
         if self.engine is None:
             return 0
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             ids = db.execute(select(documents.c.key)).scalars()
             numbers = (doc.removeprefix("doc-") for doc in ids)
             return max((int(number) for number in numbers if number.isdigit()), default=0)
@@ -115,7 +116,7 @@ class DocIndex:
                 .where(_TASKS.c.key.in_(tasks))
                 .order_by(documents.c.path)
             )
-            with self.engine.connect() as db:
+            with connected(self.engine) as db:
                 held = {key: [] for key in tasks}
                 for task, doc in db.execute(query):
                     held[task].append(doc)
@@ -137,7 +138,7 @@ class DocIndex:
         if self.engine is None:
             return []
         held = documents.c.milestone_id if milestone else documents.c.task_id
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             rows = db.execute(select(documents.c.key).where(held == owner).order_by(documents.c.path)).scalars()
             return sorted(dict.fromkeys(rows), key=lambda doc: int(doc.removeprefix("doc-") or 0))
 
@@ -150,7 +151,7 @@ class DocIndex:
             if milestone
             else select(_TASKS.c.id).where(_TASKS.c.key == owner)
         )
-        with self.engine.connect() as db:
+        with connected(self.engine) as db:
             return db.execute(found).scalar()
 
     def set_names(self, entries: Iterable[Entry]) -> None:

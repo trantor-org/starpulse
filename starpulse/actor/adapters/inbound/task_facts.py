@@ -111,6 +111,9 @@ class ActorFacts:
     def owns_failure(self, name: str) -> bool:
         return self._actor._owns_failure(name)
 
+    def mid_turn(self, name: str) -> bool:
+        return name in self._actor._turns_open
+
     def settling(self, name: str) -> bool:
         return self._actor._settling == name
 

@@ -25,7 +25,7 @@ from typing import Any
 
 from starpulse.flow_metrics.model.cells import MIN_N, cell_of, is_umbrella, norm_cells, profile_of
 
-__all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "phases", "task_spend", "wte"]
+__all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "phases", "task_spend", "time_in_phases", "wte"]
 
 #: A peer's phase row, as the norms weigh it: (task, phase) to its (profile, wte).
 Peers = Mapping[tuple[str, str], tuple[str, float]]
@@ -90,6 +90,44 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
             "profile": profile_of(main[0], main[1] or ""),
         }
     return rows
+
+
+def time_in_phases(
+    held: list[dict[str, Any]], machine: str, working: str, done: str, at: float
+) -> tuple[dict[str, float], str]:
+    """The seconds the task of `held` (`stays.of_tasks`, open ones too) spent in the board lane `working` per phase, since
+    it last reached `done` before `at`, and the model that did that work ("" for none). The phase is the one `machine`
+    holds: its `build` is `implement`, as is the time before its first Stay, and its `qa`, `deliver` and `review_fix`
+    each open their own, so a stay in the lane resumes the phase the task left in and the phases sum to the lane's time.
+    The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one."""
+    board = [stay for stay in held if stay["machine"] == "board" and stay["enteredAt"] < at]
+    since = max((stay["enteredAt"] for stay in board if stay["state"] == done), default=0.0)
+    worked = [
+        stay for stay in board if stay["state"] == working and stay["enteredAt"] > since and stay["seconds"] is not None
+    ]
+    marks = [
+        stay
+        for stay in held
+        if stay["machine"] == machine and stay["state"] in ("build", *_OWN_PHASES) and stay["enteredAt"] > since
+    ]
+    seconds: dict[str, float] = defaultdict(float)
+    reviewed = []
+    for stay in worked:
+        start, end = stay["enteredAt"], stay["enteredAt"] + stay["seconds"]
+        name = next((mark["state"] for mark in reversed(marks) if mark["enteredAt"] < start), "build")
+        for mark in marks:
+            if stay["enteredAt"] <= mark["enteredAt"] < end:
+                seconds[name] += mark["enteredAt"] - start
+                name, start = mark["state"], mark["enteredAt"]
+                reviewed += [mark] if name == "qa" else []
+        seconds[name] += end - start
+    lensed, weight = _totals(reviewed), defaultdict[str, float](float)
+    for pair, row in _totals(worked).items():
+        if pair[0] and row["steps"] > lensed[pair]["steps"]:
+            weight[pair[0]] += row["wte"] - lensed[pair]["wte"]
+    model = max(weight, key=weight.__getitem__, default="")
+    seconds["implement"] += seconds.pop("build", 0.0)
+    return {name: spent for name, spent in seconds.items() if spent > 0}, model
 
 
 def task_spend(

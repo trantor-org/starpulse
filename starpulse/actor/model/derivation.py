@@ -150,6 +150,7 @@ class TaskFacts(Protocol):
     def alive(self, name: str) -> bool | None: ...
     def owns_failure(self, name: str) -> bool: ...
     def settling(self, name: str) -> bool: ...
+    def mid_turn(self, name: str) -> bool: ...
     def main_green(self) -> str | None: ...
     def is_open(self, name: str) -> bool: ...
     def is_done(self, name: str) -> bool: ...
@@ -516,7 +517,7 @@ def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | No
 def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     """The criteria count when every criterion is checked or struck and the task ships no pull request: its phase
     sequence has no `deliver`, or its delivery never began (no change to ship) and its holder's session settled, or ended
-    in Needs attention. A settle in Needs attention closes nothing while the task asks the operator (`operator_asked`).
+    in Needs attention. A settle closes nothing while the task asks the operator (`operator_asked`).
     A delivering task with criteria otherwise never closes here: its pull request or an archive does. A delivered
     pull request that has not ended holds it either way, except an open draft a no-`deliver` task cites, handed to a follow-up task. A task with no criteria (an audit signal) always needs that final summary and no pull request.
     A task citing none whose board reports work unfinished (a pushed branch the forge reports with commits not on the default branch) is held from Done
@@ -543,7 +544,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
         if facts.delivery_begun(agent["id"]) or not (agent.get("final_summary") or "").strip():
             return None
         parked = agent["state"] == facts.roles.attention
-        settled = facts.settling(agent["id"]) and not (parked and operator_asked(agent))
+        settled = facts.settling(agent["id"]) and not operator_asked(facts, agent)
         if not (settled or (parked and facts.holder_gone(agent["id"]))):
             return None
     shown = f"Every criterion is checked ({len(ticks)})" if ticks else "The task has no criteria"
@@ -562,11 +563,54 @@ def idle_escalated(agent: Agent) -> bool:
     return bool(ask) and ask["blocker"].startswith(SPENT_NUDGE)
 
 
-def operator_asked(agent: Agent) -> bool:
-    """Whether the task's stored ask puts a question to the operator that finished work does not settle: any ask but
-    one ending in the actor's own failing-checks (`ATTENTION_QUESTION`) or no-progress (`DEFAULT_QUESTION`) question."""
-    reason = question(agent)
+def unanswered(agent: Agent) -> str:
+    """The question of the task's stored ask while the operator has not answered it, else empty."""
+    return text if (text := question(agent)) and answer_to(agent, text) is None else ""
+
+
+def lifted(facts: TaskFacts, agent: Agent) -> str:
+    """The unanswered question the task left Needs attention with for its working holder, else empty. The actor keeps
+    it: the board drops a task's stored ask when it leaves that lane."""
+    text = facts.memory(agent["id"]).get("lifted")
+    return text if text and answer_to(agent, text) is None else ""
+
+
+def asking(facts: TaskFacts, agent: Agent) -> str:
+    """The unanswered question a task outside Needs attention owes the operator once its holder's turn ends: the one
+    it was lifted with, or the one its pending ask request holds. Empty with neither."""
+    if text := lifted(facts, agent):
+        return text
+    if not (text := unanswered(agent)):
+        return ""
+    request = facts.request(agent)
+    return text if request is not None and request.kind == "ask" else ""
+
+
+def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether the task puts the operator a question that finished work does not settle: its stored ask in Needs
+    attention, elsewhere the one it owes at its holder's turn end (`asking`). The actor's own failing-checks
+    (`ATTENTION_QUESTION`) and no-progress (`DEFAULT_QUESTION`) questions are settled by it."""
+    reason = question(agent) if agent["state"] == facts.roles.attention else asking(facts, agent)
     return bool(reason) and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
+
+
+def holder_working(facts: TaskFacts, agent: Agent) -> Held:
+    """The unanswered question of a Needs attention task whose holder is mid-turn: the task waits on the operator only
+    while that turn has ended."""
+    if facts.memory(agent["id"]).get("stuck") or not (facts.mid_turn(agent["id"]) and (text := unanswered(agent))):
+        return None
+    return (
+        entered(agent),
+        text,
+    ), "Its holder is at work: In Progress until the turn ends with the question unanswered."
+
+
+def holder_idle_asking(facts: TaskFacts, agent: Agent) -> Held:
+    """The question a task lifted out of Needs attention for its working holder still owes once that turn ended, which
+    takes it back there."""
+    if not (text := lifted(facts, agent)):
+        return None
+    return (entered(agent), text), text
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -579,7 +623,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
     unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
-    if agent["state"] == facts.roles.attention and operator_asked(agent):
+    if operator_asked(facts, agent):
         return None
     parts = []
     held, stale = bool(owed(agent)), unpushed(facts, agent)
@@ -1177,6 +1221,8 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None  # a settle is answered once: a later derivation of the task is no second settle
     if facts.answered_since(name, seen.at) or facts.awake(name) or facts.busy(name):
         return None
+    if returned and facts.mid_turn(name):
+        return None  # a reply exported mid-turn stops the session, not its turn
     if returned:
         key = answer_key(agent)
         if key is not None and facts.answer_spent(name, key):
@@ -1378,6 +1424,8 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "deps_done_asked": deps_done_asked,
     "deps_done_unasked": deps_done_unasked,
     "answer_recorded": answer_recorded,
+    "holder_working": holder_working,
+    "holder_idle_asking": holder_idle_asking,
     "deps_unresolved": deps_unresolved,
     "criteria_met": criteria_met,
     "owner_stale": owner_stale,

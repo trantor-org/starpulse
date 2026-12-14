@@ -46,6 +46,7 @@ from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_r
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
 from starpulse.flow_metrics.adapters.outbound.stays import stay_of, totals_in
 from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
+from starpulse.flow_metrics.model.spend import time_in_phases
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
@@ -472,6 +473,20 @@ class HistoryStore:
     def worked(self, tasks: Iterable[str], state: str | None) -> dict[str, dict]:
         """Each task's closed Stays in the Board lane `state`, as their total `seconds` and count."""
         return totals_in(self.engine, tasks, BOARD_MACHINE, state)
+
+    def phase_time(
+        self, task: str, at: float, machine: str, working: str, done: str
+    ) -> tuple[dict[str, str], dict[str, float]] | None:
+        """The seconds per phase of the work that reached `done` at `at` (`spend.time_in_phases`), under the task's
+        `kind`, `size`, `effort` and `model` labels, each `unknown` when unrecorded; None for no time in `working`."""
+        held = task_stays(self.engine, [task], live=True)[task]
+        seconds, model = time_in_phases(held, machine, working, done, at)
+        if not seconds:
+            return None
+        names = ("kind", "size", "effort")
+        facts = self._facts([task], *names).get(task, {})
+        labels = {name: str(facts.get(name) or "unknown") for name in names}
+        return labels | {"model": model or "unknown"}, seconds
 
     #: The Stay a `stay_rows` row holds, as `stays` answers it.
     stay_of = staticmethod(stay_of)

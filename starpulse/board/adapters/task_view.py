@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
+from starpulse.event_log.pinned import connected
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
 
@@ -82,7 +83,7 @@ class TaskView:
         with self._lock:
             aliases = list(self._aliases)
         found = (number.fullmatch(alias) for alias in [*aliases, *model.alias_names()])
-        with engine.connect() as db:
+        with connected(engine) as db:
             keyed = rows.highest_number(db, prefix)
         return max([keyed, *(int(match[1]) for match in found if match)])
 
@@ -99,7 +100,7 @@ class TaskView:
             return None
         with self._lock:
             held = self._rows.get(key)
-        with engine.connect() as db:  # the row's version, and the row itself only when another write moved it
+        with connected(engine) as db:  # the row's version, and the row itself only when another write moved it
             if held is not None and (found := rows.head(db, key)) is not None and found[1] == held["version"]:
                 return held
             stored = rows.load_at(db, key)[0]
@@ -110,7 +111,7 @@ class TaskView:
         engine = self._engine
         if engine is None or (key := self._key(task)) is None:
             return None
-        with engine.connect() as db:
+        with connected(engine) as db:
             return rows.place(db, key)
 
     @contextmanager
@@ -145,7 +146,7 @@ class TaskView:
             return {}
         with self._lock:  # an alias another task answers to is left to `row`, which resolves it
             unread = [task for task in tasks if task.casefold() not in self._aliases]
-        with engine.connect() as db:
+        with connected(engine) as db:
             stored = rows.load_many(db, unread)
         return {task: self._remembered(task, row) for task, row in stored.items()}
 
@@ -167,7 +168,7 @@ class TaskView:
             if task in self._rows:
                 return task
             aliased = self._aliases.get(task.casefold())
-        with engine.connect() as db:
+        with connected(engine) as db:
             if rows.head(db, task) is not None:
                 return task
         if aliased:
