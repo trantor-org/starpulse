@@ -29,6 +29,8 @@ The fault is open under `{source}`.
 ## Scope
 
 - Restore service, or file the task that does.
+- Once the fault is fixed, tick the criterion with `board_check` and evidence, then record the final summary: a comment
+  alone leaves the task open, and the task actor closes it Done only from the checked criterion and summary.
 - File leftover work as a task with `--follows` naming this one and a `demand-failure` or `demand-emergent` label, never as its dependency or criterion.
 
 ## Out of Scope

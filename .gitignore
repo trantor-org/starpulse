@@ -13,5 +13,3 @@ starpulse/web/src/api/types.gen.ts*
 .tmp/
 # setuptools build output from the editable `uv sync` install.
 build/
-# What ci/read_record.py writes in the nightly run.
-.coverage-reads/

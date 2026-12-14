@@ -636,7 +636,9 @@ body.drilling #crumb { visibility: hidden; }
 #kbm .tv .md a.tl { color: var(--agent-hi); text-decoration: none; border-bottom: 1px dotted currentColor; }
 #kbm .tv .md .tbl { margin: 0 0 10px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--slate) 25%, transparent) transparent; }
 #kbm .tv .md .tbl table { width: 100%; border-collapse: collapse; font-size: calc(12px * var(--fs)); }
-#kbm .tv .md .tbl th, #kbm .tv .md .tbl td { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--slate) 16%, transparent); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+#kbm .tv .md .tbl th, #kbm .tv .md .tbl td { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--slate) 16%, transparent); text-align: left; vertical-align: top; overflow-wrap: normal; }
+#kbm .tv .md .tbl td:first-child { width: auto; color: inherit; white-space: normal; }
+#kbm .tv .md .tbl code { overflow-wrap: normal; }
 #kbm .tv .md .tbl th { color: var(--ink-hi); font-weight: 500; background: color-mix(in srgb, var(--slate) 7%, transparent); }
 #kbm .tv .md .tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
 #kbm .tv .addbtn { all: unset; margin: 4px 0 14px; color: var(--agent-hi); cursor: pointer; font-size: calc(12px * var(--fs)); }
