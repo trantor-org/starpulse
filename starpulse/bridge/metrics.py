@@ -1,8 +1,8 @@
 """`starpulse_bridge_published_total{entity,event}`: messages the bridge published.
 
-The bridge runs in the `contexts` child and the Page API serves `/metrics`, so the bridge answers the Page API's request
-with its own registry (`bridge.requests`) and nothing is kept in the event log. A restart resets the counter; Prometheus
-reads that as a counter reset.
+The bridge runs in the `contexts` child and the Page API serves `/metrics`: under `serve` prometheus_client keeps the
+counter in multiprocess mode, which the Page API sums. The consumers' lag is read at each scrape, so the bridge answers it
+over the Page API's request (`bridge.requests`).
 """
 
 from collections.abc import Callable, Sequence

@@ -23,6 +23,6 @@ def feed_followers(adapters: Sequence[tuple[RunsInstance, ModuleType]], state: B
         PullsProjected(state, feed).follow(stop)
 
     def runs(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
-        RunsProjected(state, feed, {name: opt_in.Liveness(log, name) for name in opted_in}).follow(stop)
+        RunsProjected(state, feed, {name: opt_in.Liveness(state, name) for name in opted_in}).follow(stop)
 
-    return Followers(pulls=pulls, runs=runs, scheduler=lambda feed, log, stop: follow_status(log, feed, stop))
+    return Followers(pulls=pulls, runs=runs, scheduler=lambda feed, log, stop: follow_status(state, feed, stop))

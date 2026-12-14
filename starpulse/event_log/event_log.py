@@ -20,11 +20,10 @@ hour, and logs once that it has none.
 statement for what its step reads, which the watcher reads after each commit and shares among the followers of one
 statement. The follower wakes only when that value moves. A follower of a table no event announces names that table, so
 a missing wake stalls the follower, never the commit. `EventLog.wakes` counts each follower's wakes and how many moved
-the events head; `keep_wakes` keeps them for the Page API's `/metrics`.
+the events head; `keep_wakes` counts them for the Page API's `/metrics` (`follower_wakes`).
 """
 
 import functools
-import json
 import logging
 import os
 import selectors
@@ -40,21 +39,15 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import quote
 
 from sqlalchemy import (
-    ColumnElement,
     Engine,
     create_engine,
     delete,
     event,
-    func,
     insert,
-    literal,
     literal_column,
     select,
     text,
     update,
-)
-from sqlalchemy import (
-    union as sql_union,
 )
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import Connection, make_url
@@ -62,20 +55,16 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
-from starpulse.event_log import fixed_sql
-from starpulse.event_log.follower_wakes import STATE as WAKES_STATE
-from starpulse.event_log.follower_wakes import samples as wake_samples
+from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
-from starpulse.event_log.pinned import connected
-from starpulse.event_log.signals import Signals, read_value, state_version
+from starpulse.event_log.signals import Signals, read_value
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
     event_outbox,
     harness_config,
     scheduler_settings,
     ui_preferences,
-    worker_state,
 )
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
@@ -123,7 +112,7 @@ _PRAGMA_ATTEMPTS = 20
 
 #: How many idle connections a file database's pool keeps, and how many a burst past it may open (closed again as they
 #: come back), for a process with no role: the 2026-11-09 profile found a pool smaller than the burst of tail and
-#: `follow_state` threads costing 8-10 % of the contexts worker's CPU in closes and reopens.
+#: worker state follower threads costing 8-10 % of the contexts worker's CPU in closes and reopens.
 _POOL_SIZE = 64
 _POOL_OVERFLOW = 16
 
@@ -151,8 +140,6 @@ def use_pool_role(role: str) -> None:
     _pool_role = role
 
 
-_WORKER_VERSION = f'SELECT "version" FROM "{worker_state.name}" WHERE "name" = :name'
-_WORKER_STATE = f'SELECT "version", "state" FROM "{worker_state.name}" WHERE "name" = :name'
 #: A write of no row: it takes the write lock and leaves the -wal file and `data_version` as they were.
 _AWAIT_COMMIT = f'DELETE FROM "{event_outbox.name}" WHERE 0'
 
@@ -358,10 +345,6 @@ def _command(pid: int) -> str:
         return "gone"
 
 
-#: `keep_wakes` keeps the counts again each time the wakes of this process reach another multiple, never on a timer.
-PUBLISH_EVERY = 256
-
-
 class Wakes:
     """The wakes of each follower thread, by whether the events head had moved since its last wake. Every log builds
     one, so it lives with the log: in `follower_wakes` it would tie that metric module to every test that opens a log."""
@@ -369,14 +352,10 @@ class Wakes:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counts: dict[tuple[str, bool], int] = {}
-        self._total = 0
 
-    def count(self, follower: str, head_moved: bool) -> bool:
-        """Count one wake; whether the total has reached another `PUBLISH_EVERY`."""
+    def count(self, follower: str, head_moved: bool) -> None:
         with self._lock:
             self._counts[follower, head_moved] = self._counts.get((follower, head_moved), 0) + 1
-            self._total += 1
-            return self._total % PUBLISH_EVERY == 0
 
     def counts(self) -> dict[tuple[str, bool], int]:
         with self._lock:
@@ -465,21 +444,15 @@ class EventLog:
             self.relay(ids)
 
     @contextmanager
-    def holding(self, states: Collection[str] = ()) -> Iterator[None]:
-        """Within the block, answer `scheduler_settings` and `state` for each of `states` on this thread from one read of
-        them all, so a caller of many small reads takes one connection instead of one each: under load each connection
-        and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store and fails
-        as it would have; a write in the block is not seen by its reads."""
+    def holding(self) -> Iterator[None]:
+        """Within the block, answer `scheduler_settings` on this thread from one read, so a caller of many small reads
+        takes one connection instead of one each: under load each connection and statement waits its turn for the GIL. A
+        failed read holds nothing, so each read goes to the store and fails as it would have; a write in the block is not
+        seen by its reads."""
         before = getattr(self._held, "reads", None)
         try:
             with self.engine.connect() as db:
-                kept = _scheduler_row(db)
-                rows = select(worker_state.c.name, worker_state.c.version, worker_state.c.state)
-                found = {
-                    row.name: (row.version, row.state)
-                    for row in db.execute(rows.where(worker_state.c.name.in_(states)))
-                }
-            self._held.reads = (kept, {name: found.get(name, (0, None)) for name in states})
+                self._held.reads = _scheduler_row(db)
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
         try:
@@ -492,7 +465,7 @@ class EventLog:
         that must fail closed decides what an unreadable setting means."""
         held = getattr(self._held, "reads", None)
         if held is not None:
-            return held[0]
+            return held
         with self.engine.connect() as db:
             return _scheduler_row(db)
 
@@ -537,138 +510,6 @@ class EventLog:
             db.execute(delete(harness_config))
             if rows:
                 db.execute(insert(harness_config), [row.model_dump(mode="json") for row in rows])
-
-    def state(self, name: str) -> tuple[int, Any | None]:
-        """The `(version, state)` a worker kept under `name`, version 0 and no state before it kept any. Raises on a
-        database error."""
-        held = getattr(self._held, "reads", None)
-        if held is not None and name in held[1]:
-            return held[1][name]
-        with self.engine.connect() as db:
-            found = db.exec_driver_sql(_WORKER_STATE, {"name": name}).first()
-        return (0, None) if found is None else (found[0], fixed_sql.loads(found[1]))
-
-    def put_state(self, name: str, state: Any) -> None:
-        """Keep `state` under `name`, replacing what was there, and raise its version. Raises on a database error."""
-        self._upsert_state(name, state, state)
-
-    def put_state_entry(
-        self,
-        name: str,
-        entry: str,
-        value: Any,
-        *,
-        union: tuple[str, ...] = (),
-        renew: tuple[str, ...] | None = None,
-    ) -> None:
-        """Keep `value` under `entry` of the object kept under `name`, leaving its other entries as they are, in one
-        statement so workers in separate processes never drop each other's entries. `union` names the lists of `value` that
-        also keep the items the kept entry's list holds. With `renew`, an entry already kept stays as it is but for those
-        fields and the `union` ones. Raises on a database error."""
-        path = f'$."{entry}"'
-        written = func.json(json.dumps(value))
-        if renew is not None:
-            written = func.json(func.coalesce(func.json_extract(worker_state.c.state, path), json.dumps(value)))
-        merged = func.json_set(worker_state.c.state, path, written)
-        for field in renew or ():
-            merged = func.json_set(merged, f"{path}.{field}", func.json(json.dumps(value[field])))
-        for field in union:
-            held = func.json_each(worker_state.c.state, f"{path}.{field}").table_valued("value")
-            added = func.json_each(json.dumps(value.get(field, []))).table_valued("value")
-            both = sql_union(select(held.c.value).correlate(worker_state), select(added.c.value)).subquery()
-            items = select(func.json_group_array(both.c.value)).scalar_subquery()
-            merged = func.json_set(merged, f"{path}.{field}", func.json(items))
-        self._upsert_state(name, {entry: value}, merged)
-
-    def clear_state_entry_at(self, name: str, entry: str, at: float) -> None:
-        """Set `entry` of the object kept under `name` to null, in one statement, only while its `at` is still `at`, so an
-        entry written again since stays. Raises on a database error."""
-        path = f'$."{entry}"'
-        # SQLite 3.46 parses some floats' JSON text a bit off, so `at` goes through the same parser as the stored one.
-        stored_at = func.json_extract(worker_state.c.state, f"{path}.at")
-        with self.engine.begin() as db:
-            cleared = db.execute(
-                update(worker_state)
-                .where(worker_state.c.name == name, stored_at == func.json_extract(json.dumps(at), "$"))
-                .values(
-                    state=func.json_set(worker_state.c.state, path, func.json("null")),
-                    version=worker_state.c.version + 1,
-                    updated_at=time.time(),
-                )
-            ).rowcount
-        if cleared:
-            self._wake()
-
-    def drop_state_entries(self, name: str, keep: Collection[str]) -> list[str]:
-        """Drop the entries of the object kept under `name` that `keep` does not name, and return the ones dropped. Raises
-        on a database error."""
-        _, body = self.state(name)
-        gone = [entry for entry in body if entry not in keep] if isinstance(body, dict) else []
-        if gone:
-            removed = func.json_remove(worker_state.c.state, *(f'$."{entry}"' for entry in gone))
-            with self.engine.begin() as db:
-                db.execute(
-                    update(worker_state)
-                    .where(worker_state.c.name == name)
-                    .values(state=removed, version=worker_state.c.version + 1, updated_at=time.time())
-                )
-            self._wake()
-        return gone
-
-    def _upsert_state(self, name: str, first: Any, replacement: Any) -> None:
-        now = time.time()
-        upsert = sqlite.insert(worker_state).values(name=name, state=first, version=1, updated_at=now)
-        new = replacement if isinstance(replacement, ColumnElement) else literal(replacement, worker_state.c.state.type)
-        with self.engine.begin() as db:
-            written = db.execute(
-                upsert.on_conflict_do_update(
-                    index_elements=[worker_state.c.name],
-                    set_={"state": replacement, "version": worker_state.c.version + 1, "updated_at": now},
-                    where=func.json(worker_state.c.state).is_not(func.json(new)),
-                )
-            ).rowcount
-        if written:  # a write that changes nothing raises no version and wakes no follower
-            self._wake()
-
-    def delete_state(self, name: str) -> None:
-        """Drop `name`'s row, so it reads as unkept again. Raises on a database error."""
-        with self.engine.begin() as db:
-            db.execute(delete(worker_state).where(worker_state.c.name == name))
-        self._wake()
-
-    def follow_state(
-        self, name: str, apply: Callable[[], None], stop: StopEvent, *, thread_name: str, catch_up: bool = False
-    ) -> threading.Thread:
-        """Call `apply` each time the state under `name` is written after this call, on a thread until `stop`; with
-        `catch_up`, once at the start as well. An `apply` that raises is logged and called again after `RETRY_DELAY`,
-        so one failure never ends the thread. On a log kept in a file the thread rereads the version only when the commit
-        watch saw it move, so a commit to anything else wakes no follower; an in-memory log wakes it on every append."""
-        seen = -1 if catch_up else self.version_or(name, 0)
-
-        def step() -> None:
-            nonlocal seen
-            if (version := self.version(name)) != seen:
-                apply()
-                seen = version  # only a success moves it, so a failed `apply` runs again
-
-        def run() -> None:
-            self.run_on_wake(stop, step, f"event log: following {name} failed; retrying", state_version(name))
-
-        thread = threading.Thread(target=run, name=thread_name, daemon=True)
-        thread.start()
-        return thread
-
-    def version(self, name: str) -> int:
-        """The version of the state kept under `name`, 0 when none is kept; raises when the store cannot be read."""
-        with connected(self.engine) as db:
-            return db.exec_driver_sql(_WORKER_VERSION, {"name": name}).scalar() or 0
-
-    def version_or(self, name: str, default: int) -> int:
-        try:
-            return self.version(name)
-        except Exception:  # an unreadable store changes nothing, and the next look tries again
-            logger.warning("EventLog: reading the version of %s failed", name, exc_info=True)
-            return default
 
     def publish(
         self,
@@ -778,21 +619,13 @@ class EventLog:
             if stop.is_set():
                 break
             before, head = head, self._stream_head()
-            if self.wakes.count(follower, head != before):
-                self._publish_wakes()
+            self.wakes.count(follower, head != before)
+            if (child := self._wakes_child) is not None:
+                WAKES.labels(child, follower, str(head != before).lower()).inc()
 
     def keep_wakes(self, child: str) -> None:
-        """Keep the wake counts of this process as `child` in the log's state, now and every `PUBLISH_EVERY` wakes, for
-        the Page API to relay."""
+        """Count each later wake of this process as `child` in `follower_wakes.WAKES`, for the Page API to serve."""
         self._wakes_child = child
-        self._publish_wakes()
-
-    def _publish_wakes(self) -> None:
-        if (child := self._wakes_child) is not None:
-            try:
-                self.put_state(WAKES_STATE + child, wake_samples(self.wakes.counts(), child))
-            except Exception:
-                logger.warning("EventLog: the follower wakes were not kept for the metric", exc_info=True)
 
     def _has_file(self) -> bool:
         return make_url(self.url).database not in (None, "", ":memory:")

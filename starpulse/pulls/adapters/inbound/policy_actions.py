@@ -10,15 +10,13 @@ actor.
 import logging
 import re
 import subprocess
-import threading
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from prometheus_client import CollectorRegistry, Counter, generate_latest
 from sqlalchemy import select
 
-from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
@@ -90,9 +88,19 @@ class PolicyActions:
         self._sessions = sessions
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
-        self._counted: Counter[tuple[str, str, str, str]] = Counter()  # (policy, binding, action, outcome) -> actions
-        self._skipped: Counter[tuple[str, str]] = Counter()  # (policy, binding) -> runs the chain limit refused
-        self._counting = threading.Lock()
+        self.registry = CollectorRegistry()
+        self._counted = Counter(
+            ACTIONS_METRIC,
+            "Actions the task actor took for a policy binding, by outcome.",
+            ["policy", "binding", "action", "outcome"],
+            registry=self.registry,
+        )
+        self._skipped = Counter(
+            SKIPPED_METRIC,
+            "Runs of a policy binding the chain limit refused, by policy and binding.",
+            ["policy", "binding"],
+            registry=self.registry,
+        )
 
     def run(self, entry: Entry, moment: Moment, starts: Callable[[str, str, str], None]) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
@@ -158,38 +166,18 @@ class PolicyActions:
                 if not holds(clauses, self._facts({each["subject"] for each in clauses}, task, pull)):
                     continue
                 if depth >= MAX_CHAIN:
-                    with self._counting:
-                        self._skipped[name, binding["name"]] += 1
+                    self._skipped.labels(name, binding["name"]).inc()
                     continue
                 action = binding["action"]
                 with chained(depth + 1):  # what the action writes is a moment one action deeper
                     failed = self._act(action, task, f"policy:{source}:{name}:{binding['name']}", pull, left, starts)
                 if failed is not None:
                     logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
-                with self._counting:
-                    self._counted[name, binding["name"], action["kind"], "ok" if failed is None else "failed"] += 1
+                self._counted.labels(name, binding["name"], action["kind"], "ok" if failed is None else "failed").inc()
 
-    def metric_lines(self) -> list[str]:
-        """The exposition of the actions taken since this process started, one series for each policy, binding, action
-        and outcome."""
-        with self._counting:
-            counted = sorted(self._counted.items())
-            skipped = sorted(self._skipped.items())
-        return [
-            f"# HELP {ACTIONS_METRIC} Actions the task actor took for a policy binding, by outcome.",
-            f"# TYPE {ACTIONS_METRIC} counter",
-            *(
-                f'{ACTIONS_METRIC}{{policy="{escape_label(policy)}",binding="{escape_label(binding)}",'
-                f'action="{action}",outcome="{outcome}"}} {count}'
-                for (policy, binding, action, outcome), count in counted
-            ),
-            f"# HELP {SKIPPED_METRIC} Runs of a policy binding the chain limit refused, by policy and binding.",
-            f"# TYPE {SKIPPED_METRIC} counter",
-            *(
-                f'{SKIPPED_METRIC}{{policy="{escape_label(policy)}",binding="{escape_label(binding)}"}} {count}'
-                for (policy, binding), count in skipped
-            ),
-        ]
+    def exposition(self) -> str:
+        """The actions taken since this process started, one series for each policy, binding, action and outcome."""
+        return generate_latest(self.registry).decode()
 
     def _facts(
         self, subjects: set[str], task: Mapping[str, Any], pull: tuple[str, int] | None

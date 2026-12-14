@@ -79,7 +79,7 @@ class Publisher:
 def drop_unnamed(bucket: Bucket, names: set[str]) -> list[str]:
     """Delete the report of each instance not in `names` and return those instances; a bucket that cannot be read drops none."""
     try:
-        kept = [key.removeprefix(RUNS) for key in bucket.entries() if key.startswith(RUNS)]
+        kept = [key.removeprefix(RUNS) for key in bucket.entries(RUNS + ">")]
         dropped = [instance for instance in kept if instance not in names]
         for instance in dropped:
             bucket.delete(f"{RUNS}{instance}")
@@ -156,7 +156,7 @@ class Projected:
     def restore(self) -> None:
         """Apply what the bucket holds now; one that cannot be read leaves the feed as it was."""
         try:
-            self.apply(self._bucket.entries())
+            self.apply(self._bucket.entries(RUNS + ">"))
         except Exception:
             logger.warning("runs: the kept reports were not read", exc_info=True)
 
@@ -203,6 +203,6 @@ class Projected:
 
     def follow(self, stop: StopEvent) -> None:
         """Apply the kept reports now, then each change, until `stop`."""
-        self._bucket.watch(self.apply, stop)
+        self._bucket.watch(self.apply, stop, RUNS + ">")
         for liveness in self._watched.values():
             liveness.follow(self.reapply, stop)

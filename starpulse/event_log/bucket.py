@@ -1,11 +1,11 @@
-"""The port a worker keeps its state through and a reader watches it by: one JetStream key-value bucket."""
+"""The buckets the workers keep their state in, and the port they keep it through (`contracts.bucket`)."""
 
-from collections.abc import Callable, Mapping
-from typing import Protocol
+from starpulse.contracts.bucket import Bucket, Changes
 
-from starpulse.event_log.wake import StopEvent
+__all__ = ["GITHUB", "GITHUB_READS", "LEDGERS", "LEDGERS_TTL_S", "SAVED", "SAVED_TTL_S", "STATE", "Bucket", "Changes"]
 
-#: The bucket holding the state workers keep: `pulls.<task>`, `pulls.answers` and `runs.<instance>`.
+#: The bucket holding the state workers keep: `pulls.<task>`, `pulls.answers` and `runs.<instance>`, and the scheduler's,
+#: the task actor's and every other worker's state (`kept`), none of it under `pulls.` or `runs.`.
 STATE = "state"
 #: The bucket holding the `repo.number` key of each pull request save; a key expires after `SAVED_TTL_S`.
 SAVED = "saved"
@@ -19,29 +19,3 @@ LEDGERS_TTL_S = 30 * 24 * 3600.0
 GITHUB = "github"
 #: The bucket holding the GitHub reads' cursors and ETags, and each base's required contexts, as JSON under the name's key.
 GITHUB_READS = "github-reads"
-
-#: One change set: each key a watch saw change, to its new value, or None when the key was deleted.
-Changes = Mapping[str, bytes | None]
-
-
-class Bucket(Protocol):
-    def put(self, key: str, value: bytes) -> None:
-        """Keep `value` under `key`. Raises `stream.Unavailable` when the server did not take it; the caller puts it again."""
-        ...
-
-    def get(self, key: str) -> bytes | None:
-        """The value under `key`, or None when it was never put, was deleted or has expired. Raises `stream.Unavailable`."""
-        ...
-
-    def delete(self, key: str) -> None: ...
-
-    def close(self) -> None: ...
-
-    def entries(self) -> dict[str, bytes]:
-        """Every key the bucket holds now, to its value."""
-        ...
-
-    def watch(self, handle: Callable[[Changes], None], stop: StopEvent) -> None:
-        """Hand `handle` the bucket's entries as one change set, then each later change as its own, until `stop`. A watch
-        that loses the server starts again, so `handle` gets the bucket's entries again as a whole."""
-        ...

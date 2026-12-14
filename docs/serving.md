@@ -1194,7 +1194,7 @@ same session revives that run instead of starting another.
 The scheduler never moves a task for an idle session. The sampler period (60 seconds) is the only timer; it finishes
 runs and never admits.
 
-The runs in flight, each task's last start time and the capacity sample last written live in `worker_state`
+The runs in flight, each task's last start time and the capacity sample last written live in the NATS `state` bucket
 (`scheduler.inflight`, `scheduler.starts`, `scheduler.sample`), so a restart restores them: the `scheduler` query still
 lists the sessions, the loop still settles and records them, and a task it already started is not started again. A restart
 logs `StarPulse scheduler: restored N in-flight`. A start still inside 15 minutes (`START_COOLDOWN`) is not admitted
@@ -1203,8 +1203,8 @@ Each row is written only when it changed. The sample's time and the host's CPU a
 pass, so the kept sample is rewritten only when a session or review count or a limit changes, a dimension becomes
 full or stops being full, or it is the first pass since a start was wanted, which moves
 `starpulse_autopilot_sampled_timestamp_seconds` past that want. A restart shows that sample, with its own `sampledAt`, until the first live pass.
-Held `session-ended` tasks and harness pauses live in the history store, so a restart still keeps those tasks out of
-admission and keeps that harness paused.
+Held `session-ended` tasks and harness pauses live in the same bucket (`scheduler.held`, `scheduler.harness_pauses`), so
+a restart still keeps those tasks out of admission and keeps that harness paused.
 
 ## Release
 

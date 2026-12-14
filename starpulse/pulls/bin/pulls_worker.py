@@ -2,7 +2,7 @@
 
 It is the pull request store's projection from the machine events and the webhook deliveries, the task actor and the
 release of dependents. It reads the config and the history database `serve` does and meets `serve` only in the event log
-(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection in a key-value bucket and relays the actor's metrics through the log. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
+(`starpulse.pulls.adapters.inbound.delivery`): it keeps the pull request projection in a key-value bucket and counts the actor's metrics in prometheus_client's multiprocess files, which `serve` serves. `SIGTERM` stops it; `SIGHUP` re-reads the config and, when a Delivery setting changed, rebuilds the
 loops in the same process.
 """
 
@@ -29,7 +29,7 @@ from starpulse.pulls.adapters.inbound.delivery import (
     Publisher,
     announce_saves,
     follow_events,
-    keep_metrics,
+    publish_after_turns,
 )
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
@@ -103,6 +103,7 @@ class Delivery:
                 pins,
                 stop,
                 after_project=Publisher(self._state, feed).publish,
+                state=self._state,
             )
         except ValueError:
             stop.set()
@@ -113,7 +114,7 @@ class Delivery:
             follow_events(log, feed, handlers, stop)
         self._actor = actor
         if actor:
-            keep_metrics(log, lambda: actor.exposition() + pulls.timings.exposition(), stop, actor.turned)
+            publish_after_turns(actor.publish, stop, actor.turned)
 
     def stop(self) -> None:
         self._stop.set()
@@ -222,8 +223,8 @@ def main(
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
-    kept: Callable[[EventLog], None] | None = None,
-    started: Callable[[EventLog], None] | None = None,
+    kept: Callable[[Bucket], None] | None = None,
+    started: Callable[[Bucket], None] | None = None,
     github_intake: Callable[..., None] | None = None,
 ) -> None:
     """Run the Delivery worker; `runtime` passes the collaborators it builds, as no context imports it."""
@@ -239,7 +240,7 @@ def main(
     stop = StopEvent()
     state, saved = buckets(config)
     if kept is not None:
-        kept(log)
+        kept(state)
     try:
         reload_config = start(
             config,
@@ -266,6 +267,6 @@ def main(
             raise
         parser.exit(os.EX_TEMPFAIL, f"the store was busy: {exc}\n")
     if started is not None:
-        started(log)  # after a standby's go, so a prepared replacement does not read as the running actor
+        started(state)  # after a standby's go, so a prepared replacement does not read as the running actor
     hold(stop, reload_config)
     stop.set()  # a hold that returns ends the process; a test's no-op hold leaves the loops to stop here

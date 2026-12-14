@@ -1,5 +1,6 @@
 """The key-value buckets of the NATS server `serve` supervises, as the workers and the page open them."""
 
+from functools import cache
 from typing import Any
 
 from starpulse.bridge.bucket import JetStreamBucket
@@ -11,7 +12,13 @@ def url(config: Any) -> str:
 
 
 def state(config: Any) -> Bucket:
-    return JetStreamBucket(url(config), STATE)
+    """The `state` bucket, one connection for every caller in this process."""
+    return _state(url(config))
+
+
+@cache
+def _state(at: str) -> Bucket:
+    return JetStreamBucket(at, STATE)
 
 
 def saved(config: Any) -> Bucket:

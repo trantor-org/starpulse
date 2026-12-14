@@ -34,7 +34,9 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.legacy_lanes import PARKED_PHASE
 from starpulse.event_log import start_requests
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.kept import keep, load
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine
@@ -75,11 +77,11 @@ BACKOFF_EXPONENT_MAX = 30  # START_BACKOFF * 2**30 is past the cap; a larger exp
 SESSIONS_FULL_BACKOFF_MAX = 5 * 60.0
 #: Seconds admission for a harness halts after a start failure no retry can cure, before one start tries again.
 START_HALT = 60 * 60.0
-#: Admission verdicts counted so far, `{"admitted": n, "refused": n}`, kept in the worker state for `/metrics`.
+#: Admission verdicts counted so far, `{"admitted": n, "refused": n}`, kept in the `state` bucket for `/metrics`.
 TALLY_KEY = "scheduler.decisions"
 #: The per-gate tally behind `starpulse_autopilot_gate_decisions_total`, keyed `<gate>/<verdict>`.
 GATE_TALLY_KEY = "scheduler.gate_decisions"
-#: The short ring of gate readings and block reasons kept in the worker state, newest last.
+#: The short ring of gate readings and block reasons kept in the `state` bucket, newest last.
 GATE_HISTORY_KEY = "scheduler.gate_history"
 GATE_HISTORY_MAX = 100
 #: How many of the newest rows the `scheduler` query serves.
@@ -151,6 +153,7 @@ class Loop:
         sampler: Sampler,
         runs: RunMetrics,
         log: EventLog,
+        state: Bucket,
         start: Callable[..., str],
         lane: str,
         merged: Callable[[Mapping[str, Any]], bool] = lambda agent: False,
@@ -177,7 +180,8 @@ class Loop:
         self._transcript = transcript
         self._end = end
         self._log = log
-        self._state = SchedulerState(log)
+        self._bucket = state
+        self._state = SchedulerState(state)
         self._running: dict[str, _Run] = {}
         self._starts: dict[str, float] = {}
         self._kept: dict[str, Any] = {}
@@ -234,7 +238,7 @@ class Loop:
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
-        if task in start_requests.waiting(self._log):
+        if task in start_requests.waiting(self._bucket):
             return False  # its start waits for room: no session yet, so no slot, and it did not claim the task
         if state == self._working:
             run.claimed = True
@@ -268,7 +272,7 @@ class Loop:
 
     def _waiting(self) -> set[str]:
         """The tasks whose start Sessions keeps waiting for room; the task actor sends each."""
-        return set(start_requests.waiting(self._log))
+        return set(start_requests.waiting(self._bucket))
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -377,7 +381,7 @@ class Loop:
     def note_failed(self) -> None:
         """Keep each start the task actor newly failed for the next tick, from the thread that follows the failures: the
         actor forgives a failure once it parked the task, so a tick that read them later could miss one."""
-        failed = start_requests.failed(self._log)
+        failed = start_requests.failed(self._bucket)
         for task, reason in failed.items():
             if self._noted.get(task) != reason:
                 self._unlearned.put(reason)
@@ -618,10 +622,7 @@ class Loop:
         else:
             self._parked.pop(task, None)
         self._remember()
-        try:
-            self._runs.observe(run.tier, run.points, outcome, now - run.started_at, run.peak)
-        except Exception:  # the store is a database: any failure to write must not stop the loop
-            logger.exception("StarPulse scheduler: cannot observe the run of %s", task)
+        self._runs.observe(run.tier, run.points, outcome, now - run.started_at, run.peak)
 
     def _counted(self, task: str) -> bool:
         """Whether the sampler already counts the task's session: its harness machine is active."""
@@ -783,7 +784,7 @@ class Loop:
         }
 
     def gate_history(self, limit: int = GATE_HISTORY_MAX) -> list[dict[str, Any]]:
-        """The last `limit` rows of gate readings and block reasons, oldest first, kept in the worker state."""
+        """The last `limit` rows of gate readings and block reasons, oldest first, kept in the `state` bucket."""
         raw = self._kept_state(GATE_HISTORY_KEY)
         rows = [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
         return rows[-limit:]
@@ -829,7 +830,7 @@ class Loop:
             return started
         self._slots_logged = False
         last: tuple[list[Reading], list[Decision]] | None = None
-        skipped = set(start_requests.failed(self._log))  # the task actor parks these
+        skipped = set(start_requests.failed(self._bucket))  # the task actor parks these
         while readings := self.readings():
             tasks, decisions = self._decide(readings, skipped)
             last = (readings, decisions)
@@ -854,7 +855,7 @@ class Loop:
                     break
                 skipped.add(picked.task)
                 if not start_requests.transient(str(exc)):
-                    start_requests.fail(self._log, picked.task, str(exc), exc.board_fault)
+                    start_requests.fail(self._bucket, picked.task, str(exc), exc.board_fault)
                 continue
             self._began(picked, agent, session, harness, now)
             started.append(picked.task)
@@ -1002,7 +1003,7 @@ class Loop:
         if key in self._kept:
             return self._kept[key]
         try:
-            self._kept[key] = self._log.state(key)[1]
+            self._kept[key] = load(self._bucket, key)
         except Exception:  # an unreadable store holds nothing back
             logger.exception("StarPulse scheduler: cannot read %s", key)
             return None
@@ -1011,6 +1012,6 @@ class Loop:
     def _keep_state(self, key: str, value: Any) -> None:
         self._kept[key] = value
         try:
-            self._log.put_state(key, value)
+            keep(self._bucket, key, value)
         except Exception:  # a failed write must not stop the loop
             logger.exception("StarPulse scheduler: cannot write %s", key)

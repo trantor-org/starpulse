@@ -7,26 +7,31 @@ run took from its first event to its machine's final state. `starpulse_task_phas
 each task reaching done, per phase. `starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or tool call of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
-at scrape. The `contexts` worker runs `start`, keeps the text in the log, and the Page API relays it on `/metrics`. A
-replacement adds its counts to the kept text and its durable readers take the entries appended while none ran.
+at scrape. The `contexts` worker runs `start`; under `serve` prometheus_client keeps the counters in multiprocess mode, and
+the last activity in the `state` bucket, so the Page API serves both on `/metrics`. A replaced worker's counts stay in
+its multiprocess file, and the replacement's durable readers take the entries appended while none ran.
 """
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
+from prometheus_client import CollectorRegistry, Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
-from starpulse.event_log import events, lane_events, readers
+from starpulse.event_log import events, kept, lane_events, readers
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.kept_text import carrying, kept_state, kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.transitions import Table, tables
 
+logger = logging.getLogger(__name__)
+
 BOARD = "board"
-TEXT = "flows.aggregates"
+#: The key of the `state` bucket keeping the last activity `active` reads, for the no-event gauge.
 ACTIVE = "flows.active"
 DONE_METRIC = "starpulse_tasks_done_total"
 DONE_HELP = "Lane entries into the done lane, per task type; a type the board does not declare counts as other."
@@ -57,30 +62,6 @@ OTHER_TYPE = "other"
 _HARNESS, _COMMAND = "harness", "TOOL_USED"
 
 
-class _Histogram:
-    def __init__(self, bounds: tuple[float, ...]) -> None:
-        self.bounds = bounds
-        self.counts = [0] * len(bounds)
-        self.total = 0
-        self.seconds = 0.0
-
-    def observe(self, seconds: float) -> None:
-        self.counts = [count + (seconds <= bound) for count, bound in zip(self.counts, self.bounds, strict=True)]
-        self.total += 1
-        self.seconds += seconds
-
-    def lines(self, metric: str, *labels: tuple[str, str]) -> str:
-        series = ",".join(f'{label}="{escape_label(value)}"' for label, value in labels)
-        buckets = "".join(
-            f'{metric}_bucket{{{series},le="{bound:g}"}} {count}\n'
-            for bound, count in zip(self.bounds, self.counts, strict=True)
-        )
-        return (
-            f'{buckets}{metric}_bucket{{{series},le="+Inf"}} {self.total}\n'
-            f"{metric}_sum{{{series}}} {self.seconds}\n{metric}_count{{{series}}} {self.total}\n"
-        )
-
-
 class FlowAggregates:
     """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
@@ -105,22 +86,36 @@ class FlowAggregates:
         self._working, self._done, self._types, self._work = working, done, set(types), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._phase_time = phase_time
-        #: One histogram per phase and task labels, each made by its first observation.
-        self._phase_hist: dict[tuple[tuple[str, str], ...], _Histogram] = {}
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
-        #: The declared moves, by `(machine, source, target)`; a self loop is no move.
-        self._transitions: dict[tuple[str, str, str], int] = {
-            (BOARD, t["source"], t["target"]): 0 for t in board["transitions"] if t["source"] != t["target"]
-        }
+        self.registry = CollectorRegistry()
+        moves = Counter(TRANSITIONS_METRIC, TRANSITIONS_HELP, ["flow", "from", "to"], registry=self.registry)
+        done_types = Counter(DONE_METRIC, DONE_HELP, ["type"], registry=self.registry)
+        lane_hist = Histogram(
+            LANE_SECONDS_METRIC, LANE_SECONDS_HELP, ["lane"], buckets=LANE_BOUNDS_S, registry=self.registry
+        )
+        job_hist = Histogram(
+            JOB_SECONDS_METRIC, JOB_SECONDS_HELP, ["flow"], buckets=JOB_BOUNDS_S, registry=self.registry
+        )
+        #: A series per phase and task labels, each made by its first observation.
+        self._phase_hist = Histogram(
+            PHASE_SECONDS_METRIC,
+            PHASE_SECONDS_HELP,
+            ["phase", "kind", "size", "effort", "model"],
+            buckets=PHASE_BOUNDS_S,
+            registry=self.registry,
+        )
+        #: The declared moves, by `(machine, source, target)`, each series made at 0; a self loop is no move.
+        declared = [(BOARD, t["source"], t["target"]) for t in board["transitions"] if t["source"] != t["target"]]
         for name in self._names:
             for event in sorted(self._tables[name].moves):
                 for source, targets in self._tables[name].moves[event].items():
-                    self._transitions.update({(name, source, target): 0 for target in targets if source != target})
-        self._done_types = dict.fromkeys((*sorted(self._types), "", OTHER_TYPE), 0)
-        self._lane_hist = {state["id"]: _Histogram(LANE_BOUNDS_S) for state in board["states"]}
-        self._job_hist = {name: _Histogram(JOB_BOUNDS_S) for name in self._names if self._tables[name].finals}
+                    declared += [(name, source, target) for target in targets if source != target]
+        self._transitions = {move: moves.labels(*move) for move in declared}
+        self._done_types = {kind: done_types.labels(kind) for kind in (*sorted(self._types), "", OTHER_TYPE)}
+        self._lane_hist = {state["id"]: lane_hist.labels(state["id"]) for state in board["states"]}
+        self._job_hist = {name: job_hist.labels(name) for name in self._names if self._tables[name].finals}
         self._lanes: dict[str, str] = {}
         self._lane_since: dict[str, float] = {}
         self._where: dict[tuple[str, str], frozenset[str]] = {}
@@ -150,14 +145,13 @@ class FlowAggregates:
             if source in self._lane_hist and since is not None:
                 self._lane_hist[source].observe(max(0.0, at - since))
             if (BOARD, source, lane) in self._transitions:
-                self._transitions[BOARD, source, lane] += 1
+                self._transitions[BOARD, source, lane].inc()
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
-                self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE] += 1
+                self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
                 labels, seconds = timed or ({}, {})
                 for phase, spent in seconds.items():
-                    key = (("phase", phase), *labels.items())
-                    self._phase_hist.setdefault(key, _Histogram(PHASE_BOUNDS_S)).observe(spent)
+                    self._phase_hist.labels(phase=phase, **labels).observe(spent)
 
     def handle_event(self, entry: Entry) -> None:
         machine, event = entry.fields.get("machine"), entry.fields.get("event")
@@ -177,7 +171,7 @@ class FlowAggregates:
             if machine in self._names:
                 for source, target in table.steps(before, event):
                     if (machine, source, target) in self._transitions:
-                        self._transitions[machine, source, target] += 1
+                        self._transitions[machine, source, target].inc()
             if after <= table.finals:
                 self._where.pop((machine, key), None)
             else:
@@ -188,34 +182,6 @@ class FlowAggregates:
             if after <= table.finals:
                 del self._run_start[machine, key]
                 self._job_hist[machine].observe(max(0.0, entry.at - started))
-
-    def exposition(self) -> str:
-        """Prometheus text of the counters and histograms, every declared series from the first scrape at 0."""
-        with self._lock:
-            moves = "".join(
-                f'{TRANSITIONS_METRIC}{{flow="{escape_label(flow)}",from="{escape_label(source)}",to="{escape_label(target)}"}} {count}\n'
-                for (flow, source, target), count in self._transitions.items()
-            )
-            text = (
-                f"# HELP {TRANSITIONS_METRIC} {TRANSITIONS_HELP}\n# TYPE {TRANSITIONS_METRIC} counter\n{moves}"
-                if moves
-                else ""
-            )
-            done = "".join(
-                f'{DONE_METRIC}{{type="{escape_label(kind)}"}} {count}\n' for kind, count in self._done_types.items()
-            )
-            text += f"# HELP {DONE_METRIC} {DONE_HELP}\n# TYPE {DONE_METRIC} counter\n{done}"
-            for metric, help_, label, hists in (
-                (LANE_SECONDS_METRIC, LANE_SECONDS_HELP, "lane", self._lane_hist),
-                (JOB_SECONDS_METRIC, JOB_SECONDS_HELP, "flow", self._job_hist),
-            ):
-                if hists:
-                    text += f"# HELP {metric} {help_}\n# TYPE {metric} histogram\n"
-                    text += "".join(hist.lines(metric, (label, value)) for value, hist in hists.items())
-            if self._phase_hist:
-                text += f"# HELP {PHASE_SECONDS_METRIC} {PHASE_SECONDS_HELP}\n# TYPE {PHASE_SECONDS_METRIC} histogram\n"
-                text += "".join(hist.lines(PHASE_SECONDS_METRIC, *key) for key, hist in self._phase_hist.items())
-            return text
 
     def active(self) -> dict[str, float]:
         """The last activity of each working task whose harness reads active or whose holder a running shell keeps busy."""
@@ -232,16 +198,18 @@ def start(
     feed: Any,
     board: Any,
     log: EventLog,
+    state: Bucket,
     stop: StopEvent,
     lane_path: Callable[[str], list[dict]],
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
     types: Collection[str] = (),
     phase_time: Callable[[str, float, str, str, str], tuple[dict[str, str], dict[str, float]] | None] | None = None,
-) -> None:
-    """Follow the lane and machine streams until `stop`, each from where its consumer last acked, and keep the text in
-    `log` after each batch that changed it, and once at start. `lane_path` answers a task's recorded lane changes, and
-    `phase_time` (`HistoryStore.phase_time`) its time per phase; a board naming no phase machine observes none."""
+) -> FlowAggregates:
+    """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
+    activity in `state` after each batch that changed it, and once at start; the aggregates it counts in are returned.
+    `lane_path` answers a task's recorded lane changes, and `phase_time` (`HistoryStore.phase_time`) its time per phase;
+    a board naming no phase machine observes none."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
@@ -255,7 +223,6 @@ def start(
             return None
         return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done)
 
-    carry = carrying(str(log.state(TEXT)[1] or ""))
     aggregates = FlowAggregates(
         feed.machines,
         feed.roles.working,
@@ -268,16 +235,14 @@ def start(
         moved=moved,
         phase_time=timed,
     )
-    written: tuple[str, dict[str, float]] | None = None
+    written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream
 
     def keep() -> None:
         nonlocal written
         with guard:  # a failure reaches the reader, which tries again before it acks the batch
-            found = (aggregates.exposition(), aggregates.active())
-            if found != written:
-                log.put_state(TEXT, carry(found[0]))
-                log.put_state(ACTIVE, found[1])
+            if (found := aggregates.active()) != written:
+                kept.keep(state, ACTIVE, found)
                 written = found
 
     keep()
@@ -290,6 +255,7 @@ def start(
             name=f"flow-{stream}",
             daemon=True,
         ).start()
+    return aggregates
 
 
 def no_event_exposition(active: Mapping[str, float], now: float) -> str:
@@ -300,12 +266,15 @@ def no_event_exposition(active: Mapping[str, float], now: float) -> str:
     return f"# HELP {NO_EVENT_METRIC} {NO_EVENT_HELP}\n# TYPE {NO_EVENT_METRIC} gauge\n{quiet}"
 
 
-def metrics_of(log: EventLog, clock: Callable[[], float] = time.time) -> Callable[[], str]:
-    """The text `start` last kept, with the no-event gauge counted at `clock`; empty before any was kept."""
-    text, active = kept_text(log, TEXT), kept_state(log, ACTIVE)
+def metrics_of(state: Bucket, clock: Callable[[], float] = time.time) -> Callable[[], str]:
+    """The no-event gauge counted at `clock` from the last activity `start` kept; empty before it kept any."""
 
     def read() -> str:
-        kept = text()
-        return kept + no_event_exposition(active(), clock()) if kept else ""
+        try:
+            active = kept.load(state, ACTIVE)
+        except Exception:  # the bucket is unreachable: the gauge has no series this scrape
+            logger.warning("flow-aggregates: the last activity was not read", exc_info=True)
+            return ""
+        return "" if active is None else no_event_exposition(active, clock())
 
     return read

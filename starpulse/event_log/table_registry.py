@@ -91,7 +91,7 @@ READERS: dict[str, str] = {
     "task_spend": "a task's spend per state",
     "tasks": "the Board and task views",
     "ui_preferences": "the Admin page's display, theme and Board keeps",
-    "worker_state": "worker status and the series `/metrics` relays",
+    "worker_state": "nothing since its state moved to the `state` bucket: kept declared until its drop migration",
 }
 
 

@@ -1,4 +1,4 @@
-"""The starts waiting for room and the starts that failed: two states in the event log.
+"""The starts waiting for room and the starts that failed: two maps of the `state` bucket (`kept`), an entry per task.
 
 Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
 scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` start it writes, which the task actor
@@ -9,8 +9,10 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:  # annotation only: the event log opens the database stack, which the pulls worker loads late
-    from starpulse.event_log.event_log import EventLog
+from starpulse.event_log import kept
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.event_log.bucket import Bucket
     from starpulse.event_log.wake import StopEvent
 
 WAITING = "starts.waiting"
@@ -25,78 +27,61 @@ _TRANSIENT = re.compile(
 )
 
 
-def waiting(log: EventLog) -> dict[str, dict[str, Any]]:
+def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
     session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
     `start_session` asked for, `pick` for a task the scheduler picked, or `limit` for the resume of a session that
     stopped on its account's usage limit), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
-    _, kept = log.state(WAITING)
-    return {task: row for task, row in kept.items() if isinstance(row, dict)} if isinstance(kept, dict) else {}
+    return {task: row for task, row in kept.load_map(state, WAITING).items() if isinstance(row, dict)}
 
 
-def wait(log: EventLog, task: str, row: dict[str, Any]) -> None:
+def wait(state: Bucket, task: str, row: dict[str, Any]) -> None:
     """Keep `task`'s refused start waiting as `row`."""
-    log.put_state_entry(WAITING, task, row)
+    kept.keep_entry(state, WAITING, task, row)
 
 
-def pick(log: EventLog, task: str, at: float) -> None:
+def pick(state: Bucket, task: str, at: float) -> None:
     """Hand the task actor the start of the task the scheduler picked: a `pick` start waiting from `at`, which the actor
     sends once Sessions has room and no live session holds the task."""
-    wait(log, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
+    wait(state, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
 
 
-def stop_waiting(log: EventLog, task: str) -> None:
+def stop_waiting(state: Bucket, task: str) -> None:
     """Take `task`'s waiting start back."""
-    if task in waiting(log):
-        log.put_state_entry(WAITING, task, None)
+    kept.keep_entry(state, WAITING, task, None)
 
 
-def follow_waiting(changed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
+def follow_waiting(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `changed` at each change of the waiting starts and once now: a start newly refused holds no slot, so one
     refused before it may now fit."""
-    adopt_gated_launches(log)
-    log.follow_state(WAITING, changed, stop, thread_name="task-actor-waiting", catch_up=True)
+    kept.follow(state, f"{WAITING}.>", changed, stop)
 
 
-def adopt_gated_launches(log: EventLog) -> None:
-    """Keep waiting each operator launch an upgraded install's removed admission gate still held: no event derives it
-    again, as one does every other start it held."""
-    _, held = log.state("starts.wanted")
-    if not held or not isinstance(held, dict):
-        return
-    for task, row in held.items():
-        if isinstance(row, dict) and row.get("verb") == "start":
-            wait(log, task, {"verb": "launch", "at": row["at"], "slot": True, "dimension": ""})
-    log.put_state("starts.wanted", {})
-
-
-def _rows(log: EventLog) -> dict[str, dict[str, Any]]:
-    _, kept = log.state(FAILED)
-    rows = kept.items() if isinstance(kept, dict) else ()
+def _rows(state: Bucket) -> dict[str, dict[str, Any]]:
+    rows = kept.load_map(state, FAILED).items()
     return {task: row if isinstance(row, dict) else {"reason": row} for task, row in rows if row}
 
 
-def failed(log: EventLog) -> dict[str, str]:
+def failed(state: Bucket) -> dict[str, str]:
     """Each task whose start the scheduler could not make, with the reason; the task actor parks it and takes it back."""
-    return {task: row["reason"] for task, row in _rows(log).items() if isinstance(row.get("reason"), str)}
+    return {task: row["reason"] for task, row in _rows(state).items() if isinstance(row.get("reason"), str)}
 
 
-def board_faults(log: EventLog) -> frozenset[str]:
+def board_faults(state: Bucket) -> frozenset[str]:
     """The tasks of `failed` whose start failed on the board's own fault, not the task's."""
-    return frozenset(task for task, row in _rows(log).items() if row.get("board_fault"))
+    return frozenset(task for task, row in _rows(state).items() if row.get("board_fault"))
 
 
-def fail(log: EventLog, task: str, reason: str, board_fault: bool = False) -> None:
+def fail(state: Bucket, task: str, reason: str, board_fault: bool = False) -> None:
     """Hand the task actor a start that failed, so it parks the task with `reason`: in Waiting on the next deploy for a
     `board_fault`, else in Needs attention."""
-    log.put_state_entry(FAILED, task, {"reason": reason, "board_fault": board_fault})
+    kept.keep_entry(state, FAILED, task, {"reason": reason, "board_fault": board_fault})
 
 
-def forgive(log: EventLog, task: str) -> None:
+def forgive(state: Bucket, task: str) -> None:
     """Take a failed start back: the task actor parked the task, or it no longer needs one."""
-    if task in failed(log):
-        log.put_state_entry(FAILED, task, None)
+    kept.keep_entry(state, FAILED, task, None)
 
 
 def transient(text: str) -> bool:
@@ -115,6 +100,6 @@ def held_elsewhere(text: str) -> bool:
     return "is held by running session" in text
 
 
-def follow_failed(failed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
+def follow_failed(failed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `failed` at each failed start and once now, for a start that failed while the actor was down."""
-    log.follow_state(FAILED, failed, stop, thread_name="task-actor-failed", catch_up=True)
+    kept.follow(state, f"{FAILED}.>", failed, stop)

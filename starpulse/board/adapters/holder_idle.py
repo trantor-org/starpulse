@@ -20,6 +20,7 @@ from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.event_log.bucket import Bucket
     from starpulse.event_log.event_log import Entry, EventLog
 
 HARNESS_MACHINE = "harness"
@@ -158,6 +159,7 @@ HOST_BOOTED = "HOST_BOOTED"
 def follow_holder_idle(
     heard: Callable[..., None],
     log: EventLog,
+    state: Bucket,
     stop: StopEvent,
     ready: threading.Event,
     working: Callable[[], list[str]],
@@ -195,7 +197,7 @@ def follow_holder_idle(
 
     started = time.time()  # the lookup stops here; the live tail reads what follows
     tail = log.read("holder-idle", [MACHINE_STREAM, LANE_STREAM], live=True)
-    behind = Behind(log, HOLDER_IDLE)
+    behind = Behind(state, HOLDER_IDLE)  # its lag mark, kept in `state`
 
     def dispatch(task: str, data: dict[str, Any], at: float) -> None:
         if replaces := str(data.get("replaces") or ""):

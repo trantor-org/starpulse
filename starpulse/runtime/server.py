@@ -8,9 +8,11 @@ Every endpoint, its payload and its refusals are in `docs/serving.md`, "Endpoint
 import argparse
 import logging
 import os
+import shutil
 import signal
 import socket
 import sys
+import tempfile
 from _thread import interrupt_main
 from pathlib import Path
 
@@ -28,8 +30,14 @@ from starpulse.runtime.hold import (
 from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
 from starpulse.runtime.nats_server import CHILD, bridge_commands, runs_on
 from starpulse.runtime.supervisor import Supervisor, worker_commands
-lazy from starpulse.event_log.opening import database_url
+lazy from starpulse.runtime import buckets
 lazy from starpulse.runtime.readiness import forget_starts, record_exit
+
+#: The directory every child of one `serve` keeps its prometheus_client metrics in (multiprocess mode), which the Page API
+#: sums on `/metrics` (`views.adapters.outbound.worker_metrics`); a re-exec inherits it, so the counts of the children
+#: it adopts stay.
+METRICS_DIR_ENV = "PROMETHEUS_MULTIPROC_DIR"
+_METRICS_DIR_PREFIX = "starpulse-metrics-"
 
 
 def serve_parser() -> argparse.ArgumentParser:
@@ -60,12 +68,12 @@ def stay_until_stopped() -> None:
         os.close(wake)
 
 
-def forget_old_starts(config: Config, base: Path) -> None:
-    """Drop the context stamps of the image this one re-executed from; a store it cannot reach is logged, and the page
+def forget_old_starts(config: Config) -> None:
+    """Drop the context stamps of the image this one re-executed from; a bucket it cannot reach is logged, and the page
     then reads the old image's contexts as started until the new ones stamp again."""
 
     try:
-        forget_starts(database_url(config.database_url, base), os.environ[BOOT_ENV])
+        forget_starts(buckets.state(config), os.environ[BOOT_ENV])
     except Exception:
         logging.getLogger(__name__).warning("serve: cannot drop the old image's context stamps", exc_info=True)
 
@@ -91,9 +99,13 @@ def main(argv: list[str] | None = None) -> None:
     os.environ[BOOT_ENV] = boot_token(os.environ, adopted)
     os.environ[RESTARTED_ENV] = serve_events.restarted(os.environ, adopted)
     path = discover(args.config)
-    base = path.parent if path else Path.cwd()
     if adopted and "contexts" not in adopted:
-        forget_old_starts(config, base)
+        forget_old_starts(config)
+    # set before a child starts, since prometheus_client reads it as it is imported; a `serve` that re-executes itself
+    # keeps its children's files, and the last image removes the directory its name says `serve` made
+    if METRICS_DIR_ENV not in os.environ:
+        os.environ[METRICS_DIR_ENV] = tempfile.mkdtemp(prefix=_METRICS_DIR_PREFIX)
+    owns_metrics = Path(os.environ[METRICS_DIR_ENV]).name.startswith(_METRICS_DIR_PREFIX)
     wiring.prepare(parser, args, config)
     commands = {
         **worker_commands(args.config),
@@ -119,12 +131,13 @@ def main(argv: list[str] | None = None) -> None:
         refused.append(name)
         interrupt_main()  # wakes `stay_until_stopped`, which stops the other children
 
+    state = buckets.state(config)
+
     def record(worker: str, code: int | None) -> None:
-        store = database_url(config.database_url, base)
         try:
-            record_exit(store, os.environ[BOOT_ENV], worker, code)
+            record_exit(state, os.environ[BOOT_ENV], worker, code)
         finally:
-            if code is not None:  # a store the crash left unwritable must not hide it from a waiting deploy
+            if code is not None:  # a bucket the crash left unreachable must not hide it from a waiting deploy
                 serve_events.announce_crash(config.bridge.port, config.bridge.board, worker, code)
 
     # what a reload leaves running while it is unchanged: a restart of the NATS server kept every replacement waiting on
@@ -152,6 +165,8 @@ def main(argv: list[str] | None = None) -> None:
         stay_until_stopped()
     finally:
         supervisor.stop()
+        if owns_metrics:
+            shutil.rmtree(os.environ.pop(METRICS_DIR_ENV), ignore_errors=True)
     if refused:  # the child printed the reason on the stderr it shares with this process
         why = (
             "NATS is required and its server did not start"

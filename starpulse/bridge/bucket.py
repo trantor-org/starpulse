@@ -13,11 +13,10 @@ from typing import Any
 import nats
 from nats.errors import Error as NatsError
 from nats.js.api import KeyValueConfig, StorageType
-from nats.js.errors import NotFoundError
+from nats.js.errors import KeyWrongLastSequenceError, NotFoundError
 
 from starpulse.bridge.publisher import Publisher, log_nats_error
-from starpulse.event_log.bucket import Changes
-from starpulse.event_log.wake import StopEvent
+from starpulse.contracts.bucket import Changes, Stop
 
 logger = logging.getLogger(__name__)
 _RETRY_S = 5.0
@@ -51,26 +50,51 @@ class JetStreamBucket(Publisher):
     def delete(self, key: str) -> None:
         self.run(lambda _js: self._kv.delete(key))
 
-    def entries(self) -> dict[str, bytes]:
-        async def read(_js: Any) -> dict[str, bytes]:
-            watcher = await self._kv.watchall(ignore_deletes=True)
-            found: dict[str, bytes] = {}
+    def swap(self, key: str, change: Callable[[bytes | None], bytes | None]) -> None:
+        async def write(_js: Any) -> None:
+            while True:
+                try:
+                    entry = await self._kv.get(key)
+                    held, revision = entry.value, entry.revision
+                except NotFoundError:  # never put, deleted or expired
+                    held, revision = None, None
+                value = change(held)
+                try:
+                    if value is None:
+                        if held is not None:
+                            await self._kv.delete(key, last=revision)
+                    elif revision is None:
+                        await self._kv.create(key, value)
+                    else:
+                        await self._kv.update(key, value, last=revision)
+                    return
+                except KeyWrongLastSequenceError:  # another write came between: change that one
+                    continue
+
+        self.run(write)
+
+    def entries(self, keys: str = ">") -> dict[str, bytes]:
+        """Read with gets, never a watch: each watch leaves a consumer the server counts against its limit for minutes."""
+        stream, prefix = f"KV_{self._kv_config.bucket}", f"$KV.{self._kv_config.bucket}."
+
+        async def value(key: str) -> tuple[str, bytes | None]:
             try:
-                async for entry in watcher:
-                    if entry is None:  # the end of what the bucket holds now
-                        return found
-                    found[entry.key] = entry.value
-            finally:
-                await watcher.stop()
-            return found
+                return key, (await self._kv.get(key)).value
+            except NotFoundError:  # deleted or expired since it was listed
+                return key, None
+
+        async def read(js: Any) -> dict[str, bytes]:
+            listed = (await js.stream_info(stream, subjects_filter=prefix + keys)).state.subjects or {}
+            found = await asyncio.gather(*(value(subject.removeprefix(prefix)) for subject in listed))
+            return {key: held for key, held in found if held is not None}
 
         return self.run(read)
 
-    def watch(self, handle: Callable[[Changes], None], stop: StopEvent) -> None:
-        task = asyncio.run_coroutine_threadsafe(self._watch(handle), self._loop)
+    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
+        task = asyncio.run_coroutine_threadsafe(self._watch(handle, keys), self._loop)
         stop.listen(task.cancel)
 
-    async def _watch(self, handle: Callable[[Changes], None]) -> None:
+    async def _watch(self, handle: Callable[[Changes], None], keys: str) -> None:
         known: set[str] = set()  # the keys the handler holds, so a replay that lacks one deletes it
         while True:
             client = None
@@ -80,7 +104,7 @@ class JetStreamBucket(Publisher):
                 )
                 kv = await client.jetstream().create_key_value(config=self._kv_config)
                 replay: dict[str, bytes | None] | None = {}
-                async for entry in await kv.watchall():
+                async for entry in await kv.watch(keys):
                     if entry is None:  # the replay of what the bucket held ends here
                         gone = dict.fromkeys(known - (replay or {}).keys())  # deleted while the watch was down
                         applied = await asyncio.to_thread(self._hand, handle, {**(replay or {}), **gone})

@@ -16,13 +16,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from nats.js.api import ConsumerConfig, DeliverPolicy
-from sqlalchemy.exc import OperationalError
 
 from starpulse.bridge.durable import JetStreamStream, lag
 from starpulse.bridge.publisher import Publisher, Unavailable
 from starpulse.bridge.subjects import INCIDENT
 from starpulse.contracts.adapters import REF_PATTERN
 from starpulse.event_log import incident_requests
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Lag
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -36,9 +36,9 @@ SUBJECTS = f"{INCIDENT}{incident_requests.BOARD_DOWN}.>"
 LOOKBACK_S = 600.0
 
 
-def _request(log: EventLog, message: Any) -> None:
-    """Ask the actor to record the incident `message` carries. An unreadable message is logged and passed; a busy store
-    raises, for the caller to ask again before any message after it."""
+def _request(state: Bucket, message: Any) -> None:
+    """Ask the actor to record the incident `message` carries. An unreadable message is logged and passed; a bucket that
+    does not answer raises, for the caller to ask again before any message after it."""
     try:
         body = json.loads(message.data)
         row = {"type": body["type"], "key": body["key"], "finder": body["finder"]}
@@ -48,7 +48,7 @@ def _request(log: EventLog, message: Any) -> None:
     except ValueError, KeyError, TypeError:
         logger.exception("bridge: the board-down incident %s is unreadable", message.subject)
     else:
-        incident_requests.request(log, message.subject, row)
+        incident_requests.request(state, message.subject, row)
 
 
 def lag_of(log: EventLog, board: str) -> Lag:
@@ -58,15 +58,15 @@ def lag_of(log: EventLog, board: str) -> Lag:
     return log.stream.run(lambda js: lag(js, f"starpulse-{board}", CONSUMER))
 
 
-def follow(link: Publisher, stream: str, log: EventLog, stop: StopEvent) -> None:
+def follow(link: Publisher, stream: str, state: Bucket, stop: StopEvent) -> None:
     """Request each board-down incident the durable consumer was not given an ack for, and each one that lands, until
     `stop` is set, waiting for a server that is down."""
 
     async def receive(message: Any) -> None:
         while not stop.is_set():
             try:
-                _request(log, message)
-            except OperationalError as exc:  # the next message waits behind this one, so none passes it
+                _request(state, message)
+            except Unavailable as exc:  # the next message waits behind this one, so none passes it
                 logger.warning(
                     "bridge: the board-down incident %s was not requested, retrying: %s", message.subject, exc
                 )

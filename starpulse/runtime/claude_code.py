@@ -20,12 +20,12 @@ def _load(path: Path | None) -> Config:
 
 def _ledger_of(config: Config, log: EventLog) -> SessionLedger:
     return SessionLedger(
-        log, buckets.ledgers(config)
+        log, buckets.ledgers(config), buckets.state(config)
     )  # no board here, so the series are counted by the contexts process
 
 
 def main(argv: list[str] | None = None) -> None:
-    _main(argv, discover=discover, load=_load, exports=exports, ledger_of=_ledger_of)
+    _main(argv, discover=discover, load=_load, exports=exports, ledger_of=_ledger_of, state_of=buckets.state)
 
 
 if __name__ == "__main__":

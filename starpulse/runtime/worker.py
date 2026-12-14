@@ -69,10 +69,12 @@ def worker_parser() -> argparse.ArgumentParser:
 def _readiness(log: Any, feed: Any, config: Any, restarted: bool = False) -> Callable[[], dict[str, Any]]:
     """The reader of `/api/health` over the contexts `config` makes `serve` supervise and the boot token it handed them;
     with `restarted`, of `serve.ready`, which counts only the contexts this restart started."""
+    from starpulse.runtime import buckets
 
     own = [] if rehearsing() else ["pulls"]
     restart = os.environ.get(RESTARTED_ENV) if restarted else None
-    return readiness(log, feed, [*contexts_of(config), *own], os.environ.get(BOOT_ENV), restart)
+    contexts = [*contexts_of(config), *own]
+    return readiness(log, buckets.state(config), feed, contexts, os.environ.get(BOOT_ENV), restart)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -162,6 +164,7 @@ def main(argv: list[str] | None = None) -> None:
             parser.exit(1, f"{path}: {exc}\n")
     if args.context == "scheduler":
         from starpulse.bridge.account_room import account_room
+        from starpulse.runtime import buckets
         from starpulse.scheduler.bin import scheduler_worker
 
         return scheduler_worker.main(
@@ -172,6 +175,7 @@ def main(argv: list[str] | None = None) -> None:
             hold=hold,
             delivered=own_pull_merged,
             rooms=account_room,
+            state_bucket=buckets.state,
             relay=event_relay.start,
         )
     if args.context == "runs":
@@ -228,9 +232,9 @@ def main(argv: list[str] | None = None) -> None:
     from starpulse.runtime.listen import handed_socket
     from starpulse.runtime.readiness import stamp
 
-    def started(log):
+    def started(state):
         if boot := os.environ.get(BOOT_ENV):
-            stamp(log, "pulls", boot)
+            stamp(state, "pulls", boot)
 
     path = discover(args.config)
     return pulls_worker.main(
@@ -246,6 +250,6 @@ def main(argv: list[str] | None = None) -> None:
         hold=hold,
         go=go_event(os.environ),
         prepared=lambda: announce_ready(os.environ),
-        kept=lambda log: keep_process(log, "pulls"),
+        kept=lambda state: keep_process(state, "pulls"),
         started=started,
     )

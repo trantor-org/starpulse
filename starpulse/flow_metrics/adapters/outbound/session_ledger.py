@@ -36,6 +36,7 @@ from starpulse.contracts.signals import Signal
 from starpulse.event_log import session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.kept import keep_entry, load_map
 from starpulse.flow_metrics.adapters.outbound import skill_cases, stays
 from starpulse.flow_metrics.model import ledger
 from starpulse.flow_metrics.model.steps import session_totals
@@ -47,8 +48,8 @@ log = logging.getLogger(__name__)
 #: One advance at a time in a process: an export's fold and a session's end read and write the same key.
 _ADVANCING = threading.Lock()
 
-#: The state whose entries name each task a fold added spend to, at the time it did: a reader that keeps a task's sum
-#: follows it. An entry older than `_SPENT_KEPT_S` is dropped, so the state holds only the tasks spending lately.
+#: The map of the `state` bucket whose entries name each task a fold added spend to, at the time it did: a reader that
+#: keeps a task's sum follows it. An entry older than `_SPENT_KEPT_S` is dropped, so it holds only the tasks spending lately.
 SPENT = "flow_metrics.spent"
 _SPENT_KEPT_S = 7 * 24 * 3600.0
 
@@ -82,10 +83,12 @@ class _Fold(NamedTuple):
 class SessionLedger:
     """Advances the ledgers of the sessions an export names."""
 
-    def __init__(self, events: EventLog, ledgers: Bucket, counting: Counting | None = None) -> None:
+    def __init__(self, events: EventLog, ledgers: Bucket, state: Bucket, counting: Counting | None = None) -> None:
         self._events = events
         self._ledgers = ledgers
+        self._state = state
         self._counting = counting
+        self._spent_at: dict[str, float] | None = None  # the `SPENT` entries, read at the first fold
 
     def apply(self, found: Iterable[Signal]) -> list[dict[str, Any]]:
         """Fold `found` into the ledger of each session it names, adding each Model step new to them to its task's
@@ -149,12 +152,17 @@ class SessionLedger:
         return fold.untaken
 
     def _spent(self, tasks: set[str]) -> None:
+        if not tasks:
+            return
         now = time.time()
+        if self._spent_at is None:
+            self._spent_at = load_map(self._state, SPENT)
         for task in tasks:
-            self._events.put_state_entry(SPENT, task, now)
-        if tasks:
-            held = self._events.state(SPENT)[1] or {}
-            self._events.drop_state_entries(SPENT, {task for task, at in held.items() if at > now - _SPENT_KEPT_S})
+            keep_entry(self._state, SPENT, task, now)
+            self._spent_at[task] = now
+        for task in [task for task, at in self._spent_at.items() if at <= now - _SPENT_KEPT_S]:
+            keep_entry(self._state, SPENT, task, None)
+            del self._spent_at[task]
 
     @staticmethod
     def _fold(held: dict[str, Any] | None, bound: str | None, batch: list[Signal], ended: bool) -> _Fold:

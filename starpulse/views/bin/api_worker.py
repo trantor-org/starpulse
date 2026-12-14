@@ -39,22 +39,18 @@ from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests, served_tools
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.child_cpu import STATES as CHILDREN
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
-from starpulse.event_log.follower_wakes import metrics_of as follower_wake_metrics_of
-from starpulse.event_log.outbox_metrics import metrics_of as outbox_metrics_of
+from starpulse.event_log.outbox_metrics import depth as outbox_depth
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
+from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
+from starpulse.intake.metrics import Metrics as IntakeMetrics
 from starpulse.machine_engine.model.transitions import Table
-from starpulse.pulls.adapters.inbound.delivery import (
-    Projected,
-    metrics_of,
-    refresh_on_save,
-)
+from starpulse.pulls.adapters.inbound.delivery import Projected, refresh_on_save
 from starpulse.pulls.adapters.outbound.card_prs import restater
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.grafana_notice import notice_webhook
@@ -69,9 +65,15 @@ from starpulse.views.adapters.inbound.api import graphql, openapi
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
-from starpulse.views.adapters.outbound import board_flow, open_task_series, skill_cost, slice_metrics
+from starpulse.views.adapters.outbound import (
+    board_flow,
+    open_task_series,
+    request_durations,
+    worker_metrics,
+    write_durations,
+)
 from starpulse.views.adapters.outbound.gc_pauses import PAUSES, bound_full_collections
-from starpulse.views.adapters.outbound.machine_metrics import latest_only_exposition
+from starpulse.views.adapters.outbound.process_metrics import process_gauges
 from starpulse.views.adapters.outbound.signal_folds import SignalFolds
 from starpulse.views.adapters.outbound.storage_metrics import (
     SCRAPE_CACHE_S,
@@ -206,7 +208,6 @@ def serve_page(
         lambda task: restater(model, pulls, feed.cited)([task])
     )  # a link moves the pull requests its row holds
     saved.watch(refresh_on_save(pulls), stop)  # the first change set holds every save the store's load may have missed
-    actor_metrics = None
     # `starpulse worker pulls` runs the context, as a child of this process or beside it; this process reads its
     # projection and asks it
     pulled = Projected(state, feed)
@@ -216,20 +217,19 @@ def serve_page(
     # `starpulse worker contexts` keeps them current, so no fold runs in this process
     signal_folds = SignalFolds(
         log,
+        state,
         feed.titled,
         in_cell=feed.in_cell,
         phase_machine=feed.phase_machine,
         counted_once_since=config.analytics.counted_once_since,
     )
     # `starpulse worker runs` runs the run adapters and the pushed-runs follower; this process
-    # draws the workflows that worker keeps in the log, and starts a run only when the page asks; an opt-in
+    # draws the workflows that worker keeps in the bucket, and starts a run only when the page asks; an opt-in
     # worker's instance also shows the page whether that worker's process runs
-    watched = {name: opt_in.Liveness(log, name) for name in opted_in}
+    watched = {name: opt_in.Liveness(state, name) for name in opted_in}
     runs = runs_projection.Projected(state, feed, watched)
     runs.restore()
     runs.follow(stop)  # an opt-in worker that exits announces nothing, so its liveness is followed too
-    if config.task_actor:
-        actor_metrics = metrics_of(log)
     host.announce(port)
 
     cloudevents = (
@@ -242,7 +242,6 @@ def serve_page(
         if producer_tokens
         else None
     )
-    flow_kept = board_flow.metrics_of(log)
 
     def never_done(task: str) -> bool:
         return (found := feed.placement(task))[1] or found[2] is None
@@ -252,8 +251,7 @@ def serve_page(
         ids = [card["id"] for card in cards]
         paths = store.lane_paths(ids)
         return (
-            flow_kept()
-            + board_flow.open_tasks_exposition(cards, feed.roles, never_done)
+            board_flow.open_tasks_exposition(cards, feed.roles, never_done)
             + open_task_series.exposition(cards, feed.roles, never_done, time.time(), paths, store.sessions(ids))
             + open_task_series.park_sources(cards, feed.roles, paths)
         )
@@ -270,12 +268,12 @@ def serve_page(
         start_session=starter(config.session_start_url) if config.start_sessions else None,
         dispatch=dispatcher(log, config.session_harness().local_id),
         tell_holder=teller(log, feed),
-        open_incident=partial(incident_requests.request, log) if config.task_actor else None,
+        open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         events=cloudevents,
-        scheduler=Remote(log, kept_harnesses.can_start) if kept_harnesses else Remote(log),
+        scheduler=Remote(log, state, kept_harnesses.can_start) if kept_harnesses else Remote(log, state),
         display=DisplaySettings(log),
         contract=lambda: host.contract(feed.contract_inputs(), config, host.probes),
         ready=host.readiness(log, feed, config),
@@ -291,12 +289,22 @@ def serve_page(
             base / str(config.board["machine"]) if "machine" in config.board else None,
         ),
         scrape_cache_s=SCRAPE_CACHE_S,
-        actor_metrics=actor_metrics,
+        # what every `serve` process counted, but the families this process renders itself or a receiver serves on its
+        # own `/metrics` (Claude Code's step and model series, the intake's)
+        worker_metrics=worker_metrics.metrics_of(
+            worker_metrics.families(
+                process_gauges(),
+                request_durations.exposition(),
+                write_durations.exposition(),
+                step_seconds.exposition().decode(),
+                IntakeMetrics().exposition(),
+            )
+        ),
         alert_owner_metrics=lambda: alert_owner_exposition(
             feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
         ),
-        flow_metrics=flow_metrics_of(log),
-        autopilot_metrics=lambda: autopilot_exposition(log) + incident_hold_exposition(feed, ready_lane),
+        flow_metrics=flow_metrics_of(state),
+        autopilot_metrics=lambda: autopilot_exposition(log, state) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(
             lambda: (
                 storage_exposition(
@@ -306,18 +314,14 @@ def serve_page(
                 + docs_exposition(board_dir, log.engine)
             )
         ),
-        # the bridge runs in `starpulse worker contexts` and counts in its own registries; each scrape asks it
+        # the bridge runs in `starpulse worker contexts` and reads its consumers' lag; each scrape asks it
         bridge_metrics=bridge_metrics_of(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board),
-        machine_metrics=lambda: latest_only_exposition(log.engine),
         follower_lag_metrics=follower_lag_metrics_of(
-            log, others={down_incidents.CONSUMER: lambda: down_incidents.lag_of(log, config.bridge.board)}
+            log, state, others={down_incidents.CONSUMER: lambda: down_incidents.lag_of(log, config.bridge.board)}
         ),
-        skill_cost_metrics=skill_cost.metrics_of(log),
-        slice_metrics=slice_metrics.metrics_of(log),
         board_flow_metrics=board_flow_text,
-        child_cpu_metrics=child_cpu_metrics_of(log),
-        follower_wake_metrics=follower_wake_metrics_of(log, tuple(CHILDREN)),
-        outbox_metrics=outbox_metrics_of(log, ("api", *CHILDREN)),
+        child_cpu_metrics=child_cpu_metrics_of(state),
+        outbox_metrics=lambda: outbox_depth(log),
         intake_metrics=Held(host.intake_metrics(config), SCRAPE_CACHE_S),
     )
     changes = BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board)
@@ -330,7 +334,7 @@ def serve_page(
     # temp cleanup would age out the files nobody has read; it skips a directory someone holds a lock on
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
-    served = served_tools.noted(log)
+    served = served_tools.noted(state)
     app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served))
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port := config.bridge.mcp_listen_port:

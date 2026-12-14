@@ -8,9 +8,9 @@ import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
+from starpulse.contracts.bucket import Bucket
 from starpulse.github.adapters.outbound.rest import Client, GitHubError
 from starpulse.github.model.reconcile import epoch, redeliveries
-from starpulse.github.ports.cursor import PassCursor
 
 __all__ = ["WINDOW_S", "redeliver", "redeliver_on_start"]
 
@@ -34,12 +34,12 @@ def _pages(client: Client) -> Iterator[list[dict]]:
         path = reply.next
 
 
-def redeliver(client: Client, cursor: PassCursor, now: float) -> int:
+def redeliver(client: Client, cursor: Bucket, now: float) -> int:
     """Asks GitHub to redeliver each GUID with no 2xx attempt since the floor, and returns how many it asked for. The floor is `MARGIN_S` before the last finished pass's `now`, never earlier than
     `WINDOW_S` before this one's; a pass whose every request was accepted stores its `now` as the next floor's base. Raises
     `GitHubError` when the list cannot be read; a refused request, like that, leaves the floor where it was."""
     floor = now - WINDOW_S
-    if last := cursor.entries().get(_PASS):
+    if last := cursor.get(_PASS):
         floor = max(floor, epoch(last.decode()) - MARGIN_S)
     attempts: list[dict] = []
     for page in _pages(client):
@@ -59,7 +59,7 @@ def redeliver(client: Client, cursor: PassCursor, now: float) -> int:
     return len(lost)
 
 
-def redeliver_on_start(client: Client, cursor: PassCursor, now: float) -> None:
+def redeliver_on_start(client: Client, cursor: Bucket, now: float) -> None:
     """One `redeliver`, which leaves one log line with the count requested, or the failure that stopped it."""
     try:
         asked = redeliver(client, cursor, now)

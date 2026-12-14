@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from itertools import batched
 from typing import Any
 
+from prometheus_client import CollectorRegistry, Histogram, generate_latest
 from sqlalchemy import Engine, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
@@ -14,7 +15,6 @@ from starpulse.event_log import changes
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
-from starpulse.pulls.model.histogram import Timings
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
 
@@ -46,6 +46,32 @@ _LATER = {"head_ref": "headRefName", "unresolved": "unresolvedThreads", "title":
 HOLD_WINDOW = timedelta(hours=24)
 WRITE_METRIC = "starpulse_pulls_write_seconds"
 WRITE_PHASES = ("lock", "save", "announce")
+#: Buckets for a write that takes milliseconds when the store is idle and seconds when the host is loaded.
+WRITE_BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
+
+
+class Timings:
+    """The seconds each phase of a store write took, as one histogram with a `phase` label."""
+
+    def __init__(self) -> None:
+        self.registry = CollectorRegistry()
+        self._seconds = Histogram(
+            WRITE_METRIC,
+            "Seconds each pull request store write took, by phase.",
+            ["phase"],
+            buckets=WRITE_BUCKETS_S,
+            registry=self.registry,
+        )
+        for phase in WRITE_PHASES:
+            self._seconds.labels(phase)
+
+    def time(self, phase: str) -> Any:
+        """A context that observes the seconds its block takes in `phase`, however it ends."""
+        return self._seconds.labels(phase).time()
+
+    def exposition(self) -> str:
+        return generate_latest(self.registry).decode()
+
 
 #: How many listings of the records only the database holds a store keeps, and the most records one may hold.
 LISTINGS_KEPT = 4
@@ -81,7 +107,7 @@ class PullStore:
         self._save_listeners: list[Callable[[list[tuple[str, int]]], None]] = []
         #: Seconds each write took, by phase: `lock` the first write statement of a save (where a busy database makes it
         #: wait for the writer lock), `save` the whole transaction, `announce` each announce of saves (`announce_saves`).
-        self.timings = Timings(WRITE_METRIC, "Seconds each pull request store write took, by phase.", WRITE_PHASES)
+        self.timings = Timings()
         require_migrated(engine)
         self._held: dict[tuple[str, int], dict[str, Any]] = {}
         #: The records only the database held that a listing of a repository (or all) in a state found, without their

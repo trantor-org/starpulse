@@ -69,6 +69,8 @@ class PullReader:
         later: Callable[..., None],
         derive_main: Callable[[], None],
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
+        read_failed: Callable[[str], None] = lambda _read: None,
+        await_missed: Callable[[str], None] = lambda _await: None,
     ) -> None:
         self._live_pull = live_pull
         self._store, self._checks, self._mergeable, self._live_head = store, checks, mergeable, live_head
@@ -76,9 +78,11 @@ class PullReader:
         #: Runs a settle and derives the tasks citing a pull request once a read made off the actor's lock has its answer.
         self._hand_in, self._arm, self._cancel, self._later = hand_in, arm, cancel, later
         self._derive_main = derive_main
-        #: Reads that failed and awaits whose bound fell with no end event, by what was read.
+        #: Reads that failed and awaits whose bound fell with no end event, by what was read; each is also told to
+        #: `read_failed` or `await_missed`, which count the series.
         self.errors: Counter[str] = Counter()
         self.misses: Counter[str] = Counter()
+        self._read_failed, self._await_missed = read_failed, await_missed
         self._counting = threading.Lock()
         #: per (url, head): None while a checks read is in flight, else the required names the read stored (None when it
         #: failed) and the time the head is read again (never for a settled head). A head whose record holds no rollup or
@@ -103,11 +107,6 @@ class PullReader:
     @property
     def watches_main(self) -> bool:
         return self._main_green is not None
-
-    def counts(self) -> tuple[list[tuple[str, int]], list[tuple[str, int]]]:
-        """The failed reads and the missed awaits so far, each by name, for a scrape racing the read threads."""
-        with self._counting:
-            return sorted(self.errors.items()), sorted(self.misses.items())
 
     def main_green(self) -> str | None:
         """The SHA of main's head when its checks passed, else None; a read that fails is None, logged and counted."""
@@ -189,11 +188,13 @@ class PullReader:
         logger.warning("task actor: cannot read %s: %s", what, error)
         with self._counting:
             self.errors[kind] += 1
+        self._read_failed(kind)
 
     def _missed(self, kind: str, what: str) -> None:
         logger.error("task actor: defect: %s sent no end event within its bound; reading it once", what)
         with self._counting:
             self.misses[kind] += 1
+        self._await_missed(kind)
 
     @staticmethod
     def _required_names(record: dict[str, Any]) -> tuple[str, ...]:

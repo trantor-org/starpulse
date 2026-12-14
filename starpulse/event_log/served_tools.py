@@ -6,8 +6,11 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
-from typing import Any, Protocol
+from typing import Any
 from urllib.parse import quote, urlencode
+
+from starpulse.event_log import kept
+from starpulse.event_log.bucket import Bucket
 
 logger = logging.getLogger(__name__)
 
@@ -15,37 +18,28 @@ STATE = "mcp.served_tools"
 _CHILD_TIMEOUT_S = 5.0
 
 
-class Kept(Protocol):
-    """The part of the event log a worker keeps its state in."""
-
-    def state(self, name: str) -> tuple[int, Any | None]: ...
-
-    def put_state(self, name: str, state: Any) -> None: ...
-
-
 def fingerprint(tools: Iterable[tuple[str, str, Mapping[str, Any]]]) -> str:
     """A digest of each tool's name, description and input schema, in the order given."""
     return hashlib.sha256(json.dumps(list(tools), sort_keys=True).encode()).hexdigest()
 
 
-def noted(log: Kept, now: Callable[[], float] = time.time) -> Callable[[str], None]:
+def noted(state: Bucket, now: Callable[[], float] = time.time) -> Callable[[str], None]:
     """What records each fingerprint the service serves: the time moves only when the fingerprint differs from the kept one."""
     known: list[str | None] = [None]
 
     def note(current: str) -> None:
         if known[0] == current:
             return
-        kept = log.state(STATE)[1] or {}
-        if kept.get("fingerprint") != current:
-            log.put_state(STATE, {"fingerprint": current, "since": now()})
+        if (kept.load(state, STATE) or {}).get("fingerprint") != current:
+            kept.keep(state, STATE, {"fingerprint": current, "since": now()})
         known[0] = current
 
     return note
 
 
-def current(log: Kept) -> str:
+def current(state: Bucket) -> str:
     """The fingerprint recorded last, empty before any was."""
-    return (log.state(STATE)[1] or {}).get("fingerprint", "")
+    return (kept.load(state, STATE) or {}).get("fingerprint", "")
 
 
 def _asked(port: int, method: str, path: str, body: dict[str, str] | None = None) -> bool:
@@ -72,12 +66,12 @@ def listening(port: int, session: str, current: str) -> bool:
     return _asked(port, "GET", f"/listening/{quote(session, safe='')}?{urlencode({'tools': current})}")
 
 
-def heard(port: int | None, log: Kept) -> Callable[[str], bool]:
+def heard(port: int | None, state: Bucket) -> Callable[[str], bool]:
     """Whether a session holds a listen stream told of the tools recorded now; never, where `port` names no child."""
-    return lambda session: port is not None and listening(port, session, current(log))
+    return lambda session: port is not None and listening(port, session, current(state))
 
 
-def since(log: Kept) -> float | None:
+def since(state: Bucket) -> float | None:
     """When the tool set last changed, None before any was recorded."""
-    kept = log.state(STATE)[1]
-    return float(kept["since"]) if kept else None
+    found = kept.load(state, STATE)
+    return float(found["since"]) if found else None
