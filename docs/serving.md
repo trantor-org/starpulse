@@ -817,12 +817,12 @@ than 60s).
 ### Settings reference
 
 The board, `[scheduler]`, `[analytics]` and `[project]` are described by the examples above and
-by [Scheduler](#scheduler); `[level]` by the flow graph it draws. Every other setting is described below, generated from the
+by [Scheduler](#scheduler). Every other setting is described below, generated from the
 models in `starpulse/runtime/config_model.py`, which the loader takes its keys and defaults from: edit a description there, run
 `python -m starpulse.runtime.config_reference`, and commit the result. CI fails when this section differs from the models.
 
 Release note: these keys are deprecated. A config that sets one still loads, logs a warning and ignores the value, and
-release 0.7.0 removes them: `mode`, `[[repos]] applied_by`, `[board] type`, and `[scheduler]` `verify_lane`,
+release 0.7.0 removes them: `mode`, `[level]`, `[[repos]] applied_by`, `[board] type`, and `[scheduler]` `verify_lane`,
 `verify_model`, `verify_effort`, `unsized_points`, `tier_weights`, `priority_matrix`, `session_limits` and `state_dir`.
 The verify admission pass is gone, so no session starts from a verify lane. Points (3 for an unsized task), tier weights
 (standard 2, deep 4) and the Priority matrix are fixed at their former defaults; every harness takes `limits.sessions`
@@ -856,7 +856,6 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
 - `board` (table): The native board's settings, shown in the Board examples above. With no `[board]` table the view draws its own Markdown board.
-- `level` (table): The flow graph drawn above the Board (`starpulse.flow_metrics.model.level`).
 - `scheduler` (table): The scheduler's policy; every key is optional (see Scheduler).
 - `analytics` (table): What harness telemetry is read against (see docs/sources.md).
 - `project` (table): The project's own command line for each step a shipped skill names.

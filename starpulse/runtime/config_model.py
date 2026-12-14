@@ -597,9 +597,6 @@ class ConfigFile(_Table):
             "its own Markdown board."
         ),
     )
-    level: dict[str, Any] | None = Field(
-        default=None, description="The flow graph drawn above the Board (`starpulse.flow_metrics.model.level`)."
-    )
     scheduler: dict[str, Any] | None = Field(
         default=None, description="The scheduler's policy; every key is optional (see Scheduler)."
     )

@@ -84,7 +84,7 @@ interaction rows but can hold its routes and stream deliveries. An untimed reque
 
 Trantor's nightly `starpulse-latency` Temporal command job runs `ci/latency_gate.sh` against main; pull requests do not, because on the shared `validate` lane it was the slowest job and
 red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
-request handler, a month of lane history for about 160 tasks, a level, 16 milestones and 24 docs on a native board,
+request handler, a month of lane history for about 160 tasks, 16 milestones and 24 docs on a native board,
 and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with two ceilings (the board's first paint at 450 ms, and the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
 and fails on a row over budget. `ci/seeded_server.py` runs the same server by hand:
 

@@ -1,4 +1,4 @@
-"""The level: trajectories and analytics derived from the history, and the history store."""
+"""Analytics derived from the history, and the history store."""
 
 import importlib
 from typing import TYPE_CHECKING
