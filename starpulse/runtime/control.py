@@ -225,6 +225,9 @@ def _await(state: Path, verb: str, since: int, held: dict[str, Any] | None, watc
                 return FAILED
         _wait(watch)
         held = _running(state)
+    # a supervisor that re-executes reads as gone for a moment after it answered: the answer it wrote still stands
+    if (result := ((_read(state) or {}).get("results") or {}).get(verb)) and result["began"] >= since:
+        return _print(result)
     sys.stderr.write("starpulse reload: serve is stopping: the supervisor exited before it answered\n")
     return FAILED
 
