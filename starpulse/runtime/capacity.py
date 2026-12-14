@@ -45,7 +45,7 @@ def session_capacity(
     def order() -> dict[str, tuple[Any, ...]]:
         return places(feed.scheduled_tasks(), policy)
 
-    return Capacity(state, limits, LocalProbe(), holders, room, order)
+    return Capacity(state, limits, LocalProbe(), holders, room, order, log.holding)
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

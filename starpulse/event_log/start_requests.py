@@ -36,6 +36,12 @@ def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
     return {task: row for task, row in kept.load_map(state, WAITING).items() if isinstance(row, dict)}
 
 
+def waiting_of(state: Bucket, task: str) -> dict[str, Any] | None:
+    """`task`'s row of `waiting`, read alone."""
+    row = kept.load(state, kept.key(WAITING, task))
+    return row if isinstance(row, dict) else None
+
+
 def wait(state: Bucket, task: str, row: dict[str, Any]) -> None:
     """Keep `task`'s refused start waiting as `row`."""
     kept.keep_entry(state, WAITING, task, row)
