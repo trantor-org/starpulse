@@ -14,7 +14,7 @@ from typing import Any
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
-__all__ = ["follow", "keep", "keep_entry", "key", "load", "load_map", "swap_entry", "token"]
+__all__ = ["entry_of", "follow", "keep", "keep_entry", "key", "load", "load_map", "swap_entry", "token"]
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,11 @@ def key(name: str, entry: str) -> str:
 
 def _entry(token: str) -> str:
     return _CODED.sub(lambda m: bytes.fromhex(m[0].replace("=", "")).decode(), token)
+
+
+def entry_of(name: str, key: str) -> str:
+    """The entry of the map `name` that `key` holds (`key`'s reverse)."""
+    return _entry(key.removeprefix(f"{name}."))
 
 
 def _dumped(value: Any) -> bytes | None:
@@ -57,8 +62,7 @@ def keep(bucket: Bucket, key: str, value: Any) -> None:
 
 def load_map(bucket: Bucket, name: str) -> dict[str, Any]:
     """Each entry kept under the map `name`, to its value. Raises `stream.Unavailable`."""
-    prefix = f"{name}."
-    return {_entry(found.removeprefix(prefix)): json.loads(raw) for found, raw in bucket.entries(f"{name}.>").items()}
+    return {entry_of(name, found): json.loads(raw) for found, raw in bucket.entries(f"{name}.>").items()}
 
 
 def keep_entry(bucket: Bucket, name: str, entry: str, value: Any) -> None:

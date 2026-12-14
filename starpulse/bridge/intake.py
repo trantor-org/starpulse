@@ -2,7 +2,7 @@
 
 The stream is the shared durable-consumer core's (`bridge.durable`): interest retention, so a message stays only until
 every consumer filtering its subject acked it, and no size cap. An adapter is `enable`d with its durable consumers, which
-exist before its subjects accept a message; `disable` stops accepting first and deletes the consumers last, since a
+exist before its subjects accept a message; `retire` stops accepting first and deletes the consumers last, since a
 message published to a subject no consumer filters is dropped. A refused publish raises `Unavailable`, which the
 receiver answers as a 503. The consumers listed for `/metrics` are the server's, so any instance reads them all.
 """
@@ -38,8 +38,12 @@ class Intake(JetStreamStream):
         self.add(configs)
         self._open[adapter] = [str(config.durable_name) for config in configs]
 
-    def disable(self, adapter: str) -> None:
-        self.remove(self._open.pop(adapter, []))
+    def retire(self, adapter: str) -> None:
+        """Stop accepting `adapter`'s messages, then delete each consumer filtering its subjects, whichever start created it."""
+        self._open.pop(adapter, None)
+        prefix = subject(adapter, "")
+        held = self._link.run(lambda js: _filtering(js, prefix))
+        self.remove(held)
 
     def publish(self, subject: str, body: bytes, msg_id: str) -> bool:
         parts = subject.split(".")
@@ -53,3 +57,11 @@ class Intake(JetStreamStream):
 
 async def _names(js) -> list[str]:  # noqa: ANN001
     return [str(info.name) for info in await all_consumers(js, STREAM)]
+
+
+async def _filtering(js, prefix: str) -> list[str]:  # noqa: ANN001
+    return [
+        str(info.name)
+        for info in await all_consumers(js, STREAM)
+        if any(f.startswith(prefix) for f in info.config.filter_subjects or [info.config.filter_subject or ""])
+    ]

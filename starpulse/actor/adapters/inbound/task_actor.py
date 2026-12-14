@@ -144,8 +144,6 @@ LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
 
 HOLDER_RESUME = "HOLDER_RESUME"
-#: The events the actor itself writes to a phase machine to wake its holder: none is the holder's progress.
-_WAKES = frozenset({HOLDER_RESUME, "FEEDBACK", "REVIEW_REFUSED", "DONE_REFUSED", "UNCITED_CHECKS"})
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 _REFUSAL_CHARS = 300
@@ -704,6 +702,7 @@ class TaskActor:
         #: How many facts, task or move changes and projections wait for the lock or hold it; a pass over many tasks
         #: takes its next only when none does. `_events` is notified each time one ends.
         self._pending = 0
+        self._pressed = threading.local()  # the bodies of `_pressing` the calling thread is inside
         self._events = threading.Condition(threading.Lock())
         #: Set after each turn of the actor loop, for the writer of its metrics and views.
         self.turned = threading.Event()
@@ -856,17 +855,21 @@ class TaskActor:
         """Count the body as waiting for the lock or holding it, so a pass over many tasks yields to it."""
         with self._events:
             self._pending += 1
+        self._pressed.count = getattr(self._pressed, "count", 0) + 1
         try:
             yield
         finally:
+            self._pressed.count -= 1
             with self._events:
                 self._pending -= 1
                 self._events.notify_all()
 
     def _yield(self) -> None:
-        """Wait, up to `_YIELD_S`, until no fact, change or projection is pending, then until no merge webhook is."""
+        """Wait, up to `_YIELD_S`, until no other fact, change or projection is pending (the caller's own never ends
+        while it waits), then until no merge webhook is."""
+        own = getattr(self._pressed, "count", 0)
         with self._events:
-            self._events.wait_for(lambda: not self._pending, timeout=_YIELD_S)
+            self._events.wait_for(lambda: self._pending <= own, timeout=_YIELD_S)
             self._events.wait_for(lambda: not self._merging, timeout=_MERGE_YIELD_S)
 
     def _stuck(self, agent: dict[str, Any]) -> tuple[str, ...]:
@@ -1304,9 +1307,6 @@ class TaskActor:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
             self._index(agent)
-            lifted = self._memory.of(name).get("lifted")
-            if now[0] == self._feed.roles.working and lifted and derivation.answer_to(agent, lifted) is not None:
-                self._memory.keep(name, lifted=None, spent_answer=derivation.answer_key(agent))  # answered mid-turn
             lane = before is None or before[0] != now[0]
             if now[0] != self._feed.roles.working:
                 self._released_visit.discard(name)
@@ -1945,7 +1945,6 @@ class TaskActor:
                 if fact == "answer_recorded"
                 else "",
                 dispatch=dispatch,
-                wake=fact != "holder_working",  # its holder is at work: no wake
                 parked=(
                     f"{name} {self._start_failures[name].what}: {evidence}"
                     if fact in _START_FACTS
@@ -1956,15 +1955,9 @@ class TaskActor:
                     else ""
                 ),
             ):
-                self._memory.keep(
-                    name,
-                    lifted=evidence[1] if fact == "holder_working" else None,
-                    returned=True if fact == "holder_idle_asking" else None,
-                )
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)
                     if fact == "settled_idle_spent":
-                        self._memory.keep(name, stalled=self._progress_marks(agent))
                         self._settle_answered[name] = (evidence[0], evidence[2])
                     if fact == "session_lost_spent" and name in self._sessions:
                         self._lost_answered[name] = self._sessions[name].seq
@@ -2231,13 +2224,6 @@ class TaskActor:
             self._turns_open.discard(name)
         elif event in _AT_WORK:
             self._turns_open.add(name)
-            if self._seen.get(name, ("",))[0] == self._feed.roles.attention:
-
-                def at_work() -> None:
-                    with self._lock:
-                        self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder at work")])
-
-                self._queue(name, at_work)
 
     def _stop_looped(self, name: str, turn: int) -> None:
         """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
@@ -2261,11 +2247,7 @@ class TaskActor:
         the session is idle; a session busy now is ended by its `settled_idle` row when it settles."""
         with self._lock:  # the board's read of the same move runs `_end_entered` under it
             self._end_entered(name, lane)
-            # a task its turn's end took back is no new loss of the holder: that end's own event resumes a gone one
-            returned = lane == self._feed.roles.attention and self._memory.has(name, "returned")
-            if returned:
-                self._memory.keep(name, returned=None)
-            unheld = lane == self._feed.roles.attention and not returned and self._port.holder_gone(name)
+            unheld = lane == self._feed.roles.attention and self._port.holder_gone(name)
         if unheld:  # whatever moved it there, an operator's answer needs a session to land in
             self._queue(name, lambda: self._lose(name, entered=True))
 
@@ -3629,7 +3611,7 @@ class TaskActor:
         held = seen is not None and seen.event == derivation.SESSION_SETTLED and not seen.waiting
         self._touch_session(name, Trigger.ON_SUBSTATE_CHANGE, "an awaited event moved", settled=held)
 
-    def _progress(self, agent: dict[str, Any], wakes: frozenset[str] = frozenset({HOLDER_RESUME})) -> tuple[Any, ...]:
+    def _progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
         pull request; the harness machine's session events are the settles themselves, and a `HOLDER_RESUME` is the
         resume itself, so they are none, nor is a placement it alone made."""
@@ -3639,19 +3621,13 @@ class TaskActor:
             for machine in sorted(self._feed.machines)
             if machine not in (BOARD, HARNESS_MACHINE)
             and (each := self._feed.machine_task(machine, name))
-            and (at := self._last_step(each, wakes)) is not None
+            and (at := self._last_step(each)) is not None
         )
         return (*placed, *sorted(self._heads(agent).items()))
 
-    def _progress_marks(self, agent: dict[str, Any]) -> list[str]:
-        """What an idle escalation's question is dropped on: each resolved criterion, phase step that is no wake, and
-        known head."""
-        ticked = [f"criterion {digest(item)}" for item in agent.get("criteria", ()) if resolved(item)]
-        return ticked + [str(entry) for entry in self._progress(agent, _WAKES) if entry[-1]]
-
     @staticmethod
-    def _last_step(placement: dict[str, Any], wakes: frozenset[str]) -> float | None:
-        return next((step["at"] for step in reversed(placement["trail"]) if step["event"] not in wakes), None)
+    def _last_step(placement: dict[str, Any]) -> float | None:
+        return next((step["at"] for step in reversed(placement["trail"]) if step["event"] != HOLDER_RESUME), None)
 
     def _awaits(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none

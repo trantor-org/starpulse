@@ -77,8 +77,6 @@ WAIT_FACTS = (
     "freeze_requested",
     "unfreeze_requested",
     "move_requested",
-    "holder_working",
-    "holder_idle_asking",
     "deps_done",
     "deps_done_with_pr",
     "deps_done_asked",

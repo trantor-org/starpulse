@@ -5,7 +5,6 @@ from collections.abc import Callable
 
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs, AdapterDocument
 from starpulse.contracts.api.dto.errors import refusal
-from starpulse.event_log.stream import Unavailable
 from starpulse.intake.configured import Adapters, InvalidSettings, Stored, UnknownAdapter
 
 
@@ -45,10 +44,6 @@ def adapter_record(name: str, adapters: Adapters | None) -> AdapterConfig:
 
 def put_adapter(document: AdapterDocument, name: str, adapters: Adapters | None) -> AdapterConfig:
     """Enable, configure or disable the adapter `name`; 404 for a name that is no adapter here and 422, with nothing
-    stored, for settings it cannot run. 503 when the row is stored but the server that runs the adapter does not
-    answer: the next start runs it."""
+    stored, for settings it cannot run. The next reload applies the row."""
     held = _held(adapters, 503)
-    try:
-        return _model(_known(held, name, lambda: held.put(name, document.enabled, document.settings)))
-    except Unavailable as exc:
-        raise refusal(503, {"error": f"{name} is stored as asked but not running: {exc}"}) from exc
+    return _model(_known(held, name, lambda: held.put(name, document.enabled, document.settings)))

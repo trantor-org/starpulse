@@ -100,6 +100,9 @@ _ADD = (
 
 #: Each Stay of the tasks asked for, closed by the next event of its task on its machine (null while it is open).
 #: One fixed statement that resolves each key: a statement per task outlasts a board read's budget.
+#: `_STAYS` and `_POINTS` each answer one row, a JSON array of their rows: SQLite gives up Python's interpreter lock at
+#: each row it steps, and beside another thread each step waits a switch interval (0.5 ms in the api worker) to take it
+#: back. `quote` keeps every bit of a REAL, which JSON would round.
 _STAYS = (
     "WITH held AS (SELECT asked.value AS asked, event.task_id, event.machine, event.state, event.occurred_at AS entered_at, "
     "lead(event.occurred_at) OVER (PARTITION BY asked.value, event.task_id, event.machine "
@@ -107,15 +110,17 @@ _STAYS = (
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     "WHERE event.state IS NOT NULL AND event.machine = coalesce(:machine, event.machine)) "
-    "SELECT asked, task_id, machine, state, entered_at, left_at - entered_at, left_at FROM held "
-    "WHERE (left_at IS NOT NULL OR :live) ORDER BY entered_at, machine"
+    "SELECT json_group_array(json_array(asked, machine, state, quote(entered_at), quote(left_at)) "
+    "ORDER BY entered_at, machine) FROM held "
+    "WHERE (left_at IS NOT NULL OR :live)"
 )
-#: Each spend row of the tasks asked for, with the time of its event; `quote` keeps every bit of the one REAL.
+#: Each spend row of the tasks asked for, with the time of its event.
 _POINTS = (
-    f"SELECT asked.value, event.occurred_at, {', '.join(f'spent.{name}' for name in _POINT[:-1])}, quote(spent.wte) "
+    "SELECT json_group_array(json_array(asked.value, quote(event.occurred_at), "
+    f"{', '.join(f'spent.{name}' for name in _POINT[:-1])}, quote(spent.wte)) ORDER BY event.occurred_at) "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
-    f"JOIN {task_spend.name} AS spent ON spent.machine_event_id = event.id ORDER BY asked.value, event.occurred_at"
+    f"JOIN {task_spend.name} AS spent ON spent.machine_event_id = event.id"
 )
 
 
@@ -165,15 +170,17 @@ def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: b
     found: dict[str, list[tuple]] = {task: [] for task in tasks}
     params = {"tasks": json.dumps(list(found)), "machine": machine or None, "live": live}
     with engine.connect() as db:
-        stays = db.exec_driver_sql(_STAYS, params).all()
+        stays = json.loads(db.exec_driver_sql(_STAYS, params).scalar_one())
         points: dict[str, list[tuple]] = defaultdict(list)
         if stays:
-            for task, at, *point in db.exec_driver_sql(_POINTS, params).all():
-                points[task].append((at, *point))
+            for task, at, *point in json.loads(db.exec_driver_sql(_POINTS, params).scalar_one()):
+                points[task].append((float(at), *point))
     times = {task: [point[0] for point in held] for task, held in points.items()}
-    for task, _, machine_name, state, entered_at, seconds, left_at in stays:
+    for task, machine_name, state, entered, left in stays:
+        entered_at, left_at = float(entered), None if left == "NULL" else float(left)
         held, at = points.get(task, []), times.get(task, [])
         inside = held[bisect_left(at, entered_at) : len(held) if left_at is None else bisect_left(at, left_at)]
+        seconds = None if left_at is None else left_at - entered_at
         found[task].append((machine_name, state, entered_at, seconds, _pairs(inside) if inside else []))
     return found
 
