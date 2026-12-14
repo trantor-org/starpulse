@@ -112,3 +112,4 @@ class EventOutboxRow(_Row):
     fields: dict[str, JsonValue]
     at: float | None
     placed: bool | None
+    claimed_by: str | None
