@@ -16,12 +16,13 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Any
+from typing import Any, get_args
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
+from starpulse.contracts.classification import TaskType
 from starpulse.event_log import events, kept, lane_events, readers
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
@@ -34,7 +35,7 @@ BOARD = "board"
 #: The key of the `state` bucket keeping the last activity `active` reads, for the no-event gauge.
 ACTIVE = "flows.active"
 DONE_METRIC = "starpulse_tasks_done_total"
-DONE_HELP = "Lane entries into the done lane, per task type; a type the board does not declare counts as other."
+DONE_HELP = "Lane entries into the done lane, per task type; a type outside the task type enum counts as other."
 TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
 TRANSITIONS_HELP = "Moves along a transition a machine declares, per machine, source state and target state."
 LANE_SECONDS_METRIC = "starpulse_task_lane_duration_seconds"
@@ -57,7 +58,7 @@ NO_EVENT_HELP = (
 LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
 JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
 PHASE_BOUNDS_S = (60, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400)
-#: The `type` label of a done task whose type the board does not declare.
+#: The `type` label of a done task whose type the task type enum does not name.
 OTHER_TYPE = "other"
 _HARNESS, _COMMAND = "harness", "TOOL_USED"
 
@@ -75,7 +76,6 @@ class FlowAggregates:
         done: str,
         work: Collection[str] = (),
         sessions: Mapping[str, dict] = {},
-        types: Collection[str] = (),
         running: Callable[[str], bool] = lambda _task: False,
         open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
         moved: Callable[[str, float], tuple[str | None, float | None]] = lambda _task, _at: (None, None),
@@ -83,7 +83,7 @@ class FlowAggregates:
             None
         ),
     ) -> None:
-        self._working, self._done, self._types, self._work = working, done, set(types), set(work)
+        self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._phase_time = phase_time
         self._tables: dict[str, Table] = tables({**sessions, **machines})
@@ -203,7 +203,6 @@ def start(
     lane_path: Callable[[str], list[dict]],
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
-    types: Collection[str] = (),
     phase_time: Callable[[str, float, str, str, str], tuple[dict[str, str], dict[str, float]] | None] | None = None,
 ) -> FlowAggregates:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
@@ -229,7 +228,6 @@ def start(
         feed.roles.done,
         work=work,
         sessions=sessions,
-        types=types,
         running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
         open_tasks=lambda: feed.open_tasks(()),
         moved=moved,

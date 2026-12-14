@@ -418,6 +418,16 @@
               }
             }
           },
+          "503": {
+            "description": "The server cannot answer now, as when the Board's changes are unavailable; retry shortly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "4XX": {
             "description": "A refusal",
             "content": {
@@ -13484,8 +13494,7 @@
             "unauthorized": "#/components/schemas/Unauthorized",
             "unknown_field": "#/components/schemas/UnknownField",
             "unprocessable": "#/components/schemas/Unprocessable",
-            "unsupported_media": "#/components/schemas/UnsupportedMedia",
-            "window_too_long": "#/components/schemas/WindowTooLong"
+            "unsupported_media": "#/components/schemas/UnsupportedMedia"
           },
           "propertyName": "code"
         },
@@ -13543,9 +13552,6 @@
           },
           {
             "$ref": "#/components/schemas/UnknownField"
-          },
-          {
-            "$ref": "#/components/schemas/WindowTooLong"
           }
         ],
         "title": "ReadCauses"
@@ -18610,53 +18616,6 @@
           "query"
         ],
         "title": "ViewShown",
-        "type": "object"
-      },
-      "WindowTooLong": {
-        "description": "A level or telemetry window longer than its history, with the history's length.",
-        "properties": {
-          "code": {
-            "const": "window_too_long",
-            "default": "window_too_long",
-            "type": "string"
-          },
-          "error": {
-            "default": "",
-            "type": "string"
-          },
-          "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "schema": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "history_s": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "code",
-          "error",
-          "history_s"
-        ],
-        "title": "WindowTooLong",
         "type": "object"
       },
       "Worked": {

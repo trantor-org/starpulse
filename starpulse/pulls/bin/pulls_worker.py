@@ -172,6 +172,15 @@ def start(
     """Start the Delivery loops over `log`, each ending when `stop` is set, and return their reload. Raises
     `ValueError` as `worker_board` and `start_delivery` do. A standby start (`go`) folds its replica read-only, calls
     `prepared`, and starts no loop and saves no record until `go` is set, so its predecessor's actor has ended first."""
+    loops: list[Delivery] = []
+
+    def halt() -> None:
+        for running in loops:
+            running.stop()
+
+    # ahead of every other listener of `stop`: each runs after the ones registered before it, and a reader's close can wait
+    # on a gone bus while the task actor, not yet told to stop, faults the task it is reading
+    stop.listen(halt)
     board, feed = worker_board(config, base, log, stop)
     # the task actor records the lane of each write it makes under its own name; the placements of the Board are `serve`'s
     feed.record_lanes(history_store(config, base, feed.machines), log)
@@ -202,7 +211,7 @@ def start(
             delivery.merge_received,
             lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs
         )
-    stop.listen(delivery.stop)
+    loops.append(delivery)
     delivery.start()
     if stop.is_set():  # `listen` does not call for a stop already set, and a stop during `start` met the old loops
         delivery.stop()

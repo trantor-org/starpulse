@@ -17,7 +17,7 @@ Then collect every glossed term in a closed drawer: "<details>", "<summary><b>Te
 
 ### What changes
 
-<!-- Agent: At most one ```diff snippet (≤10 lines) of the hunk that changes behavior, so the reader sees the change, not a paraphrase. Never a comment, docstring or test hunk; prose an agent or person follows (a skill, runbook or template) is behavior. No such hunk: drop this subsection. -->
+<!-- Agent: When the change alters how an HTTP route, CLI command, public function or query is used, show the usage: one fenced block, in the call's language, holding BEFORE then AFTER, each the call or request as made and what it returns (the response shape), then a small table of the numbers that matter, before against after. For an HTTP endpoint, take both from the OpenAPI document's diff between base and head; for a GraphQL query, what it returns comes from the schema's diff. A new interface has no BEFORE, a removed one no AFTER. Otherwise, at most one ```diff snippet (≤10 lines) of the hunk that changes behavior, so the reader sees the change, not a paraphrase. Never a comment, docstring or test hunk; prose an agent or person follows (a skill, runbook or template) is behavior. Neither applies: drop this subsection. -->
 
 ### References
 
@@ -42,3 +42,5 @@ Then collect every glossed term in a closed drawer: "<details>", "<summary><b>Te
 
 <!-- Agent: A "| | Check | Result |" table, one row per check: ✅ or ❌, the `command`, its result in a few words. Put long output in a "<details><summary>…</summary>" drawer below the table, never in a cell. List what you could not verify under a "### Not verified" subsection. Add a "## Changes" section above this one only when the change holds more than the Summary snippet shows: one bullet per behavior change, grouped under a "### " subsection per component when it spans more than one, never restating the Summary. -->
 [Agent Verification Steps Here]
+
+<!-- Agent: HTTP API changes, overriding "### What changes" above: when your delivery tool draws the endpoint table from the OpenAPI diff, write no HTTP usage block or table and leave the heading in place. Without such a tool, follow "### What changes" above. -->

@@ -16,7 +16,7 @@ from starlette.responses import Response
 
 from starpulse.board.adapters.holder_idle import started as started_by
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.errors import Gone, Refusal, refusal
+from starpulse.contracts.api.dto.errors import ApiError, Gone, Refusal, refusal
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
@@ -143,6 +143,12 @@ def routes(api: Api) -> list[ApiRoute]:
                         TaskChange,
                     ),
                     ("410", "application/json", "The `from` position is no longer held: read the list again", Gone),
+                    (
+                        "503",
+                        "application/json",
+                        "The server cannot answer now, as when the Board's changes are unavailable; retry shortly",
+                        ApiError,
+                    ),
                 ),
             ),
         ),

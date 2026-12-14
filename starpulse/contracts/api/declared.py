@@ -12,7 +12,7 @@ from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
-from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit, WindowTooLong
+from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
 from starpulse.contracts.api.dto.graphql import GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
@@ -64,10 +64,7 @@ def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
 
 #: The body of each refusal status, and of a read's `4XX`, which any 4xx cause may answer.
 CAUSES = {status: _one_of(f"{models[0].__name__}Causes", models) for status, models in REFUSED.items()}
-READ_CAUSES = _one_of(
-    "ReadCauses",
-    [*(model for status, models in REFUSED.items() if status < 500 for model in models), WindowTooLong],
-)
+READ_CAUSES = _one_of("ReadCauses", [model for status, models in REFUSED.items() if status < 500 for model in models])
 
 #: Where a document keeps the schema of the model named.
 REF = "#/components/schemas/{model}"
@@ -86,7 +83,7 @@ BODIES: dict[str, Any] = {
     "policy_put": Policy | ApiError,
     "policy_retire": PolicyRetired | ApiError,
     "spend": Spend | ApiError,
-    "trajectories": Trajectories | ApiError | WindowTooLong,
+    "trajectories": Trajectories | ApiError,
     "harnesses": Harnesses | ApiError,
     "admin": Admin | ApiError,
     "adapters": AdapterConfigs | ApiError,
