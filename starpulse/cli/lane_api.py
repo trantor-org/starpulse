@@ -10,9 +10,13 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal, NotRequired, TypedDict, cast
+
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, TypeAdapter, ValidationError, with_config
+from pydantic_core import ErrorDetails
 
 from starpulse.cli import agent_wire
+from starpulse.contracts.tool_arguments import GraphqlRequest
 lazy from starpulse.cli.lane_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
@@ -43,6 +47,8 @@ OPERATIONS: dict[str, tuple[str, bool]] = {
     "post_api_tasks_id_start": ("board_start", True),
 }
 _BODY = "body"
+#: The type a query argument has, by the one its served schema names.
+_QUERY_TYPES = {"string": StrictStr, "integer": StrictInt, "boolean": StrictBool}
 _TIMEOUT_S = 10.0
 #: `board_start` answers only once the session is open.
 _START_TIMEOUT_S = 80.0
@@ -72,6 +78,55 @@ class ApiTool:
     #: A verb tool's body for a call's arguments, `base` being the server it is sent to; the body names only what the
     #: tool writes, and a call of it is sent under a `request_key`.
     body: Callable[[Mapping[str, Any], str], dict[str, Any]] | None = None
+    #: What validates a call's arguments before it is sent; none where the server's request model alone does.
+    model: type[BaseModel] | None = None
+
+
+def missed(tool: ApiTool, arguments: object, old: bool) -> tuple[list[ErrorDetails], str, list[str]] | None:
+    """The faults of a call of a `tool` with no model that only its caller's side can tell, with the refusing object's
+    name and the arguments it takes: a required argument left out, a path argument that is no text and, from a caller
+    that may hold an old tool list (`old`), one the served schema does not name. The server's request model refuses the
+    rest of what is wrong."""
+    properties = tool.schema.get("properties", {})
+    required = tool.schema.get("required", [])
+    fields: dict[str, Any] = dict.fromkeys(properties, Any)
+    # a query or path argument reaches the server as text, so only here can its type still be told
+    for name, where in tool.params.items():
+        fields[name] = StrictStr if where == "path" else _QUERY_TYPES.get(properties[name].get("type"), Any)
+    fields = {name: kind if name in required else NotRequired[kind] for name, kind in fields.items()}
+    if faults := _faults(fields, arguments, "forbid" if old else "ignore"):
+        return faults, tool.name, list(properties)
+    if old:
+        for key, value in cast(Mapping[str, Any], arguments).items():
+            if nested := _unlisted(properties[key], value, (key,)):
+                return nested
+    return None
+
+
+def _faults(fields: Mapping[str, Any], value: object, extra: Literal["forbid", "ignore"]) -> list[ErrorDetails]:
+    """Pydantic's faults of `value` as an object of `fields`, each name its type."""
+    shape = with_config(ConfigDict(extra=extra))(TypedDict("Arguments", dict(fields)))  # ty: ignore[invalid-argument-type]
+    try:
+        TypeAdapter(shape).validate_python(value)
+    except ValidationError as error:
+        return error.errors(include_url=False)
+    return []
+
+
+def _unlisted(
+    schema: Mapping[str, Any], value: object, at: tuple[str, ...]
+) -> tuple[list[ErrorDetails], str, list[str]] | None:
+    """The first object within `value` naming an argument its closed `schema` does not, as `missed` answers."""
+    if not (isinstance(value, Mapping) and (properties := schema.get("properties"))):
+        return None
+    if schema.get("additionalProperties") is False and (
+        faults := _faults(dict.fromkeys(properties, NotRequired[Any]), value, "forbid")
+    ):
+        return [{**fault, "loc": (*at, *fault["loc"])} for fault in faults], ".".join(at), list(properties)
+    for key, item in value.items():
+        if key in properties and (found := _unlisted(properties[key], item, (*at, key))):
+            return found
+    return None
 
 
 def api_tools(document: Mapping[str, Any], worked: bool, *, held: bool = True) -> list[ApiTool]:
@@ -110,7 +165,8 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         required += [key for key in body.get("required", []) if key not in params]
     schema = {"type": "object", "properties": properties, **({"required": required} if required else {})}
     description = operation.get("description") or operation.get("summary") or f"{method} {path}"
-    return ApiTool(name, method, path, description, schema, params, whole)
+    model = GraphqlRequest if name == "board_query" else None  # its route answers a bad body 400, with no faults
+    return ApiTool(name, method, path, description, schema, params, whole, model=model)
 
 
 def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()) -> Any:
@@ -159,9 +215,9 @@ def api_request(
     writer = writer_of(environ)
     # a start's `harness` is the one to launch, which the server defaults, never the caller's own
     signed = {field: value for field, value in writer.items() if tool.name != _START or field != "harness"}
-    if "ops" in rest:  # a batch names its writer on each op
+    if isinstance(rest.get("ops"), list):  # a batch names its writer on each op
         item = tool.schema["properties"]["ops"].get("items", {})
-        rest["ops"] = [_signed(_op_schema(item, op), op, signed) for op in rest["ops"]]
+        rest["ops"] = [_signed(_op_schema(item, op), op, signed) if isinstance(op, dict) else op for op in rest["ops"]]
     if tool.body:
         body = {
             **signed,

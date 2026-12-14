@@ -4,6 +4,7 @@ import re
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError, with_config
+from pydantic_core import PydanticCustomError
 
 __all__ = [
     "ANSWER",
@@ -37,7 +38,7 @@ _GAP = "\u00a0"
 
 def _one_line(text: str) -> str:
     if "\n" in text:
-        raise ValueError("must be one line")
+        raise PydanticCustomError("one_line", "must be one line")
     return text
 
 
@@ -47,14 +48,14 @@ def _part(text: str) -> str:
 
 def _option(text: str) -> str:
     if ";" in text:
-        raise ValueError("must not hold `;`, which separates the options")
+        raise PydanticCustomError("option_separator", "must not hold `;`, which separates the options")
     return _part(text)
 
 
 def _question(text: str) -> str:
     _one_line(text)
     if not text.endswith("?"):
-        raise ValueError("must end with a question mark")
+        raise PydanticCustomError("question_mark", "must end with a question mark")
     return text.replace(_GAP, " ")
 
 
@@ -84,7 +85,7 @@ RESTART_CHECKPOINT = "Restart checkpoint "
 
 def _typed(words: str) -> str:
     if words.startswith(AUTOMATED_NOTICE):
-        raise ValueError("is an automated message, not the operator's words")
+        raise PydanticCustomError("automated_message", "is an automated message, not the operator's words")
     return words
 
 

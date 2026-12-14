@@ -74,10 +74,15 @@ Beside the exit tools it serves the lane's API tools, one per operation the lane
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
-them back into path, query and body, and a call that breaks the schema is refused before it is sent. A session on no task is
-never restarted on a tool change, so it is also refused an argument the served schema does not name, and its refusal of a
-schema miss or an unknown tool says its list may be from before a release and names `/mcp` to list the new set; a schema
-miss also names the arguments the refusing object takes now. Every request carries
+them back into path, query and body. A missing required argument or a path argument that is not text is refused before the
+call is sent; the server's request model validates the rest (`board_query`'s is also read before it is sent, as `/graphql`
+answers a bad body with no fault list). Every other tool validates its arguments through its own Pydantic model, which its
+input schema is made from. A refusal of arguments is `InvalidArguments` as `structuredContent` (`code`
+`invalid_arguments`, `tool`, `detail` with each fault's `loc`, `msg`, `type` and `ctx` as Pydantic reports them, and
+`error`), and the reply's text is its `error`. A session on no task is never restarted on a tool change, so it is also
+refused an argument its tool does not name, and its refusal of arguments or of an unknown tool says its list may be from
+before a release and names `/mcp` to list the new set; a refusal of arguments also names those the refusing object takes
+now. Every request carries
 `X-StarPulse-Session` and `X-StarPulse-Harness` (`claude-code`) naming the calling session, one the session lacks left
 out. The server reads the writer from the body, so a write also fills the `session` and `harness`
 fields its operation declares (on each op of a batch) from the same two when the call leaves them out.

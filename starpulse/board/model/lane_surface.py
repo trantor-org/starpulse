@@ -4,7 +4,11 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from typing import Any
 
-__all__ = ["ExitTool", "LaneSurface", "lanes_of", "surface"]
+from pydantic import BaseModel
+
+from starpulse.contracts.tool_arguments import NoArguments, ParkArguments, schema_of
+
+__all__ = ["ExitTool", "LaneSurface", "arguments_of", "lanes_of", "surface"]
 
 
 @dataclass(frozen=True)
@@ -30,17 +34,13 @@ _NAMES = {
 }
 #: The events whose agent writer is a verb tool (`board_ask`), served beside the API's writes rather than as a lane exit.
 _VERB_EVENTS = {"DEFER"}
-_TEXT = {"type": "string", "pattern": r"\S"}
-_SCHEMAS: dict[str, dict[str, Any]] = {
-    "board_park": {
-        "reason": {**_TEXT, "description": "what is outstanding, recorded with the move"},
-        "until": {
-            **_TEXT,
-            "description": "TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy or job event subject whose first arrival releases the task; to ask the operator instead, use board_ask",
-        },
-    },
-}
-_REQUIRED = {"board_park": ["reason", "until"]}
+#: The exit tools that take arguments; any other takes none.
+_ARGUMENTS: dict[str, type[BaseModel]] = {"board_park": ParkArguments}
+
+
+def arguments_of(name: str) -> type[BaseModel]:
+    """The model the exit tool `name`'s arguments are validated against, and its input schema is made from."""
+    return _ARGUMENTS.get(name, NoArguments)
 
 
 def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
@@ -53,21 +53,12 @@ def surface(machine: Mapping[str, Any], lane: str) -> LaneSurface:
     for writer in machine["writers"]:
         if writer["actor"] == "agent" and writer["event"] in leaving and writer["event"] not in _VERB_EVENTS:
             name = _NAMES.get(writer["event"], f"board_{writer['event'].lower()}")
-            exits.setdefault(name, ExitTool(name, writer["event"], leaving[writer["event"]], _schema(name)))
+            exits.setdefault(
+                name, ExitTool(name, writer["event"], leaving[writer["event"]], schema_of(arguments_of(name)))
+            )
     return LaneSurface(exits=tuple(exits.values()))
 
 
 def lanes_of(machine: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Each lane's surface as the JSON `/api/machines` serves, by lane name."""
     return {state["id"]: asdict(surface(machine, state["id"])) for state in machine["states"]}
-
-
-def _schema(name: str) -> dict[str, Any]:
-    schema: dict[str, Any] = {
-        "type": "object",
-        "properties": _SCHEMAS.get(name, {}),
-        "additionalProperties": False,
-    }
-    if name in _REQUIRED:
-        schema["required"] = _REQUIRED[name]
-    return schema

@@ -12,10 +12,14 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.cli import agent_wire
 from starpulse.contracts.adapters import MAX_CITES
+from starpulse.contracts.tool_arguments import Text
 lazy from starpulse.board.adapters.native import task_keys
 lazy from starpulse.cli import agent_incident, agent_subscribe, board_read
 lazy from starpulse.cli.lane_mcp import LocalTool
@@ -46,6 +50,8 @@ SEARCH_LIMIT = 100
 #: The task search the board's tasks are searched through: memory-search's, which indexes them apart from its docs.
 SEARCH_URL = "http://127.0.0.1:8937"
 SEARCH_SECONDS = 15.0
+_OWN_SESSION = "the session (default: this one)"
+_RELATIVE = "; a relative path is read from the MCP server's directory"
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
 _LANE_TRACE = "query($id: ID!) { task(id: $id) { path: lanePath { at from to } plan_revisions: planRevisions } }"
 _MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { path { at event state } steps } } }"
@@ -245,12 +251,69 @@ def records_of_session(session: str, transcripts: Path | None = None, config: Pa
     }
 
 
-def _tool(
-    description: str,
-    required: Mapping[str, Any],
-    optional: Mapping[str, Any],
-    call: Callable[[dict[str, Any]], dict[str, Any]],
-) -> LocalTool:
+class _Search(BaseModel):
+    query: Text
+    limit: Annotated[int, Field(ge=1, le=SEARCH_LIMIT)] | SkipJsonSchema[None] = Field(None, description="default 10")
+    finished_within_days: Annotated[int, Field(ge=1)] | SkipJsonSchema[None] = None
+    labels: list[Text] | SkipJsonSchema[None] = Field(None, description="keep tasks carrying every one")
+    before: Text | SkipJsonSchema[None] = Field(None, description="keep tasks of this key's prefix created ahead of it")
+
+
+class _Trace(BaseModel):
+    task: Text = Field(description="the task's key (`PROJ-45`)")
+
+
+class _MachineTrail(_Trace):
+    machine: Text = Field(description="the machine's name (`in-progress`)")
+
+
+class _Subscription(BaseModel):
+    subjects: list[Text] = Field(min_length=1)
+    session: Text | SkipJsonSchema[None] = Field(None, description=_OWN_SESSION)
+
+
+class _Incident(BaseModel):
+    type: Text = Field(description="the kind of fault (`ci`)")
+    key: Text = Field(description="which one")
+    owner: Text | SkipJsonSchema[None] = Field(
+        None, description="an open task that owns the fault, instead of a filed one"
+    )
+    failing_pull: bool | SkipJsonSchema[None] = Field(
+        None, description="hold only tasks whose pull request checks fail"
+    )
+    kinds: list[Text] | SkipJsonSchema[None] = Field(None, description="task kinds held, instead of the type's")
+    areas: list[Text] | SkipJsonSchema[None] = Field(None, description="`area-*` labels held, instead of the type's")
+    cites: Annotated[list[Text], Field(max_length=MAX_CITES)] | SkipJsonSchema[None] = Field(
+        None,
+        description="refs of the failure observed, linked to the owner task "
+        "(`pipeline:woodpecker:<owner/repo>:<n>`, `test:pytest:<owner/repo>:<module path>`)",
+    )
+    session: Text | SkipJsonSchema[None] = Field(None, description=_OWN_SESSION)
+
+
+class _SessionRecords(BaseModel):
+    session: Text = Field(description="the Claude Code session id")
+    transcripts: Text | SkipJsonSchema[None] = Field(
+        None, description=f"the directory of `<project>/<session>.jsonl` files{_RELATIVE}"
+    )
+
+
+class _Validate(BaseModel):
+    paths: list[Text] = Field(min_length=1, description=f"the machine files{_RELATIVE}")
+    config: Text | SkipJsonSchema[None] = Field(
+        None,
+        description=f"also check against its event log's live tasks: a dead migrations entry, a dropped held State{_RELATIVE}",
+    )
+
+
+class _ImportMermaid(BaseModel):
+    source: Text = Field(description=f"the `.mmd` file{_RELATIVE}")
+    out: Text | SkipJsonSchema[None] = Field(
+        None, description=f"default: .starpulse/machines/<source name>.yaml{_RELATIVE}"
+    )
+
+
+def _tool(description: str, model: type[BaseModel], call: Callable[[dict[str, Any]], dict[str, Any]]) -> LocalTool:
     def answered(arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         try:
             document = call(arguments)
@@ -258,19 +321,12 @@ def _tool(
             return {"error": str(exc), "code": exc.code, **exc.extra}, True
         return document, document.get("ok") is False
 
-    schema = {"type": "object", "required": list(required), "properties": {**required, **optional}}
-    return LocalTool(description, schema, answered)
+    return LocalTool(description, model, answered)
 
 
 def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
     """The tools of this module's functions, against the server at `base`; a relative path is read from the MCP
     server's directory, and the config is the `starpulse.toml` there."""
-    text = {"type": "string", "pattern": r"\S"}
-    texts = {"type": "array", "items": text}
-    some = {**texts, "minItems": 1}
-    task = {**text, "description": "the task's key (`PROJ-45`)"}
-    session = {**text, "description": "the session (default: this one)"}
-    relative = "; a relative path is read from the MCP server's directory"
 
     def path(value: str | None) -> Path | None:
         return Path(value) if value else None
@@ -299,13 +355,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
     return {
         "board_search": _tool(
             "The tasks the task search ranks nearest the words in meaning, best first, each with the text of its nearest piece.",
-            {"query": text},
-            {
-                "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_LIMIT, "description": "default 10"},
-                "finished_within_days": {"type": "integer", "minimum": 1},
-                "labels": {**texts, "description": "keep tasks carrying every one"},
-                "before": {**text, "description": "keep tasks of this key's prefix created ahead of it"},
-            },
+            _Search,
             lambda a: search(
                 environ.get("MEMORY_SEARCH_URL", SEARCH_URL),
                 a["query"],
@@ -317,68 +367,43 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
         ),
         "board_trace": _tool(
             "A task's creation and Board lane changes, with its count of plan revisions.",
-            {"task": task},
-            {},
+            _Trace,
             lambda a: trace(base, a["task"]),
         ),
         "board_machine_trail": _tool(
             "A task's events on one machine, in order, with its step count.",
-            {"task": task, "machine": {**text, "description": "the machine's name (`in-progress`)"}},
-            {},
+            _MachineTrail,
             lambda a: machine_trail(base, a["task"], a["machine"]),
         ),
         "board_subscribe": _tool(
             "Add subjects of the board's stream to a session's NATS consumer, kept until `board_unsubscribe`.",
-            {"subjects": some},
-            {"session": session},
+            _Subscription,
             subscription("subscribe"),
         ),
         "board_unsubscribe": _tool(
             "Remove subjects from a session's NATS consumer.",
-            {"subjects": some},
-            {"session": session},
+            _Subscription,
             subscription("unsubscribe"),
         ),
         "board_incident": _tool(
             "Open `incident.<type>.<key>`, a fault several sessions share: the task actor files its owner task, or joins "
             "the one it has, and parks the working tasks its scope covers on it.",
-            {"type": {**text, "description": "the kind of fault (`ci`)"}, "key": {**text, "description": "which one"}},
-            {
-                "owner": {**text, "description": "an open task that owns the fault, instead of a filed one"},
-                "failing_pull": {"type": "boolean", "description": "hold only tasks whose pull request checks fail"},
-                "kinds": {**texts, "description": "task kinds held, instead of the type's"},
-                "areas": {**texts, "description": "`area-*` labels held, instead of the type's"},
-                "cites": {
-                    **texts,
-                    "maxItems": MAX_CITES,
-                    "description": "refs of the failure observed, linked to the owner task "
-                    "(`pipeline:woodpecker:<owner/repo>:<n>`, `test:pytest:<owner/repo>:<module path>`)",
-                },
-                "session": session,
-            },
+            _Incident,
             incident,
         ),
         "board_session_records": _tool(
             "A Claude Code session's transcript records, grouped by the task each belongs to.",
-            {"session": {**text, "description": "the Claude Code session id"}},
-            {"transcripts": {**text, "description": f"the directory of `<project>/<session>.jsonl` files{relative}"}},
+            _SessionRecords,
             lambda a: records_of_session(a["session"], path(a.get("transcripts"))),
         ),
         "machine_validate": _tool(
             "Check machine files; `ok` false names each refusal with its file and line.",
-            {"paths": {**some, "description": f"the machine files{relative}"}},
-            {
-                "config": {
-                    **text,
-                    "description": f"also check against its event log's live tasks: a dead migrations entry, a dropped held State{relative}",
-                }
-            },
+            _Validate,
             lambda a: validate([Path(each) for each in a["paths"]], path(a.get("config"))),
         ),
         "machine_import_mermaid": _tool(
             "Write a draft machine from a `stateDiagram-v2` file; an existing file is never overwritten.",
-            {"source": {**text, "description": f"the `.mmd` file{relative}"}},
-            {"out": {**text, "description": f"default: .starpulse/machines/<source name>.yaml{relative}"}},
+            _ImportMermaid,
             lambda a: import_mermaid(Path(a["source"]), path(a.get("out"))),
         ),
     }
