@@ -115,12 +115,8 @@ is public for the names listed here:
 - `starpulse.github.adapters.outbound.facts`: `SUBJECT_PATHS`, where each event's body names the commit or thing it is about, with `dig(payload, path)`, for a consumer outside the package that rebuilds a delivery.
 - `starpulse.intake.envelope`: `encode`, below, and `decode(raw)`, the CloudEvent of a message on the `intake` stream, for a consumer outside the package that pulls its own durable consumer.
 - `starpulse.intake.port`: `Delivery(id, type, subject)`, a verified POST, for a test that builds a stream message with `envelope.encode(adapter, delivery, body, content_type)`.
-- `starpulse.github.ports.events`: `Entry`, the `delivery` and its `attempts`.
-- `starpulse.github.model.events`: `CONSUMER`, the name the GitHub events consumer registers under, for a consumer outside the package.
-- `starpulse.github.model.delivery`: `Delivery`, a stored GitHub webhook delivery, for a consumer outside the package that builds one in its tests.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
-- `starpulse.views.application.queries.responses`: `spend_response(folds, task, now)`, the task spend body the route answers and its status, for a test that checks a seeded store renders it.
 - `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
 - `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
@@ -163,6 +159,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse._internal.*` | not public; use the context packages above |
 
 A package test pins this list and each module's names, so adding or removing one is a reviewed change.
+
+Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
 
 ## Board types
 
