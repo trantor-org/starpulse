@@ -1230,7 +1230,9 @@ def settle_of(facts: TaskFacts, agent: Agent) -> Settle | None:
         return None  # a reply exported mid-turn stops the session, not its turn
     if returned:
         key = answer_key(agent)
-        if key is not None and facts.answer_spent(name, key):
+        # the claim tells the answering holder only while its turn runs: one heard to settle since was told nothing
+        unheard = idle and facts.same(agent["assignee"], answer_session(agent))
+        if key is not None and facts.answer_spent(name, key) and not unheard:
             return None  # its claim told the holder, and a resume on top costs the answering session a turn
     if awaited := facts.awaiting(agent, lenses=False):  # a lens in flight is the holder's busy, not a hold
         facts.hold_await(name, awaited)
