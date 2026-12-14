@@ -1,6 +1,5 @@
 """A task's write: its Events folded onto its row, checked against the row's version."""
 
-import logging
 import re
 import time
 import uuid
@@ -11,14 +10,13 @@ from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Connection, Engine
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log import changes, moments
 from starpulse.event_log.pinned import connected
 lazy from starpulse.event_log.readmodel import rows
 lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 
-logger = logging.getLogger(__name__)
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 if TYPE_CHECKING:
@@ -76,10 +74,6 @@ class StoredEvent:
     """The Event's place in the order every Task's Events were written in: the `seq` its row holds once it folds it."""
 
 
-MIGRATION = "migration"
-"""The actor and writer of a migration's Events, which change no Task's last-changed time."""
-
-
 class EventStore:
     """Writes a Task's Events by folding them onto its row. A write is a compare-and-swap on the row's version and fails
     closed: it raises rather than lose an Event. No Event is kept: the row is the Task's record."""
@@ -132,12 +126,6 @@ class EventStore:
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_id} moved past version {expected_version}") from exc
 
-    def read_in(self, db: Connection, subject_kind: str, subject_id: str) -> list[StoredEvent]:
-        """Revision 0074 (a released revision, so frozen) reads each task stream through this; no store keeps a stream now."""
-        raise RuntimeError(
-            f"{subject_kind} {subject_id} has a stream from before revision 0074: upgrade the store with the release that stamped it"
-        )
-
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The Task's row version, 0 when it has none."""
         with connected(self._engine) as db:
@@ -159,23 +147,16 @@ class EventStore:
     def _write(
         self, db: Connection, subject_id: str, expected_version: int, written: list[dict[str, Any]], fold: bool
     ) -> list[StoredEvent]:
-        # pysqlite begins no transaction for a read or a SAVEPOINT, so the fold's savepoint would open one and its
-        # release commit it: a new Task's write would sync the disk alone and outlive its caller's rollback.
+        # pysqlite begins no transaction for a read: the write lock is taken before the version is read, so no other
+        # write lands between that read and the swap.
         if not cast("sqlite3.Connection", db.connection.dbapi_connection).in_transaction:
             db.exec_driver_sql("BEGIN IMMEDIATE")
         written = self._swap(db, subject_id, expected_version, written)
         stored = [_stored(row) for row in written]
         moments.raise_events(db, written)  # the Events and the moments they raise land together, or neither does
-        if any(row["writer"] != MIGRATION for row in written):  # a migration's write changes no fact
-            changes.raise_change(db, changes.TASKS, {"task": subject_id})
+        changes.raise_change(db, changes.TASKS, {"task": subject_id})
         if fold:
-            try:
-                with db.begin_nested():
-                    fold_appended(db, stored)  # and the row they leave
-            except OperationalError as error:
-                if "no such table: tasks" not in str(error):
-                    raise  # a store that predates its rows (a migration's write) has none to save
-                logger.warning("task %s written with no task rows to fold onto: %s", subject_id, error)
+            fold_appended(db, stored)  # and the row they leave
         return stored
 
     @staticmethod

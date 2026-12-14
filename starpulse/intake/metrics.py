@@ -20,7 +20,7 @@ class Metrics:
         )
         self._applied = Counter(
             "starpulse_intake_applied",
-            "Messages a consumer took, by outcome: applied, retried or dead",
+            "Messages a consumer took, by outcome: applied, retried, halted or dead",
             ["adapter", "consumer", "outcome"],
             registry=self._registry,
         )

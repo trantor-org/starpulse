@@ -29,11 +29,12 @@ from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
-from starpulse.github.adapters.outbound.rest import connect, connect_client
+from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness_telemetry.adapters.inbound import claude_code
 from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
+from starpulse.intake.port import Halted
 from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter
 from starpulse.pulls.adapters.outbound.pull_reads import PullReads, kept_required
 from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -47,6 +48,18 @@ log = logging.getLogger(__name__)
 
 #: Seconds between tries to open the receiver while its NATS server or address is not there.
 RETRY_S = 2.0
+
+
+def until_stopped(client: Client, stopped: Callable[[], bool]) -> Client:
+    """`client`, refusing each request once `stopped`: a push read makes a request per open pull request, and the stop that waits
+    for it to end would otherwise wait out the supervisor's grace, so the message goes back to the stream (`Halted`) instead."""
+
+    def send(method: str, path: str, etag: str | None) -> Reply:
+        if stopped():
+            raise Halted(path)
+        return client(method, path, etag)
+
+    return send
 
 
 def start(
@@ -131,7 +144,7 @@ def _serve(
         exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
     adapters, bucket = [], None
     if config.github:
-        adapter, bucket = _github(config, events, store, ingest, links, merged, checked)
+        adapter, bucket = _github(config, events, stop, store, ingest, links, merged, checked)
         adapters.append(adapter)
     try:
         running = core.start(
@@ -156,6 +169,7 @@ def _serve(
 def _github(
     config: Any,
     events: EventLog,
+    stop: StopEvent,
     store: PullStore,
     ingest: Ingest,
     links: Links,
@@ -169,7 +183,12 @@ def _github(
     cursors = KvCursors(bucket)
     env = settings.reconcile_token_env
     reads = (
-        PullReads(connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="pull_deliveries"), cursors)
+        PullReads(
+            until_stopped(
+                connect_client(lambda: os.environ.get(env or ""), app_jwt, caller="pull_deliveries"), stop.is_set
+            ),
+            cursors,
+        )
         if env
         else None
     )

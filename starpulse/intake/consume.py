@@ -25,7 +25,7 @@ from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
-from starpulse.intake.port import Adapter, PermanentError
+from starpulse.intake.port import Adapter, Halted, PermanentError
 
 __all__ = ["DEAD_STREAM", "Consumer", "dead_letter_metrics", "dead_letters"]
 
@@ -95,8 +95,9 @@ class Consumer:
             return False
         outcome = self._apply(message)
         self._metrics.applied(self._adapter.name, self._name, outcome)
-        if outcome == "retried":
-            self._intake.run(lambda _js: message.nak(delay=self._adapter.retry.delay_s))
+        if outcome in ("retried", "halted"):
+            delay = self._adapter.retry.delay_s if outcome == "retried" else None
+            self._intake.run(lambda _js: message.nak(delay=delay))
         else:
             self._intake.run(lambda _js: message.ack_sync())
         return True
@@ -108,6 +109,8 @@ class Consumer:
             return self._dead_letter(message, f"not a CloudEvent: {exc}")
         try:
             self._adapter.apply(self._name, event._replace(attempt=message.metadata.num_delivered), self._store)
+        except Halted:
+            return "halted"
         except PermanentError as exc:
             return self._dead_letter(message, str(exc), event.id)
         except Exception as exc:

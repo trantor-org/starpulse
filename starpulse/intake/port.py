@@ -6,7 +6,7 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Engine, Table
 
-__all__ = ["Adapter", "Delivery", "Event", "PermanentError", "Refusal", "RetryPolicy"]
+__all__ = ["Adapter", "Delivery", "Event", "Halted", "PermanentError", "Refusal", "RetryPolicy"]
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,10 @@ class Event(NamedTuple):
     subject: str
     data: Any
     attempt: int = 1
+
+
+class Halted(Exception):
+    """Raised by `apply` when its process is stopping: the message goes back to the stream for the next consumer at once."""
 
 
 class PermanentError(Exception):

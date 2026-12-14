@@ -540,16 +540,40 @@ only record. The `EventStore` name stays because the board still speaks in Event
   write.
 - What a reader took from a task's stream is a column of its row: `plan_revisions` (the count of `PlanRevised`),
   `pins` (the session each `Claimed` pinned, once, at its first claim) and `lane_request` (the `LaneRequested` the task
-  actor has yet to settle, with its version and time). Revision `b7e1d3a95c20` filled them, and `milestones.version`,
-  from the stream the release before wrote.
+  actor has yet to settle, with its version and time).
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
   row's `seq`, the global, increasing position of the last Event folded onto it.
-- A store that still holds a task stream under a key with no UUID is refused by revision 0074; no migration converts one.
 - Event-log pruning never touches these tables.
+
+## Squashing the migration chain
+
+The chain in `starpulse/event_log/migrations/` starts at one baseline, which keeps the id of the head the last squash
+replaced (`migrate.PRE_SQUASH_HEAD`). What a squash does to a store:
+
+| Store at | `starpulse migrate` |
+| --- | --- |
+| the squashed head | Changes nothing: its revision is the baseline's. The release before the squash still opens it. |
+| an older revision | Refuses it, naming the release to run on it first (`migrate.BRIDGE_RELEASE`). |
+| a revision a newer release wrote | Refuses it, as before the squash. |
+
+A squash is a maintainer's manual change: no job, release step or CI step runs one. To squash:
+
+1. Name the head being squashed (`starpulse revisions`) and the release that carries a store to it, cut before the
+   squash is released. Every open change that adds a revision on an older parent re-parents onto that head first.
+2. Build an empty store with `starpulse migrate`. Write the statements in its `sqlite_master`, without
+   `alembic_version` and SQLite's own tables, as `versions/<head>_baseline.py`, with `revision` set to the head's id,
+   `down_revision = None`, and the rows a new store holds.
+3. Compare the baseline's schema with the old chain's, table by table, then delete every other revision and the code
+   and tests only they used.
+4. Add each deleted id to `migrations/squashed.py`, keeping those already there, and set `PRE_SQUASH_HEAD` and
+   `BRIDGE_RELEASE` in `migrate.py`.
+5. Say in the release notes which release a store older than the head must run first.
+
+A store already at the head needs no step. To roll back, release the earlier version: it opens the same revision.
 
 ## Machine registry
 
-`MachineRegistry` (`starpulse/event_log/store/machine_registry.py`, migration 0030) keeps every machine definition ever
+`MachineRegistry` (`starpulse/event_log/store/machine_registry.py`) keeps every machine definition ever
 activated in `machine_versions`, keyed by the hash of the whole compiled definition (writers and `migrations`
 included), and one active hash per machine in `machine_active`. Nothing prunes or rewrites either table.
 
@@ -590,17 +614,16 @@ event is placed on its `machine_tasks` row by the writer `write_history_with_eve
 `task_comments`, `machine_tasks`) are durable on the table registry: they carry no stamp, no start, deploy or machine change
 folds them again, and only a migration changes them. Nothing rebuilds a row, and `starpulse replay` is gone: a row is the record.
 
-- `tasks` (migration 0029) has a typed column per StarPulse field, and
+- `tasks` has a typed column per StarPulse field, and
   `seq`, the position of the last event folded into the row; a fold skips an event at or before it, so a
   second fold of the same Event adds no Criterion twice. A row already at every event of a batch, as a write that
   saves its row beside its events leaves it, is not rewritten or restated. `task_criteria` holds one row per Criterion.
-  `task_comments` (migration 0092) holds one row per comment, unique by task UUID and position, so a new comment
+  `task_comments` holds one row per comment, unique by task UUID and position, so a new comment
   writes one row; a fold does not load a Task's comments. The JSON `comments` column on
-  `tasks` is frozen since 0092, kept for the release before it, and a later release drops it. Migration 0098
-  dropped the JSON `fields` column: a new Task field is a read-model change, not a deployment's declaration.
+  `tasks` is frozen, kept for the release before it, and a later release drops it. A new Task field is a read-model change, not a deployment's declaration.
 - Partial indexes `WHERE archived_at IS NULL` (`ix_tasks_live_{id,state,milestone,assignee}`) keep the live set small
-  whatever the archive holds. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents` (migration
-  0091) covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
+  whatever the archive holds. `ix_tasks_seq` serves the delta read. `ix_tasks_dependents`
+  covers `(id, dependencies)` for rows listing a dependency, so restating a folded Task's dependents reads it rather
   than scanning every row's long text.
 - `ReadModel(engine)` is the query surface: `task(id)`, `snapshot(done, since)` (the live set: unarchived Tasks
   outside the done lanes, or in one and changed at or after `since` (`LIVE_WINDOW_S`, 24 h before now); partial index
@@ -1559,7 +1582,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   before, the epoch for the first. A `move` delta carries `names` for its own agent's trail, which the page interns into
   the flow's. A step's `data` is not sent (`_interned` in `views/model/encoding.py`);
 - `archived_today` counts the tasks archived since local midnight by `archived_at`, the time of a task's last `Archived` event
-  (one range of `ix_tasks_archived_at`, `archived_since`, migration 0083), never `updated_at`, which any later write
+  (one range of `ix_tasks_archived_at`, `archived_since`), never `updated_at`, which any later write
   to an archived task moves; an archived
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
