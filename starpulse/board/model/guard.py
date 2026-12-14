@@ -48,7 +48,7 @@ class Guard:
 
     def entered(self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> Mapping[str, Any]:
         """`front` once the effects of the lane it enters have run, whichever writer made the move."""
-        # a board with no effects never enters `entry`, so the coverage map selects only the tests that declare some
+        # a board with no effects never enters `entry`, so testmon selects only the tests that declare some
         return entry.entered(self.effects, front, earlier, self.key_of) if self.effects else front
 
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:

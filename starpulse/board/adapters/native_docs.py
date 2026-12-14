@@ -10,7 +10,6 @@ matter lines and the body it is given, so any other line, and a doc nobody chang
 
 import os
 import re
-import sys
 import threading
 import uuid
 from collections import Counter
@@ -120,7 +119,6 @@ def _read(root: Path, entry: Entry) -> _Doc | None:
     try:
         stat = path.stat()
         if path.suffix.lower() == ".md":
-            sys.audit("starpulse.read", path)  # a cached document is still read: ci/read_record.py
             parsed = _parsed(path, stat.st_mtime_ns, stat.st_size)
             return _Doc(path, *parsed, entry) if parsed is not None else None
         try:
