@@ -40,7 +40,7 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import BOARD_MACHINE, STATE_ONLY_MACHINES, pull_requests
+from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
@@ -267,7 +267,8 @@ class HistoryStore:
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
                 self._moved(db, task, row, before and before[1], _depth(fields))
-                if not task and row["run"] is not None:  # an event with no task keeps only its latest state
+                if not task and row["run"] is not None and row["machine"] not in RUN_TRAIL_MACHINES:
+                    # an event with no task keeps only its latest state
                     db.execute(_OLDER_RUN_ROWS, {"run": row["run"], "machine": row["machine"]})
 
     def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
