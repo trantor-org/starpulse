@@ -111,6 +111,26 @@ when the window is longer than the folded history or the instance receives no te
   `wte` read high; the stored rows are left as written. Set the key to when this install upgraded; without it no task is
   marked. The task view's Spend section says "reads high". The norms and the `starpulse_slice_*` metrics carry no mark.
 
+The norm ratio and the size goal reach `/metrics` as these series. A task is counted once, at its first settle, with the spend
+and norm it had then, and never revised; an `overcounted` task and a task with no spend add to none of them.
+
+- `starpulse_slice_norm_ratio{profile,kind,size}`: a histogram of `task_wte` ÷ `norm_wte`, buckets 1, 1.5, 2, 3, 5, 10 and +Inf, so
+  the share at 2× or 3× is exact. A task with no norm is not observed.
+- `starpulse_slice_goal_ratio{size}`: a histogram of `task_wte` ÷ the size's goal, buckets 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5
+  and +Inf; its `le="1"` bucket is the share at or under goal. A size with no goal and a `batch-umbrella` are not observed.
+- `starpulse_size_goal_wte{size}`: each `[analytics] size_goal_wte` amount (read at start; a fixed amount the operator sets,
+  never derived from the norm or a rolling statistic).
+- `starpulse_slice_task_norm_ratio`, `_steps_ratio` (steps over the median of its cell's tasks of the same profile),
+  `_wte_per_step_ratio`, `_wte` and `_steps`, each labelled `task`, `title`, `kind`, `size` and `profile`: one series per task
+  that settled in the last 30 days at `[analytics] outlier_ratio` (3 by default) times its norm or more. Lowering the key
+  widens the set at the next start. A steps ratio is absent while the cell holds under 5 peers.
+
+```toml
+[analytics]
+size_goal_wte = { 1 = 250000, 2 = 600000, 3 = 1000000, 5 = 2250000, 8 = 5000000 }
+outlier_ratio = 3
+```
+
 Blind spot: `setup` holds only the work before the build machine's first `worktree_ready` Stay ends, so a task that
 never entered it reports none. A task with no labels has no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's

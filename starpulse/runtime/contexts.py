@@ -232,17 +232,35 @@ def default_starters(
         # the api worker serves what these followers count, from the multiprocess files, so their sums stay off its GIL
         from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
-        from starpulse.views.adapters.outbound.signal_folds import SpendNorm
+        from starpulse.views.adapters.outbound.signal_folds import SignalFolds, SpendNorm
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
         from starpulse.views.application.queries.responses import PEER_HOURS
 
         _, feed = shared()
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
-        slices = SliceMetrics(log, store, feed.titled, settled)
+        state = buckets.state(config)
+        folds = SignalFolds(
+            log,
+            state,
+            feed.titled,
+            in_cell=feed.in_cell,
+            phase_machine=feed.phase_machine,
+            counted_once_since=config.analytics.counted_once_since,
+        )
+        folds.follow(own)  # a reader holds no peers until it follows the weights `SpendNorm` keeps
+        slices = SliceMetrics(
+            log,
+            store,
+            feed.titled,
+            settled,
+            weigh=lambda task: folds.weigh(task, time.time() - PEER_HOURS * 3600),
+            state=state,
+            goals=dict(config.analytics.size_goal_wte),
+        )
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
-        norm = SpendNorm(log, buckets.state(config), feed.phase_machine)
+        norm = SpendNorm(log, state, feed.phase_machine)
         recent = (own, lambda: time.time() - PEER_HOURS * 3600)
         threading.Thread(target=norm.follow, args=recent, name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
