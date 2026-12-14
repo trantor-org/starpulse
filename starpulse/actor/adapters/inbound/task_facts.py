@@ -153,7 +153,7 @@ class ActorFacts:
         return any(step["state"] not in initial for step in (placed, *(placed.get("trail") or ())))
 
     def holder_gone(self, name: str) -> bool:
-        holder = str((self._actor._read(name) or {}).get("assignee") or "")
+        holder = self._actor._holder(name)
         return not holder or self._actor._session_gone(holder)
 
     def phases(self) -> list[str]:
@@ -172,7 +172,7 @@ class ActorFacts:
         return self._actor._sessions.get(name)
 
     def holder(self, name: str) -> str:
-        return str((self._actor._read(name) or {}).get("assignee") or "")
+        return self._actor._holder(name)
 
     def restarting(self, agent: dict[str, Any]) -> bool:
         """Whether a client is restarting the task's holder, whose loss is then dropped. A posted checkpoint with no stop

@@ -237,13 +237,14 @@ step's own entry, `step` and optionally `depends`, the steps it waits on. A run'
 draws an accepted event as `pushed/<source>/<workflow>`. A workflow no adapter lists is drawn from the step graph its
 events add up to, and that graph is kept in the history store across restarts. Each step of it also serves its
 `last` outcomes, up to five, newest first; a pushed workflow serves no `schedule` (empty), `stats`, `rerun`, `precondition` or
-`lock`, which the events do not carry. A token writes only as its own
-producer: a missing or wrong token answers 401, another producer's `source` 403, an event the contract does not allow
-400 (422 for one its model refuses), and none of them writes anything; the other answers are the machine events' table below.
+`lock`, which the events do not carry. `starpulse event emit` exits 0 once JetStream stores the message, even one the
+bridge then drops. A token writes only as its own producer: the bridge refuses a missing or wrong token and logs 401,
+another producer's `source` 403, an event the contract does not allow 400 (422 for one its model refuses), and none of
+them writes anything; the other statuses are in the machine events' table below.
 
 A qa lens's verdict rides the ingest too: `type` `VerdictRecorded`, no `machine`, `subject` the task and `data` holding
 the `lens`, the `round` (an integer from 1), the `outcome` (`PASS` or `CHANGES`) and optionally a `reason`. A verdict
-missing a lens, round or outcome answers 400 and writes nothing. Every verdict is kept, per lens and round, by the
+missing a lens, round or outcome is logged by the bridge with status 400 and writes nothing. Every verdict is kept, per lens and round, by the
 history store, and the feed publishes each as a `verdict` event (`task`, `lens`, `round`, `outcome`, `reason`, `at`).
 A lens that has sent no verdict has no row, so a reader never counts it as `PASS`.
 

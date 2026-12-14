@@ -986,7 +986,9 @@ The scheduler is a switch, a capacity reading, an admission rule and a loop that
 the `enabled` column of the history store's `scheduler_settings` row, so it survives a restart, and it starts off. A missing row,
 an unreadable store or a malformed value reads as off. The older switch file (`TOGGLE_FILE` in
 `scheduler/model/toggle.py`) beside the config is imported once by `starpulse migrate`, keeping its modification
-time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`.
+time as the row's `updated_at` (a row the store already holds wins), then renamed to the same name plus `.imported`. An
+install that set `[scheduler] state_dir` moves that file from there to beside the config before `starpulse migrate`, or
+switches the scheduler on again in StarPulse Admin.
 
 `GET /api/admin` answers any address with every setting the Admin view governs, in the shape of the approved mock's Admin
 plus the settings the Autopilot card writes:
