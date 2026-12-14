@@ -2199,7 +2199,8 @@ class TaskActor:
             if self._seen.get(name, ("",))[0] == self._feed.roles.attention:
 
                 def at_work() -> None:
-                    self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder at work")])
+                    with self._lock:
+                        self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder at work")])
 
                 self._queue(name, at_work)
 
