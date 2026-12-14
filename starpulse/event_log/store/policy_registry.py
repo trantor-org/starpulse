@@ -2,10 +2,11 @@
 write governs as soon as it commits; an archive only leaves the policy with no governing version."""
 
 import json
+import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
@@ -13,10 +14,14 @@ from sqlalchemy.dialects import sqlite
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log import changes
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
-from starpulse.event_log.tables import worker_state
 
-#: The state whose version every write and archive raises, in its own transaction: what a running board follows.
-REVISION = "policy:revision"
+if TYPE_CHECKING:  # annotation only: the event log opens the database stack
+    from starpulse.event_log.event_log import EventLog
+    from starpulse.event_log.wake import StopEvent
+
+#: What every write and archive moves, in its own transaction: each policy's governing version, which a running board
+#: follows.
+REVISION = f'SELECT "id", "hash" FROM "{policies.name}" ORDER BY "id"'
 
 
 class StateRef(NamedTuple):
@@ -55,7 +60,7 @@ class PolicyRegistry:
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
             if states:
                 db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
-            _revised(db)
+            changes.raise_change(db, changes.POLICY, {})
         return PolicyVersion(held, digest, document)
 
     @staticmethod
@@ -89,13 +94,23 @@ class PolicyRegistry:
             if held is None:
                 return False
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
-            _revised(db)
+            changes.raise_change(db, changes.POLICY, {})
         return True
 
 
-def _revised(db: Connection) -> None:
-    now = time.time()
-    first = sqlite.insert(worker_state).values(name=REVISION, state={}, version=1, updated_at=now)
-    raised = {"version": worker_state.c.version + 1, "updated_at": now}
-    db.execute(first.on_conflict_do_update(index_elements=[worker_state.c.name], set_=raised))
-    changes.raise_change(db, changes.POLICY, {})
+def revision(engine: Engine) -> tuple[Any, ...]:
+    """What `REVISION` reads now: it differs after each write or archive of a policy."""
+    with engine.connect() as db:
+        return tuple(db.exec_driver_sql(REVISION).all())
+
+
+def follow_written(log: EventLog, written: Callable[[], None], stop: StopEvent) -> threading.Thread:
+    """Call `written` once now and after each write or archive of a policy by any process, on a thread until `stop`."""
+    thread = threading.Thread(
+        target=log.run_on_wake,
+        args=(stop, written, "policy: following the writes failed; retrying", REVISION),
+        name="policy-follow",
+        daemon=True,
+    )
+    thread.start()
+    return thread

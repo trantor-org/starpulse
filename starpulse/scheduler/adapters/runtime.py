@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
@@ -190,6 +191,7 @@ def log_crossing(crossing: Crossing) -> None:
 def build(
     policy: Scheduler,
     log: EventLog,
+    state: Bucket,
     feed: BoardFeed,
     probe: Callable[[], Mapping[str, float]] | None = None,
     on_crossing: Callable[[Crossing], object] = log_crossing,
@@ -202,7 +204,8 @@ def build(
     end: Callable[[str], None] = lambda task: None,
     room: Callable[[], bool] = lambda: True,
 ) -> Runtime:
-    """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed`, on the local probe unless given another.
+    """The switch kept in `log`'s store and a sampler of `policy`'s limits over `feed`, on the local probe unless given another;
+    what a restart restores is kept in `state` (`SchedulerState`).
 
     With `start` it also builds the dispatch loop over it, admitting from `lane` and observing each run on `/metrics`
     beside the switch; a capacity crossing then wakes it. Without it there is only the switch and the sampler.
@@ -221,10 +224,10 @@ def build(
     session_caps = SessionCapSetting(log)
     capacity_limits = CapacityLimitSetting(log)
     policy = policy.with_overrides(session_caps.get, capacity_limits.get)
-    state = SchedulerState(log)
+    kept = SchedulerState(state)
 
     def remember_sample(readings: list[Reading], at: float) -> None:
-        state.save_sample([{"name": r.name, "use": r.use, "limit": r.limit} for r in readings], at)
+        kept.save_sample([{"name": r.name, "use": r.use, "limit": r.limit} for r in readings], at)
 
     sampler = Sampler(
         policy.effective_limits,
@@ -236,7 +239,7 @@ def build(
         remember=remember_sample,
         hold=feed.one_read,
     )
-    if saved := state.sample():
+    if saved := kept.sample():
         try:
             rows, at = saved
             sampler.restore([Reading(str(row["name"]), float(row["use"]), float(row["limit"])) for row in rows], at)
@@ -252,13 +255,14 @@ def build(
             policy=policy,
             toggle=toggle,
             sampler=sampler,
-            runs=RunMetrics(log),
+            runs=RunMetrics(),
             start=start,
             lane=lane,
             merged=merged,
             clock=clock,
             quiet_hours=quiet_hours.get,
             log=log,
+            state=state,
             harness=harness,
             transcript=transcript,
             end=end,

@@ -67,7 +67,8 @@ class Services:
     adapters: Adapters | None = None
     #: Seconds a rendered `/metrics` page is served again; 0 renders each scrape.
     scrape_cache_s: float = 0.0
-    actor_metrics: Callable[[], str] | None = None
+    #: The series every `serve` process counts with prometheus_client, from its multiprocess files.
+    worker_metrics: Callable[[], str] | None = None
     #: Each configured view's stored GraphQL document by view name.
     views: Mapping[str, str] = field(default_factory=dict)
     alert_owner_metrics: Callable[[], str] | None = None
@@ -75,13 +76,9 @@ class Services:
     autopilot_metrics: Callable[[], str] | None = None
     storage_metrics: Callable[[], str] | None = None
     bridge_metrics: Callable[[], str] | None = None
-    machine_metrics: Callable[[], str] | None = None
     follower_lag_metrics: Callable[[], str] | None = None
-    skill_cost_metrics: Callable[[], str] | None = None
-    slice_metrics: Callable[[], str] | None = None
     board_flow_metrics: Callable[[], str] | None = None
     child_cpu_metrics: Callable[[], str] | None = None
-    follower_wake_metrics: Callable[[], str] | None = None
     outbox_metrics: Callable[[], str] | None = None
     intake_metrics: Callable[[], str] | None = None
 

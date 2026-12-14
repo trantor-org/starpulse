@@ -7,28 +7,26 @@ again counts again), `_reopens_total` (Done back to an open lane) and `_sendback
 Each entry into Done also observes `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In
 Progress), `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and
 `_lead_seconds` (first lane entry to Done). The durable consumer of the stream resumes where it stopped, so a move made
-while the worker was down is counted, and a replacement adds its counts to the text the worker before it kept.
+while the worker was down is counted, and a replaced worker's counts stay in its multiprocess file, summed with its
+replacement's.
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
-can never be Done. The Page API relays both on `/metrics`."""
+can never be Done. The Page API serves both on `/metrics`: the counters from the worker's multiprocess files."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping
 from itertools import zip_longest
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import CollectorRegistry, Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.kept_text import carrying, kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
-__all__ = ["STATE", "BoardFlow", "metrics_of", "open_tasks_exposition", "waiting_depths"]
-
-STATE = "board_flow.exposition"
+__all__ = ["BoardFlow", "open_tasks_exposition", "waiting_depths"]
 FOLLOW_UP = "follow-up"
 
 _LABELS = ["lane", "type", "kind", "size"]
@@ -45,9 +43,9 @@ class BoardFlow:
         roles: Any,
     ) -> None:
         self._events, self._history, self._titled, self._roles = events, history, titled, roles
-        self._registry = CollectorRegistry()
+        self.registry = CollectorRegistry()
         self._counters = {
-            name: Counter(f"starpulse_board_{name}", help_, _LABELS, registry=self._registry)
+            name: Counter(f"starpulse_board_{name}", help_, _LABELS, registry=self.registry)
             for name, help_ in (
                 ("lane_moves", "Lane moves, by the lane entered"),
                 ("created", "Tasks created, by the lane they were created in"),
@@ -63,22 +61,19 @@ class BoardFlow:
                 f"Seconds of each task entering Done: {name.replace('_', ' ')}",
                 _LABELS[1:],
                 buckets=_SECONDS,
-                registry=self._registry,
+                registry=self.registry,
             )
             for name in _SPANS
         }
         self._reader = events.read(readers.BOARD_FLOW, [lane_events.STREAM])
-        self._carry = carrying(str(events.state(STATE)[1] or ""))
-        self._keep()
 
     def catch_up(self) -> None:
         """Count every move the log holds past what was read, then return."""
         self._reader.catch_up(self._handle)
-        self._keep()
 
     def follow(self, stop: StopEvent) -> None:
         """Count each move as it is appended, until `stop` is set."""
-        self._reader.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
+        self._reader.run(self._handle, stop, transient=(OperationalError,))
 
     def _handle(self, entry: Entry) -> None:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
@@ -126,14 +121,6 @@ class BoardFlow:
         for name, seconds in spans.items():
             if seconds is not None:
                 self._spans[name].labels(*shape).observe(seconds)
-
-    def _keep(self) -> None:
-        self._events.put_state(STATE, self._carry(generate_latest(self._registry).decode()))
-
-
-def metrics_of(log: EventLog) -> Callable[[], str]:
-    """The exposition the `signal-folds` worker last kept; empty before it kept one."""
-    return kept_text(log, STATE)
 
 
 def waiting_depths(cards: Iterable[Mapping[str, Any]], waiting: str | None) -> dict[str, int]:

@@ -11,6 +11,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log import start_requests
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.adapters.pressure import watch
@@ -34,6 +35,7 @@ def start_scheduler(
     probe: Callable[[], Mapping[str, float]] | None = None,
     publish: Callable[[str, dict[str, Any]], None] | None = None,
     *,
+    state: Bucket,
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     clock: Callable[[], float] = time.time,
@@ -60,12 +62,13 @@ def start_scheduler(
 
     def hand_over(task: str, **_: object) -> str:
         """The pick as the one waiting start the task actor sends; no session address."""
-        start_requests.pick(log, task, clock())
+        start_requests.pick(state, task, clock())
         return ""
 
     runtime = build_scheduler(
         config.scheduler,
         log,
+        state,
         feed,
         probe,
         start=hand_over,

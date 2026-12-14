@@ -9,7 +9,6 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.event_log.tables import worker_state
 from starpulse.event_log.wake import StopEvent
 
 
@@ -76,9 +75,3 @@ class Signals:
     def _notify(self) -> None:
         with self._moved:
             self._moved.notify_all()
-
-
-def state_version(name: str) -> str:
-    """The version of the worker state kept under `name`: what a follower of that state reads."""
-    quoted = name.replace("'", "''")
-    return f"SELECT version FROM {worker_state.name} WHERE name = '{quoted}'"

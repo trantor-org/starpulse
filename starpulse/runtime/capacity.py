@@ -5,6 +5,8 @@ from collections.abc import Callable
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.harness import Harness
+from starpulse.event_log import kept
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
@@ -20,28 +22,29 @@ from starpulse.sessions.capacity import Capacity
 
 
 def session_capacity(
-    config: Scheduler, log: EventLog, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
+    config: Scheduler, log: EventLog, state: Bucket, feed: BoardFeed, accounts: Callable[[], bool] = lambda: True
 ) -> Capacity:
     """The selected harness's capacity under `config`, with the Admin overrides and the harness read at each ask.
     `accounts` is whether a Claude account has room: it binds a Claude start unless Admin's `fullAccounts` is on."""
     policy = config.with_overrides(SessionCapSetting(log).get, CapacityLimitSetting(log).get)
     harness = HarnessSetting(log)
-    state = SchedulerState(log)
+    scheduler = SchedulerState(state)
     full_accounts = FullAccountsSetting(log)
 
     def limits() -> dict[str, float]:
         return {**policy.effective_limits(), "sessions": policy.session_limit(harness.get())}
 
     def holders() -> set[str]:
-        return slot_holders(feed.scheduled_tasks(), feed.roles.working, state.inflight(), harness.get())
+        return slot_holders(feed.scheduled_tasks(), feed.roles.working, scheduler.inflight(), harness.get())
 
     def room() -> bool:
         return harness.get() != Harness.CLAUDE_CODE or full_accounts.get() or accounts()
 
-    return Capacity(log, limits, LocalProbe(), holders, room)
+    return Capacity(state, limits, LocalProbe(), holders, room)
 
 
-def follow_room(changed: Callable[[], None], log: EventLog, stop: StopEvent) -> None:
-    """Call `changed` for each write that can make room: an Admin setting, or a change to the scheduler's runs."""
-    log.follow_state(WAKE, changed, stop, thread_name="sessions-room-settings")
-    log.follow_state(INFLIGHT_KEY, changed, stop, thread_name="sessions-room-runs")
+def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
+    """Call `changed` for each write that can make room, and once now for each: an Admin setting, or a change to the
+    scheduler's runs."""
+    kept.follow(state, WAKE, changed, stop)
+    kept.follow(state, INFLIGHT_KEY, changed, stop)

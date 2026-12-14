@@ -186,13 +186,14 @@ def default_starters(
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.account_room import account_room
+        from starpulse.runtime import buckets
         from starpulse.runtime.assembly import scheduler_board
         from starpulse.scheduler.bin import scheduler_worker
 
         return scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
-            delivered=own_pull_merged, rooms=account_room,
+            delivered=own_pull_merged, rooms=account_room, state=buckets.state(config),
         )  # fmt: skip
 
     def runs(own: threading.Event) -> Callable[[], None]:
@@ -224,11 +225,12 @@ def default_starters(
         from starpulse.views.adapters.outbound.signal_folds import counting
 
         return SessionLedger(
-            log, buckets.ledgers(config), counting(log, lambda tasks: shared()[1].titled(tasks))
+            log, buckets.ledgers(config), buckets.state(config), counting(lambda tasks: shared()[1].titled(tasks))
         )  # the board's feed starts at the first fold
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
-        # the api worker serves the text these followers keep in the log, so their sums stay off its GIL
+        # the api worker serves what these followers count, from the multiprocess files, so their sums stay off its GIL
+        from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
         from starpulse.views.adapters.outbound.signal_folds import SpendNorm
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
@@ -240,16 +242,17 @@ def default_starters(
         threading.Thread(target=slices.follow, args=(own,), name="slice-metrics", daemon=True).start()
         flow = BoardFlow(log, store, feed.titled, feed.roles)
         threading.Thread(target=flow.follow, args=(own,), name="board-flow", daemon=True).start()
-        norm = SpendNorm(log, feed.phase_machine)
+        norm = SpendNorm(log, buckets.state(config), feed.phase_machine)
         recent = (own, lambda: time.time() - PEER_HOURS * 3600)
         threading.Thread(target=norm.follow, args=recent, name="spend-norm", daemon=True).start()
         return lambda: logger.info("signal-folds: the analytics config is read at start; restart to apply a change")
 
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:
-        # the api worker serves the text this follower keeps in the log, so its counting stays off its GIL
+        # the api worker serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
         from starpulse.board.adapters import flow_aggregates as flows
         from starpulse.flow_metrics.model.liveness import work_machines
         from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+        from starpulse.runtime import buckets
 
         board, feed = shared()
         store = history_store(config, base, feed.machines)
@@ -257,6 +260,7 @@ def default_starters(
             feed,
             board,
             log,
+            buckets.state(config),
             own,
             store.lane_path,
             work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
@@ -269,6 +273,7 @@ def default_starters(
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
         from starpulse.pulls.adapters.outbound.pulls import stored_head
+        from starpulse.runtime import buckets
         from starpulse.runtime.session_delivery import exit_watcher, forget_ended, route, running
         from starpulse.sessions.adapters.outbound.registry import Registry, directory
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
@@ -300,11 +305,12 @@ def default_starters(
             )
 
         harness = config.session_harness()
-        wakes = Wakes(log, lane_of)
+        state = buckets.state(config)
+        wakes = Wakes(state, lane_of)
 
-        heard = served_tools.heard(config.bridge.mcp_listen_port, log)
+        heard = served_tools.heard(config.bridge.mcp_listen_port, state)
         refresh = harness.refresh_with(
-            lambda: served_tools.since(log), held_by, harness.end_with(config.bridge.restart), heard
+            lambda: served_tools.since(state), held_by, harness.end_with(config.bridge.restart), heard
         )
         notifier = harness.notifier(config.bridge.resume if config.start_sessions else (), wakes, refresh)
         registry = Registry(directory(base, config.bridge.sessions_dir))
@@ -339,21 +345,22 @@ def default_starters(
                 lambda: shared()[1].roles,
                 closed,
                 frozen=frozen,
-                log=log,
+                state=state,
             ),
             forget_ended(registry, harness),
             config.bridge.incidents,
             exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
             running(harness),
-            wakes.exposition,
+            state=state,
         )
 
     def claude_code(own: threading.Event) -> Callable[[], None]:
         from starpulse.harness_telemetry.adapters.inbound import claude_code as receiver
         from starpulse.intake.otel import exports
+        from starpulse.runtime import buckets
 
-        return receiver.start(config, log, own, exports, session_ledger(), receiving)
+        return receiver.start(config, log, own, exports, session_ledger(), receiving, state=buckets.state(config))
 
     # once each: a second socket object on a descriptor would close it when the first is collected
     receiving = None
@@ -459,18 +466,19 @@ def run_contexts(
     sys.setswitchinterval(SWITCH_INTERVAL_S)
     base = base or (path.parent if path else Path.cwd())
     if starters is None:
-        from starpulse.runtime import event_relay
+        from starpulse.runtime import buckets, event_relay
 
         log = EventLog(database_url(config.database_url, base))
         event_relay.start(log, config)
-        child_cpu.keep_process(log, child)
+        state = buckets.state(config)
+        child_cpu.keep_process(state, child)
         log.keep_wakes(child)
         starters = default_starters(config, path, base, log, names, stop, go)
         boot = os.environ.get(BOOT_ENV)
         if started is None and boot:
 
             def started(name: str) -> None:
-                stamp(log, name, boot)
+                stamp(state, name, boot)
 
     if hold is None:
         from starpulse.runtime.hold import hold

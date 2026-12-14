@@ -1,9 +1,9 @@
 """`starpulse worker scheduler`: the Scheduler context (the capacity sampler and the dispatch loop) as its own process,
 beside `serve`.
 
-It reads the config `serve` does and meets `serve` only in the event log
+It reads the config `serve` does and meets `serve` only in the event log's store and the `state` bucket
 (`starpulse.scheduler.adapters.remote`): it publishes the status the page strip draws and wakes on the settings `serve`
-writes. What a restart must keep (a task's one start, a harness's pause, the switch) is in that log, so a new process
+writes. What a restart must keep (a task's one start, a harness's pause, the switch) is in those, so a new process
 resumes where the last stopped. `SIGTERM` stops it; `SIGHUP` re-reads the config and rebuilds the runtime in the same
 process when a Scheduler setting changed.
 """
@@ -17,6 +17,7 @@ from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
@@ -40,10 +41,12 @@ class Scheduler:
         log: EventLog,
         probe: Callable[[], Mapping[str, float]] | None = None,
         *,
+        state: Bucket,
         delivered: Callable[[EventLog, Mapping[str, Any]], bool],
         rooms: Callable[..., Callable[[], bool]] = lambda *_: lambda: True,
     ) -> None:
         self._config = config
+        self._state = state
         self._delivered = delivered
         self._rooms = rooms
         self._built = (feed, log)
@@ -63,11 +66,12 @@ class Scheduler:
             log,
             stop,
             probe=self._probe,
-            publish=publisher(log, feed, stop=stop),
+            publish=publisher(self._state, feed, stop=stop),
+            state=self._state,
             delivered=self._delivered,
             rooms=self._rooms,
         )
-        follow_wakes(log, self._wake, stop, self._failed)
+        follow_wakes(self._state, self._wake, stop, self._failed)
 
     def _failed(self) -> None:
         runtime = self.runtime
@@ -117,12 +121,13 @@ def start(
     worker_board: Callable[..., tuple[Board, BoardFeed]],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
+    state: Bucket,
 ) -> Callable[[], None]:
     """Start the sampler and the dispatch loop over `log` and return their reload once the loop has ticked once, so
     nothing started after this competes with that pass; the threads are daemons that end with the process.
     Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    scheduler = Scheduler(config, feed, log, delivered=delivered, rooms=rooms)
+    scheduler = Scheduler(config, feed, log, state=state, delivered=delivered, rooms=rooms)
     scheduler.start()
     if scheduler.runtime is not None and scheduler.runtime.loop is not None:
         _await_first_pass(scheduler.runtime.loop.first_pass, stop)
@@ -148,6 +153,7 @@ def main(
     hold: Callable[[threading.Event, Callable[[], None]], None],
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
+    state_bucket: Callable[[SchedulerConfig], Bucket],
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
@@ -172,6 +178,7 @@ def main(
             worker_board=worker_board,
             delivered=delivered,
             rooms=rooms,
+            state=state_bucket(config),
         )
     except ValueError as exc:
         parser.exit(1, f"{exc}\n")

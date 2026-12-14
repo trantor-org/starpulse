@@ -3,8 +3,8 @@
 import json
 import re
 
+from starpulse.contracts.bucket import Bucket
 from starpulse.github.model.cursor import Cursor
-from starpulse.github.ports.cursor import Values
 
 __all__ = ["KvCursors", "key_of"]
 
@@ -19,7 +19,7 @@ def key_of(name: str) -> str:
 class KvCursors:
     """One `Cursor` for each name."""
 
-    def __init__(self, bucket: Values) -> None:
+    def __init__(self, bucket: Bucket) -> None:
         self._bucket = bucket
 
     def get(self, name: str) -> Cursor | None:

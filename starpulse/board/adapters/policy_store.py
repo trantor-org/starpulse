@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
 from starpulse.event_log.event_log import EventLog, store_engine
-from starpulse.event_log.store.policy_registry import REVISION, PolicyRegistry
+from starpulse.event_log.store.policy_registry import PolicyRegistry, revision
 
 __all__ = ["current", "held"]
 
@@ -50,11 +50,12 @@ def held(url: str) -> Policy | None:
 def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) -> Callable[[], T]:
     """A reader of what `load` makes of the policies that govern `log`'s store now, loaded again only after a policy
     write by any process; `started` while the store holds no write. A written rule `load` refuses keeps the last ones."""
-    seen, held_now = 0, started
+    seen: tuple[object, ...] = ()  # what a store holding no policy reads
+    held_now = started
 
     def read() -> T:
         nonlocal seen, held_now
-        if (version := log.version(REVISION)) != seen:
+        if (version := revision(log.engine)) != seen:
             try:
                 held_now = load(_bound(PolicyRegistry(log.engine)))
             except ValueError:  # only another write can change the answer, so this version is not loaded again

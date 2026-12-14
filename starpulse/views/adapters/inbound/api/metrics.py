@@ -22,19 +22,15 @@ if TYPE_CHECKING:  # annotation only: routing imports this module lazily
 def render(api: Api) -> str:
     services = api.services
     gauges = (
-        services.actor_metrics,
+        services.worker_metrics,
         services.alert_owner_metrics,
         services.flow_metrics,
         services.autopilot_metrics,
         services.storage_metrics,
         services.bridge_metrics,
-        services.machine_metrics,
         services.follower_lag_metrics,
-        services.skill_cost_metrics,
-        services.slice_metrics,
         services.board_flow_metrics,
         services.child_cpu_metrics,
-        services.follower_wake_metrics,
         services.outbox_metrics,
         services.intake_metrics,
         api.snapshots.metrics,

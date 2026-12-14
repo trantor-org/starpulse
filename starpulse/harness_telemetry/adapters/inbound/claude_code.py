@@ -46,6 +46,7 @@ from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.contracts.task_keys import native_keys
 from starpulse.event_log import claude_sessions, session_tasks, usage_limits
 from starpulse.event_log import events as machine_events
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import open_event_log
 from starpulse.event_log.stream import Unavailable
@@ -181,7 +182,7 @@ def publisher(log: EventLog) -> Callable[[dict], int | None]:
     return publish
 
 
-def limit_reporter(log: EventLog) -> Callable[[dict[str, Any]], None]:
+def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
     """Keeps each usage-limit report of a session's `StopFailure` hook for the task actor, which alone decides whether
     the session moves to another account or waits; a report naming no task, session or reset is dropped."""
 
@@ -192,7 +193,7 @@ def limit_reporter(log: EventLog) -> Callable[[dict[str, Any]], None]:
             payload.get("until"),
         )
         if isinstance(task, str) and isinstance(session, str) and isinstance(until, int | float):
-            usage_limits.report(log, task, session, float(until))
+            usage_limits.report(state, task, session, float(until))
 
     return report
 
@@ -221,10 +222,12 @@ def bind(
     exports: Callable[[bytes], object],
     ledger: SessionLedger,
     listening: socket.socket | None = None,
+    *,
+    state: Bucket,
 ) -> ThreadingHTTPServer:
     """The receiver listening on `listening`, the socket `serve` keeps open across a worker replacement, else on
-    `settings`' address, appending to `log`, closing sessions through `ledger` and handing `exports` each decoded logs export. Raises
-    `OSError` for an address that cannot be bound."""
+    `settings`' address, appending to `log`, closing sessions through `ledger`, keeping usage-limit reports in `state`
+    and handing `exports` each decoded logs export. Raises `OSError` for an address that cannot be bound."""
     telemetry = telemetry_log(ledger)
 
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
@@ -246,7 +249,7 @@ def bind(
         publish_event,
         exports,
         (step_seconds.CONTENT_TYPE, step_seconds.exposition),
-        limit_reporter(log),
+        limit_reporter(state),
     )
     if listening is None:
         return ThreadingHTTPServer((settings.host, settings.port), receiver)
@@ -263,6 +266,8 @@ def start(
     exports: Exports,
     ledger: SessionLedger,
     listening: socket.socket | None = None,
+    *,
+    state: Bucket,
 ) -> Callable[[], None]:
     """The `claude-code` context: serve the `claude_code` adapter on threads, on `listening` when `serve` holds the socket, until
     `stop` is set, which closes the listener.
@@ -281,6 +286,7 @@ def start(
             exports(config.claude_code, config, log, consuming, ledger),
             ledger,
             listening,
+            state=state,
         )
     except Exception:
         consuming.set()
@@ -304,8 +310,9 @@ def main(
     load: Callable[[Path | None], Any],
     exports: Exports,
     ledger_of: LedgerOf,
+    state_of: Callable[[Any], Bucket],
 ) -> None:
-    """Serve the receiver; `discover` and `load` read the root config and `exports` publishes to the intake stream and `ledger_of` builds the session ledger, which the runtime owns and passes in."""
+    """Serve the receiver; `discover` and `load` read the root config and `exports` publishes to the intake stream and `ledger_of` builds the session ledger, which the runtime owns and passes in, as `state_of` opens the `state` bucket."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -327,7 +334,9 @@ def main(
 
     try:
         ledger = ledger_of(config, log)
-        server = bind(settings, config, log, exports(settings, config, log, StopEvent(), ledger), ledger)
+        server = bind(
+            settings, config, log, exports(settings, config, log, StopEvent(), ledger), ledger, state=state_of(config)
+        )
     except (ValueError, Unavailable) as exc:
         parser.error(str(exc))
 

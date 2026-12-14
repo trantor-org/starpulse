@@ -1,26 +1,25 @@
-"""The autopilot's switch, tallies, ended runs and last capacity sample, and the incidents holding Ready work, as series on the server's `/metrics`.
+"""The autopilot's switch, tallies and last capacity sample, and the incidents holding Ready work, as series on the server's `/metrics`.
 
-Each is read from the store or the board feed on every scrape, so a server that does not run the loop shows the same counts the loop
-wrote there.
+Each is read from the store, the `state` bucket or the board feed on every scrape, so a server that does not run the loop shows
+the same counts the loop kept there. The ended runs' series (`run_metrics`) reach `/metrics` from the loop's process.
 """
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import start_requests
+from starpulse.event_log import kept, start_requests
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept_text import kept_text
 from starpulse.scheduler.adapters.loop import GATE_TALLY_KEY, TALLY_KEY
-from starpulse.scheduler.adapters.run_metrics import STATE as RUN_METRICS
 from starpulse.scheduler.model.admission import GATES, holding
 from starpulse.scheduler.model.state import SchedulerState
 
 
-def autopilot_exposition(log: EventLog) -> str:
-    """The `starpulse_autopilot_*` series as exposition text."""
-    tally = log.state(TALLY_KEY)[1] or {}
-    gate_tally = log.state(GATE_TALLY_KEY)[1] or {}
+def autopilot_exposition(log: EventLog, state: Bucket) -> str:
+    """The `starpulse_autopilot_*` series the loop's process does not count, as exposition text."""
+    tally = kept.load(state, TALLY_KEY) or {}
+    gate_tally = kept.load(state, GATE_TALLY_KEY) or {}
     switched = log.scheduler_settings().enabled_at or 0
-    sample = SchedulerState(log).sample()
-    held = dict(sorted(start_requests.waiting(log).items()))
+    sample = SchedulerState(state).sample()
+    held = dict(sorted(start_requests.waiting(state).items()))
     return "\n".join(
         [
             "# HELP starpulse_autopilot_enabled Whether the autopilot switch is on (1) or off (0).",
@@ -58,7 +57,6 @@ def autopilot_exposition(log: EventLog) -> str:
             "# HELP starpulse_autopilot_sampled_timestamp_seconds When the scheduler last sampled capacity.",
             "# TYPE starpulse_autopilot_sampled_timestamp_seconds gauge",
             *([f"starpulse_autopilot_sampled_timestamp_seconds {int(sample[1])}"] if sample else []),
-            *kept_text(log, RUN_METRICS)().splitlines(),
             "",
         ]
     )

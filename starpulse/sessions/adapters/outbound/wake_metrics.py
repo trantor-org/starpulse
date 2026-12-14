@@ -4,9 +4,9 @@ The notifier reports each line it posted. A line counts by its event and the lan
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
 no task names, `unknown` when the board's read side is not up yet). A repeat is a line whose subject and payload
 (its text without the event id) this session already received. Session and task ids are in the log line, never a label.
-The counters live in this process and the bridge answers `/metrics` with them, as it does for its own
-(`starpulse.bridge.metrics`); a restart resets them. What each session received is kept in the event log's state, as
-digests, written when that set changes, so a line sent again after a restart still counts as a repeat.
+The counters are prometheus_client's: under `serve` they are kept in multiprocess mode, so the Page API serves them on
+`/metrics`. What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
+line sent again after a restart still counts as a repeat.
 """
 
 import hashlib
@@ -16,7 +16,8 @@ from collections.abc import Callable, Sequence
 
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log import kept
+from starpulse.event_log.bucket import Bucket
 from starpulse.sessions.ports.notify import Line
 
 logger = logging.getLogger(__name__)
@@ -34,18 +35,21 @@ def _parts(subject: str) -> tuple[str, str]:
 
 
 class Wakes:
-    def __init__(self, log: EventLog, lane_of: Callable[[str], str | None]) -> None:
+    def __init__(self, state: Bucket, lane_of: Callable[[str], str | None]) -> None:
         """`lane_of` is a task's lane now, None for a task the board holds no open row for, `unknown` is its own to say."""
-        self._log, self._lane_of = log, lane_of
+        self._state, self._lane_of = state, lane_of
         self._registry = CollectorRegistry()
         labels = ["event", "lane"]
         self._delivered = Counter(
             "starpulse_wakes_delivered", "Event lines posted to agent sessions", labels, registry=self._registry
         )
         self._repeats = Counter(
-            "starpulse_wake_repeats", "Lines whose subject and payload the session already received", labels, registry=self._registry
+            "starpulse_wake_repeats",
+            "Lines whose subject and payload the session already received",
+            labels,
+            registry=self._registry,
         )
-        self._seen: dict[str, None] = dict.fromkeys(log.state(_SEEN_STATE)[1] or ())
+        self._seen: dict[str, None] = dict.fromkeys(kept.load(state, _SEEN_STATE) or ())
         self._kept = set(self._seen)
 
     def __call__(self, session: str, lines: Sequence[Line]) -> None:
@@ -55,7 +59,7 @@ class Wakes:
             for line in lines:
                 self._record(session, line)
             if self._seen.keys() != self._kept:
-                self._log.put_state(_SEEN_STATE, list(self._seen))
+                kept.keep(self._state, _SEEN_STATE, list(self._seen))
                 self._kept = set(self._seen)
         except Exception:
             logger.warning("session %s: the wakes were not counted", session, exc_info=True)

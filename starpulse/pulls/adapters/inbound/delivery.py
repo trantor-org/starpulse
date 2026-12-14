@@ -9,7 +9,8 @@ buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Bucke
 - the worker puts the key of each save in the `saved` bucket (`announce_saves`); `serve` holds records in memory and
   takes those from the database again as each key arrives (`refresh_on_save`), so a pull request read follows a save by
   the push latency of the server;
-- the actor's `/metrics` text is kept in the `METRICS` worker state for `serve` to relay.
+- the actor's series are prometheus_client metrics in multiprocess mode, its gauges set after each turn
+  (`publish_after_turns`), which `serve`'s Page API serves on `/metrics`.
 
 Nothing here beats: an exit shows in the supervisor.
 """
@@ -24,7 +25,6 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log import readers
 from starpulse.event_log.bucket import Bucket, Changes
-from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 #: A task's key in the `STATE` bucket is `PULLS` + its id.
 PULLS = "pulls."
 ANSWERS = "pulls.answers"
-METRICS = "pulls.metrics"
 
 
 class Publisher:
@@ -54,9 +53,7 @@ class Publisher:
         wanted[ANSWERS] = json.dumps(self._feed.pull_answers(), sort_keys=True)
         try:
             if self._kept is None:  # a restart: keys the last worker put for tasks that have none now are deleted below
-                self._kept = {
-                    key: value.decode() for key, value in self._bucket.entries().items() if key.startswith(PULLS)
-                }
+                self._kept = {key: value.decode() for key, value in self._bucket.entries(PULLS + ">").items()}
             for key, value in wanted.items():
                 if self._kept.get(key) != value:
                     self._bucket.put(key, value.encode())
@@ -100,13 +97,13 @@ class Projected:
         """Apply what the bucket holds now, for a process that reads the answers before its watch is running; a bucket that
         cannot be read leaves the feed as it was."""
         try:
-            self.apply(self._bucket.entries())
+            self.apply(self._bucket.entries(PULLS + ">"))
         except Exception:
             logger.warning("pulls: the projection was not read", exc_info=True)
 
     def follow(self, stop: StopEvent) -> None:
         """Apply the kept projection now, then each change, until `stop`."""
-        self._bucket.watch(self.apply, stop)
+        self._bucket.watch(self.apply, stop, PULLS + ">")
 
 
 def _read(value: bytes | None, kind: type, kept: Any) -> Any:
@@ -200,40 +197,23 @@ def follow_events(
     return threads
 
 
-def keep_metrics(
-    log: EventLog,
-    exposition: Callable[[], str],
-    stop: StopEvent,
-    turned: threading.Event,
-) -> threading.Thread:
-    """Write `exposition()` to the log after each turn the actor sets `turned` for, when it differs from what was last
-    written, on a thread until `stop`."""
+def publish_after_turns(publish: Callable[[], None], stop: StopEvent, turned: threading.Event) -> threading.Thread:
+    """Call `publish` after each turn the actor sets `turned` for, on a thread until `stop`: it sets the gauges a scrape
+    reads from another process."""
 
     def run() -> None:
-        written: dict[str, Any] = {}
-
-        def keep(name: str, read: Callable[[], Any]) -> None:
-            try:
-                if (value := read()) != written.get(name):
-                    log.put_state(name, value)
-                    written[name] = value
-            except Exception:
-                logger.warning("pulls: %s was not kept", name, exc_info=True)
-
         stop.listen(turned.set)  # a stop wakes the wait below, which then sees it
         try:
             while not stop.is_set():
                 turned.wait()
                 turned.clear()
-                keep(METRICS, exposition)
+                try:
+                    publish()
+                except Exception:
+                    logger.warning("pulls: the actor's gauges were not set", exc_info=True)
         finally:
             stop.unlisten(turned.set)
 
     thread = threading.Thread(target=run, name="pull-metrics", daemon=True)
     thread.start()
     return thread
-
-
-def metrics_of(log: EventLog) -> Callable[[], str]:
-    """The worker's metrics text as last kept; empty before it kept any or when the log cannot be read."""
-    return kept_text(log, METRICS)

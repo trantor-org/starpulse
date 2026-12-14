@@ -54,6 +54,7 @@ from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
+from starpulse.actor.adapters.inbound.actor_metrics import OTHER_REFUSAL, ActorMetrics
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.model import TaskTouched, Trigger, derivation, incident_park
 from starpulse.actor.model.derivation import (
@@ -95,6 +96,7 @@ from starpulse.contracts.signals import QUIETED, trails
 from starpulse.event_log import changes as fact_streams
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests, link_events, readers, start_intents, start_requests, usage_limits
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import (
     INCIDENT_LABEL,
@@ -106,7 +108,8 @@ from starpulse.event_log.incident_scope import (
     wait_key,
 )
 from starpulse.event_log.incident_scope import finders as finders_of
-from starpulse.event_log.kept_text import kept
+from starpulse.event_log.kept import keep_entry, load_map
+from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness_telemetry.model.harness import WOKE
 from starpulse.machine_engine.model.phase import phase_machine
@@ -116,7 +119,6 @@ from starpulse.pulls.adapters.inbound.task_memory import TaskMemory, digest
 from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.model import actor_faults
-from starpulse.pulls.model.histogram import Histogram
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
 
 if TYPE_CHECKING:  # annotation only: the pull store and the event log open the database stack
@@ -141,18 +143,6 @@ MILESTONE = "milestone"
 LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
 
-REFUSALS_METRIC = "starpulse_task_actor_refusals_total"
-#: The reason of a refusal no guard rule made: a hook, a store error or a raised exception.
-OTHER_REFUSAL = "other"
-PIN_HELD_METRIC = "starpulse_task_actor_pin_held"
-RECOVERY_FINISHED_METRIC = "starpulse_task_actor_recovery_finished"
-MERGED_WAITING_METRIC = "starpulse_task_actor_merged_review_waiting"
-DERIVE_METRIC = "starpulse_task_actor_derive_seconds"
-TOUCH_METRIC = "starpulse_task_actor_touches_total"
-IDLE_HOLDERS_METRIC = "starpulse_task_actor_idle_holders"
-IDLE_SINCE_METRIC = "starpulse_task_actor_idle_holder_since_timestamp_seconds"
-READY_METRIC = "starpulse_task_actor_ready_tasks"
-HOOK_SINCE_METRIC = "starpulse_task_actor_hook_since_timestamp_seconds"
 HOLDER_RESUME = "HOLDER_RESUME"
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
@@ -189,8 +179,8 @@ _RETRY = "retry:"
 _REAP = "reap:"
 #: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
 END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
-#: The worker state keeping when each task's closed-lane end last launched, so a worker start's catch-up skips a settle
-#: that end already answered.
+#: The map of the `state` bucket keeping when each task's closed-lane end last launched, so a worker start's catch-up
+#: skips a settle that end already answered.
 _ENDED = "task-actor.ended"
 _SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 _SETTLED = "SESSION_SETTLED"
@@ -220,19 +210,6 @@ _TOUCH_SOURCES = frozenset(
         "session settled",
     }
 )
-READ_ERRORS_METRIC = "starpulse_task_actor_read_errors_total"
-AWAIT_MISSES_METRIC = "starpulse_task_actor_await_misses_total"
-LATENCY_METRIC = "starpulse_task_actor_latency_seconds"
-#: The upper bounds of the latency histogram's buckets, in seconds; the count past the last is the `+Inf` bucket's.
-BUCKETS_S = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0)
-PROJECTION_METRIC = "starpulse_task_actor_projection_seconds"
-HANDOFF_METRIC = "starpulse_task_actor_handoff_seconds"
-MERGE_MOVE_METRIC = "starpulse_task_merge_move_seconds"
-PARK_RELEASE_METRIC = "starpulse_task_park_release_seconds"
-RECEIPT_DONE_METRIC = "starpulse_task_receipt_done_seconds"
-MERGE_RECEIPT_LOCK_METRIC = "starpulse_task_actor_merge_receipt_lock_seconds"
-MERGE_LOCK_WAIT_METRIC = "starpulse_task_actor_merge_lock_wait_seconds"
-MERGE_BOARD_WRITE_METRIC = "starpulse_task_actor_merge_board_write_seconds"
 #: The facts whose write moves a task because its pull requests ended; the merge-to-move histogram observes them.
 _MERGE_FACTS = frozenset({"pr_terminal", "pr_merged", "pr_merged_unfinished"})
 #: Most seconds a pass over many tasks waits for the facts and changes pending before it takes its next task, so steady
@@ -250,10 +227,6 @@ _NOTIFIERS = 8
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
 #: caps its hook runs under.
 _ENDERS = 4
-#: The bounds of the projection and handoff histograms: a pin walk takes seconds, and the 10 s bound is the measure.
-SLOW_BUCKETS_S = (0.1, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0)
-#: The bounds of the park-release histogram: a release takes seconds, and a late one hours.
-PARK_RELEASE_BUCKETS_S = (1.0, 10.0, 60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0)
 #: Seconds to wait before each retry of a write that found the board database locked.
 LOCK_BACKOFF_S = (0.1, 0.4, 1.6)
 
@@ -475,6 +448,7 @@ class TaskActor:
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
         submodules: Callable[[], Sequence[tuple[str, str]]] | None = None,
         log: EventLog | None = None,
+        state: Bucket | None = None,
         requests: LaneRequests | None = None,
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
@@ -600,6 +574,8 @@ class TaskActor:
         self._halted: StopEvent | None = None
         #: The live reads of a pull request's facts, and the bound of each await on one: a head's checks, a base push's
         #: mergeability. The actor asks it, and gets a value or nothing.
+        #: The actor's series: refusals, latencies, derivations, touches, reads and the gauges `publish` sets.
+        self.metrics = ActorMetrics()
         self.reads = PullReader(
             store,
             checks=checks,
@@ -614,6 +590,8 @@ class TaskActor:
             cancel=self._deadlines.cancel,
             later=self._retry_after,
             derive_main=self._derive_main_readers,
+            read_failed=lambda read: self.metrics.read_errors.labels(read).inc(),
+            await_missed=lambda wait: self.metrics.await_misses.labels(wait).inc(),
         )
         self._dates: dict[str, tuple[str, ...]] = {}
         self._latest = latest
@@ -657,13 +635,15 @@ class TaskActor:
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int]] = {}
         self._log = log
+        #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
+        self._state = state
         #: The request each task asks the actor to carry out, read from its History.
         self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: When each task's closed-lane end last launched (`_ENDED`).
-        self._ended: dict[str, float] = kept(log, _ENDED, dict)() if log is not None else {}
+        self._ended: dict[str, float] = self._kept_ends()
         self._adopt(dict(waits))
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.
@@ -682,8 +662,6 @@ class TaskActor:
         self._noticing_ended = False
         self._noticing = threading.Lock()
         self._notifiers: list[threading.Thread] = []
-        #: How long each derivation ran, by the lane the task was in and whether a board hook ran in it.
-        self._derive_seconds: dict[tuple[str, bool], Histogram] = {}
         #: The newest harness event of each task's session, the record the session facts read, and the evidence each
         #: session fact was last carried out on, so one event is carried out once.
         self._sessions: dict[str, SessionEvent] = {}
@@ -698,8 +676,6 @@ class TaskActor:
         self._journaled: dict[str, str] = {}
         #: The start each task needed and could not have, until its row parks the task.
         self._start_failures: dict[str, StartFailure] = {}
-        #: How often each source touched a task, by the lane it was in: a cause named in `_TOUCH_SOURCES`, else its trigger.
-        self._touches: Counter[tuple[str, str]] = Counter()
         #: Tasks whose dependencies are done but wait for a pin bump, and the store revision last read for them.
         self._pin_held: set[str] = set()
         self._store_rev = store.rev
@@ -719,27 +695,10 @@ class TaskActor:
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
         self._released_visit: set[str] = set()  # tasks released into the working lane and not yet out of it again
-        self._metrics = threading.Lock()
-        #: The writes the board refused, by the key of the rule that refused them (`OTHER_REFUSAL` for none).
-        self._refusals: Counter[str] = Counter()
-        #: How many writes landed within each bound of `BUCKETS_S`, then how many in all, and their seconds summed.
-        self._buckets = [0] * (len(BUCKETS_S) + 1)
-        self._sum = 0.0
-        #: How long each projection of the pull request store ran, and how long a store save waited for the actor.
-        self._projection = Histogram(SLOW_BUCKETS_S)
-        self._handoff = Histogram(SLOW_BUCKETS_S)
-        #: Seconds from a pull request's merge to the write that moved the task citing it.
-        self._merge_move = Histogram(SLOW_BUCKETS_S)
-        self._receipt_done = Histogram(BUCKETS_S)
-        #: Seconds from the first event a Waiting task was released on to the write that moved it, and when each was heard.
-        self._park_release = Histogram(PARK_RELEASE_BUCKETS_S)
+        #: When each Waiting task was first heard released, for the park-release histogram.
         self._heard_at: dict[str, float] = {}
         #: The webhook receipt each task's move was last timed from: a task reopened onto the same merge is not timed again.
         self._receipt_timed: dict[str, float] = {}
-        #: Seconds a merge webhook waited for the lock, and the board write of each move a merge made.
-        self._merge_receipt_lock = Histogram(BUCKETS_S)
-        self._merge_lock_wait = Histogram(BUCKETS_S)
-        self._merge_board_write = Histogram(BUCKETS_S)
         #: How many merge webhooks wait for the lock or hold it; a pass over many tasks takes none while one does.
         self._merging = 0
         #: How many facts, task or move changes and projections wait for the lock or hold it; a pass over many tasks
@@ -759,81 +718,25 @@ class TaskActor:
         self.derivations: Counter[str] = Counter()
 
     def exposition(self) -> str:
-        """Prometheus text of the writes the board refused, how long a fact took to become a landed write, and whether the
-        actor is alive: whether its start finished and the merged Review tasks not yet Done."""
-        with self._metrics:
-            counts, total = list(self._buckets), self._sum
-            refusals = sorted(self._refusals.items()) or [(OTHER_REFUSAL, 0)]
-            timed = sorted(self._derive_seconds.items())
-            touches = sorted(self._touches.items())
-        held = self._held_counts()
-        errors, misses = self.reads.counts()
-        derives = [
-            line
-            for (lane, hook), histogram in timed
-            for line in histogram.samples(DERIVE_METRIC, f'lane="{lane}",hook="{str(hook).lower()}"')
-        ]
-        samples = [
-            f'{LATENCY_METRIC}_bucket{{le="{bound:g}"}} {count}'
-            for bound, count in zip(BUCKETS_S, counts, strict=False)
-        ]
-        return "\n".join(
-            [
-                f"# HELP {REFUSALS_METRIC} Writes the board refused to the task actor.",
-                f"# TYPE {REFUSALS_METRIC} counter",
-                *(f'{REFUSALS_METRIC}{{reason="{reason}"}} {count}' for reason, count in refusals),
-                f"# HELP {LATENCY_METRIC} Seconds from the task actor observing a fact to its write landing.",
-                f"# TYPE {LATENCY_METRIC} histogram",
-                *samples,
-                f'{LATENCY_METRIC}_bucket{{le="+Inf"}} {counts[-1]}',
-                f"{LATENCY_METRIC}_sum {total:g}",
-                f"{LATENCY_METRIC}_count {counts[-1]}",
-                *self._projection.lines(
-                    PROJECTION_METRIC, "Seconds each projection of the pull request store ran, the pin walk included."
-                ),
-                *self._handoff.lines(
-                    HANDOFF_METRIC, "Seconds from a pull request store save to the task actor reading it."
-                ),
-                *self._merge_move.lines(
-                    MERGE_MOVE_METRIC, "Seconds from a pull request's merge to the write that moved its task."
-                ),
-                *self._park_release.lines(
-                    PARK_RELEASE_METRIC, "Seconds from an event a parked task waited on to the write that released it."
-                ),
-                *self._receipt_done.lines(
-                    RECEIPT_DONE_METRIC, "Seconds from receiving a merge webhook to the write that moved its task."
-                ),
-                *self._merge_receipt_lock.lines(
-                    MERGE_RECEIPT_LOCK_METRIC,
-                    "Seconds from receiving a merge webhook to holding the task actor's lock: the inbox save, the claim, the write and the lock wait.",
-                ),
-                *self._merge_lock_wait.lines(
-                    MERGE_LOCK_WAIT_METRIC, "Seconds a merge webhook waited for the task actor's lock."
-                ),
-                *self._merge_board_write.lines(
-                    MERGE_BOARD_WRITE_METRIC, "Seconds the board write that moved a merged pull request's task took."
-                ),
-                f"# HELP {DERIVE_METRIC} Seconds each derivation of a task's waits ran, by lane and whether a board hook ran.",
-                f"# TYPE {DERIVE_METRIC} histogram",
-                *derives,
-                f"# HELP {TOUCH_METRIC} Times a source touched a task to derive it, by the lane the task was in.",
-                f"# TYPE {TOUCH_METRIC} counter",
-                *(f'{TOUCH_METRIC}{{lane="{lane}",source="{source}"}} {count}' for (lane, source), count in touches),
-                f"# HELP {READ_ERRORS_METRIC} Reads of a pull request's facts or of main's health that failed, by read.",
-                f"# TYPE {READ_ERRORS_METRIC} counter",
-                *(f'{READ_ERRORS_METRIC}{{read="{read}"}} {count}' for read, count in errors),
-                f"# HELP {AWAIT_MISSES_METRIC} Awaits whose bound fell with no end event, by await: a defect of the source.",
-                f"# TYPE {AWAIT_MISSES_METRIC} counter",
-                *(f'{AWAIT_MISSES_METRIC}{{await="{wait}"}} {count}' for wait, count in misses),
-                f"# HELP {RECOVERY_FINISHED_METRIC} 1 once the start indexed the open tasks and sent what they were owed, else 0.",
-                f"# TYPE {RECOVERY_FINISHED_METRIC} gauge",
-                f"{RECOVERY_FINISHED_METRIC} {int(self.ready.is_set())}",
-                *self._held_lines(held),
-                *self._hook_since_lines(),
-                *(self._policy.metric_lines() if self._policy is not None else []),
-                "",
-            ]
-        )
+        """Prometheus text of the actor's series (`ActorMetrics`) and its policy actions, the gauges read now."""
+        self.publish()
+        return self.metrics.exposition() + (self._policy.exposition() if self._policy is not None else "")
+
+    def publish(self) -> None:
+        """Set the gauges from the actor's state: whether start recovery finished, the tasks held for a pin, the merged
+        Review tasks, the idle holders and the Ready tasks (kept as they were while another thread holds the lock past
+        `_LOCK_WAIT_S`), and the oldest queued hook call."""
+        metrics = self.metrics
+        metrics.recovery_finished.set(int(self.ready.is_set()))
+        if (held := self._held_counts()) is not None:
+            pin_held, waiting, (idle, idle_since, ready) = held
+            metrics.pin_held.set(pin_held)
+            metrics.merged_waiting.set(waiting)
+            metrics.idle_holders.set(idle)
+            metrics.idle_since.set(int(idle_since))
+            metrics.ready.set(ready)
+        with self._noticing:
+            metrics.hook_since.set(round(min((lane[0][0] for lane in self._lanes.values()), default=0)))
 
     def _held_counts(self) -> tuple[int, int, tuple[int, float, int]] | None:
         """The series that read the actor's state under its lock (the tasks held for a pin) and the merged Review tasks,
@@ -902,29 +805,6 @@ class TaskActor:
         records = [self._record(url) for url in derivation.proof_prs(self._port, agent)]
         return any(record and record["state"] == "MERGED" for record in records)
 
-    @staticmethod
-    def _held_lines(held: tuple[int, int, tuple[int, float, int]] | None) -> list[str]:
-        if held is None:
-            return []
-        pin_held, waiting, (idle, idle_since, ready) = held
-        return [
-            f"# HELP {PIN_HELD_METRIC} Waiting tasks whose dependencies are done but wait for a pin bump to merge.",
-            f"# TYPE {PIN_HELD_METRIC} gauge",
-            f"{PIN_HELD_METRIC} {pin_held}",
-            f"# HELP {MERGED_WAITING_METRIC} Review tasks with a merged pull request that have not reached Done, including one whose move was refused.",
-            f"# TYPE {MERGED_WAITING_METRIC} gauge",
-            f"{MERGED_WAITING_METRIC} {waiting}",
-            f"# HELP {IDLE_HOLDERS_METRIC} In Progress tasks whose session is settled with no CI check or awaited machine to wait on.",
-            f"# TYPE {IDLE_HOLDERS_METRIC} gauge",
-            f"{IDLE_HOLDERS_METRIC} {idle}",
-            f"# HELP {IDLE_SINCE_METRIC} Epoch seconds the longest-settled such session became so; 0 when none.",
-            f"# TYPE {IDLE_SINCE_METRIC} gauge",
-            f"{IDLE_SINCE_METRIC} {int(idle_since)}",
-            f"# HELP {READY_METRIC} Tasks in the Ready lane.",
-            f"# TYPE {READY_METRIC} gauge",
-            f"{READY_METRIC} {ready}",
-        ]
-
     def _retry_after(self, delay: float, fn: Callable[..., None], *args: Any) -> None:
         """Run `fn(*args)` once in `delay` seconds (`_later`), unless this actor's `stop` is set first: it cancels the
         timers armed, so none outlives the actor to run on a closed store."""
@@ -967,7 +847,7 @@ class TaskActor:
             try:
                 project()
             finally:
-                self._projection.observe(self._clock() - started)
+                self.metrics.projection.observe(self._clock() - started)
 
         return timed
 
@@ -1146,7 +1026,7 @@ class TaskActor:
         if entry.stream == fact_streams.CHECKS:
             self.reads.main_checked()
         elif entry.stream == fact_streams.PULLS:
-            self._handoff.observe(max(0.0, time.time() - entry.at))
+            self.metrics.handoff.observe(max(0.0, time.time() - entry.at))
             keys = [(repo, number) for repo, number in fields["pulls"]]
             self._store.refresh(keys)  # the entry can be read before the saving thread has taken its own rows
             self._read_pulls_of(keys, missed, observed)
@@ -1681,8 +1561,8 @@ class TaskActor:
             self._merging += 1
         try:
             with self._pressing(), self._lock:
-                self._merge_lock_wait.observe(self._clock() - observed)
-                self._merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
+                self.metrics.merge_lock_wait.observe(self._clock() - observed)
+                self.metrics.merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
                 self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
         except Exception:
             logger.exception("task actor: cannot derive the tasks of a merge webhook")
@@ -1832,10 +1712,9 @@ class TaskActor:
             return any((record := self._record(url)) and record["state"] == "MERGED" for url in urls)
 
         names = sorted({each.task for each in events}, key=lambda name: (not merged(name), name))
-        with self._metrics:
-            for each in events:
-                lane = self._seen.get(each.task, ("",))[0]
-                self._touches[lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value] += 1
+        for each in events:
+            lane = self._seen.get(each.task, ("",))[0]
+            self.metrics.touches.labels(lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value).inc()
         with self._feed.pinned_rows():
             return {name for name in names if not self._waiting_unchanged(name) and self._derive(name, observed)}
 
@@ -1899,9 +1778,7 @@ class TaskActor:
         return moved
 
     def _timed_derive(self, lane: str, hooked: bool, seconds: float) -> None:
-        with self._metrics:
-            histogram = self._derive_seconds.setdefault((lane, hooked), Histogram(SLOW_BUCKETS_S))
-        histogram.observe(seconds)
+        self.metrics.derive.labels(lane, str(hooked).lower()).observe(seconds)
 
     def _derive_waits(self, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
         """Write the first move the task's lane waits on whose fact holds, and say whether one was written. A move already
@@ -2056,8 +1933,8 @@ class TaskActor:
                     failure = self._start_failures.pop(name, None)
                     if fact == "start_failed" and failure is not None and failure.unstarted:
                         self._keep_start_ask(name, comment)
-                    if self._log is not None:
-                        start_requests.forgive(self._log, name)
+                    if self._state is not None:
+                        start_requests.forgive(self._state, name)
                 if fact == "operator_pushback" and not self._wake_holder(name, "FEEDBACK", evidence):
                     logger.warning("task actor: the log refused the feedback wake of %s: its holder was not told", name)
                 return True
@@ -2424,13 +2301,21 @@ class TaskActor:
             self._end_retries[name] = tries + 1
         self._deadlines.arm(_REAP + name, self._wall() + END_RETRY_S[tries])
 
+    def _kept_ends(self) -> dict[str, float]:
+        try:
+            return load_map(self._state, _ENDED) if self._state is not None else {}
+        except Exception:  # an unreadable bucket holds no mark: a settle the end answered may run once more
+            logger.warning("task actor: the kept end launches were not read", exc_info=True)
+            return {}
+
     def _end_launched(self, name: str, at: float) -> None:
         """Keep `at` as `name`'s last end launch, dropping the marks of tasks `closed` no longer names."""
         keep = {*self.closed(), name}
         try:  # kept before it shows, so a mark `answered_since` reads survives a restart
-            if self._log is not None:
-                self._log.put_state_entry(_ENDED, name, at)
-                self._log.drop_state_entries(_ENDED, keep)
+            if self._state is not None:
+                keep_entry(self._state, _ENDED, name, at)
+                for gone in set(self._ended) - keep:
+                    keep_entry(self._state, _ENDED, gone, None)
         except Exception:
             logger.warning("task actor: %s's end launch was not kept", name, exc_info=True)
         with self._lock:
@@ -2965,11 +2850,11 @@ class TaskActor:
         owner task, parks on that owner the Ready, Waiting and held working tasks its scope covers, and publishes it. A
         second open of an incident an open owner already records joins that owner, parking only a task not yet waiting
         on it."""
-        if self._log is None:
+        if self._state is None:
             return
-        for source, row in incident_requests.requested(self._log).items():
+        for source, row in incident_requests.requested(self._state).items():
             if self._open_incident(source, row):  # a locked board keeps the request, which its own retry makes again
-                incident_requests.withdraw(self._log, source, row["at"])
+                incident_requests.withdraw(self._state, source, row["at"])
 
     def covering(self, name: str) -> list[str]:
         """The owner of each open incident whose scope selects `name`, whatever its lane: none covers its own owner or a
@@ -3144,12 +3029,12 @@ class TaskActor:
         one's slot until the board counts it, so the next check does not admit another into the same slot."""
         try:
             admitted = (
-                self._capacity is None or self._log is None or self._capacity.admit(name, verb, slot, keep, reserve)
+                self._capacity is None or self._state is None or self._capacity.admit(name, verb, slot, keep, reserve)
             )
         except Exception as error:
-            if "database is locked" not in str(error):
+            if not isinstance(error, Unavailable) and "database is locked" not in str(error):
                 raise
-            # a busy store is no fault of the task: raised, it would park the task
+            # a busy store or an unreachable bucket is no fault of the task: raised, it would park the task
             logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
             self._blocked.add(name)
             self._retry_after(max(LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb))
@@ -3160,7 +3045,7 @@ class TaskActor:
                 self._memory.keep(name, slot_wanted=None)
             return True
         self._blocked.add(name)
-        self._await_headroom(start_requests.waiting(self._log)[name]["dimension"])
+        self._await_headroom(start_requests.waiting(self._state)[name]["dimension"])
         # the card draws "waiting for room" from its own read; a working holder waits for none. A session that ended
         # with a tool use its last event heard leaves the name in `_awake`, so an ended placement overrules it.
         placed = self._feed.machine_task(HARNESS_MACHINE, name)
@@ -3191,7 +3076,7 @@ class TaskActor:
             logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
 
     def _picked_in(self, name: str, lane: str) -> bool:
-        row = None if self._log is None else start_requests.waiting(self._log).get(name)
+        row = None if self._state is None else start_requests.waiting(self._state).get(name)
         return row is not None and row["verb"] == _PICK and lane == self._feed.roles.ready
 
     def _stop_unpicked(self, name: str) -> None:
@@ -3206,18 +3091,18 @@ class TaskActor:
         return placed is not None and placed["state"] != "ended" and placed["active"] > since
 
     def _waiting_verb(self, name: str) -> str | None:
-        return None if self._log is None else start_requests.waiting(self._log).get(name, {}).get("verb")
+        return None if self._state is None else start_requests.waiting(self._state).get(name, {}).get("verb")
 
     def capacity_changed(self) -> None:
         """Room may have freed: try each waiting start again, the one refused first first."""
-        if self._log is None:
+        if self._state is None:
             return
-        for name, row in sorted(start_requests.waiting(self._log).items(), key=lambda item: item[1]["at"]):
+        for name, row in sorted(start_requests.waiting(self._state).items(), key=lambda item: item[1]["at"]):
             self._queue(name, lambda name=name, row=row: self._start_waiting(name, row))
 
     def _start_waiting(self, name: str, row: dict[str, Any]) -> None:
         """Run the path that wanted `name`'s waiting start, which derives again whether it is still needed."""
-        if self._capacity is None or self._log is None or start_requests.waiting(self._log).get(name) != row:
+        if self._capacity is None or self._state is None or start_requests.waiting(self._state).get(name) != row:
             return  # sent, withdrawn or replaced while this call was queued
         if row["verb"] in ("resume", "revive") and self._session_live(name, row["at"]):
             with self._lock:
@@ -3234,7 +3119,7 @@ class TaskActor:
         if (
             row["verb"] not in _KEPT
             and name not in self._blocked
-            and start_requests.waiting(self._log).get(name) == row
+            and start_requests.waiting(self._state).get(name) == row
         ):
             self._stop_waiting(name)  # the path sent nothing: the work is gone
 
@@ -3329,9 +3214,9 @@ class TaskActor:
 
     def limit_stopped(self) -> None:
         """A session stopped on its account's usage limit (`usage_limits`): answer each stop once."""
-        if self._log is None:
+        if self._state is None:
             return
-        for name in sorted(usage_limits.stopped(self._log)):
+        for name in sorted(usage_limits.stopped(self._state)):
             self._queue(name, lambda name=name: self._send_limit(name))
 
     def _send_limit(self, name: str) -> None:
@@ -3340,18 +3225,18 @@ class TaskActor:
         harness is switched, as a start off Claude needs no account),
         commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
         the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
-        if self._idle is None or (log := self._log) is None:
+        if self._idle is None or (state := self._state) is None:
             return
-        row = usage_limits.stopped(log).get(name)
+        row = usage_limits.stopped(state).get(name)
         with self._lock:
             now = self._feed.task(name, lean=True)
         if row is None:
             self._stop_waiting(name)
             return
         if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
-            self._end_limit(name, log, row)
+            self._end_limit(name, state, row)
             return
-        waited = name in start_requests.waiting(log)  # a second stop while it waits says nothing new
+        waited = name in start_requests.waiting(state)  # a second stop while it waits says nothing new
         wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
         if not self._room(name, _LIMIT, slot=False, keep=True):
             if not waited:
@@ -3362,19 +3247,19 @@ class TaskActor:
             if not waited:
                 self._apply(name, {}, wait)
         else:
-            self._end_limit(name, log, row)
+            self._end_limit(name, state, row)
 
-    def _end_limit(self, name: str, log: EventLog, row: dict[str, Any]) -> None:
+    def _end_limit(self, name: str, state: Bucket, row: dict[str, Any]) -> None:
         self._stop_waiting(name)
-        usage_limits.settle(log, name, row["at"])
+        usage_limits.settle(state, name, row["at"])
 
     def _send_pick(self, name: str) -> None:
         """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the
         prompt. The actor's own read of the task may not show it yet, so the start waits on room alone: the session
         service refuses a task that is not startable."""
-        if (session_start := self._session_start) is None or self._log is None:
+        if (session_start := self._session_start) is None or self._state is None:
             return
-        row = start_requests.waiting(self._log).get(name)
+        row = start_requests.waiting(self._state).get(name)
         if row is None or row["verb"] != _PICK:
             return
         if self._alive(name):
@@ -3399,8 +3284,8 @@ class TaskActor:
                 self._retry_later(name, again)
                 return False
             logger.warning("task actor: no session could be started for %s: %s", name, error)
-            if self._log is not None:  # `touch_failed_starts` parks it with the reason
-                start_requests.fail(self._log, name, str(error), getattr(error, "board_fault", False))
+            if self._state is not None:  # `touch_failed_starts` parks it with the reason
+                start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False))
         return True
 
     def _policy_done(self, name: str) -> None:
@@ -3619,10 +3504,10 @@ class TaskActor:
         """The follower's callback for the scheduler's failed starts: each is a start its task needed, so the task is touched
         and its row parks it; a failure of a task out of the lanes that wait on it, or one whose task another session runs
         or whose holder carries on, is taken back, as the move of a parked one is."""
-        if self._log is None:
+        if self._state is None:
             return
-        faults = start_requests.board_faults(self._log)
-        failed = start_requests.failed(self._log)
+        faults = start_requests.board_faults(self._state)
+        failed = start_requests.failed(self._state)
         with self._lock:
             carried = set()
             for name, reason in failed.items():
@@ -3638,7 +3523,7 @@ class TaskActor:
                 roles = self._feed.roles
                 if name in carried or agent is None or agent["state"] not in (roles.ready, roles.working, roles.review):
                     self._start_failures.pop(name, None)
-                    start_requests.forgive(self._log, name)
+                    start_requests.forgive(self._state, name)
 
     def _settle_busy(self, data: dict[str, Any]) -> None:
         name = data["id"]
@@ -3785,7 +3670,7 @@ class TaskActor:
                 refusal if not refusal.ok else self._apply(name, changes, comment, refusal.version, session=session)
             )
         if merged is not None and refusal.ok:
-            self._merge_board_write.observe(self._clock() - begun)
+            self.metrics.merge_board_write.observe(self._clock() - begun)
         if written.ok:
             self._refused_moves.discard(name)
             if target == self._review:
@@ -3795,14 +3680,14 @@ class TaskActor:
             if (
                 merged is not None and timed
             ):  # timed at the lane write, ahead of the hooks that tell the board and holder
-                self._merge_move.observe(max(0.0, self._wall() - merged))
+                self.metrics.merge_move.observe(max(0.0, self._wall() - merged))
                 if received is not None and not held and self._receipt_timed.get(name) != received:
                     self._receipt_timed[name] = received
-                    self._receipt_done.observe(max(0.0, self._wall() - received))
+                    self.metrics.receipt_done.observe(max(0.0, self._wall() - received))
             roles = self._feed.roles
             if source == roles.waiting and (heard_at := self._heard_at.pop(name, None)) is not None:
                 lag = max(0.0, self._wall() - heard_at)
-                self._park_release.observe(lag)
+                self.metrics.park_release.observe(lag)
                 logger.info("task actor: %s released to %s %.1f s after its event", name, target, lag)
             if source == roles.waiting and target == roles.working:
                 self._released_visit.add(name)
@@ -3879,8 +3764,7 @@ class TaskActor:
         )
 
     def _refused_by(self, written: Written) -> None:
-        with self._metrics:
-            self._refusals[written.rule or OTHER_REFUSAL] += 1
+        self.metrics.refusals.labels(written.rule or OTHER_REFUSAL).inc()
 
     def _close_milestone(self, name: str) -> None:
         """Publish `MILESTONE_CLOSED` when the move of `name` to Done left its milestone
@@ -4162,15 +4046,6 @@ class TaskActor:
                         del self._lanes[name]
                 self.turned.set()
 
-    def _hook_since_lines(self) -> list[str]:
-        with self._noticing:
-            oldest = min((lane[0][0] for lane in self._lanes.values()), default=0)
-        return [
-            f"# HELP {HOOK_SINCE_METRIC} When the oldest queued or running hook call was queued; 0 when none.",
-            f"# TYPE {HOOK_SINCE_METRIC} gauge",
-            f"{HOOK_SINCE_METRIC} {oldest:.0f}",
-        ]
-
     def _end_notices(self) -> None:
         """Run the notices already queued, then join the notifiers; a stop calls it."""
         with self._noticing:
@@ -4235,11 +4110,7 @@ class TaskActor:
         return written._replace(transient=True)
 
     def _landed(self, seconds: float) -> None:
-        with self._metrics:
-            at = next((i for i, bound in enumerate(BUCKETS_S) if seconds <= bound), len(BUCKETS_S))
-            for i in range(at, len(self._buckets)):
-                self._buckets[i] += 1
-            self._sum += seconds
+        self.metrics.latency.observe(seconds)
 
     def _note_hold(self, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         """Comment the hold's reasons on the task under `prefix`, once until they change: a lane change or a restart

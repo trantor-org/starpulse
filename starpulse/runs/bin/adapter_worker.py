@@ -23,9 +23,9 @@ from starpulse.runs.model import opt_in
 logger = logging.getLogger(__name__)
 
 
-def _ending(log: EventLog, name: str) -> None:
+def _ending(state: Bucket, name: str) -> None:
     try:
-        opt_in.announce(log, name, ending=True)
+        opt_in.announce(state, name, ending=True)
     except Exception:  # a failed write never aborts the stop that called it
         logger.warning("%s: cannot mark the worker as ending", name, exc_info=True)
 
@@ -48,8 +48,8 @@ def start(
     publisher = Publisher(state)
     for instance, adapter in adapters:
         adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
-        opt_in.announce(log, instance.name)
-        ending = partial(_ending, log, instance.name)
+        opt_in.announce(state, instance.name)
+        ending = partial(_ending, state, instance.name)
         stop.listen(ending)
         if stop.is_set():
             ending()

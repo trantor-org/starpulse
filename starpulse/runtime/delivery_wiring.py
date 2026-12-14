@@ -21,6 +21,7 @@ from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import link_events, start_intents
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.start_requests import follow_failed, follow_waiting
@@ -60,7 +61,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
-lazy from starpulse.event_log.store.policy_registry import REVISION
+lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
 lazy from starpulse.sessions import identity
@@ -318,6 +319,7 @@ def start_delivery(
     pins: GitHub,
     stop: StopEvent,
     *,
+    state: Bucket,
     after_project: Callable[[], None] | None = None,
     base: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
@@ -432,6 +434,7 @@ def start_delivery(
             sequences=config.sequences,
             awaits=config.awaits,
             log=log,
+            state=state,
             publish=_incident_publisher(config),
             deployed=(
                 f"starpulse.{config.bridge.board}.deploy.{config.board_fault_deploy}.applied"
@@ -445,6 +448,7 @@ def start_delivery(
             capacity=session_capacity(
                 config.scheduler,
                 log,
+                state,
                 feed,
                 account_room(log, config.bridge.board, config.account_room_alert, _room_freed(lambda: actor), stop),
             ),
@@ -458,11 +462,12 @@ def start_delivery(
         )
         # its board judges by the written rules at once, so the write only has to wake the actor, which takes the watches
         # then; once at the start too, for a write made after the board read them
-        log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow", catch_up=True)
+        follow_written(log, actor.policy_written, stop)
         actor.start(stop)
         follow_holder_idle(
             actor.harness_event,
             log,
+            state,
             stop,
             actor.indexed,
             actor.working,
@@ -474,11 +479,11 @@ def start_delivery(
             turn_ended=turn_ended(harness, feed),
             reviewing=actor.reviewing,
         )
-        follow_waiting(actor.capacity_changed, log, stop)
-        follow_room(actor.capacity_changed, log, stop)
-        follow_failed(actor.touch_failed_starts, log, stop)
-        follow_limits(actor.limit_stopped, log, stop)
-        follow_requested(actor.incidents_requested, log, stop)
+        follow_waiting(actor.capacity_changed, state, stop)
+        follow_room(actor.capacity_changed, state, stop)
+        follow_failed(actor.touch_failed_starts, state, stop)
+        follow_limits(actor.limit_stopped, state, stop)
+        follow_requested(actor.incidents_requested, state, stop)
         link_events.follow(actor.link_requested, log, stop)
         start_intents.follow(actor.start_requested, log, stop)
     projected = None

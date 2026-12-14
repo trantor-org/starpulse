@@ -1,7 +1,7 @@
 """Whether a new session process may start: the session cap, and CPU and memory headroom.
 
 Sessions asks only where a process would be started; a message to a live one and a card's move ask nothing. A refused
-start is kept waiting in the event log, where the actor that wants it and the scheduler that ranks Ready work read it.
+start is kept waiting in the `state` bucket (`start_requests`), where the actor that wants it and the scheduler that ranks Ready work read it.
 """
 
 import threading
@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Collection, Mapping
 
 from starpulse.event_log import start_requests
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.bucket import Bucket
 
 HEADROOM = ("cpu", "memory")
 
@@ -21,13 +21,13 @@ class Capacity:
 
     def __init__(
         self,
-        log: EventLog,
+        state: Bucket,
         limits: Callable[[], Mapping[str, float]],
         probe: Callable[[], Mapping[str, float]],
         holders: Callable[[], Collection[str]],
         accounts: Callable[[], bool] = lambda: True,
     ) -> None:
-        self._log = log
+        self._state = state
         self._limits = limits
         self._probe = probe
         self._holders = holders
@@ -54,11 +54,11 @@ class Capacity:
     def _admit(self, task: str, verb: str, slot: bool, keep: bool, reserve: bool) -> bool:
         refused = self.refused(task, slot)
         if refused is None and not keep:
-            start_requests.stop_waiting(self._log, task)
+            start_requests.stop_waiting(self._state, task)
             if reserve and slot:
                 self._reserved.add(task)
             return True
-        kept = start_requests.waiting(self._log).get(task)
+        kept = start_requests.waiting(self._state).get(task)
         row = {
             **(kept or {}),
             "verb": verb,
@@ -67,7 +67,7 @@ class Capacity:
         }  # what its asker kept stays
         row["dimension"] = refused[0] if refused else ""
         if row != kept:  # each write wakes every waiter's retry
-            start_requests.wait(self._log, task, row)
+            start_requests.wait(self._state, task, row)
         return refused is None
 
     def withdraw(self, task: str, seen: str | None = "") -> None:
@@ -75,8 +75,8 @@ class Capacity:
         read, None for none waiting, passes it as `seen`, and a start kept under another verb since then stays."""
         self.release(task)
         with self._asking:
-            if seen == "" or start_requests.waiting(self._log).get(task, {}).get("verb") == seen:
-                start_requests.stop_waiting(self._log, task)
+            if seen == "" or start_requests.waiting(self._state).get(task, {}).get("verb") == seen:
+                start_requests.stop_waiting(self._state, task)
 
     def refused(self, task: str, slot: bool = True) -> tuple[str, str] | None:
         """The dimension with no room for `task`'s process and the reason that names it; none when it can start. `slot`
@@ -95,7 +95,7 @@ class Capacity:
         return None
 
     def _cap_full(self, task: str) -> str | None:
-        waiting = start_requests.waiting(self._log)
+        waiting = start_requests.waiting(self._state)
         mine = waiting.get(task, {}).get("at", float("inf"))
         earlier = sum(name != task and row["slot"] and row["at"] < mine for name, row in waiting.items())
         held = set(self._holders())

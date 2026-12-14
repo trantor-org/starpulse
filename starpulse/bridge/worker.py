@@ -1,6 +1,7 @@
 """The bridge context: a thread of the `contexts` child that publishes the event log to the supervised NATS server and
 keeps each session's consumer on the subjects of the task it holds, applying `subscribe` and `unsubscribe` too, and
-answers for its metrics (`bridge.requests`).
+answers for its consumers' lag (`bridge.requests`); what it counts, the messages it published, is counted with
+prometheus_client, which `serve`'s Page API serves from its multiprocess files.
 
 It reads the events stream as the durable reader `bridge`, which acks once per batch: a crash replays at most one batch,
 which the stream's message ids and the idempotent subscriber absorb. A first start begins at the first message the stream
@@ -37,6 +38,7 @@ from starpulse.bridge.subjects import (
 from starpulse.bridge.subscriber import Subscriber
 from starpulse.bridge.subscriptions import Rules
 from starpulse.event_log import outbox, readers
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
@@ -119,13 +121,15 @@ def start(
     registered: Callable[[], None] = lambda: None,
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
-    wake_metrics: Callable[[], str] = lambda: "",
+    *,
+    state: Bucket,
 ) -> Callable[[], None]:
     """Start the bridge over `log` for `board`, ending when `stop` is set; `feed()` is the board's read side. Return its reload.
+    The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
     (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind. `reach` is each incident type's reach (`bridge.reach`). `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
-    board's ingest (`bridge.ingest`); without it none is applied. `wake_metrics` is answered after the bridge's own.
+    board's ingest (`bridge.ingest`); without it none is applied.
     """
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
@@ -170,14 +174,14 @@ def start(
             board,
             subscriber,
             stop,
-            lambda: published.exposition() + consumer_lag.exposition() + intake_lag.exposition() + wake_metrics(),
+            lambda: consumer_lag.exposition() + intake_lag.exposition(),
         ),
         name="bridge-requests",
         daemon=True,
     ).start()
     threading.Thread(
         target=down_incidents.follow,
-        args=(Publisher(url, stream, stream_subjects(board)), stream, log, stop),
+        args=(Publisher(url, stream, stream_subjects(board)), stream, state, stop),
         name="bridge-down-incidents",
         daemon=True,
     ).start()

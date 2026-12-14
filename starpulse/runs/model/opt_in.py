@@ -1,4 +1,5 @@
-"""The run adapters that run as opt-in workers, and the Liveness of each: the process the worker announces in the event log."""
+"""The run adapters that run as opt-in workers, and the Liveness of each: the process the worker announces in the `state`
+bucket."""
 
 import os
 import threading
@@ -6,10 +7,11 @@ from collections.abc import Callable, Sequence
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from starpulse.event_log import kept
 from starpulse.event_log.process_exit import ExitWatch, exited
 
-if TYPE_CHECKING:  # annotation only: the event log opens the database stack
-    from starpulse.event_log.event_log import EventLog
+if TYPE_CHECKING:  # annotation only
+    from starpulse.event_log.bucket import Bucket
     from starpulse.event_log.wake import StopEvent
     from starpulse.runs.model.config import RunsInstance
 
@@ -26,31 +28,31 @@ def followed_by(
     return [(instance, adapter) for instance, adapter in adapters if worker_of(adapter) == context]
 
 
-def _key(instance: str) -> str:
-    return f"runs.worker.{instance}"
+#: The map of the `state` bucket keeping each instance's announcement (never under `runs.`, which the run projection reads).
+_ANNOUNCED = "opt-in"
 
 
-def announce(log: EventLog, instance: str, pid: int | None = None, *, ending: bool = False) -> None:
-    """Write the process id that runs `instance`'s worker to the log, once per start and once more when it is told to end."""
-    log.put_state(_key(instance), {"pid": os.getpid() if pid is None else pid, "ending": ending})
+def announce(state: Bucket, instance: str, pid: int | None = None, *, ending: bool = False) -> None:
+    """Keep the process id that runs `instance`'s worker in `state`, once per start and once more when it is told to end."""
+    kept.keep_entry(state, _ANNOUNCED, instance, {"pid": os.getpid() if pid is None else pid, "ending": ending})
 
 
 class Liveness:
     """Whether the process `instance`'s worker announced is running, read from its exit and never from a clock."""
 
-    def __init__(self, log: EventLog, instance: str, gone: Callable[[int], bool] = exited) -> None:
-        self._log = log
+    def __init__(self, state: Bucket, instance: str, gone: Callable[[int], bool] = exited) -> None:
+        self._state = state
+        self._key = kept.key(_ANNOUNCED, instance)
         self._instance = instance
         self._gone = gone
-        self._read: tuple[int, dict] | None = None
+        self._read: dict | None = None  # the announcement, held from `follow`'s watch once it runs
 
     def _kept(self) -> dict:
-        """The announcement, read again only after a commit: a request asks at every read, and a commit is rarer than one."""
-        commits = self._log.appends  # before the read, so a commit during it is read again by the next call
-        if self._read is None or self._read[0] != commits:
-            _, kept = self._log.state(_key(self._instance))
-            self._read = (commits, kept if isinstance(kept, dict) else {})
-        return self._read[1]
+        """The announcement: read once, then as `follow` hears it change, since a request asks at every read."""
+        if self._read is None:
+            announced = kept.load(self._state, self._key)
+            self._read = announced if isinstance(announced, dict) else {}
+        return self._read
 
     def _pid(self) -> int | None:
         pid = self._kept().get("pid")
@@ -61,7 +63,7 @@ class Liveness:
         try:
             kept = self._kept()
         except Exception as exc:
-            return f"the event log cannot be read: {exc}"
+            return f"the state bucket cannot be read: {exc}"
         pid = kept.get("pid")
         if not isinstance(pid, int):
             return f"the {self._instance} worker has not reported"
@@ -78,6 +80,7 @@ class Liveness:
         watching: set[int] = set()
 
         def announced() -> None:
+            self._read = None  # the watch heard a change: the next read takes it
             try:
                 pid = self._pid()
             except Exception:
@@ -96,5 +99,4 @@ class Liveness:
             if not stop.is_set():
                 changed()
 
-        self._log.follow_state(_key(self._instance), announced, stop, thread_name=f"runs-worker-{self._instance}")
-        announced()
+        kept.follow(self._state, self._key, announced, stop)  # calls `announced` once now too

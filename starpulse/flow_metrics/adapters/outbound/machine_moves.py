@@ -1,50 +1,27 @@
 """`starpulse_machine_moves_total` and `starpulse_machine_move_seconds_total` of the machines that keep only their latest
-event, counted as each move is recorded.
+event, counted as each move is recorded, by machine, state left (empty for a machine's first move) and state entered.
 
-Each process that records a move keeps its own counts and writes them, in the move's transaction, to the state row
-`machine_moves.<ROLE>`; the Page API sums every role's row on `/metrics`. A restart starts its role's counts at zero.
+Each process that records a move counts it here; under `serve` prometheus_client keeps the counts in multiprocess
+mode, so the Page API sums every process's on `/metrics`.
 """
 
-import sys
-import time
-from collections import defaultdict
-from pathlib import Path
+from prometheus_client import CollectorRegistry, Counter
 
-from sqlalchemy import Connection
-from sqlalchemy.dialects import sqlite
+__all__ = ["add", "registry"]
 
-from starpulse.event_log.tables import worker_state
-
-__all__ = ["PREFIX", "ROLE", "add"]
-
-PREFIX = "machine_moves."
-#: The command that started this process, which names the row it keeps its counts in.
-ROLE = ".".join([Path(sys.argv[0]).stem, *(a for a in sys.argv[1:3] if not a.startswith("-"))])
-
-#: This process's counts per role and database, so a store opened twice on one file keeps one row.
-_counts: defaultdict[tuple[str, str], defaultdict[tuple[str, str, str], list[float]]] = defaultdict(
-    lambda: defaultdict(lambda: [0, 0.0])
-)
+registry = CollectorRegistry()
+_LABELS = ["machine", "from_state", "to_state"]
+_moves = Counter(
+    "starpulse_machine_moves_total", "Moves recorded on the machines that keep only their latest event.", _LABELS,
+    registry=registry,
+)  # fmt: skip
+_seconds = Counter(
+    "starpulse_machine_move_seconds_total", "Seconds those machines spent in the state each move left.", _LABELS,
+    registry=registry,
+)  # fmt: skip
 
 
-#: Built once: `add` runs in a move's transaction, under the store's write lock.
-_INSERT = sqlite.insert(worker_state)
-_KEEP = _INSERT.on_conflict_do_update(
-    index_elements=[worker_state.c.name],
-    set_={
-        "state": _INSERT.excluded.state,
-        "version": worker_state.c.version + 1,
-        "updated_at": _INSERT.excluded.updated_at,
-    },
-)
-
-
-def add(db: Connection, machine: str, before: str, after: str, seconds: float) -> None:
-    """Count one move of `machine` from `before` to `after` ('' when unknown), `seconds` after the one before, and keep
-    this process's counts in `db`'s transaction."""
-    counts = _counts[ROLE, str(db.engine.url)]
-    cell = counts[machine, before, after]
-    cell[0] += 1
-    cell[1] += max(seconds, 0.0)
-    rows = [[*key, n, total] for key, (n, total) in counts.items()]
-    db.execute(_KEEP, {"name": PREFIX + ROLE, "state": rows, "version": 1, "updated_at": time.time()})
+def add(machine: str, before: str, after: str, seconds: float) -> None:
+    """Count one move of `machine` from `before` to `after` ('' when unknown), `seconds` after the one before."""
+    _moves.labels(machine, before, after).inc()
+    _seconds.labels(machine, before, after).inc(max(seconds, 0.0))

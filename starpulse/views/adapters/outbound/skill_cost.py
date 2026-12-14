@@ -2,20 +2,15 @@
 `starpulse_skill_tasks_total{kind,size,skill}`: the agent seconds charged to each skill machine within a task's kind and
 size, and the tasks that entered it. The session totals ride beside them: `starpulse_activity_calls_total{activity}`,
 the main thread's calls per activity, and `starpulse_session_first_request_tokens`, a histogram of the prompt each
-session's first main request held. The session ledger adds what each fold gains (`signal_folds.counting`) and keeps the
-exposition in the log; the Page API relays it on `/metrics`. Labels are the board's declared kinds, sizes and skill
+session's first main request held. The session ledger adds what each fold gains (`signal_folds.counting`); under `serve`
+prometheus_client keeps them in multiprocess mode, so the Page API serves them on `/metrics`. Labels are the board's declared kinds, sizes and skill
 machines and the activity names only, so the series count stays bounded."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 
 from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
 
-from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.kept_text import kept_text
-
-__all__ = ["STATE", "add", "add_session", "exposition", "metrics_of"]
-
-STATE = "signal_folds.skill_cost"
+__all__ = ["add", "add_session", "exposition"]
 
 _registry = CollectorRegistry()
 _LABELS = ["kind", "size", "skill"]
@@ -54,8 +49,3 @@ def add(increase: Mapping[tuple[str, int, str], tuple[float, int]]) -> None:
 
 def exposition() -> str:
     return generate_latest(_registry).decode()
-
-
-def metrics_of(log: EventLog) -> Callable[[], str]:
-    """The exposition as last kept by the worker; empty before it kept any."""
-    return kept_text(log, STATE)

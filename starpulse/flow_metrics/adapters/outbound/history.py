@@ -282,7 +282,7 @@ class HistoryStore:
         state = None if table is None else _after(table, before or table.initial, row["event"], None)
         at = row["occurred_at"]
         self._moved(db, task, row, before, _depth(fields))
-        machine_moves.add(db, row["machine"], before or "", state or "", 0.0 if since is None else at - since)
+        machine_moves.add(row["machine"], before or "", state or "", 0.0 if since is None else at - since)
 
     def _standing(self, machine: str, key: str, data: Mapping[str, Any] | None) -> tuple[str | None, float | None]:
         """The state `key` stands in on a state-only `machine` and since when: a harness task's or session's row in

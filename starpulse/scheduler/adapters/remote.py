@@ -1,13 +1,14 @@
-"""The scheduler's seam with `serve`: the status out, the settings and wakes across, all through the event log.
+"""The scheduler's seam with `serve`: the status out and the wakes across through the `state` bucket (`kept`), the settings
+through the event log's store.
 
 The scheduler worker (`starpulse worker scheduler`) runs the sampler and the dispatch loop; `serve` keeps the page and the
 `/api/admin` route. Both read the operator's settings (the switch, the harness, quiet hours) from the one store, so
 `serve` writes them directly and only has to wake the worker:
 
-- the worker keeps the status it computes in the `STATUS` worker state; `serve` republishes it to its feed
-  (`follow_status`) when the state's version moves, so the page strip keeps drawing it. A status whose only news is a
+- the worker keeps the status it computes under the `STATUS` key; `serve` republishes it to its feed
+  (`follow_status`) at each change of the key, so the page strip keeps drawing it. A status whose only news is a
   new sample (`sampledAt`, cpu and memory use) is kept at most every `SAMPLE_KEPT_S`;
-- a setting `serve` writes through `Remote` is announced by writing the `WAKE` worker state, which the worker turns into
+- a setting `serve` writes through `Remote` is announced by writing the `WAKE` key, which the worker turns into
   a loop wake and a fresh status (`follow_wakes`);
 - `Remote.served_status` is the worker's last status with the three settings read from the store now, so a `PUT` answers
   with its own change before the worker has ticked.
@@ -20,7 +21,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import start_requests
+from starpulse.event_log import kept, start_requests
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
@@ -58,32 +60,32 @@ def _after(delay: float, run: Callable[[], None]) -> Callable[[], None]:
 
 
 def publisher(
-    log: EventLog,
+    state: Bucket,
     feed: BoardFeed,
     *,
     clock: Callable[[], float] = time.monotonic,
     after: Callable[[float, Callable[[], None]], Callable[[], None]] = _after,
     stop: StopEvent | None = None,
 ) -> Callable[[str, dict[str, Any]], None]:
-    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the log; a `stop`
-    cancels the trailing timer, which would keep it to a log the worker has closed."""
+    """`wire_status`'s publisher for the worker: `status` goes to the worker's feed and is kept in the bucket; a `stop`
+    cancels the trailing timer, which would keep it after the worker stopped."""
     lock = threading.Lock()  # the sampler, the loop and the trailing timer all write
     latest: dict[str, Any] = {}
-    kept: dict[str, Any] | None = None
+    written: dict[str, Any] | None = None
     kept_at = 0.0
     cancel: Callable[[], None] | None = None
 
     def keep() -> None:
-        nonlocal kept, kept_at, cancel
+        nonlocal written, kept_at, cancel
         if cancel is not None:
             cancel()
             cancel = None
         try:
-            log.put_state(STATUS, latest)
+            kept.keep(state, STATUS, latest)
         except Exception:
             logger.warning("scheduler: the status was not kept", exc_info=True)
         else:
-            kept, kept_at = _unsampled(latest), clock()
+            written, kept_at = _unsampled(latest), clock()
 
     def keep_trailing() -> None:
         with lock:
@@ -106,7 +108,7 @@ def publisher(
         with lock:
             latest = status
             wait = kept_at + SAMPLE_KEPT_S - clock()
-            if _unsampled(status) != kept or wait <= 0:
+            if _unsampled(status) != written or wait <= 0:
                 keep()
             elif cancel is None and not (
                 stop is not None and stop.is_set()
@@ -116,42 +118,41 @@ def publisher(
     return publish
 
 
-def _kept(log: EventLog) -> dict[str, Any]:
+def _kept(state: Bucket) -> dict[str, Any]:
     try:
-        _, status = log.state(STATUS)
+        status = kept.load(state, STATUS)
     except Exception:
         logger.warning("scheduler: the status was not read", exc_info=True)
         return {}
     return status if isinstance(status, dict) else {}
 
 
-def follow_status(log: EventLog, feed: BoardFeed, stop: StopEvent) -> None:
-    """Publish the worker's kept status to `feed` now, and each one it announces after, on a thread until `stop`."""
+def follow_status(state: Bucket, feed: BoardFeed, stop: StopEvent) -> None:
+    """Publish the worker's kept status to `feed` now, and each one it announces after, until `stop`."""
 
     def apply() -> None:
-        if status := _kept(log):
+        if status := _kept(state):
             feed.publish("scheduler", status)
 
-    log.follow_state(STATUS, apply, stop, thread_name="scheduler-status")
-    apply()
+    kept.follow(state, STATUS, apply, stop)
 
 
 def follow_wakes(
-    log: EventLog, wake: Callable[[], None], stop: StopEvent, failed: Callable[[], None] | None = None
+    state: Bucket, wake: Callable[[], None], stop: StopEvent, failed: Callable[[], None] | None = None
 ) -> None:
-    """Call `wake` for each setting `serve` writes and each change of the starts waiting for room, and with `failed`, each start the task actor failed (and once now), on threads
-    until `stop`."""
-    log.follow_state(WAKE, wake, stop, thread_name="scheduler-wakes")
-    log.follow_state(start_requests.WAITING, wake, stop, thread_name="scheduler-start-waiting")
+    """Call `wake` for each setting `serve` writes and each change of the starts waiting for room, and with `failed`,
+    each start the task actor failed, each once now as well, until `stop`."""
+    kept.follow(state, WAKE, wake, stop)
+    start_requests.follow_waiting(wake, state, stop)
     if failed is not None:
-        log.follow_state(start_requests.FAILED, failed, stop, thread_name="scheduler-start-failed", catch_up=True)
+        start_requests.follow_failed(failed, state, stop)
 
 
 class Remote:
     """`serve`'s stand-in for the scheduler `Runtime` the worker holds: the same setters and status, over the log."""
 
-    def __init__(self, log: EventLog, can_start: Callable[[str], bool] = lambda _: True) -> None:
-        self._log = log
+    def __init__(self, log: EventLog, state: Bucket, can_start: Callable[[str], bool] = lambda _: True) -> None:
+        self._log, self._state = log, state
         self._toggle = Toggle(log)
         self._quiet_hours = QuietHoursSetting(log)
         self._harness = HarnessSetting(log, can_start)
@@ -202,23 +203,23 @@ class Remote:
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read
         over one connection."""
-        with self._log.holding((STATUS,)):
-            return self._served()
+        reported = _kept(self._state)
+        with self._log.holding():
+            return self._served(reported)
 
-    def _served(self) -> dict[str, Any]:
-        kept = _kept(self._log)
+    def _served(self, reported: dict[str, Any]) -> dict[str, Any]:
         harness = self._harness.get()
         body = {
             "sampledAt": None,
             "dimensions": [],
-            **kept,
+            **reported,
             "enabled": self._toggle.get(),
             "harness": harness,
             "fullAccounts": self._full_accounts.get(),
             "quietHours": self._quiet_hours.state(),
-            **self._session_cap_over(kept, harness),
+            **self._session_cap_over(reported, harness),
         }
-        if limits := self._limits_over(kept):
+        if limits := self._limits_over(reported):
             body["capacityLimits"] = limits
             body["dimensions"] = [
                 {**row, "limit": limits[row["name"]]["limit"]} if row.get("name") in limits else row
@@ -256,6 +257,6 @@ class Remote:
 
     def _wake(self) -> None:
         try:
-            self._log.put_state(WAKE, {"at": time.time()})
+            kept.keep(self._state, WAKE, {"at": time.time()})
         except Exception:  # the setting is kept; the worker's next tick picks it up
             logger.warning("scheduler: the worker was not woken", exc_info=True)

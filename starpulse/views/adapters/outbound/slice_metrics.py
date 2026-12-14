@@ -1,25 +1,22 @@
 """The Slice Health series, `starpulse_slice_settled_total{profile,kind,size,one_session}` and the histograms
 `starpulse_slice_steps` and `starpulse_slice_wte` by `profile`, `kind` and `size`. A task is counted once, at its first
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
-before the follower first started is counted. The `signal-folds` worker follows the lane stream and keeps the exposition
-in the log; the Page API relays it on `/metrics`. The totals live in the process, so a restart starts them at zero and
+before the follower first started is counted. The `signal-folds` worker follows the lane stream; under `serve`
+prometheus_client keeps the series in multiprocess mode, so the Page API serves them on `/metrics`. The totals live in the process, so a restart starts them at zero and
 counts a task once more only if it settles again. A task id is never a label."""
 
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
-from prometheus_client import CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import CollectorRegistry, Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.kept_text import kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
-__all__ = ["STATE", "SliceMetrics", "metrics_of"]
-
-STATE = "slice_metrics.exposition"
+__all__ = ["SliceMetrics"]
 
 _LABELS = ["profile", "kind", "size"]
 _STEP_BUCKETS = (5, 10, 15, 25, 40, 55, 70, 90, 120, 170, 250, 400, 600, 1_000, 2_000, 5_000, 10_000)
@@ -37,39 +34,37 @@ class SliceMetrics:
     ) -> None:
         self._events, self._history, self._titled = events, history, titled
         self._settled_lanes = frozenset(settled_lanes)
-        self._registry = CollectorRegistry()
+        self.registry = CollectorRegistry()
         self._settled = Counter(
             "starpulse_slice_settled_total",
             "Tasks at their first settle, by whether one session did them",
             [*_LABELS, "one_session"],
-            registry=self._registry,
+            registry=self.registry,
         )
         self._steps = Histogram(
             "starpulse_slice_steps",
             "Agent steps each task had spent at its first settle",
             _LABELS,
             buckets=_STEP_BUCKETS,
-            registry=self._registry,
+            registry=self.registry,
         )
         self._wte = Histogram(
             "starpulse_slice_wte",
             "Weighted tokens each task had spent at its first settle",
             _LABELS,
             buckets=_WTE_BUCKETS,
-            registry=self._registry,
+            registry=self.registry,
         )
         self._seen: set[str] = set()
         self._reader = events.read(readers.SLICE_METRICS, [lane_events.STREAM])
-        self._keep()
 
     def catch_up(self) -> None:
         """Count every settle the log holds past what was read, then return."""
         self._reader.catch_up(self._handle)
-        self._keep()
 
     def follow(self, stop: StopEvent) -> None:
         """Count each settle as it is appended, until `stop` is set."""
-        self._reader.run(self._handle, stop, transient=(OperationalError,), after_batch=self._keep)
+        self._reader.run(self._handle, stop, transient=(OperationalError,))
 
     def _handle(self, entry: Entry) -> None:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
@@ -101,11 +96,3 @@ class SliceMetrics:
         self._settled.labels(profile, kind, size, one_session).inc()
         self._steps.labels(profile, kind, size).observe(steps)
         self._wte.labels(profile, kind, size).observe(wte)
-
-    def _keep(self) -> None:
-        self._events.put_state(STATE, generate_latest(self._registry).decode())
-
-
-def metrics_of(log: EventLog) -> Callable[[], str]:
-    """The exposition the `signal-folds` worker last kept; empty before it kept one."""
-    return kept_text(log, STATE)

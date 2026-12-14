@@ -13,7 +13,7 @@ left with no line notifies nothing; `self` names the receiving session, matched 
 as a holder URL.
 
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
-resume wake heard again would start a turn with nothing to do. What each session heard is kept in the event log, so a
+resume wake heard again would start a turn with nothing to do. What each session heard is kept in the `state` bucket, so a
 restarted process holds it too: a resumed session's new consumer replays the last event of each subject.
 
 A task's session event reaches a session only through a subscription naming that event: one a wildcard such as
@@ -48,7 +48,9 @@ from starpulse.bridge.delivery import Event, Route
 from starpulse.bridge.subjects import INCIDENT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.kept import keep, load
 from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness_telemetry.adapters.outbound.session_exit import ExitWatch, watch_registered
@@ -69,7 +71,7 @@ _DATA_PAIRS = 20
 INCIDENT_FRESH_S = 6 * 3600
 SELF = "self"
 _SEEN_MAX = 256
-#: The event log state of what each session heard, so a restarted process does not send it again, and how many
+#: The key of the `state` bucket keeping what each session heard, so a restarted process does not send it again, and how many
 #: sessions it keeps, the least recently delivered to forgotten first.
 _HEARD_STATE = "bridge.delivery.heard"
 _SESSIONS_MAX = 256
@@ -288,13 +290,13 @@ def route(
     roles: Callable[[], StateRoles] = lambda: StateRoles({}, {}),
     closed: Callable[[str], bool] | None = None,
     frozen: Callable[[str], bool] | None = None,
-    log: EventLog | None = None,
+    state: Bucket | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
     under its local id. `head` is the
     store's head of a repository's pull request by number, empty or None when it holds none. An event the session
-    already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered, in `log`
+    already received is acked with no line, the last `_SEEN_MAX` of each registered session being remembered, in `state`
     across restarts: the
     server redelivers one whose ack was lost, and a session resumed under a new URL gets a new consumer that replays
     the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
@@ -310,7 +312,7 @@ def route(
     act on, and only a subscription naming the event asks for it."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     failed: dict[str, dict[str, tuple[str, str, str]]] = {}
-    for session, heard in ((log.state(_HEARD_STATE)[1] if log else None) or {}).items():
+    for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
         seen[session] = dict.fromkeys((subject, event_id) for subject, event_id in heard["seen"])
         failed[session] = {subject: (sha, check, at) for subject, (sha, check, at) in heard["failed"].items()}
     kept = registry.routed()
@@ -319,10 +321,10 @@ def route(
         for session in list(seen)[:-_SESSIONS_MAX]:
             del seen[session]
             failed.pop(session, None)
-        if log is None:
+        if state is None:
             return
         try:
-            log.put_state(_HEARD_STATE, {key: {"seen": list(seen[key]), "failed": failed.get(key, {})} for key in seen})
+            keep(state, _HEARD_STATE, {key: {"seen": list(seen[key]), "failed": failed.get(key, {})} for key in seen})
         except Exception:  # noqa: BLE001 - the lines are already sent; only a restart would send them again
             logger.warning("what the sessions heard was not kept", exc_info=True)
 
