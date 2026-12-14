@@ -1,4 +1,4 @@
-"""The flow aggregates Grafana draws, counted as each entry is appended and starting at zero with the process.
+"""The flow aggregates Grafana draws, counted as each entry is appended and carried on across a worker replacement.
 
 `starpulse_tasks_done_total{type}` counts the lane entries into the done lane, `starpulse_machine_transitions_total`
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
@@ -6,36 +6,31 @@ the moves along each transition a machine declares (the board's lanes and every 
 run took from its first event to its machine's final state. `starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or tool call of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
-at scrape. Nothing is judged, saved or replayed: a restart reads only what is appended after it. The `contexts` worker
-runs `start`, keeps the text in the log, and the Page API relays it on `/metrics`.
+at scrape. The `contexts` worker runs `start`, keeps the text in the log, and the Page API relays it on `/metrics`. A
+replacement adds its counts to the kept text and its durable readers take the entries appended while none ran.
 """
 
-import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
+from sqlalchemy.exc import OperationalError
+
 from starpulse.board.adapters.alert_owner_metrics import escape_label
-from starpulse.event_log import events, lane_events
+from starpulse.event_log import events, lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.kept_text import kept_state, kept_text
+from starpulse.event_log.kept_text import carrying, kept_state, kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.transitions import Table, tables
-
-logger = logging.getLogger(__name__)
 
 BOARD = "board"
 TEXT = "flows.aggregates"
 ACTIVE = "flows.active"
 DONE_METRIC = "starpulse_tasks_done_total"
-DONE_HELP = (
-    "Lane entries into the done lane since start, per task type; a type the board does not declare counts as other."
-)
+DONE_HELP = "Lane entries into the done lane, per task type; a type the board does not declare counts as other."
 TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
-TRANSITIONS_HELP = (
-    "Moves along a transition a machine declares since start, per machine, source state and target state."
-)
+TRANSITIONS_HELP = "Moves along a transition a machine declares, per machine, source state and target state."
 LANE_SECONDS_METRIC = "starpulse_task_lane_duration_seconds"
 LANE_SECONDS_HELP = "Seconds a task stayed in a lane, observed when it left, per lane."
 JOB_SECONDS_METRIC = "starpulse_job_run_duration_seconds"
@@ -80,8 +75,9 @@ class _Histogram:
 
 
 class FlowAggregates:
-    """Counts the lane and machine entries appended since it was made; `machines` are the ones that give counters,
-    `sessions` the harness machines whose states only the no-event gauge reads."""
+    """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
+    harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
+    for the move recorded at a time and when it had entered that lane, both None for its creation."""
 
     def __init__(
         self,
@@ -93,9 +89,10 @@ class FlowAggregates:
         types: Collection[str] = (),
         running: Callable[[str], bool] = lambda _task: False,
         open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
+        moved: Callable[[str, float], tuple[str | None, float | None]] = lambda _task, _at: (None, None),
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(types), set(work)
-        self._running, self._open_tasks = running, open_tasks
+        self._running, self._open_tasks, self._moved = running, open_tasks, moved
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
@@ -122,18 +119,20 @@ class FlowAggregates:
         task, lane = entry.fields.get("task"), entry.fields.get("lane")
         if not task or not lane:
             return
+        at = entry.fields.get("time", entry.at)  # the move's own time, as the History holds it
         with self._lock:
-            source = self._lanes.get(task)
+            source, since = self._lanes.get(task), self._lane_since.get(task)
+            if source is None:
+                source, since = self._moved(task, at)
             self._lanes[task] = lane
             if source == lane:
                 return
             self._last.pop(task, None)
             if lane == self._working:
                 self._last[task] = entry.at
-            since = self._lane_since.get(task)
-            self._lane_since[task] = entry.at
+            self._lane_since[task] = at
             if source in self._lane_hist and since is not None:
-                self._lane_hist[source].observe(max(0.0, entry.at - since))
+                self._lane_hist[source].observe(max(0.0, at - since))
             if (BOARD, source, lane) in self._transitions:
                 self._transitions[BOARD, source, lane] += 1
             if lane == self._done:
@@ -211,12 +210,22 @@ def start(
     board: Any,
     log: EventLog,
     stop: StopEvent,
+    lane_path: Callable[[str], list[dict]],
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
     types: Collection[str] = (),
 ) -> None:
-    """Follow the lane and machine streams from now until `stop` and keep the text in `log` after each batch that
-    changed it, and once at start, so a restart serves zeroes at once."""
+    """Follow the lane and machine streams until `stop`, each from where its consumer last acked, and keep the text in
+    `log` after each batch that changed it, and once at start. `lane_path` answers a task's recorded lane changes."""
+
+    def moved(task: str, at: float) -> tuple[str | None, float | None]:
+        path = lane_path(task)
+        for index, step in enumerate(path):
+            if step["at"] == at:
+                return step["from"], path[index - 1]["at"] if index else None
+        return None, None
+
+    carry = carrying(str(log.state(TEXT)[1] or ""))
     aggregates = FlowAggregates(
         feed.machines,
         feed.roles.working,
@@ -226,28 +235,30 @@ def start(
         types=types,
         running=lambda task: "busy" in ((board.read(task) or {}).get("actorMemory") or {}),
         open_tasks=lambda: feed.open_tasks(()),
+        moved=moved,
     )
     written: tuple[str, dict[str, float]] | None = None
     guard = threading.Lock()  # a thread reads each stream
 
     def keep() -> None:
         nonlocal written
-        with guard:
-            try:
-                found = (aggregates.exposition(), aggregates.active())
-                if found != written:
-                    log.put_state(TEXT, found[0])
-                    log.put_state(ACTIVE, found[1])
-                    written = found
-            except Exception:
-                logger.warning("flow-aggregates: the metrics were not kept", exc_info=True)
+        with guard:  # a failure reaches the reader, which tries again before it acks the batch
+            found = (aggregates.exposition(), aggregates.active())
+            if found != written:
+                log.put_state(TEXT, carry(found[0]))
+                log.put_state(ACTIVE, found[1])
+                written = found
 
-    for stream, handle in ((lane_events.STREAM, aggregates.handle_lane), (events.STREAM, aggregates.handle_event)):
-        reader = log.read(f"flow-aggregates-{stream.replace(':', '-')}", [stream], live=True)
-        threading.Thread(
-            target=reader.run, args=(handle, stop), kwargs={"after_batch": keep}, name=f"flow-{stream}", daemon=True
-        ).start()
     keep()
+    for stream, handle in ((lane_events.STREAM, aggregates.handle_lane), (events.STREAM, aggregates.handle_event)):
+        reader = log.read(readers.flow_aggregates(stream), [stream])
+        threading.Thread(
+            target=reader.run,
+            args=(handle, stop),
+            kwargs={"transient": (OperationalError,), "after_batch": keep},
+            name=f"flow-{stream}",
+            daemon=True,
+        ).start()
 
 
 def no_event_exposition(active: Mapping[str, float], now: float) -> str:

@@ -10,6 +10,7 @@ from sqlalchemy import Engine, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
 from starpulse.board.model.rollup import checks_verdict
+from starpulse.event_log import changes
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
@@ -154,6 +155,7 @@ class PullStore:
                     with self.timings.time("lock"):
                         db.execute(upsert.on_conflict_do_update(index_elements=["repo", "number"], set_=values), rows)
                         attach(db, [(row["repo"], row["number"]) for row in rows])
+                    changes.raise_change(db, changes.PULLS, {"pulls": [[row["repo"], row["number"]] for row in rows]})
             keys = [(row["repo"], row["number"]) for row in rows]
             if keys:
                 self._take(keys)  # inside the lock, so `amend` never reads the record from before this save

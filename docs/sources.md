@@ -255,8 +255,8 @@ A commit that broke the default branch is a `postmortem` doc, linked from the ta
 ## Post machine events as CloudEvents
 
 A build job, a bot or any service posts a lifecycle machine's event as a [CloudEvents](https://cloudevents.io) 1.0
-event, through `starpulse event emit` to the JetStream ingest or over Connect or gRPC. Declare the producer and set its
-token in the server's environment; the Connect ingest answers 404 until one is declared:
+event, through `starpulse event emit` to the JetStream ingest. Declare the producer and set its token in the server's
+environment; the server applies nothing from the ingest until one is declared:
 
 ```toml
 [[producers]]
@@ -287,7 +287,7 @@ A task parks until a machine event arrives by naming its subject, `starpulse.<bo
 post to it with the job's name as `run`: `SUCCEEDED` or `FAILED` when a run ends, and `DECLARED` with run `<job>:declared`
 before its first. A park is refused on a job that has posted neither, and on any other event of a job.
 
-A batch (Connect `PublishBatch`) takes up to 200 such events. The attributes map to a
+A message of content type `application/cloudevents-batch+json` carries a JSON array of up to 200 such events. The attributes map to a
 `machine:events` entry:
 
 | CloudEvents | Entry | |
@@ -301,7 +301,8 @@ A batch (Connect `PublishBatch`) takes up to 200 such events. The attributes map
 | `data` | `data` | optional JSON object, at most 8 KiB as JSON |
 
 A batch is checked whole before anything is appended, so one refused event writes none of them. An accepted event is
-a `machine:events` row like any other: it moves the task on the page and in the `tasks` subscription. The answers:
+a `machine:events` row like any other: it moves the task on the page and in the `tasks` subscription. The bridge logs a
+refused message with its status and drops it; a 503 one is delivered again. The statuses:
 
 | Status | Meaning |
 |---|---|
@@ -310,25 +311,13 @@ a `machine:events` row like any other: it moves the task on the page and in the 
 | 401 | a missing or unknown token |
 | 403 | a `source`, `machine` or `actor` the producer is not declared for |
 | 413 | `data` over 8 KiB, or a body over the ingest's size limit |
-| 503 | the event log did not take an entry; every entry has a stable id, so post the batch again |
+| 503 | the event log did not take an entry; every entry has a stable id, so the redelivery writes each once |
 
-### Over Connect
+The ingest's NATS server listens on localhost, so a producer on another host needs a listener that the
+`nats-server` config file named by `STARPULSE_NATS_CONFIG` adds.
 
-The same ingest is served on the same port over Connect (gRPC-compatible on a direct HTTP/2 connection; a proxy that
-speaks HTTP/1.1 to the server carries only the Connect protocol, so a client behind one uses Connect): service `starpulse.v1.CloudEventsIngest`, methods `Publish`
-(one `io.cloudevents.v1.CloudEvent`) and `PublishBatch` (a `CloudEventBatch` of up to 200), both answering
-`google.protobuf.Empty`. The token is the `authorization` metadata, `Bearer <token>`. Attributes are the table above's,
-carried in the event's `attributes` map (`time` as `ce_timestamp` or an RFC 3339 `ce_string`); `data` is JSON text or
-bytes, never a protobuf `Any`. The checks and the all-or-nothing batch are the ingest's; on the gRPC wire
-`grpc-status` arrives in the HTTP/2 trailers. A refusal's HTTP status maps to a code:
-
-| HTTP | Connect and gRPC |
-|---|---|
-| 400 | `INVALID_ARGUMENT` |
-| 401 | `UNAUTHENTICATED` |
-| 403 | `PERMISSION_DENIED` |
-| 413 | `RESOURCE_EXHAUSTED` |
-| 503 | `UNAVAILABLE` |
+Release note: the Connect and gRPC service `starpulse.v1.CloudEventsIngest` is gone, and a POST to its path answers 405.
+Publish through `starpulse event emit` instead.
 
 ## GitHub Actions
 

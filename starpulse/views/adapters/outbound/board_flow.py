@@ -6,8 +6,8 @@ The `signal-folds` worker follows `board:lanes` and counts each lane move when i
 again counts again), `_reopens_total` (Done back to an open lane) and `_sendbacks_total` (Review back to work or Ready).
 Each entry into Done also observes `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In
 Progress), `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and
-`_lead_seconds` (first lane entry to Done). The counters start at zero on a restart; the durable consumer of the stream resumes where it stopped,
-so a move made while the worker was down is counted.
+`_lead_seconds` (first lane entry to Done). The durable consumer of the stream resumes where it stopped, so a move made
+while the worker was down is counted, and a replacement adds its counts to the text the worker before it kept.
 
 `open_tasks_exposition` counts the open board at the scrape: `starpulse_board_open_tasks{lane,held_by_person,
 dependency_gated}`, the Waiting tasks by `depth` (open dependencies from a root) and the Waiting tasks whose dependency
@@ -22,7 +22,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
-from starpulse.event_log.kept_text import kept_text
+from starpulse.event_log.kept_text import carrying, kept_text
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 
@@ -68,6 +68,7 @@ class BoardFlow:
             for name in _SPANS
         }
         self._reader = events.read(readers.BOARD_FLOW, [lane_events.STREAM])
+        self._carry = carrying(str(events.state(STATE)[1] or ""))
         self._keep()
 
     def catch_up(self) -> None:
@@ -127,7 +128,7 @@ class BoardFlow:
                 self._spans[name].labels(*shape).observe(seconds)
 
     def _keep(self) -> None:
-        self._events.put_state(STATE, generate_latest(self._registry).decode())
+        self._events.put_state(STATE, self._carry(generate_latest(self._registry).decode()))
 
 
 def metrics_of(log: EventLog) -> Callable[[], str]:

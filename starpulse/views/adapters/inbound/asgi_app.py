@@ -41,8 +41,6 @@ from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.stopping import STOPPING
 from starpulse.harness_telemetry.model.harnesses import Harnesses
-from starpulse.runs.adapters.inbound.cloudevents_grpc import PATH as CLOUDEVENTS_GRPC_PATH
-from starpulse.runs.adapters.inbound.cloudevents_grpc import cloudevents_grpc
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, client, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
@@ -381,11 +379,9 @@ class PageApp:
         metrics: list[ApiRoute],
         static: Path,
         flows: Collection[str],
-        grpc: ASGIApp | None = None,
         seams: Api | None = None,
         mcp: StarletteWithLifespan | None = None,
     ) -> None:
-        self._grpc = grpc
         self._mcp = mcp
         self._flows = flows
         self._files = _Build(directory=static, check_dir=False)
@@ -493,9 +489,6 @@ class PageApp:
     async def _answer(
         self, scope: MutableMapping[str, Any], receive: Any, send: Any, started: Callable[[], None]
     ) -> None:
-        if self._grpc is not None and scope["path"].startswith(CLOUDEVENTS_GRPC_PATH):
-            await self._grpc(scope, receive, send)  # its own token; a gRPC body is read by the handler
-            return
         if self._mcp is not None and scope["path"] == MCP_PATH:
             await self._agents(scope, receive, send)
             return
@@ -698,13 +691,11 @@ def page_app(
         build=lambda: page_build(static),
         page_gauge=lambda: build_gauge(static),
     )
-    grpc = None if services.events is None else cloudevents_grpc(services.events)
     return PageApp(
         api_routes(api),
         [*metrics.routes, *graphql.routes, *intake.routes],
         static,
         feed.machines.keys(),
-        grpc,
         api,
         mcp,
     )

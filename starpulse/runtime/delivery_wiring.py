@@ -452,8 +452,10 @@ def start_delivery(
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             policy=policy_actions(config, feed, edit, log, pulls, harness, base or Path.cwd()),
         )
-        # the follower takes its cursor first: an event after the actor's gate lookups is then heard, never missed
-        follow_until_events(actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop)
+        # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
+        follow_until_events(
+            actor.event_seen, lambda entry: subject_for(config.bridge.board, entry), log, stop, actor.indexed
+        )
         # its board judges by the written rules at once, so the write only has to wake the actor, which takes the watches
         # then; once at the start too, for a write made after the board read them
         log.follow_state(REVISION, actor.policy_written, stop, thread_name="policy-follow", catch_up=True)
@@ -491,8 +493,7 @@ def start_delivery(
         )
         pulls.subscribe(pull_requests.rebuild_soon(stop))  # a save reaches the snapshot soon, behind no lock
         project = pull_requests.refresh
-        if actor:  # the actor reads each save at once and the pins after each projection
-            pulls.subscribe(actor.store_changed)
+        if actor:  # the actor's consumer reads each save, and the pins are read after each projection
             project = _then(actor.timed_projection(project), actor.pulls_changed)
         # one projection once the Board replay is done, so it sees every task, then one for each event that changed a
         # record: the pin walk behind it can take minutes, so it runs on a thread of its own

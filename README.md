@@ -36,7 +36,7 @@ live, with tasks, workflow runs and agent sessions moving through it.
 - **Agent-native CLI.** Every verb prints JSON with documented exit codes; `starpulse help --agent` emits the full verb
   manifest for an agent's context.
 - **Pluggable sources.** Adapters for workflow schedulers and agent harnesses, plus a CloudEvents
-  ingest (HTTP and Connect) for anything else.
+  ingest (`starpulse event emit`, over NATS JetStream) for anything else.
 - **Built-in scheduler.** Admission, quiet hours and dispatch of Ready tasks to agent sessions.
 - **Observable.** Prometheus `/metrics`, OTLP intake for agent telemetry, and flow and session analytics.
 

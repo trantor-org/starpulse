@@ -50,8 +50,7 @@ certificate written in place), replaces the Page API child on `starpulse reload`
 
 The handlers are blocking, so each request runs on a pooled worker thread (`REQUEST_THREADS`, 128, the listen backlog)
 and a crowd of pages queues for a worker rather than starting a thread each, until every worker is busy: the admission
-middleware then answers any request, whatever its route, `503` with `Retry-After: 1` before a route sees it (the Connect
-ingest path, which has its own token, is outside it). The pooled workers keep the default thread
+middleware then answers any request, whatever its route, `503` with `Retry-After: 1` before a route sees it. The pooled workers keep the default thread
 stack size, where the previous server gave them 256 KiB: the free-threaded build's RSS check (`test_crowd_rss.py`) runs
 only on 3.15t. On that build mimalloc keeps freed pages resident until its purge delay lapses (3.6 GB resident
 against about 1 GB live in one deployment, 1.5-1.7 GB with no delay), so `serve` sets `MIMALLOC_PURGE_DELAY=0` in every
@@ -92,7 +91,7 @@ requests it took and closes.
 
 ### Worker processes
 
-`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `flow-aggregates` (the done, transition, lane-duration and job-duration series and the no-event gauge, counted from the lane and machine streams and starting at zero with the process, whose text the Page API relays), and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The run adapters a config names do not change the set of children, which only `[bridge] mcp_listen_port` (below) extends.
+`serve` is a supervisor over two children, each a `starpulse worker <name>` process: `api` (the Page API) and `contexts`, the one process that runs every background context as a thread: `pulls` (Delivery), `scheduler`, `runs` with each run adapter a `[[runs]]` instance names (`github-actions`, `systemd`, `temporal`), `signal-folds` (the per-session folds of the harness signals the per-task spend route reads and whose calls and first-request prompts it counts into the session series on `/metrics`), `flow-aggregates` (the done, transition, lane-duration and job-duration series and the no-event gauge, counted from the lane and machine streams and carried on across a worker replacement, whose text the Page API relays), and `board` (the Start Criteria dating). `serve` starts each as a child, restarts it with a growing delay (1 s, doubling to 60 s; a child that ran a minute restarts at once) when it exits, and stops it when `serve` stops on `SIGTERM` or Ctrl-C. The children read the same config and `database_url` and meet `serve` only in the event log. No unit file is needed to run StarPulse, and no setting turns a child off: `starpulse reload` picks the children whose code or config moved. The run adapters a config names do not change the set of children, which only `[bridge] mcp_listen_port` (below) extends.
 
 The `api` child serves the page and the HTTP API. `serve` binds `--host` and `--port` once (or adopts the socket the service manager passes in), keeps that listening socket for the life of the process and starts `starpulse worker api` with it on the descriptor named by `STARPULSE_LISTEN_FD`. `serve` first builds the page's machines and board from the config and exits 1 with the reason when it cannot, so a bad `starpulse.toml` or `board.yaml` stops `serve` rather than a child that exits at every start; the child serves the page build of the release it runs from (`STARPULSE_STATIC` names another directory, as a test's stub page), so a reload after a merge that rebuilds the page serves the new build. The child reads the Board from the read model the `contexts` child folds and starts no adapter watcher. A reload of the child starts the new one on the same socket, waits until it reports (`STARPULSE_READY_FD`) it is about to serve, or 30 s (`warm`) at most, then stops the old: the old one stops accepting, finishes its in-flight requests (up to 8 s) and exits, so a connection made meanwhile queues in the backlog and none is refused. The child serves the snapshot the Board writer stored and builds none, so a connection that queued across a restart or a reload is answered from the store, never by a build in its request (a 503 with `Retry-After: 1` before the writer has stored one); an agent client (`starpulse` verbs) sends a GET once more when the server answered it with an empty reply.
 
@@ -498,14 +497,6 @@ GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the c
 PUT /api/harnesses  {tiers} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in the history
                    store, which `POST /api/tasks/{id}/start` checks too; 400 for a body that leaves a harness without every tier,
                    404 with no `harnesses_file`. A client that reads `harnesses_file` itself sees no PUT
-Connect `starpulse.v1.CloudEventsIngest` Publish and PublishBatch on this port (docs/sources.md)
-                   post machine events and runs as CloudEvents 1.0, with `authorization: Bearer <token>` of a `[[producers]]`
-                   entry; the one write path for both over a port, needing no Redis. A machine event is written to
-                   `machine:events`; a `StepStarted` or `StepFinished` with no `machine`, `subject` the run's id and
-                   `data` {workflow, status[, step, depends]}, to `runs:events`. 400 for an event the contract refuses,
-                   401 for a missing or wrong token, 403 for another producer's source, machine or actor, 413 over the
-                   limit, 503 when the log refuses it, 404 when no producer is declared. A batch is checked whole, so a
-                   refused entry writes none; a 503 may leave the entries before it committed, and posting the batch again adds only the rest
 POST /intake/temporal-completion?workflow=<type>  Temporal's close callback (`Nexus-Operation-State`, `Nexus-Link` headers) with the `[[producers]]` bearer of a producer
                    named `temporal`; writes the run's close to `runs:events`. 201 {accepted}; 400 for a missing state, link or workflow, 401 for a wrong token
 POST /intake/grafana  a Grafana notice, with the `webhook_token_env` bearer; saved as one `alert-notice` event under `webhook_producer`, answered 202 with no command run, 503 when the log took nothing; 404 where none is configured
@@ -843,7 +834,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `webhook_token_env` (text): The environment variable holding the bearer token `POST /intake/grafana` requires; the value is the name, never the token.
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
-- `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The Connect `starpulse.v1.CloudEventsIngest` answers 404 until one is declared. A producer writes only the machines and actors listed here.
+- `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The JetStream ingest applies nothing until one is declared. A producer writes only the machines and actors listed here.
 - `views` (list of `[[views]]` table): One view per `[[views]]` table: the GraphQL document its page runs at `/graphql`.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
@@ -1357,14 +1348,16 @@ restart rebuilds the index from the records.
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A
 change to a pull request in the store, a lane write or a merged pin bump re-derives only the tasks it reaches. The
 actor reads a store save as it happens, so a pull request's move does not wait for the pin walk of the projection that
-saved it; the tasks held for a pin bump are re-derived after that projection. At start
-it re-derives every open task once, so a pull request that merged while the server was down still moves its task. With
+saved it; the tasks held for a pin bump are re-derived after that projection. A start indexes the open
+tasks, sends the phase exits they are owed and derives none for being open: each fact the actor waits on (a pull request
+saved, a task or dependency written, a policy written, a checks run on main, a subject's event) is an entry on its
+durable consumers, so one recorded while the server was down is redelivered and derives the tasks it reaches. A deadline
+is armed again from the task, and one that passed while the server was down derives it. With
 the actor on, the 30-second pass of Release does not start; the actor settles and releases on the same rules, so
 `[release]` still names the settle rule.
 
 The actor polls nothing: it sleeps until a task's next deadline (a Waiting service level, a claim) or an event. A fact moves a task only through an event its lane watches: a lane
-write, a dependency change, a store save, a merged pin bump, or a machine event on a subject a Waiting task waits on (`event_seen`). Start recovery re-derives every open task once; a move it finds that no event
-carried is logged as an error (`task actor: start recovery moved …, a move its lane's events missed`), and it flags once, as a task-actor comment `Flagged in Waiting:
+write, a dependency change, a store save, a merged pin bump, or a machine event on a subject a Waiting task waits on (`event_seen`). It flags once, as a task-actor comment `Flagged in Waiting:
 <reason>`, a task waiting on a dependency nothing will finish, a task the board does not hold. A flag is not repeated while it is the task's latest flag, across restarts too. A task in
 any other lane, Needs attention included, is not read.
 
@@ -1395,9 +1388,9 @@ Waiting with no session started. A session's end is no second loss when the task
 answer`, `timed out`) strands nothing: it runs again once the 300-second start bound has passed, unless a session started
 meanwhile.
 
-A write the board refuses is logged and counted, and is not retried until the task's facts change or the actor next
-starts, since the board reads its rules and guards at start: the checkpoint keeps no task with a refused move, and a
-refused Board phase exit is not marked sent. Checking the last
+A write the board refuses is logged and counted, and is not retried until the task's facts change or a policy is
+written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends
+it again. Checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
 for an unchecked item is tried again. A refused move to Done is also commented on the task as
 `Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
@@ -1425,9 +1418,8 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
 - `starpulse_task_merge_move_seconds`: a histogram of the seconds from a pull request's merge time to the actor's write
   that moved a task citing it. A close out of Needs attention on a merge older than the task's entry there, and a
   reopened task closed again on a merge older than its last entry to the working lane, are not observed: the first
-  waited on the operator, the second's merge is no new delivery. Start recovery yields to a pending store save, task change or move before it takes its
-  next task, and a save derives the tasks citing a merged pull request first, so a merge during recovery lands in a
-  bucket of 10 s or less.
+  waited on the operator, the second's merge is no new delivery. A save derives the tasks citing a merged pull request
+  first.
 - `starpulse_task_receipt_done_seconds`: a histogram of the seconds from a consumer taking a merge webhook (`pull_request`
   `closed`, or a push holding GitHub's merge commit) to the actor's write that moved its task, whichever of the pull
   store follower, a projection or the webhook hand-off landed it. The receipt is kept in the worker's memory, so a
@@ -1439,7 +1431,8 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   merge (`PinGate.waiting_on`); one that stays above 0 is a pin that never merges. Each such hold comments the pull request
   and pin it waits on once. Only a cited pull request that can be the dependency's own delivery counts: one whose
   branch or title names another task is a reference.
-- `starpulse_task_actor_recovery_finished`: 0 until start recovery has derived every task, then 1.
+- `starpulse_task_actor_recovery_finished`: 0 until the start has indexed the open tasks and sent the phase exits they
+  were owed, then 1.
 - `starpulse_task_actor_merged_review_waiting`: a gauge of Review tasks whose cited pull request merged, whether or not the
   actor has tried or been refused a move for them; compare with the moves landed, the `starpulse_task_actor_latency_seconds_count`
   rate. The actor reads its lock-held series (this one and `pin_held`) with a 2 s timed acquire and

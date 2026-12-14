@@ -576,7 +576,7 @@ class ConfigFile(_Table):
         default=[],
         description=(
             "A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as "
-            "CloudEvents). The Connect `starpulse.v1.CloudEventsIngest` answers 404 "
+            "CloudEvents). The JetStream ingest applies nothing "
             "until one is declared. A producer writes only the machines and actors listed here."
         ),
     )
