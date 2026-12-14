@@ -116,7 +116,6 @@ is public for the names listed here:
 - `starpulse.bridge.subscriptions`: `parse_rules(table)`, the rules of each task kind from the `[bridge.subscriptions.<kind>]` tables, and `expand(board, templates, **values)`, their full subjects, for a consumer that checks its own subscription rules.
 - `starpulse.bridge.delivery`: `Event`, the delivered event (`subject` and `payload`) that `line_for` renders.
 - `starpulse.bridge.ingest`: `Producer(url, board, token)`, which publishes a CloudEvent to the board's ingest stream, for a tool that sends its events through the queue; `post(event)` returns 201 once the stream holds it, 413 over the payload limit, 0 when the server is unreachable.
-- `starpulse.github.adapters.outbound.facts`: `SUBJECT_PATHS`, where each event's body names the commit or thing it is about, with `dig(payload, path)`, for a consumer outside the package that rebuilds a delivery.
 - `starpulse.intake.envelope`: `encode`, below, and `decode(raw)`, the CloudEvent of a message on the `intake` stream, for a consumer outside the package that pulls its own durable consumer.
 - `starpulse.intake.port`: `Delivery(id, type, subject)`, a verified POST, for a test that builds a stream message with `envelope.encode(adapter, delivery, body, content_type)`.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
@@ -144,6 +143,8 @@ is public for the names listed here:
 ### Moved in 0.y
 
 Release 0.y deleted the top-level facade modules and the `_internal` package; a context's package is its public path. Update each import as the table says. `python -m starpulse.claude_code` is now `python -m starpulse.runtime.claude_code`. The `starpulse.board_feed` logger is now `starpulse.board.model.board_feed`. `python -m starpulse.mermaid_import` is `python -m starpulse.machine_engine.adapters.mermaid_import`.
+
+`starpulse.github.adapters.outbound.facts` (`SUBJECT_PATHS`, `dig`) is deleted: a consumer that needs where a GitHub payload names its subject reads the payload itself.
 
 | Old path | New path |
 | --- | --- |
