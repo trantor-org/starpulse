@@ -1772,12 +1772,17 @@ class TaskActor:
 
     def _ended_unproved(self, agent: dict[str, Any]) -> bool | None:
         # None while an own pull request is open or unread; else whether no lifecycle rule takes the task:
-        # none proves the work since its work floor and every merge has a time
+        # none proves the work since its work floor and every merge has a time, or superseded closed pull requests
+        # raise no ask and nothing closes it
         records = [self._record(url) for url in self._own_prs(agent)]
         if not records or not all(record and record["state"] in TERMINAL for record in records):
             return None
-        return derivation.pr_terminal(self._port, agent) is None and all(
-            record["mergedAt"] or record["state"] != "MERGED" for record in records if record
+        if derivation.pr_terminal(self._port, agent) is None:
+            return all(record["mergedAt"] or record["state"] != "MERGED" for record in records if record)
+        return (
+            derivation.closed_unmerged(self._port, agent) is not None
+            and derivation.pr_closed_unmerged(self._port, agent) is None
+            and derivation.pr_closed_unmerged_complete(self._port, agent) is None
         )
 
     def _pull_state(self, url: str) -> tuple[str, str | None, bool, str, str, str, str, int]:

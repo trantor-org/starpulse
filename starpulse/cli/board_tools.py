@@ -213,7 +213,7 @@ def validate(paths: Sequence[Path], config: Path | None = None) -> dict[str, Any
         for machine in machines:
             if machine["ok"]:
                 file = Path(machine["path"])
-                machine["errors"] = [*_dead_migrations(file, {t.label for t in held}), *_stranded(file, held)]
+                machine["errors"] = [*_dead_migrations(file, {t.state for t in held}), *_stranded(file, held)]
                 machine["ok"] = not machine["errors"]
     return {"ok": all(machine["ok"] for machine in machines), "machines": machines}
 

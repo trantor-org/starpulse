@@ -30,9 +30,9 @@ class CursorAgentSessions:
 
     def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
-        # effort, and the built-in starter starts only the configured harness, so `agent` is unused.
-        del agent
-        return ["cursor-agent", "--force", f"{verb} {task}"]
+        # effort, so only the model of `agent` is passed.
+        model = ["--model", agent[0]] if agent else []
+        return ["cursor-agent", *model, "--force", f"{verb} {task}"]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         session = self.local_id(assignee)
