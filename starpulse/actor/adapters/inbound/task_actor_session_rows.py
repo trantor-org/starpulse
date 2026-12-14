@@ -195,7 +195,10 @@ class SessionRowsMixin:
                 self._unread_settles.discard(name)
             if event == derivation.SESSION_SETTLED:
                 self._arm_run_end(name)
-            self._touch_session(name, Trigger.ON_IDLE, event, settled=event == derivation.SESSION_SETTLED)
+            settled = (
+                event == derivation.SESSION_SETTLED and not waiting
+            )  # a waiting holder works on: it closes nothing
+            self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
         """Touch `name` for a session event, as its holder's settle when `settled`, the holder is not awake and nothing is
@@ -220,18 +223,19 @@ class SessionRowsMixin:
         if fact == "session_lost":
             self._queue(name, lambda: self._answer_lost(name))
             return
-        if self._session_sent.get((name, fact)) == evidence:
+        visit = (agent["state"], derivation.entered(agent))
+        sent = (evidence, visit) if fact == "session_open" else evidence  # each visit owes its own cleanup
+        if self._session_sent.get((name, fact)) == sent:
             return
-        self._session_sent[name, fact] = evidence
+        self._session_sent[name, fact] = sent
         if fact == "session_ended":
             self._end_lease(name, self._sessions[name].session)
         elif fact == "session_pinned":
             if not self._pin(name, *evidence[:2]):
                 self._session_sent.pop((name, fact))
         elif fact == "session_open":
-            self._queue(name, lambda: self._close_open(name))
+            self._queue(name, lambda: self._close_open(name, visit))
         elif fact == "settled_idle":
-            visit = (agent["state"], derivation.entered(agent))
             self._queue(name, lambda: self._answer_settle(name, evidence, visit))
 
     def _answer_lost(self: TaskActor, name: str) -> None:
@@ -241,8 +245,11 @@ class SessionRowsMixin:
         if lost is not None and lost.spent is None:
             self._resume_lost(name, lost)
 
-    def _close_open(self: TaskActor, name: str) -> None:
+    def _close_open(self: TaskActor, name: str, visit: tuple[str, float]) -> None:
         with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and (agent["state"], derivation.entered(agent)) != visit:
+                return  # queued behind a hook of a visit the task has left: what it owes now is not that visit's
             self._memory.keep(
                 name, resumes=None, restarted=None, restart=None, revive=None, nudged=None, release_due=None
             )
@@ -257,6 +264,10 @@ class SessionRowsMixin:
                 return  # queued behind a hook of an earlier visit: that visit's settle is not this one's
             if self.answered_since(name, evidence[4]):
                 return  # the nudge this settle queued behind came back after it: the Stop hook's second turn is answered
+            if (held := derivation.settled_idle(self._port, agent)) is None:
+                self._session_sent.pop((name, "settled_idle"), None)
+                return  # it stopped qualifying while queued
+            evidence = held[0]  # the nudge and its count are for the progress the task has now
             before = self._settle_answered.get(name)
             self._settle_answered[name] = (
                 evidence[0],

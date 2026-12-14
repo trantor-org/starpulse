@@ -327,7 +327,7 @@ class DeriveMixin:
                 and name not in self._lock_tries
                 and (longest := max(shared.LOCK_BACKOFF_S, default=None)) is not None
             ):
-                shared._later(
+                self._retry_after(
                     longest, self._derive_overdue, name
                 )  # the backoffs ran out with no timer armed: it retries
             if self._tried.get(name) != sent:
