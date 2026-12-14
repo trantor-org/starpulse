@@ -1,18 +1,11 @@
-"""`GET /api/openapi`: the OpenAPI document of every route, served from the tracked `schemas/openapi.json` the release builds, never built on a request; `GET /swagger` draws it as a Swagger page."""
-
-import json
-from functools import cache
-from pathlib import Path
-from typing import Any
+"""`GET /api/openapi`: the OpenAPI document of every route, which the running app builds on first use and keeps (`DocumentedApp.rendered`); `GET /swagger` draws it as a Swagger page."""
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
 from starpulse.views.adapters.inbound.api.answering import answer, reading
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
-from starpulse.views.adapters.inbound.compression import Encoded
 
-_DOCUMENT = Path(__file__).parents[4] / "schemas" / "openapi.json"
 _SWAGGER = "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.35.1"
 
 #: The page holds the viewer's pinned scripts, which the browser checks against their hashes, and one rule that clears the grey boxes.
@@ -33,19 +26,9 @@ PAGE = f"""<!doctype html>
 """
 
 
-def document() -> dict[str, Any]:
-    """The document `GET /api/openapi` answers."""
-    return json.loads(_DOCUMENT.read_bytes())
-
-
-@cache
-def _built() -> Encoded:
-    return Encoded.of(_DOCUMENT.read_bytes())
-
-
 @reading
 def openapi(request: Request) -> Response:
-    return answer(request, _built())
+    return answer(request, request.app.rendered())
 
 
 async def swagger(request: Request) -> Response:

@@ -678,6 +678,8 @@ def session_tools(
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
     reads: Reads | None = None,
+    *,
+    document: Callable[[], Mapping[str, Any]],
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
@@ -705,19 +707,15 @@ def session_tools(
     board = board_tools.tools(server, environ)
     local = {**command_tools(root, task, environ), **board}
 
-    def read_document() -> dict[str, Any]:
-        document = agent_wire.get(server, "/api/openapi")[1] or {}
-        if not document.get("paths"):
-            return {}
-        served(served_fingerprint(document, board))
-        return document
+    def read_document() -> Mapping[str, Any]:
+        api = document()
+        served(served_fingerprint(api, board))
+        return api
 
     def lane_api(lane: str | None) -> list[ApiTool]:
-        document = reads.once("document", read_document)
+        api = reads.once("document", read_document)
         worked, held = lane is not None and lane not in _unworked(server), task is not None
-        if not document:
-            return api_tools(document, worked, held=held)
-        return reads.once((worked, held), lambda: api_tools(document, worked, held=held))
+        return reads.once((worked, held), lambda: api_tools(api, worked, held=held))
 
     writer = {"actor": "agent", **writer_of(environ)}
     return LaneTools(
@@ -735,10 +733,14 @@ def session_tools(
     )
 
 
-def mcp_app(served: Callable[[str], None] = lambda fingerprint: None) -> StarletteWithLifespan:
+def mcp_app(
+    document: Callable[[], Mapping[str, Any]], served: Callable[[str], None] = lambda fingerprint: None
+) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
-    the service leaves a session nothing to reconnect. `served` is told the fingerprint of the tools it serves."""
+    the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
+    which its API tools are built from; `served` is told the fingerprint of the tools it serves."""
     reads = Reads()
-    return shared_server(lambda caller, base: session_tools(base, caller, served=served, reads=reads)).http_app(
+    make = partial(session_tools, served=served, reads=reads, document=document)
+    return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )

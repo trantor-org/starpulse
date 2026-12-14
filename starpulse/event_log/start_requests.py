@@ -53,9 +53,15 @@ def pick(state: Bucket, task: str, at: float) -> None:
     wait(state, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
 
 
-def stop_waiting(state: Bucket, task: str) -> None:
-    """Take `task`'s waiting start back."""
-    kept.keep_entry(state, WAITING, task, None)
+def stop_waiting(state: Bucket, task: str, seen: str | None = "") -> None:
+    """Take `task`'s waiting start back. A caller that decided from the verb it read, None for none waiting, passes it as
+    `seen`, and a start kept under another verb since then stays, whatever wrote it between the read and this delete."""
+    if seen == "":
+        kept.keep_entry(state, WAITING, task, None)
+        return
+    kept.swap_entry(
+        state, WAITING, task, lambda row: None if (row.get("verb") if isinstance(row, dict) else None) == seen else row
+    )
 
 
 def follow_waiting(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

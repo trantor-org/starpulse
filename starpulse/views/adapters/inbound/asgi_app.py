@@ -456,7 +456,7 @@ class PageApp:
             yield
 
     @property
-    def fastapi(self) -> FastAPI:
+    def fastapi(self) -> DocumentedApp:
         return self._app
 
     @property

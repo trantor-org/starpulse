@@ -358,8 +358,8 @@ recording for with an empty task, as the server does, so its 404 never reads as 
 
 ## Endpoint reference
 
-Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.1 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is `starpulse/schemas/openapi.json`, served at
-`GET /api/openapi` and drawn at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
+Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.1 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is not tracked: the server builds it on the first read and keeps it, serves it at
+`GET /api/openapi` and draws it at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
 ```text
 Every write (POST /api/..., PUT /api/admin, PATCH /api/tasks/{id}) must be `Content-Type: application/json` (else 415) and carry
@@ -432,8 +432,8 @@ GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for th
 GET /api/doctor    {ok, checks}: the `cue:` and `repo:` checks of `starpulse doctor` against this server's snapshot and config,
                    each {check, status (pass, warn, fail), reason}, held for a minute; the Ledger's banner reads it.
                    No checks (and ok) when the server runs with no config to check
-GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it serves (`starpulse/schemas/openapi.json` is its
-                   tracked copy, which CI diffs). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
+GET /api/openapi   The OpenAPI 3.1 document FastAPI generates from the routes it serves, built on the first read and kept
+                   (no file is read or tracked). It names no `/api/openapi`, `/metrics` or `/swagger`, which are no JSON
                    API route
 GET /swagger       Swagger UI drawing that document (loads a pinned release from jsDelivr)
 GET /api/health     {ready, components}: 200 when the event log opened at the schema head (one a deploy's migrate moved ahead since still counts), the Board is assembled and every

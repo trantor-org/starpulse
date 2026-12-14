@@ -14,6 +14,7 @@ import argparse
 import dataclasses
 import fcntl
 import gc
+import json
 import os
 import shutil
 import socket
@@ -60,7 +61,7 @@ from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.views.adapters.inbound import tracing
-from starpulse.views.adapters.inbound.api import graphql, openapi
+from starpulse.views.adapters.inbound.api import graphql
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
@@ -143,13 +144,17 @@ def worker_series() -> Callable[[], str]:
 
 
 def _tell_listen_child(
-    gone: threading.Event | None, listen_port: int, base: str, served: Callable[[str], None]
+    gone: threading.Event | None,
+    listen_port: int,
+    base: str,
+    served: Callable[[str], None],
+    document: Callable[[], Mapping[str, Any]],
 ) -> None:
     """Record the tools this child serves and tell `mcp-listen` of them, once no older child answers the shared socket:
     a session told sooner could list the old tools again."""
     if gone is not None:
         gone.wait()
-    current = served_fingerprint(openapi.document(), board_tools.tools(base, os.environ))
+    current = served_fingerprint(document(), board_tools.tools(base, os.environ))
     served(current)
     served_tools.tell(listen_port, current)
 
@@ -339,12 +344,20 @@ def serve_page(
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
     served = served_tools.noted(state)
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(served))
+
+    def document() -> dict[str, Any]:
+        """The served OpenAPI document, which the agent sessions' tools are built from."""
+        return json.loads(app.fastapi.rendered().body)
+
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(document, served))
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
     if listen_port := config.bridge.mcp_listen_port:
         base_url = f"http://127.0.0.1:{port}"
         threading.Thread(
-            target=_tell_listen_child, args=(gone, listen_port, base_url, served), name="tools-told", daemon=True
+            target=_tell_listen_child,
+            args=(gone, listen_port, base_url, served, document),
+            name="tools-told",
+            daemon=True,
         ).start()
 
     def stopping() -> None:
