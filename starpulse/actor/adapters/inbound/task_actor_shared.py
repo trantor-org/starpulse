@@ -1,0 +1,104 @@
+"""Names more than one task actor concern reads."""
+
+import hashlib
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from starpulse.actor.model import derivation
+from starpulse.board.adapters.holder_idle import DISPATCHED
+from starpulse.board.model.seam import Written
+from starpulse.harness_telemetry.model.harness import WOKE
+
+#: The wiring module's name: log records and their queries keep it wherever a concern lives.
+logger = logging.getLogger("starpulse.actor.adapters.inbound.task_actor")
+#: The actor every write of the task actor names.
+ACTOR = "starpulse/task-actor"
+#: The machine whose phase is a task's lane.
+BOARD = "board"
+HOLDER_RESUME = "HOLDER_RESUME"
+#: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
+#: idle holder gets one nudge, whatever it has left, and a lost one one resume.
+_ONE_TRY = 1
+#: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
+_START_BOUND_S = 300.0
+#: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
+_STARTED = "started:"
+#: The prefix of the deadline key that checks the session a restart resumes started.
+_RESTARTED = "restarted:"
+#: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
+_RETRY = "retry:"
+#: The prefix of the deadline key that runs again a closed-lane end whose reap failed (hc unreachable).
+_REAP = "reap:"
+_STOPPED = "SESSION_STOPPED"
+_AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it works: a dispatch is only sent to one
+#: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
+RUN_MAX_S = 4 * 3600.0
+#: Seconds to wait before each retry of a write that found the board database locked.
+LOCK_BACKOFF_S = (0.1, 0.4, 1.6)
+_LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
+_ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
+#: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
+_FREEZE_ZONE = derivation.PHOENIX
+
+
+def _later(delay: float, fn: Callable[..., None], *args: Any) -> threading.Timer:
+    timer = threading.Timer(delay, fn, args=args)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
+def _run_left(delivery: Mapping[str, Any], now: float) -> float:
+    """Seconds a queued delivery run may still be running, 0 when none is: it says so from `DELIVER_STARTED` to
+    `DELIVER_FINISHED`, through every gate before its pull request opens, and no run lasts past `RUN_MAX_S`, so a
+    finish that was never published holds nothing for good."""
+    marks = ("DELIVER_STARTED", "DELIVER_FINISHED")
+    last = next((step for step in reversed(delivery.get("trail") or ()) if step["event"] in marks), None)
+    return max(0.0, last["at"] + RUN_MAX_S - now) if last and last["event"] == "DELIVER_STARTED" else 0.0
+
+
+_LINTED = ("description", "model", "effort", "title", "type", "milestone", "impact", "urgency", "tier", "source")
+
+
+def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The parts of a task's record the board's release refusals read, which a repair changes and a comment does not."""
+    return (
+        *(agent.get(field) for field in _LINTED),
+        tuple(agent["labels"]),
+        tuple(agent.get("dependencies", ())),
+        tuple(agent.get("references", ())),
+    )
+
+
+# The sessions an incident's record names as working its fault; an older record names its first finder only.
+def _view(
+    agent: Mapping[str, Any],
+) -> tuple[
+    str,
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[bool, ...],
+    str,
+    tuple[tuple[str, str], ...],
+    tuple[str, ...],
+    tuple[str, ...],
+]:
+    """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
+    a digest of its final summary, its freeze, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
+    ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
+    return (
+        agent["state"],
+        tuple(agent.get("dependencies", ())),
+        tuple(agent.get("prs", ())),
+        ticks,
+        hashlib.sha1((agent.get("final_summary") or "").strip().encode(), usedforsecurity=False).hexdigest()[:8],
+        tuple(sorted((agent.get("frozen") or {}).items())),
+        tuple(agent.get("delivered", ())),
+        tuple(agent.get("references", ())),
+    )
+
+
+def _unpinned_why(written: Written) -> str:
+    return f"{written.output}; the actor retries the hold: run start again" if written.transient else written.output

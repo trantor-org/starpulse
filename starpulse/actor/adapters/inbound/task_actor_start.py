@@ -1,0 +1,347 @@
+"""Room and launches: admission, policy starts, usage limits and the queue of tasks waiting for room."""
+
+from collections.abc import Callable
+from datetime import datetime
+from functools import partial
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound import task_actor_shared as shared
+from starpulse.actor.adapters.inbound.task_actor_shared import _LAUNCH, _RETRY, _ROOM, logger
+from starpulse.actor.model import TaskTouched, Trigger
+from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
+from starpulse.event_log import start_requests, usage_limits
+from starpulse.event_log.bucket import Bucket
+from starpulse.event_log.stream import Unavailable
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.event_log import Entry
+lazy from starpulse.sessions.capacity import HEADROOM
+
+_POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
+_PICK = "pick"  # the scheduler picked a task: the actor starts its session
+_LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
+_KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT)  # the starts that wait in the log until sent
+
+
+def _clock_label(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M %Z")
+
+
+class StartMixin:
+    def _init_start(self, alive: Callable[[str], bool]) -> None:
+        self._alive = alive
+        self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
+        self._checking: set[str] = set()  # the tasks with a waiting-start check queued and not yet run
+
+    def _room(
+        self: TaskActor, name: str, verb: str, slot: bool = True, keep: bool = False, reserve: bool = False
+    ) -> bool:
+        """Whether Sessions has room for the process `name`'s `verb` start runs; `slot` is whether it counts against the
+        session cap. A refused one waits, and `capacity_changed` sends it once room frees. `reserve` holds an admitted
+        one's slot until the board counts it, so the next check does not admit another into the same slot."""
+        try:
+            admitted = (
+                self._capacity is None or self._state is None or self._capacity.admit(name, verb, slot, keep, reserve)
+            )
+        except Exception as error:
+            if not isinstance(error, Unavailable) and "database is locked" not in str(error):
+                raise
+            # a busy store or an unreachable bucket is no fault of the task: raised, it would park the task
+            logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
+            self._blocked.add(name)
+            self._retry_after(
+                max(shared.LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb)
+            )
+            return False
+        if admitted:
+            self._blocked.discard(name)
+            with self._lock:  # a memory write replaces the task's whole record
+                self._memory.keep(name, slot_wanted=None)
+            return True
+        self._blocked.add(name)
+        self._await_headroom(start_requests.waiting(self._state)[name]["dimension"])
+        # the card draws "waiting for room" from its own read; a working holder waits for none. A session that ended
+        # with a tool use its last event heard leaves the name in `_awake`, so an ended placement overrules it.
+        placed = self._feed.machine_task(HARNESS_MACHINE, name)
+        working = name in self._awake and not (placed and placed["state"] == "ended")
+        with self._lock:
+            self._memory.keep(name, slot_wanted=None if working else True)
+        return False
+
+    def _await_headroom(self: TaskActor, dimension: str) -> None:
+        """No event says CPU or memory freed, so a start refused for either is tried again once the start bound passes."""
+        if dimension in HEADROOM and not self._room_armed:
+            self._room_armed = True
+            self._deadlines.arm(_ROOM, self._wall() + shared._START_BOUND_S)
+
+    def _unreserve(self: TaskActor, name: str) -> None:
+        self._admitted.discard(name)
+        if self._capacity is not None:
+            self._capacity.release(name)
+
+    def _stop_waiting(self: TaskActor, name: str, seen: str | None = "") -> None:
+        if self._capacity is None:
+            return
+        try:
+            self._capacity.withdraw(name, seen)
+            with self._lock:  # a memory write replaces the task's whole record
+                self._memory.keep(name, slot_wanted=None)
+        except Exception as error:  # the next change of room finds the start no longer needed and takes it back
+            logger.warning("task actor: the waiting start of %s was not withdrawn: %s", name, error)
+
+    def _picked_in(self: TaskActor, name: str, lane: str) -> bool:
+        row = None if self._state is None else start_requests.waiting(self._state).get(name)
+        return row is not None and row["verb"] == _PICK and lane == self._feed.roles.ready
+
+    def _stop_unpicked(self: TaskActor, name: str) -> None:
+        """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
+        settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
+        verb = self._waiting_verb(name)
+        if verb != _PICK:
+            self._stop_waiting(name, verb)  # a pick kept since that read is the scheduler's
+
+    def _session_live(self: TaskActor, name: str, since: float = 0.0) -> bool:
+        """Whether `name`'s session moved after `since` and has not ended."""
+        placed = self._feed.machine_task(HARNESS_MACHINE, name)
+        return placed is not None and placed["state"] != "ended" and placed["active"] > since
+
+    def _waiting_verb(self: TaskActor, name: str) -> str | None:
+        return None if self._state is None else start_requests.waiting(self._state).get(name, {}).get("verb")
+
+    def capacity_changed(self: TaskActor) -> None:
+        """Room may have freed: try again each waiting start that now has room or is already answered, the one refused
+        first first. The rest are told apart here, so a change reads the waiting starts once, not once for each."""
+        if self._capacity is None or self._state is None:
+            return
+        waiting = start_requests.waiting(self._state)
+        refused = self._capacity.refusals(waiting)
+        for name, row in sorted(waiting.items(), key=lambda item: item[1]["at"]):
+            if name in refused and not self._resume_answered(name, row):
+                self._await_headroom(refused[name][0])
+                continue
+            with self._noticing:
+                if name in self._checking:
+                    continue  # the queued check reads the start as it is when it runs
+                self._checking.add(name)
+            self._queue(name, partial(self._start_waiting, name))
+
+    def _resume_answered(self: TaskActor, name: str, row: dict[str, Any]) -> bool:
+        """Whether a session since answered the resume waiting as `row`."""
+        return row["verb"] in ("resume", "revive") and self._session_live(name, row["at"])
+
+    def _start_waiting(self: TaskActor, name: str) -> None:
+        """Run the path that wanted `name`'s waiting start, which derives again whether it is still needed."""
+        with self._noticing:
+            self._checking.discard(name)  # a change from here on queues another check
+        if self._capacity is None or self._state is None:
+            return
+        if (row := start_requests.waiting_of(self._state, name)) is None:
+            return  # sent or withdrawn while this call was queued
+        if self._resume_answered(name, row):
+            with self._lock:
+                self._memory.keep(name, resume_held=None)
+            self._stop_waiting(name)  # answered already: a session since
+            return
+        if row["verb"] in _KEPT and name in self._retrying:
+            return  # its retry sends it
+        if refused := self._capacity.refused(name, row["slot"]):
+            self._await_headroom(refused[0])
+            return  # still no room: it keeps its place
+        self._blocked.discard(name)
+        self._send(name, row["verb"])
+        if (
+            row["verb"] not in _KEPT
+            and name not in self._blocked
+            and start_requests.waiting_of(self._state, name) == row
+        ):
+            self._stop_waiting(name)  # the path sent nothing: the work is gone
+
+    def _send(self: TaskActor, name: str, verb: str) -> None:
+        """Run the path that sends `name`'s `verb` start, which derives again whether it is still needed."""
+        if verb == "restart":
+            self._send_restart(name)
+        elif verb == _LAUNCH:
+            self._send_launch(name)
+        elif verb == _POLICY:
+            self._send_policy(name)
+        elif verb == _PICK:
+            self._send_pick(name)
+        elif verb == _LIMIT:
+            self._send_limit(name)
+        elif self._released_waiting(name):
+            with self._lock:
+                self.touch([TaskTouched(name, Trigger.ON_IDLE, "room")])  # derives the release again, now admitted
+        else:  # the resume the room held: sent here, so the waiting start reads whether it sent anything
+            with self._lock:
+                self._memory.keep(name, lost=True)
+            self._answer_lost(name)
+            with self._lock:
+                self.touch([TaskTouched(name, Trigger.ON_IDLE, "holder lost")])  # a resume spent parks the task
+
+    def _released_waiting(self: TaskActor, name: str) -> bool:
+        """Whether `name` is still in Waiting, its release held for room."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        return agent is not None and agent["state"] == self._feed.roles.waiting
+
+    def _send_launch(self: TaskActor, name: str) -> None:
+        """Start a session on an unheld task the operator moved to In Progress, once Sessions has room for it."""
+        if (launch := self._launch) is None:
+            return
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        if now is None or now["state"] != self._feed.roles.working or now.get("frozen") or now["assignee"]:
+            self._stop_waiting(name)
+            return
+        if not self._room(name, _LAUNCH, keep=True):  # waits until sent, so a restart sends it
+            return
+        if self._attempt(name, lambda: launch(name), lambda: self._send_launch(name)):
+            self._stop_waiting(name)
+
+    def policy_moment(self: TaskActor, entry: Entry, ack: Callable[[], None] = lambda: None) -> None:
+        """A hook point's event touched a task: carry out the actions of the policy bindings it matches, in the task's
+        own turn, then `ack` it. Nothing is read to find it, and one not acked when the actor stops is carried out again
+        by the next start."""
+        policy = self._policy
+        if policy is None or not (moment := policy.resolve(entry)):
+            ack()
+            return
+
+        def act() -> None:
+            try:
+                # The task may have moved while this waited its turn or was retried: act on it as it stands now.
+                if fresh := policy.resolve(entry):
+                    policy.run(entry, fresh, self.policy_start, self.policy_move)
+            except Exception as error:
+                if "database is locked" in str(error):
+                    raise  # `queued` runs it again, and the ack waits for that
+                logger.exception("task actor: the policy actions of moment %s raised", entry.id)
+            ack()  # a moment whose actions raised is acked too, or each start would read it again
+
+        self.queued(moment[0]["id"], act)
+
+    def policy_move(self: TaskActor, name: str, source: str, target: str, event: str) -> bool:
+        """A policy's board `event` moving `name` from `source` to `target`, made by the one write as any move of the
+        actor's is; of these, only a send-back out of Review tells the holder. Say whether the task moved."""
+
+        def again() -> None:  # the database was locked: the moment is acked, so the move itself is tried again
+            now = self._feed.task(name, lean=True)
+            if now is not None and now["state"] == source:
+                self.policy_move(name, source, target, event)
+
+        with self._lock:
+            sent_back = source == self._feed.roles.review
+            return self._write(name, target, "", self._clock(), source, event=event, wake=sent_back, again=again)
+
+    def policy_start(self: TaskActor, name: str, prompt: str, holder: str = "") -> None:
+        """A policy's `start_session` for `name`, whose dead `holder` the new session replaces. The ask is kept in the
+        task's memory, so a restart sends it, and runs as any start does: it waits for Sessions room."""
+        with self._lock:
+            self._memory.keep(name, policy_start={"prompt": prompt, "holder": holder})
+        self._queue(name, lambda: self._send_policy(name))
+
+    def _send_policy(self: TaskActor, name: str) -> None:
+        """Start the session a policy asked for once Sessions has room for it; a task in the operator's lanes takes no slot."""
+        if (session_start := self._session_start) is None:
+            return
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+            asked = self._memory.of(name).get("policy_start")
+        if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name, now):
+            self._policy_done(name)  # the task left, a live session holds it or a restart resumes it: nothing to start
+            return
+        roles = self._feed.roles
+        if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
+            return
+        if self._attempt(
+            name, lambda: session_start(name, asked["prompt"], asked["holder"]), lambda: self._send_policy(name)
+        ):
+            self._policy_done(name)
+
+    def limit_stopped(self: TaskActor) -> None:
+        """A session stopped on its account's usage limit (`usage_limits`): answer each stop once."""
+        if self._state is None:
+            return
+        for name in sorted(usage_limits.stopped(self._state)):
+            self._queue(name, lambda name=name: self._send_limit(name))
+
+    def _send_limit(self: TaskActor, name: str) -> None:
+        """Answer `name`'s usage-limit stop: while an account has room, one resume, which the session-start service moves
+        to that account; with none, the task waits for room (`capacity_changed` sends it again once an account frees or the
+        harness is switched, as a start off Claude needs no account),
+        commented once, and the pane is never typed into. A resume the service refuses for want of an account keeps
+        the stop for its retry; any other end of it, or a task that left In Progress, settles the stop."""
+        if self._idle is None or (state := self._state) is None:
+            return
+        row = usage_limits.stopped(state).get(name)
+        with self._lock:
+            now = self._feed.task(name, lean=True)
+        if row is None:
+            self._stop_waiting(name)
+            return
+        if now is None or now["state"] != self._feed.roles.working or now.get("frozen"):
+            self._end_limit(name, state, row)
+            return
+        waited = name in start_requests.waiting(state)  # a second stop while it waits says nothing new
+        wait = f"{name} waits, idle, until a Claude account has room (the stopped one resets {_clock_label(row['until'])}) or the harness is switched."
+        if not self._room(name, _LIMIT, slot=False, keep=True):
+            if not waited:
+                self._apply(name, {}, wait)
+            return
+        resumed = self._resume(name, lambda: self._send_limit(name))
+        if resumed is None:  # refused or unanswered: tried again once the start bound passes
+            if not waited:
+                self._apply(name, {}, wait)
+        else:
+            self._end_limit(name, state, row)
+
+    def _end_limit(self: TaskActor, name: str, state: Bucket, row: dict[str, Any]) -> None:
+        self._stop_waiting(name)
+        usage_limits.settle(state, name, row["at"])
+
+    def _send_pick(self: TaskActor, name: str) -> None:
+        """Start the session the scheduler picked `name` for once Sessions has room: the row it left waiting carries the
+        prompt. The actor's own read of the task may not show it yet, so the start waits on room alone: the session
+        service refuses a task that is not startable."""
+        if (session_start := self._session_start) is None or self._state is None:
+            return
+        row = start_requests.waiting(self._state).get(name)
+        if row is None or row["verb"] != _PICK:
+            return
+        if self._alive(name):
+            self._stop_waiting(name)  # a live session holds it: nothing to start
+            return
+        if not self._room(name, _PICK, keep=True):
+            return
+        if self._attempt(
+            name,
+            lambda: session_start(name, "Start", ""),
+            lambda: self._send_pick(name),
+        ):
+            self._stop_waiting(name)
+
+    def _attempt(self: TaskActor, name: str, start: Callable[[], object], again: Callable[[], None]) -> bool:
+        """Run `start`; whether it is over: a transient refusal runs `again` once the start bound passes, any other failure is kept for `touch_failed_starts` to park."""
+        try:
+            start()
+        except Exception as error:
+            if start_requests.transient(str(error)):
+                logger.warning("task actor: %s's session start is tried again: %s", name, error)
+                self._retry_later(name, again)
+                return False
+            logger.warning("task actor: no session could be started for %s: %s", name, error)
+            if self._state is not None:  # `touch_failed_starts` parks it with the reason
+                start_requests.fail(self._state, name, str(error), getattr(error, "board_fault", False))
+        return True
+
+    def _policy_done(self: TaskActor, name: str) -> None:
+        with self._lock:
+            self._memory.keep(name, policy_start=None)
+        self._stop_waiting(name)
+
+    def _retry_later(self: TaskActor, name: str, again: Callable[[], None]) -> None:
+        """Run `again` once the start bound has passed, unless a session starts first."""
+        with self._lock:
+            self._retrying[name] = again
+        self._deadlines.arm(_RETRY + name, self._wall() + shared._START_BOUND_S)

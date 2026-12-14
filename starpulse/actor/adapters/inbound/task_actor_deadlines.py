@@ -1,0 +1,112 @@
+"""The deadlines the task actor arms and what falls due at them."""
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
+from starpulse.actor.adapters.inbound import task_actor_shared as shared
+from starpulse.actor.adapters.inbound.task_actor_shared import _REAP, _RESTARTED, _RETRY, _ROOM, _STARTED
+from starpulse.actor.model import TaskTouched, Trigger, derivation
+from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
+from starpulse.board.model import criteria
+from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.actor.adapters.inbound.task_actor import TaskActor
+
+
+class DeadlinesMixin:
+    def _stuck(self: TaskActor, agent: dict[str, Any]) -> tuple[str, ...]:
+        """The dependencies that will not finish on their own: the Board holds no such task."""
+        missing = self._missing(agent)
+        return tuple(
+            f"{dependency} is not on the board" for dependency in agent["dependencies"] if dependency in missing
+        )
+
+    def _missing(self: TaskActor, agent: dict[str, Any]) -> tuple[str, ...]:
+        return derivation.missing(self._port, agent)
+
+    def _cleared(self: TaskActor, dependency: str) -> bool:
+        return derivation.cleared(self._port, dependency)
+
+    def _derive_overdue(self: TaskActor, name: str) -> None:
+        """Derive a task again at its own deadline, so a Waiting task goes overdue with no event to wake it."""
+        if name.startswith(AWAITS):
+            self.reads.lapsed(name)
+            return
+        if name.startswith(_STARTED):
+            self._resume_unstarted(name.removeprefix(_STARTED))
+            return
+        if name.startswith(_RESTARTED):
+            self._restart_unstarted(name.removeprefix(_RESTARTED))
+            return
+        if name.startswith(_RETRY):
+            task = name.removeprefix(_RETRY)
+            with self._lock:
+                again = self._retrying.pop(task, None)
+            if again is not None:
+                self._queue(task, again)
+            return
+        if name == _ROOM:
+            self._room_armed = False
+            self.capacity_changed()
+            return
+        if name.startswith(_REAP):
+            with self._lock:
+                self._end_closed(name.removeprefix(_REAP))
+            return
+        with self._lock:
+            self.touch([TaskTouched(name, Trigger.ON_ALERT, "deadline")])
+
+    def _resume_unstarted(self: TaskActor, name: str) -> None:
+        """The bound on a dispatch's start fell: a harness trail still ending on the dispatch means its session never
+        started, so the board restarts it once (`_restarted`) and moves the task to Needs attention naming the dispatch
+        only when the restart's own start never came either."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            placed = self._feed.machine_task(HARNESS_MACHINE, name)
+            last = ((placed or {}).get("trail") or [{}])[-1]
+            if agent is None or agent["state"] != self._feed.roles.working or last.get("event") != DISPATCHED:
+                return
+            session = (last.get("data") or {}).get("session", "")
+            if self._idle is None or self._restarted(
+                name, agent, f"{derivation.unstarted_why(session, shared._START_BOUND_S)}; "
+            ):
+                self._fail_start(
+                    name,
+                    derivation.unstarted_why(session, shared._START_BOUND_S),
+                    "dispatch never started",
+                    "Start one by hand or rescope?",
+                    ("start a session on it by hand", "rescope the task"),
+                    unstarted=True,
+                )
+                return
+        self._send_restart(name)
+
+    def _rearm(self: TaskActor, name: str, memory: Mapping[str, Any] | None) -> None:
+        """Arm a task's deadline from its row at start, with no derive. One that passed while the actor was down fires at
+        once; one a derivation already read as passed (`overdue` in the task's memory) is no new fact."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None:
+            return
+        self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        if deadline := derivation.deadline(self._port, agent):
+            memory = self._memory.of(name) if memory is None else memory
+            if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
+                self._deadlines.arm(name, deadline[0])
+
+    def _arm(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
+        """Arm the deadline wait of a task in a lane that waits on `overdue`, when its deadline is still ahead; drop it
+        from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
+        change moves the deadline."""
+        self._deadlines.cancel(name)
+        if agent["state"] != self._feed.roles.working:
+            self._deadlines.cancel(_STARTED + name)  # a resume's start bound ends with its working visit
+        if agent["state"] not in self._timed_lanes:
+            self._dates.pop(name, None)
+            return
+        self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        deadline = derivation.deadline(self._port, agent)
+        if deadline and deadline[0] > self._wall():
+            self._deadlines.arm(name, deadline[0])
+        elif deadline:
+            self._memory.keep(name, overdue=deadline[0])
