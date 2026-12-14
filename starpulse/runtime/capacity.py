@@ -2,6 +2,7 @@
 its in-flight runs with the board feed the slot holders, as no context imports both."""
 
 from collections.abc import Callable
+from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.harness import Harness
@@ -9,6 +10,7 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
+from starpulse.scheduler.model.admission import places
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
 from starpulse.scheduler.model.full_accounts import FullAccountsSetting
@@ -40,7 +42,10 @@ def session_capacity(
     def room() -> bool:
         return harness.get() != Harness.CLAUDE_CODE or full_accounts.get() or accounts()
 
-    return Capacity(state, limits, LocalProbe(), holders, room)
+    def order() -> dict[str, tuple[Any, ...]]:
+        return places(feed.scheduled_tasks(), policy)
+
+    return Capacity(state, limits, LocalProbe(), holders, room, order)
 
 
 def follow_room(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

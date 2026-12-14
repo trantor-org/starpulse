@@ -1140,10 +1140,11 @@ limits, with the Admin overrides read at each ask. It is asked only where a proc
 a resume or revive of a task with no live session and the launch for an unheld task the operator moved to
 `in_progress`. A nudge, a resume into a live session and a lane move ask nothing, so they need no running scheduler.
 `cpu` and `memory` refuse at or over their limit; the built-in CPU reading averages the last minute and, after a minute
-with no reading, samples one second afresh. A refused start is kept in the event log's `starts.waiting` state,
-holding no slot; the task actor sends it, the one refused first first, when a run or a setting changes, and tries one
-refused for headroom again after the start bound. The operator-move launch stays there until the start service accepts or
-refuses it, so a restart sends it again. The scheduler leaves a task with a waiting start out of Ready work.
+with no reading, samples one second afresh. A refused start is kept in the `state` bucket's `starts.waiting` entry,
+holding no slot; the task actor sends it when a run or a setting changes, and tries one refused for headroom again after
+the start bound. A freed slot goes first to the held starts other than the scheduler's picks, the one refused first
+first, then to the picks in the scheduler's admission order; a start already being sent keeps its slot.
+The operator-move launch stays there until the start service accepts or refuses it, so a restart sends it again. The scheduler leaves a task with a waiting start out of Ready work.
 
 ### Dispatch
 
