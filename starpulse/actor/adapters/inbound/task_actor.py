@@ -144,6 +144,8 @@ LINT_REFUSED = "Release to Ready refused, repair the record to release it:"
 
 
 HOLDER_RESUME = "HOLDER_RESUME"
+#: The events the actor itself writes to a phase machine to wake its holder: none is the holder's progress.
+_WAKES = frozenset({HOLDER_RESUME, "FEEDBACK", "REVIEW_REFUSED", "DONE_REFUSED", "UNCITED_CHECKS"})
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 _REFUSAL_CHARS = 300
@@ -1926,6 +1928,7 @@ class TaskActor:
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)
                     if fact == "settled_idle_spent":
+                        self._memory.keep(name, stalled=self._progress_marks(agent))
                         self._settle_answered[name] = (evidence[0], evidence[2])
                     if fact == "session_lost_spent" and name in self._sessions:
                         self._lost_answered[name] = self._sessions[name].seq
@@ -3556,7 +3559,7 @@ class TaskActor:
         held = seen is not None and seen.event == derivation.SESSION_SETTLED and not seen.waiting
         self._touch_session(name, Trigger.ON_SUBSTATE_CHANGE, "an awaited event moved", settled=held)
 
-    def _progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
+    def _progress(self, agent: dict[str, Any], wakes: frozenset[str] = frozenset({HOLDER_RESUME})) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own
         pull request; the harness machine's session events are the settles themselves, and a `HOLDER_RESUME` is the
         resume itself, so they are none, nor is a placement it alone made."""
@@ -3566,13 +3569,19 @@ class TaskActor:
             for machine in sorted(self._feed.machines)
             if machine not in (BOARD, HARNESS_MACHINE)
             and (each := self._feed.machine_task(machine, name))
-            and (at := self._last_step(each)) is not None
+            and (at := self._last_step(each, wakes)) is not None
         )
         return (*placed, *sorted(self._heads(agent).items()))
 
+    def _progress_marks(self, agent: dict[str, Any]) -> list[str]:
+        """What an idle escalation's question is dropped on: each resolved criterion, phase step that is no wake, and
+        known head."""
+        ticked = [f"criterion {digest(item)}" for item in agent.get("criteria", ()) if resolved(item)]
+        return ticked + [str(entry) for entry in self._progress(agent, _WAKES) if entry[-1]]
+
     @staticmethod
-    def _last_step(placement: dict[str, Any]) -> float | None:
-        return next((step["at"] for step in reversed(placement["trail"]) if step["event"] != HOLDER_RESUME), None)
+    def _last_step(placement: dict[str, Any], wakes: frozenset[str]) -> float | None:
+        return next((step["at"] for step in reversed(placement["trail"]) if step["event"] not in wakes), None)
 
     def _awaits(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         """The event that ends the wait of a settled task, `{"event", "pr"?}` as the card draws it, None when none

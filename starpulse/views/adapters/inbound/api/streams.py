@@ -15,7 +15,7 @@ from starpulse.contracts.api.dto.errors import Gone, Refusal, refusal
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
-from starpulse.views.application.queries.responses import _error
+from starpulse.views.application.queries.responses import _unavailable
 
 if TYPE_CHECKING:  # annotation only: `snapshots` and the feed are built by the caller
     from starpulse.board.model.board_feed import BoardFeed
@@ -221,13 +221,15 @@ class Streams:
 
     def _admitted(self, request: Request, open_stream: Callable[[], Stream]) -> Response:
         if not request.scope[PLACE].take():
-            return answer(request, _error("too many open streams; retry shortly"), 503, retry_after=_STREAM_RETRY_S)
+            return answer(
+                request, _unavailable("too many open streams; retry shortly"), 503, retry_after=_STREAM_RETRY_S
+            )
         try:
             stream = open_stream()
         except Unattachable, Unavailable:
             request.scope[PLACE].give()
             return answer(
-                request, _error("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S
+                request, _unavailable("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S
             )
         return Events(request, stream)
 

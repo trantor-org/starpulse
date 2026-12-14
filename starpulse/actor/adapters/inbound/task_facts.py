@@ -64,6 +64,9 @@ class ActorFacts:
     def memory(self, name: str) -> Any:
         return self._actor._memory.of(name)
 
+    def progress_marks(self, agent: dict[str, Any]) -> list[str]:
+        return self._actor._progress_marks(agent)
+
     def comments(self, agent: dict[str, Any]) -> list[str] | None:
         return self._actor._comments(agent)
 
