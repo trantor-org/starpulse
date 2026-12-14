@@ -142,7 +142,7 @@ def highest_number(db: Connection, prefix: str) -> int:
     """The highest N of a `<prefix>-N` any Task is keyed by, in any case, 0 when none."""
     low = f"{prefix.lower()}-"
     cut = len(low) + 1
-    suffix = func.substr(tasks.c.id, cut)
+    suffix = func.substr(func.lower(tasks.c.id), cut)  # read from `ix_tasks_lower_id` alone, never a task's row
     named = (func.lower(tasks.c.id) >= low, func.lower(tasks.c.id) < f"{low[:-1]}.", suffix.op("NOT GLOB")("*[^0-9]*"))
     found = select(func.max(cast(suffix, Integer))).where(*named, suffix != "")
     return int(db.execute(found).scalar() or 0)
