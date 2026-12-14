@@ -194,7 +194,7 @@ keeps no table of them. Four things add subjects:
 - `board_subscribe`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `board_unsubscribe
   <subject>`; a task change leaves it alone. A subject written `incident.<type>.<key>` (or `incident.<type>.>`) is taken whole, not relative to the board.
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
-  names the event; delivery acks one covered only by a wildcard such as `task.<id>.>` with no line.
+  names the event; the bridge publishes one only when a subscription names it, so a wildcard such as `task.<id>.>` never sees it (delivery still acks one a wildcard reached with no line).
 
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
 or a rule with no subject, it subscribes to nothing. A session left with no subject has no consumer.
@@ -1466,7 +1466,7 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   omits them when it cannot, so a stuck turn never blocks the scrape; the recovery gauge needs no lock.
 - `starpulse_task_actor_idle_holders`, `starpulse_task_actor_idle_holder_since_timestamp_seconds` and
   `starpulse_task_actor_ready_tasks`: the In Progress tasks whose session reads settled (the harness machine not
-  `active`) with no event to wait on (no open pull request with pending checks, no awaited machine placement), when the
+  `active`) with no event to wait on (no open pull request with pending checks or with a failing rollup and a required check still running, no awaited machine placement), when the
   oldest settled (epoch seconds, 0 when none), and the Ready tasks. The actor rewrites them after each of its turns, so
   a resume that wakes the session clears them; the holder's age is `time()` minus the timestamp, which keeps growing
   while nothing changes. The actor nudges an idle holder once, then parks the task.

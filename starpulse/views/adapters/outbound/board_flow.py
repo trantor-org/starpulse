@@ -2,7 +2,8 @@
 
 The `signal-folds` worker follows `board:lanes` and counts each lane move when it is appended, by `lane` entered, task
 `type`, `kind` and `size` (`(none)` for a task without one): `starpulse_board_lane_moves_total`, `_created_total`,
-`_followups_total` (created with the `follow-up` label), `_completed_total` (each entry into Done, so a task finished
+`_followups_total` (created with the `follow-up` label), `_started_total` (a task's first entry into In Progress, once
+whatever skill its session loads), `_completed_total` (each entry into Done, so a task finished
 again counts again), `_reopens_total` (Done back to an open lane) and `_sendbacks_total` (Review back to work or Ready).
 Each entry into Done also observes `starpulse_board_cycle_seconds` (first In Progress to Done, none for a task never In
 Progress), `_merge_latency_seconds` (last Review entry to Done, none without one), `_working_seconds` and
@@ -50,6 +51,7 @@ class BoardFlow:
                 ("lane_moves", "Lane moves, by the lane entered"),
                 ("created", "Tasks created, by the lane they were created in"),
                 ("followups", "Tasks created with the follow-up label"),
+                ("started", "Tasks entering In Progress for the first time"),
                 ("completed", "Entries into Done"),
                 ("reopens", "Moves from Done back to an open lane, by the lane entered"),
                 ("sendbacks", "Moves from Review back to work or Ready, by the lane entered"),
@@ -91,6 +93,8 @@ class BoardFlow:
             return
         before = [step for step in path if step["at"] < move["at"]]
         roles = self._roles
+        if lane == roles.working and not any(step["to"] == roles.working for step in before):
+            count("started")
         if move["from"] is None:
             count("created")
             if FOLLOW_UP in (facts.get("labels") or ()):

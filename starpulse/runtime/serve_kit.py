@@ -1,6 +1,7 @@
 """The helpers that drive an adapter through StarPulse's own server and feed, which `adapter_kit` exports."""
 
 import json
+import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -28,6 +29,7 @@ from starpulse.views.ports.services import Services
 
 #: How long a settle or a served page waits for the Board writer to fold what was published.
 FOLDED_WITHIN_S = 30.0
+ACCEPTING_WITHIN_S = 30.0  # the hang guard of the wait for the server to accept
 
 
 def _nothing(*_: Any, **__: Any) -> None:
@@ -127,13 +129,21 @@ def serve(
             Services(display=DisplaySettings(log), **services),
             clock,
         )
+        accepting = threading.Event()
         server = PageServer(
-            app, ("127.0.0.1", port), tls=tls, stopping=lambda: snapshots.announce("restarting", {"at": time.time()})
+            app,
+            ("127.0.0.1", port),
+            tls=tls,
+            stopping=lambda: snapshots.announce("restarting", {"at": time.time()}),
+            serving=accepting.set,
         )
         server.folded = snapshots.folded
         if not snapshots.folded(FOLDED_WITHIN_S):  # the window `page_app` drew is folded, or a stream sends it late
             raise TimeoutError(f"the Board writer folded no change in {FOLDED_WITHIN_S} s")
         server.start()
+        # the page builds its document before it accepts, so no request in a test waits on that build
+        if not accepting.wait(ACCEPTING_WITHIN_S):
+            raise TimeoutError(f"the server accepted no connection in {ACCEPTING_WITHIN_S} s")
         yield server
     finally:
         if server is not None:

@@ -1,4 +1,5 @@
-# One pull request's CI as GitHub moves it. A merged or closed pull request is not final: a task's second PR reopens it.
+# One pull request's CI as GitHub moves it. A merged or closed pull request is not final: a task's second PR reopens it, and a
+# second PR opens beside a live one. A check suite that decided can turn on a later poll; a PR first seen past its push is checked.
 name: ci
 source: GitHub
 states:
@@ -13,9 +14,9 @@ events:
   PUSHED:
     - {from: [opened, running, failing, passing, closed], to: running}
   CHECKS_PASSED:
-    - {from: running, to: passing}
+    - {from: [opened, running, failing], to: passing}
   CHECKS_FAILED:
-    - {from: running, to: failing}
+    - {from: [opened, running, passing], to: failing}
   RERUN:
     - {from: failing, to: running}
   CONFLICTED:
@@ -25,6 +26,6 @@ events:
   MERGED:
     - {from: passing, to: merged}
   PR_OPENED:
-    - {from: [merged, closed], to: opened}
+    - {from: [opened, running, passing, failing, conflicting, merged, closed], to: opened}
   CLOSED:
     - {from: [opened, running, passing, failing, conflicting], to: closed}
