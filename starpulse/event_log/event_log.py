@@ -405,6 +405,8 @@ class EventLog:
         self.wakes = Wakes()
         #: Called with the `event_id`s a connection of this log's engine inserted into the outbox (`outbox.relay` sets it).
         self.relay: Callable[[list[str]], None] | None = None
+        #: The name the outbox rows of this log's engine carry while its relay lives (`outbox.relay` sets it).
+        self.claim: str | None = None
         self._wakes_child: str | None = None
         self._watching = False
         self._unwatch: Callable[[], object] | None = None
@@ -432,10 +434,14 @@ class EventLog:
                 with self._engine.connect() as db:
                     _sqlite_wal(db.connection.dbapi_connection)
                 require_migrated(self._engine)
+                event.listen(self._engine, "checkout", self._taken)
                 event.listen(self._engine, "checkin", self._released)
                 self._ready = True
             assert self._engine is not None
             return self._engine
+
+    def _taken(self, _dbapi: object, record: Any, _proxy: object) -> None:
+        record.info[_CLAIM_INFO] = self.claim
 
     def _released(self, _dbapi: object, record: Any) -> None:
         """Hand the relay the outbox rows a connection wrote once it is back in the pool, so after its commit (the engine's
@@ -601,7 +607,7 @@ class EventLog:
         `wakes`, labelled by whether the stream's head moved: one read of the head per wake, its value the next wake's
         baseline."""
         follower = threading.current_thread().name
-        signal = signal if self._has_file() else None
+        signal = signal if self.file else None
         head = self._stream_head()
         while not stop.is_set():
             try:
@@ -627,8 +633,11 @@ class EventLog:
         """Count each later wake of this process as `child` in `follower_wakes.WAKES`, for the Page API to serve."""
         self._wakes_child = child
 
-    def _has_file(self) -> bool:
-        return make_url(self.url).database not in (None, "", ":memory:")
+    @property
+    def file(self) -> str | None:
+        """The store's file, None for one in memory, which no other process reads."""
+        database = make_url(self.url).database
+        return None if database in (None, "", ":memory:") else database
 
     def _signal_version(self, sql: str) -> int:
         self._watch()
@@ -666,15 +675,14 @@ class EventLog:
             if self._watching:
                 return
             self._watching = True
-        url = make_url(self.url)
-        if url.database not in (None, "", ":memory:"):
+        if database := self.file:
             baseline = threading.Event()
             ended, release = os.pipe()
             # the thread sees the pipe end when the log is dropped or closed
             self._unwatch = weakref.finalize(self, os.close, release)
             threading.Thread(
                 target=_watch_commits,
-                args=(weakref.ref(self), url.database, self._fallback_interval, baseline, ended),
+                args=(weakref.ref(self), database, self._fallback_interval, baseline, ended),
                 name="eventlog-commit-watch",
                 daemon=True,
             ).start()
@@ -692,6 +700,7 @@ class EventLog:
 
 _OUTBOX_INFO = "outbox"
 _UNSTAMPED_INFO = "outbox.unstamped"
+_CLAIM_INFO = "outbox.claim"
 
 
 #: `insert_event`'s write, built once: every append runs it under the write lock, where building it costs more than
@@ -718,6 +727,7 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     it; a row still holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts
     its event here lands with it or not at all."""
     values = {"stream": stream, "event_id": key, "fields": dict(fields), "at": time.time()}
+    values["claimed_by"] = db.info.get(_CLAIM_INFO)
     if (
         cursor := db.execute(_INSERT_EVENT, values).scalar()
     ) is None:  # in flight already, from this event's earlier append

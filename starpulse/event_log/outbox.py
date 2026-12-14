@@ -8,29 +8,38 @@ A restart finds the rows a crash left and publishes them: the stream's message i
 
 A process that appends also runs `relay`, which publishes its own committed rows from a thread of its own right after the commit, so
 delivery does not wait on the drain's wake or on a delete; the drain stays as the backstop for what a crash or an outage left.
+Each of those rows names its relay in `claimed_by`, and the drain leaves it alone while that process holds the lock file of
+that name beside the database. A relay that could not publish a row clears the name; the kernel drops the lock of a process
+that died, where the drain waits for it and then clears the name itself. Either way the drain publishes the row.
 """
 
+import fcntl
 import json
 import logging
+import os
 import queue
 import threading
 import time
+import uuid
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from prometheus_client import CollectorRegistry, Histogram
-from sqlalchemy import Row, delete, select
+from sqlalchemy import Row, delete, select, update
 
 from starpulse.event_log.event_log import EventLog, pool_role
 from starpulse.event_log.stream import Rejected, Stream, subject_of
 from starpulse.event_log.tables import event_outbox
-from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
 #: The newest row's id: it names a row that a number cannot, since an emptied outbox numbers from the start again.
 NEWEST = f"(SELECT event_id FROM {event_outbox.name} ORDER BY seq DESC LIMIT 1)"
-#: Moves when a row is written or deleted, so the drain wakes for those and no other commit.
-SIGNAL = f"SELECT count(*), {NEWEST} FROM {event_outbox.name}"
+#: Moves when a row is written, deleted or given up by its relay, so the drain wakes for those and no other commit.
+SIGNAL = f"SELECT count(*), count(claimed_by), {NEWEST} FROM {event_outbox.name}"
 _BATCH = 500
+#: The lock files a thread of this process waits on (`_await_death`).
+_AWAITED: set[Path] = set()
 #: Commit-to-ack seconds of each event this process published, by its pool role; under `serve` prometheus_client keeps
 #: them in multiprocess mode, so the Page API serves every child's (`outbox_metrics`).
 registry = CollectorRegistry()
@@ -44,12 +53,20 @@ LATENCY = Histogram(
 
 
 def drain(log: EventLog, stream: Stream) -> None:
-    """Publish every row in order and delete the ones the stream took or refused for good; raises when the stream or the
-    store does not answer."""
-    while rows := pending_rows(log):
+    """Publish every row no live relay claims, in order, and delete the ones the stream took or refused for good; raises
+    when the stream or the store does not answer."""
+    after = 0
+    while rows := pending_rows(log, after):
+        after = rows[-1].seq
+        # probed after the read, so a relay that died since is seen as dead
+        live = {name for name in {row.claimed_by for row in rows} if name and _held(_relays(log) / name)}
+        for name in live:
+            _await_death(log, name)
         done: list[str] = []
         try:
             for row in rows:
+                if row.claimed_by in live:
+                    continue
                 try:
                     _time(row, stream.publish(*_message(row)))
                 except Rejected:
@@ -76,15 +93,85 @@ def follow(log: EventLog, stream: Stream, stop: StopEvent) -> None:
     log.run_on_wake(stop, lambda: drain(log, stream), "event outbox: publishing failed; retrying", SIGNAL)
 
 
-def pending_rows(log: EventLog) -> list:
+def pending_rows(log: EventLog, after: int = 0) -> list:
+    """The first rows past the cursor `after`, in publish order."""
     with log.engine.connect() as db:
-        return list(db.execute(select(event_outbox).order_by(event_outbox.c.seq).limit(_BATCH)))
+        rows = select(event_outbox).where(event_outbox.c.seq > after).order_by(event_outbox.c.seq)
+        return list(db.execute(rows.limit(_BATCH)))
+
+
+def _relays(log: EventLog) -> Path:
+    """The directory of the lock files the store's live relays hold."""
+    return Path(f"{log.file}.relays")
+
+
+def _held(lock: Path) -> bool:
+    """Whether a live process holds `lock`; a file no process holds is removed."""
+    try:
+        fd = os.open(lock, os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    else:
+        lock.unlink(missing_ok=True)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _await_death(log: EventLog, name: str) -> None:
+    """Give up the rows of the live relay `name` once its process ends, so the drain wakes and publishes them: a death
+    writes nothing to the store. A thread blocks on the lock until the kernel frees it."""
+    lock = _relays(log) / name
+    if lock in _AWAITED:
+        return
+    _AWAITED.add(lock)
+
+    def wait() -> None:
+        try:
+            with lock.open() as held:
+                fcntl.flock(held, fcntl.LOCK_SH)
+            _give_up(log, name)
+        except Exception as exc:  # the drain's next pass probes the lock again
+            logger.warning("event outbox: the rows of a relay that ended were not given up: %s", exc)
+        _AWAITED.discard(lock)
+
+    threading.Thread(target=wait, name="event-relay-death", daemon=True).start()
+
+
+def _claim(log: EventLog) -> str | None:
+    """A new name whose lock file this process holds until it exits, after removing the files dead processes left."""
+    if log.file is None:
+        return None
+    directory = _relays(log)
+    directory.mkdir(parents=True, exist_ok=True)
+    for left in directory.glob("[!.]*"):
+        _held(left)
+    name = uuid.uuid4().hex
+    hidden = directory / f".{name}"  # locked under a name no probe reads, so none finds the file before its lock
+    fcntl.flock(os.open(hidden, os.O_CREAT | os.O_RDWR, 0o664), fcntl.LOCK_EX)  # never closed: the lock is the liveness
+    hidden.rename(directory / name)
+    return name
 
 
 def _delete(log: EventLog, ids: list[str]) -> None:
     if ids:
         with log.engine.begin() as db:
             db.execute(delete(event_outbox).where(event_outbox.c.id.in_(ids)))
+
+
+def _give_up(log: EventLog, name: str | None, event_ids: list[str] | None = None) -> None:
+    """Clear relay `name` from its rows, or from those of `event_ids`, which leaves them to the drain."""
+    if name is None or event_ids == []:
+        return
+    rows = update(event_outbox).where(event_outbox.c.claimed_by == name)
+    if event_ids:
+        rows = rows.where(event_outbox.c.event_id.in_(event_ids))
+    with log.engine.begin() as db:
+        db.execute(rows.values(claimed_by=None))
 
 
 def _publish_burst(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str]], None]) -> None:
@@ -106,11 +193,13 @@ def relay(log: EventLog, stream: Stream) -> None:
 
     The thread reads its rows by `event_id`, so a row rolled back (a savepoint) is never published. A burst is sent
     without waiting for each ack, so its events do not wait on each other's; a commit made meanwhile waits for the burst.
-    A publish that fails leaves its row for `follow`'s drain. A second thread deletes the acked rows: a delete waits for the store's write lock,
-    which would hold the next commit's publish behind it.
+    A publish that fails leaves its row for `follow`'s drain. A second thread deletes the acked rows and gives up the failed
+    ones: each waits for the store's write lock, which would hold the next commit's publish behind it. It tries again until the
+    store takes the write, since the drain leaves a claimed row alone.
     """
     committed: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
-    acked: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
+    settled: queue.SimpleQueue[tuple[list[str], list[str]]] = queue.SimpleQueue()  # acked row ids, failed event ids
+    log.claim = _claim(log)
     log.relay = committed.put
 
     def run() -> None:
@@ -118,6 +207,8 @@ def relay(log: EventLog, stream: Stream) -> None:
             ids = committed.get()
             while not committed.empty():  # a burst shares one read and one delete
                 ids += committed.get_nowait()
+            done: list[str] = []
+            failed = ids
             try:
                 with log.engine.connect() as db:
                     rows = list(
@@ -125,19 +216,27 @@ def relay(log: EventLog, stream: Stream) -> None:
                             select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.seq)
                         )
                     )
-                _publish_burst(stream, rows, acked.put)
+                _publish_burst(stream, rows, done.extend)
+                failed = []
             except Exception as exc:  # the drain publishes what is left
                 logger.warning("event outbox: relay left what failed of %d event(s) for the drain: %s", len(ids), exc)
+            settled.put((done, failed))
 
-    def remove() -> None:
+    def settle() -> None:
         while True:
-            ids = acked.get()
-            while not acked.empty():
-                ids += acked.get_nowait()
-            try:
-                _delete(log, ids)
-            except Exception as exc:  # the drain publishes them again, which the stream drops, and deletes them
-                logger.warning("event outbox: relay left %d published row(s) for the drain: %s", len(ids), exc)
+            done, failed = settled.get()
+            while not settled.empty():
+                more_done, more_failed = settled.get_nowait()
+                done, failed = done + more_done, failed + more_failed
+            while True:
+                try:
+                    _delete(log, done)
+                    _give_up(log, log.claim, failed)  # an acked row among them is already deleted
+                    break
+                except Exception as exc:
+                    logger.warning("event outbox: relay could not settle its rows; retrying: %s", exc)
+                    # adr-exempt: retry
+                    time.sleep(RETRY_DELAY)
 
     threading.Thread(target=run, name="event-relay", daemon=True).start()
-    threading.Thread(target=remove, name="event-relay-delete", daemon=True).start()
+    threading.Thread(target=settle, name="event-relay-delete", daemon=True).start()
