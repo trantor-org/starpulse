@@ -1,8 +1,8 @@
 """The PR store fields no delivery carries, read by the App-signed REST client with `If-None-Match`.
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
-and `synchronize`, the commits behind its base on `synchronize` and on a `push` to the base, whether it merges on a
-`push` to the base that changed one of its files (once per head and base tip, so a redelivery reads only those still
+and `synchronize`, the commits behind its base on `synchronize`, and on a `push` to the base that changed one of its
+files those commits and whether it merges (the latter once per head and base tip, so a redelivery reads only those still
 unanswered), a base's required contexts on its first pull request and on each `repository_ruleset`. Each read but
 `mergeable` sends the stored ETag, so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
@@ -350,7 +350,7 @@ def refresh(
             return _judged(store, reads, record, tip, settled, heard, end)
 
         unjudged = [record for record in judged if not answered(record)]
-        for record in records:
+        for record in judged:
             if record["number"] not in over:
                 _compared(store, reads, record, base, end)
         computing = [  # the first read set GitHub computing, which the compares gave time to finish
