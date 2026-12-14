@@ -229,12 +229,6 @@ class JetStreamStream:
     def lag(self, consumer: str) -> Lag:
         return self._link.run(lambda js: lag(js, self._name, consumer))
 
-    def last_sequence(self) -> int:
-        async def last(js) -> int:
-            return (await js.stream_info(self._name)).state.last_seq
-
-        return self._link.run(last)
-
     def consumers(self) -> list[str]:
         return [str(config.durable_name) for config in self._consumers]
 

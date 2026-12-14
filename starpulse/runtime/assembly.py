@@ -37,6 +37,7 @@ lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
+lazy from starpulse.intake.consume import dead_letter_metrics
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 
 logger = logging.getLogger(__name__)
@@ -249,10 +250,14 @@ def write_history_with_events(configured: Path | None) -> None:
 
 
 def intake_metrics(config: Any) -> Callable[[], str]:
-    """The pending count and oldest pending age of every consumer of the `intake` stream, for the page's `/metrics`; read
-    from the NATS server at each scrape, so a consumer of any adapter is on it, and empty while the server does not answer."""
-    stream = Intake(f"nats://127.0.0.1:{config.bridge.port}")
-    return ConsumerLag((STREAM, stream, stream.consumers), kind="intake").exposition
+    """The pending count and oldest pending age of every consumer of the `intake` stream and the dead letters held, for the
+    page's `/metrics`; read from the NATS server at each scrape, so a consumer of any adapter is on it, and empty while the
+    server does not answer."""
+    url = f"nats://127.0.0.1:{config.bridge.port}"
+    stream = Intake(url)
+    lag = ConsumerLag((STREAM, stream, stream.consumers), kind="intake").exposition
+    dead = dead_letter_metrics(url)
+    return lambda: lag() + dead()
 
 
 def prune_done(log: EventLog, config: Config, base: Path) -> int:

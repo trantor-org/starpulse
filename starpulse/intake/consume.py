@@ -8,11 +8,14 @@ hold back those behind it. A dead letter whose publish fails is delivered again.
 """
 
 import logging
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
+from prometheus_client import CollectorRegistry, generate_latest
+from prometheus_client.core import GaugeMetricFamily
 from sqlalchemy import Engine
 
 from starpulse.bridge.durable import JetStreamStream
@@ -24,7 +27,7 @@ from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Adapter, PermanentError
 
-__all__ = ["DEAD_STREAM", "Consumer", "dead_letters"]
+__all__ = ["DEAD_STREAM", "Consumer", "dead_letter_metrics", "dead_letters"]
 
 log = logging.getLogger("starpulse.intake")
 DEAD_STREAM = "intake-dead"
@@ -41,6 +44,29 @@ def dead_letters(url: str) -> Publisher:
         max_age=_DEAD_AGE_S,
     )
     return Publisher(url, DEAD_STREAM, ["dead.>"], config=config)
+
+
+class _DeadLetters:
+    def __init__(self, stream: Publisher) -> None:
+        self._stream = stream
+
+    def collect(self) -> list[GaugeMetricFamily]:
+        try:
+            info = self._stream.run(lambda js: js.stream_info(DEAD_STREAM))
+        except Unavailable:
+            return []
+        return [
+            GaugeMetricFamily(
+                "starpulse_intake_dead_letters", "Messages the intake-dead stream holds", value=info.state.messages
+            )
+        ]
+
+
+def dead_letter_metrics(url: str) -> Callable[[], str]:
+    """`starpulse_intake_dead_letters`, read from the server at each scrape; no series while the server does not answer."""
+    registry = CollectorRegistry()
+    registry.register(_DeadLetters(dead_letters(url)))
+    return lambda: generate_latest(registry).decode()
 
 
 class Consumer:

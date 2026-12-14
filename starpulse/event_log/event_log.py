@@ -19,8 +19,8 @@ hour, and logs once that it has none.
 `data_version` moves on every commit, a follower's own checkpoint write included, so `run_on_wake` takes a `signal`: a
 statement for what its step reads, which the watcher reads after each commit and shares among the followers of one
 statement. The follower wakes only when that value moves. A follower of a table no event announces names that table, so
-a missing wake stalls the follower, never the commit. `EventLog.wakes` counts each follower's wakes and how many moved
-the events head; `keep_wakes` counts them for the Page API's `/metrics` (`follower_wakes`).
+a missing wake stalls the follower, never the commit. `keep_wakes` counts each follower's wakes for the Page API's
+`/metrics` (`follower_wakes`).
 """
 
 import functools
@@ -345,23 +345,6 @@ def _command(pid: int) -> str:
         return "gone"
 
 
-class Wakes:
-    """The wakes of each follower thread, by whether the events head had moved since its last wake. Every log builds
-    one, so it lives with the log: in `follower_wakes` it would tie that metric module to every test that opens a log."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._counts: dict[tuple[str, bool], int] = {}
-
-    def count(self, follower: str, head_moved: bool) -> None:
-        with self._lock:
-            self._counts[follower, head_moved] = self._counts.get((follower, head_moved), 0) + 1
-
-    def counts(self) -> dict[tuple[str, bool], int]:
-        with self._lock:
-            return dict(self._counts)
-
-
 #: What an entry also writes in the transaction that appends it, given `(db, event_id, fields)`.
 Writer = Callable[[Connection, str, Mapping[str, Any]], None]
 
@@ -401,8 +384,6 @@ class EventLog:
         self._appended = threading.Condition()
         self._appends = 0
         self._signals: Signals | None = None  # built by the first follower of a signal (`_signal_watch`)
-        #: How often each follower woke, and whether the events head had moved.
-        self.wakes = Wakes()
         #: Called with the `event_id`s a connection of this log's engine inserted into the outbox (`outbox.relay` sets it).
         self.relay: Callable[[list[str]], None] | None = None
         #: The name the outbox rows of this log's engine carry while its relay lives (`outbox.relay` sets it).
@@ -568,13 +549,6 @@ class EventLog:
         """Wake the readers of this process after a transaction of the store inserted an event row (`insert_event`)."""
         self._wake()
 
-    def _stream_head(self) -> int | None:
-        """The attached stream's newest sequence, None without a stream or while it does not answer."""
-        try:
-            return self.stream.last_sequence() if self.stream is not None else None
-        except Exception:  # noqa: BLE001 - the head only labels a wake
-            return None
-
     @property
     def appends(self) -> int:
         """How many appends and commits by other processes this log has seen: the `seen` for `wait_for_append`.
@@ -603,12 +577,11 @@ class EventLog:
         With `signal`, a statement returning what `step` reads, it runs again only when that value moved, so no
         commit that changed something else wakes it (a log with no file to watch wakes on every append). A step that
         raises is logged as `failure` and run again after `RETRY_DELAY`. `appends` is read before each step, so a
-        commit that lands during it ends the next wait at once. Each wake is counted under the thread's name in
-        `wakes`, labelled by whether the stream's head moved: one read of the head per wake, its value the next wake's
-        baseline."""
+        commit that lands during it ends the next wait at once. A kept child's wakes are counted under the thread's name,
+        with no read of the events stream: a wake comes right after a commit, where a request would hold the connection
+        `outbox.relay` publishes that commit on."""
         follower = threading.current_thread().name
         signal = signal if self.file else None
-        head = self._stream_head()
         while not stop.is_set():
             try:
                 seen = self.appends if signal is None else self._signal_version(signal)
@@ -624,10 +597,8 @@ class EventLog:
                 self._signal_watch().wait(signal, seen, stop)
             if stop.is_set():
                 break
-            before, head = head, self._stream_head()
-            self.wakes.count(follower, head != before)
             if (child := self._wakes_child) is not None:
-                WAKES.labels(child, follower, str(head != before).lower()).inc()
+                WAKES.labels(child, follower).inc()
 
     def keep_wakes(self, child: str) -> None:
         """Count each later wake of this process as `child` in `follower_wakes.WAKES`, for the Page API to serve."""
