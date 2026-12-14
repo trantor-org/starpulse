@@ -72,8 +72,17 @@ _OLD_LIST = (
     "reconnect the `starpulse` server with `/mcp` to list the new set."
 )
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
-#: import the service's release over the worktree's code.
-_SERVICE_ONLY = ("STARPULSE_", "LISTEN_", "NOTIFY_SOCKET", "INVOCATION_ID", "JOURNAL_STREAM", "PYTHONPATH")
+#: import the service's release over the worktree's code, and its `PROMETHEUS_MULTIPROC_DIR` would have a step's tests
+#: count into the live series.
+_SERVICE_ONLY = (
+    "STARPULSE_",
+    "LISTEN_",
+    "NOTIFY_SOCKET",
+    "INVOCATION_ID",
+    "JOURNAL_STREAM",
+    "PYTHONPATH",
+    "PROMETHEUS_MULTIPROC_DIR",
+)
 #: The tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})
 

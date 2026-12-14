@@ -1,0 +1,3 @@
+# The in-tree build backend pyproject.toml names, which a wheel built from the sdist needs.
+graft build_backend
+global-exclude __pycache__ *.pyc
