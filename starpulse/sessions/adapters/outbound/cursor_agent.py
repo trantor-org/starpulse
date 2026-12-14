@@ -13,7 +13,9 @@ from typing import Any
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
+from starpulse.sessions.ports.harness import RunningSession
 from starpulse.sessions.ports.notify import Line, Registration
+from starpulse.sessions.ports.session import SessionRefused
 
 
 class CursorAgentSessions:
@@ -59,6 +61,12 @@ class CursorAgentSessions:
 
     def process(self, session: str) -> tuple[str, int] | None:
         return None  # no per-process registry, and a pid is never found by reading another process's environ.
+
+    def running_session(self, holder: str) -> RunningSession | None:
+        return None  # no per-process registry names the process to stop
+
+    def stop(self, running: RunningSession) -> None:
+        raise SessionRefused("Cursor Agent keeps no process registry, so no session of its is stopped")
 
     def socket(self, session: str) -> str | None:
         return None  # Cursor Agent opens no inbox socket.

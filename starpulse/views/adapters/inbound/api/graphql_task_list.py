@@ -22,6 +22,7 @@ from starpulse.board.model.feed.views import CARD_FIELDS
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.event_log.stream import Unavailable
 from starpulse.github.model.pulls import cited_pull
+from starpulse.sessions.identity import same_session
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
     _worker,
     query,
@@ -133,7 +134,9 @@ class TaskFilter:
         default=None, description="The tasks routed to this agent profile (`Task.profile`)."
     )
     milestone: strawberry.ID | None = strawberry.field(default=None, description="The tasks of this milestone.")
-    assignee: str | None = strawberry.field(default=None, description="The tasks this session holds.")
+    assignee: str | None = strawberry.field(
+        default=None, description="The tasks this session holds, named by any of its ids."
+    )
     doneWithinDays: int | None = strawberry.field(
         default=None, description="The tasks in a done lane that entered it in the last this many days."
     )
@@ -181,11 +184,8 @@ def _keeps(
         and ("status" not in narrowing or agent["state"] in narrowing["status"])
         and ("q" not in narrowing or _holds(agent, narrowing["q"]))
         and ("label" not in narrowing or narrowing["label"] in agent["labels"])
-        and all(
-            agent.get(name) == narrowing[name]
-            for name in ("milestone", "assignee", "source", "type")
-            if name in narrowing
-        )
+        and all(agent.get(name) == narrowing[name] for name in ("milestone", "source", "type") if name in narrowing)
+        and ("assignee" not in narrowing or same_session(agent.get("assignee"), narrowing["assignee"]))
         and ("profile" not in narrowing or agent["profile"] == narrowing["profile"])
         and (placed is None or state is not None and narrowing.get("machineState") in (None, state))
         and ("doneWithinDays" not in narrowing or agent["state"] == finished[0] and agent["entered"] >= finished[1])

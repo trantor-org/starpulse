@@ -1206,6 +1206,158 @@
         }
       }
     },
+    "/api/tasks/{id}/restart": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Stop a task's idle session and resume it under its own id",
+        "operationId": "post_api_tasks_id_restart",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestCauses"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundCauses"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictCauses"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TooLarge"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsupportedMedia"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableCauses"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unimplemented"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadGateway"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unavailable"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The task's key, an alias it carries or its UUID."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRestartRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tasks/batch": {
       "post": {
         "tags": [
@@ -14009,6 +14161,33 @@
         "title": "Rerun",
         "type": "object"
       },
+      "Restarted": {
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "session": {
+            "description": "The id of the session stopped and resumed.",
+            "type": "string"
+          },
+          "checkpoint": {
+            "description": "The id the checkpoint comment on the task opens with.",
+            "type": "string"
+          },
+          "cwd": {
+            "description": "The directory the session resumed in.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "session",
+          "checkpoint",
+          "cwd"
+        ],
+        "title": "Restarted",
+        "type": "object"
+      },
       "Restored": {
         "properties": {
           "task": {
@@ -17902,6 +18081,13 @@
           }
         },
         "title": "TaskPatchRequest",
+        "type": "object"
+      },
+      "TaskRestartRequest": {
+        "additionalProperties": false,
+        "description": "`POST /api/tasks/{id}/restart`: restart the session holding the task; an empty object.",
+        "properties": {},
+        "title": "TaskRestartRequest",
         "type": "object"
       },
       "TaskRun": {

@@ -1,6 +1,7 @@
 """What StarPulse's runtime, scheduler and views ask of the harness a session runs in: the configured adapter answers, never a read of its files by the core."""
 
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -8,6 +9,17 @@ from starpulse.sessions.ports.notify import Line, Notifier, Registration
 
 if TYPE_CHECKING:  # annotation only: an edit to the identity port reaches no importer of this one
     from starpulse.sessions.ports.identity import SessionIdentity
+
+
+@dataclass(frozen=True)
+class RunningSession:
+    """The running process of a session: its local id, pid, working directory and why it cannot be cut off now, empty
+    when it is idle."""
+
+    session: str
+    pid: int
+    cwd: str
+    busy: str
 
 
 class SessionHarness(Protocol):
@@ -55,6 +67,14 @@ class SessionHarness(Protocol):
 
     def process(self, session: str) -> tuple[str, int] | None:
         """The local id and pid of the session's running process, None when none runs."""
+        ...
+
+    def running_session(self, holder: str) -> RunningSession | None:
+        """The running process of the session `holder` names, under any of its ids; None when none runs."""
+        ...
+
+    def stop(self, running: RunningSession) -> None:
+        """End `running`'s process and wait for it to exit; `SessionRefused` when it stays."""
         ...
 
     def socket(self, session: str) -> str | None:

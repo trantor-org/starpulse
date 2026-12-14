@@ -13,6 +13,7 @@ from starpulse.contracts.api.dto.task_list import TaskCount
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.github.model.pulls import cited_pull
 from starpulse.machine_engine.model.transitions import Table
+from starpulse.sessions.identity import assignees_naming
 
 _DAY = 86400.0
 
@@ -85,7 +86,7 @@ def _selection(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection
         states=None if asked.state is None else [feed.roles.keyed(state) for state in asked.state.split(",")],
         label=asked.label,
         milestone=asked.milestone,
-        assignee=asked.assignee,
+        holders=None if asked.assignee is None else assignees_naming(feed.assignees(), asked.assignee),
         source=asked.source,
         q=asked.q,
         pull=pull,

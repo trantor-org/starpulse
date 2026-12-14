@@ -296,6 +296,11 @@ class ReadModel:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
         return self._ids(queries.cited())
 
+    def assignees(self) -> list[str]:
+        """Every id a task is held under."""
+        with self._reading() as db:
+            return list(db.exec_driver_sql("SELECT DISTINCT assignee FROM tasks WHERE assignee <> ''").scalars())
+
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each of `ids` holds (`store_prs`), by task id; a task with no row is left out."""
         if not ids:

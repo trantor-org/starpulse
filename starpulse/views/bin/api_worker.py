@@ -95,6 +95,7 @@ lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
+lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
 
 @dataclasses.dataclass(frozen=True)
@@ -272,6 +273,7 @@ def serve_page(
         incident_requires=config.bridge.incident_requires,
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
+        restarts=HarnessRestarts(config.session_harness(), config.bridge.resume) if config.start_sessions else None,
         events=cloudevents,
         scheduler=Remote(log, state, kept_harnesses.can_start) if kept_harnesses else Remote(log, state),
         display=DisplaySettings(log),

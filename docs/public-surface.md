@@ -260,6 +260,14 @@ operator's. The write's `board:lanes` row carries all three, and a create stamps
 the task (`anonymous` when it names no session). `POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named. It pins the session it launches as the task's holder, so no second write claims the task.
 
+The `assignee` filter of the task list, in `GET /api/tasks` and GraphQL's `TaskFilter`, keeps the tasks a session holds under
+any id the harness knows it by (its session id, bridge id or Remote Control URL). `POST /api/tasks/{id}/restart` takes an
+empty object and restarts the session holding the task: it comments a `Restart checkpoint` as the holder, ends the session's
+process and runs `[bridge] resume` under the same session id, with `{why}` reading `restart`. It answers
+`{task, session, checkpoint, cwd}`; 409 before anything is written when no running session holds the task, the session is
+mid-turn or running a background shell, or `start_sessions` is false; 502 when the process does not stop or resume. Only
+Claude Code sessions are restarted: Cursor Agent keeps no process registry.
+
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
 `/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
 `GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.

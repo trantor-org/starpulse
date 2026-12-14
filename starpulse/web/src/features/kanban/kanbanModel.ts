@@ -41,6 +41,8 @@ export interface KanbanTask {
   dependencies: string[];
   /** The dependencies an incident parked the task on, an archived owner's included. */
   parks?: IncidentPark[];
+  /** The parks whose owner is still open: the card face names only these, while the modal keeps every park. */
+  openParks?: IncidentPark[];
   /** Dependencies still on the Board and not Done. */
   openDeps: number;
   prs: Pull[];
@@ -430,7 +432,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
   return sky.board.agents.filter((a) => a.state !== roles.done || !a.entered || a.entered >= since).map((a) => {
     const latest = sky.latest[a.id], dependencies = a.dependencies ?? [], prs = cited(a.prs ?? [], sky.pulls[a.id] ?? []);
     return {
-      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks,
+      id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks, openParks: a.incident_parks?.filter((q) => open.has(q.id)),
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
       worked: a.worked, released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,

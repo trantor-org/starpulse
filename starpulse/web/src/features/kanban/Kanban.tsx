@@ -147,7 +147,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
         <span className="id">{task.id}</span>{task.frozen && <span className="ice" role="img" aria-label={frozenNote(task.frozen)} title={frozenNote(task.frozen)}>❄</span>}<PullChips pulls={task.prs} />
         {total && <span className="worked" title={`${names[task.lane] ?? "In Progress"} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}`}>{total.text}</span>}
       </div>
-      {task.parks?.map((p) => <div key={p.id} className="inc" title={`Parked by ${p.source}`}><span className="nw">⚡ incident</span> · <span className="nw">{p.id}</span></div>)}
+      {task.openParks?.map((p) => <div key={p.id} className="inc" title={`Parked by ${p.source}`}><span className="nw">⚡ incident</span> · <span className="nw">{p.id}</span></div>)}
       {links && links.length > 0 && <div className="uw"><span className="nw">⧗ waits on</span>{" "}{links.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span className="nw">{id}</span></Fragment>)}</div>}
       <div className="t">{task.title}</div>
       {fault && <span className="fault" title={fault}>actor error</span>}

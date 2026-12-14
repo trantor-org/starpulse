@@ -164,9 +164,6 @@ _ONE_TRY = 1
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
 #: refused one.
 _OPERATOR_RESUME = "operator"
-RESTART_CHECKPOINT = (
-    "Restart checkpoint "  # the comment a client posts before it stops a holder to resume the same session
-)
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
 _BLOCKED_STOPS = 5
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
@@ -975,9 +972,12 @@ class TaskActor:
         self.indexed.set()
         try:
             self._exit_all(tasks, stop)
-            self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
         except Exception:  # the changes below still have to be handled
-            logger.exception("task actor: cannot send what the open tasks were owed at start")
+            logger.exception("task actor: cannot send the phase exits the open tasks were owed at start")
+        try:
+            self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
+        except Exception:
+            logger.exception("task actor: cannot resume the open tasks a stop left owed at start")
         self.ready.set()
         if self._log is not None:
             self._follow_facts(self._log, changes, stop)
@@ -1083,11 +1083,14 @@ class TaskActor:
         start of a restart whose bound the stop lost."""
         memories = self._memories() if self._memories else None  # one read, not one per open task
         for name in names:
-            kept = self._memory.of(name) if memories is None else memories.get(name) or {}
-            if "restarting" in kept:
-                self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
-            if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
-                self._queue(name, lambda name=name: self._lose(name))
+            try:
+                kept = self._memory.of(name) if memories is None else memories.get(name) or {}
+                if "restarting" in kept:
+                    self._deadlines.arm(_RESTARTED + name, self._wall() + _START_BOUND_S)
+                if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
+                    self._queue(name, lambda name=name: self._lose(name))
+            except Exception:  # one task's failure leaves the others their resume
+                logger.exception("task actor: cannot resume %s at start", name)
 
     def _exit_all(self, tasks: Sequence[Mapping[str, Any]], stop: StopEvent | None = None) -> None:
         """Send the exit event each of `tasks`, and each open task a phase machine places, is due, taking the lock once
@@ -1106,13 +1109,16 @@ class TaskActor:
         for name in swept:
             if stop is not None and stop.is_set():
                 break  # a stopped actor closes its notices: an exit made after would miss its hook
-            # a task owing none waited, live, behind the changes the lock served instead
-            if self._exit_owed(name, memories.get(name), agents.get(name)):
-                self._yield()
-                with self._lock:
-                    if stop is not None and stop.is_set():
-                        break
-                    self._exit_phase(name)
+            try:
+                # a task owing none waited, live, behind the changes the lock served instead
+                if self._exit_owed(name, memories.get(name), agents.get(name)):
+                    self._yield()
+                    with self._lock:
+                        if stop is not None and stop.is_set():
+                            break
+                        self._exit_phase(name)
+            except Exception:  # one task's failure leaves the others their exit
+                logger.exception("task actor: cannot send the phase exit of %s at start", name)
 
     def _watch(self, name: str, agent: dict[str, Any]) -> bool:
         """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
@@ -2394,7 +2400,7 @@ class TaskActor:
         on an earlier stop. The client resumes the same session itself, so the end is no loss of the holder."""
         latest = (self._comments(agent) or [""])[-1]
         spent = self._memory.of(name).get("restart_spent")
-        return latest if latest.startswith(RESTART_CHECKPOINT) and latest != spent else None
+        return latest if latest.startswith(operator_ask.RESTART_CHECKPOINT) and latest != spent else None
 
     def _under_restart(self, name: str, agent: dict[str, Any]) -> bool:
         """Whether a client is stopping and resuming the task's holder: its checkpoint is posted and no stop heard yet,

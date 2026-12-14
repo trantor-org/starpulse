@@ -199,6 +199,14 @@ describe("the cards drawn from a snapshot", () => {
     now: 600,
   });
 
+  it("names on the card only the incident owners still open, and keeps every park", () => {
+    const snap = snapshot();
+    snap.flows[0].agents[0].incident_parks = [{ id: "PROJ-2", source: "s" }, { id: "PROJ-3", source: "s" }];
+    const t = kanbanTasks(merge(snap)).find((x) => x.id === "PROJ-1")!;
+    expect(t.openParks).toEqual([{ id: "PROJ-2", source: "s" }]);
+    expect(t.parks).toHaveLength(2);
+  });
+
   it("carry the moves a delta put on the agent itself, and none otherwise", () => {
     const guarded = { in_progress: { allowed: false, reason: "needs a plan" } } as never;
     const snap = snapshot();

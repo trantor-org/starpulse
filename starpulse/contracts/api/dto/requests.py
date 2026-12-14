@@ -85,6 +85,10 @@ class TaskStartRequest(_Request):
     session: SessionId | None = None
 
 
+class TaskRestartRequest(_Request):
+    """`POST /api/tasks/{id}/restart`: restart the session holding the task; an empty object."""
+
+
 class TaskPatchRequest(_Writer):
     """`PATCH /api/tasks/{id}`: the fields that change, each with the value the caller read in `base`.
 

@@ -366,14 +366,14 @@ _SUMMARY_JSON = {
 @dataclass(frozen=True)
 class Selection:
     """Which Tasks a Task list keeps: every field named must hold, and None names none. `states` are state keys, `pull`
-    the change ref a `delivers` or `cites` link names, and `finished` the earliest a done Task may have entered its
+    the change ref a `delivers` or `cites` link names, `holders` the assignees kept, and `finished` the earliest a done Task may have entered its
     done lane, which also reaches the archived Tasks changed since."""
 
     ids: Collection[str] | None = None
     states: Collection[str] | None = None
     label: str | None = None
     milestone: str | None = None
-    assignee: str | None = None
+    holders: Collection[str] | None = None
     source: str | None = None
     q: str | None = None
     pull: str | None = None
@@ -436,9 +436,9 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
     if selection.milestone is not None:
         where.append(f'{_column("milestone_id")} = (SELECT "id" FROM "milestones" WHERE "key" = :milestone)')
         params["milestone"] = selection.milestone
-    if selection.assignee is not None:
-        where.append(f"{_column('assignee')} = :assignee")
-        params["assignee"] = selection.assignee
+    if selection.holders is not None:
+        where.append(f"{_column('assignee')} IN (SELECT value FROM json_each(:holders))")
+        params["holders"] = to_json(list(selection.holders)).decode()
     if selection.source is not None:
         where.append(f"{_text('source')} = :source")
         params["source"] = selection.source

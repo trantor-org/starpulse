@@ -6,7 +6,7 @@ import { card } from "./rolesFixtures";
 
 const PARK = { id: "TASK-9", source: "incident.ci.wedged" };
 const draw = (parks: (typeof PARK)[] | undefined, compact = false) => renderToStaticMarkup(
-  <Card task={card("TASK-1", "waiting", { parks })} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={compact} />,
+  <Card task={card("TASK-1", "waiting", { openParks: parks })} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={compact} />,
 );
 
 describe("a card an incident parked", () => {

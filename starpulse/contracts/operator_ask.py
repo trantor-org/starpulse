@@ -12,6 +12,7 @@ __all__ = [
     "AUTOMATED_NOTICE",
     "OperatorAnswer",
     "OperatorAsk",
+    "RESTART_CHECKPOINT",
     "fallback_ask",
     "from_text",
     "NO_PROGRESS",
@@ -74,8 +75,11 @@ class OperatorAsk(TypedDict):
     question: _Question
 
 
-#: The resume prompt of `agent-cmd restart` opens with this; words that open with it are no operator answer.
+#: The resume prompt of a restart opens with this; words that open with it are no operator answer.
 AUTOMATED_NOTICE = "This is an automated message, not the operator, and it answers no ask."
+#: The comment a restart posts before it stops a holder to resume the same session opens with this; the task actor
+#: keeps the holder through that stop.
+RESTART_CHECKPOINT = "Restart checkpoint "
 
 
 def _typed(words: str) -> str:

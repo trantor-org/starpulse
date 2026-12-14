@@ -127,6 +127,13 @@ class Started(_Api):
     at: float
 
 
+class Restarted(_Api):
+    task: str
+    session: str = Field(description="The id of the session stopped and resumed.")
+    checkpoint: str = Field(description="The id the checkpoint comment on the task opens with.")
+    cwd: str = Field(description="The directory the session resumed in.")
+
+
 class Accepted(_Api):
     accepted: bool
     id: str | None = Field(None, description="The UUID of the item a doc or milestone write took; the key until one is stamped.")

@@ -7,12 +7,13 @@
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
 - `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
+- `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from pydantic_core import from_json
+from pydantic_core import from_json, to_json
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -25,6 +26,7 @@ from starpulse.contracts.api.dto.requests import (
     TaskDeleteRequest,
     TaskListRequest,
     TaskPatchRequest,
+    TaskRestartRequest,
     TaskStartRequest,
     TaskStreamRequest,
 )
@@ -39,6 +41,7 @@ from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.moves import start_task
+from starpulse.views.application.commands.restarts import restart_task
 from starpulse.views.application.commands.tasks import (
     Onto,
     create_task,
@@ -176,6 +179,16 @@ def routes(api: Api) -> list[ApiRoute]:
         services.tell_holder,
     )
 
+    def restart(request: Request) -> object:
+        task = feed.locate(request.path_params["id"])[0]
+
+        def commented(holder: str, text: str) -> None:
+            body = {"comment": text, "actor": "agent", "session": holder}
+            patch_task(client(request), to_json(body), task, onto)
+
+        record = lambda: stored_record(api, task)[1]["record"]  # noqa: E731 - read only once the restart may go on
+        return restart_task(client(request), whole(request), task, feed, services.restarts, record, commented)
+
     return [
         ReadRoute(
             "/tasks",
@@ -226,6 +239,12 @@ def routes(api: Api) -> list[ApiRoute]:
                 ),
             ),
             op=Op("Start a session on a task and pin it as the holder", BODIES["start"], TaskStartRequest),
+        ),
+        WriteRoute(
+            "/tasks/{id:path}/restart",
+            ("POST",),
+            returned("restart", restart),
+            op=Op("Stop a task's idle session and resume it under its own id", BODIES["restart"], TaskRestartRequest),
         ),
         WriteRoute(
             "/tasks",
