@@ -74,8 +74,6 @@ _UNREAD: dict[str, Any] = {
 CARD_READS = frozenset({*_UNREAD, "workable", "readable", "links", "active"})
 #: What a `lean` read of a Task holds: the card without its derived verdicts.
 LEAN_READS = CARD_READS - {"workable", "readable", "active"}
-#: What a Task's neighbours read of it: its lane, dependencies, pull requests, criteria, summary, freeze and references.
-DEPENDENCY_READS = LEAN_READS - {"description"}
 #: The reads `read_model_detail` draws from; a read naming none of them takes `_UNDETAILED` instead.
 _DETAILED = frozenset({"description", "criteria", "links", "readable"})
 _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
@@ -311,11 +309,6 @@ class ViewMethods:
         """The `dags` and `cues` of the snapshot, the only two fields the doctor's contract checks read, with no board read."""
         with self._lock:
             return {"dags": self._workflow_rows, "cues": list(self._cues)}
-
-    def tasks_of(self, ids: Collection[str]) -> dict[str, dict]:
-        """The unarchived Tasks `ids` name, a Done one of any age too, by id in one read, with what a digest of a
-        dependency reads (no verdicts or description); a Task named by an alias or not held is left out."""
-        return {agent["id"]: agent for agent in self.listed(DEPENDENCY_READS, only=ids, since=0.0)} if ids else {}
 
     def actor_memories(self) -> dict[str, dict]:
         """The memory the task actor keeps on each open Task, by id, in one read."""

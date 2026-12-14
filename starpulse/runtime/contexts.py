@@ -257,6 +257,7 @@ def default_starters(
             board,
             log,
             own,
+            history_store(config, base, feed.machines).lane_path,
             work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             types=config.board.get("types", ()),

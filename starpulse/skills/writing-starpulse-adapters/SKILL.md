@@ -10,7 +10,7 @@ Schema under `starpulse/schemas/`. Unknown fields are an error, so a misspelt on
 
 | Contract | Record | Written to |
 |---|---|---|
-| `machine-events` | `MachineEvent`: `machine`, `event`, exactly one of `task` or `run`, `actor`, `time` (epoch seconds), optionally `source` and `data` (set by a producer sending through `starpulse event emit` or Connect, see docs/sources.md) | the CloudEvents ingest; an adapter in the server process appends to `machine:events` |
+| `machine-events` | `MachineEvent`: `machine`, `event`, exactly one of `task` or `run`, `actor`, `time` (epoch seconds), optionally `source` and `data` (set by a producer sending through `starpulse event emit`, see docs/sources.md) | the CloudEvents ingest; an adapter in the server process appends to `machine:events` |
 | `runs` | `Dag`: `name`, `status`, `runId`, `startedAt`, `finishedAt`, `steps` | a runs adapter's `RunsSink`, or a Step CloudEvent posted to the ingest |
 
 Pick the contract first: a hook that says a task moved is machine events, a scheduler is runs. The board is not a
@@ -31,7 +31,7 @@ Done when every kit check passes against records your adapter actually produced.
 
 ## Post machine events and runs to the ingest
 
-The ingest (`starpulse event emit`, or Connect and gRPC `starpulse.v1.CloudEventsIngest`) is the one write path for machine events and for runs, from a cron line, a systemd
+The ingest (`starpulse event emit`, over NATS JetStream) is the one write path for machine events and for runs, from a cron line, a systemd
 unit, a CI job or a scheduler hook. It needs no Redis and no access to the database. Declare the producer in the server's
 config, with its token in the environment (docs/serving.md):
 
@@ -43,21 +43,19 @@ machines = ["delivery"]      # the machines it may write; a run-only producer le
 actors = ["ci"]
 ```
 
-Send one CloudEvent, or a batch of up to 200, with the producer's bearer token. A machine event carries `machine`, `type` (the event), `actor` and exactly one
+Send a CloudEvent with the producer's bearer token. A machine event carries `machine`, `type` (the event), `actor` and exactly one
 of `subject` (the task) or `run`. A run is a Step event: `type` `StepStarted` or `StepFinished`, `subject` the run's id,
 and `data` holding `workflow`, `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`),
 and for a step's entry `step` with `depends` naming the steps it waits on. The run is drawn as `pushed/<source>/<workflow>`.
-A producer that speaks Connect or gRPC calls `starpulse.v1.CloudEventsIngest` `Publish` or `PublishBatch` on the server's port, the token in `authorization` metadata and the event as `io.cloudevents.v1.CloudEvent` (docs/sources.md, Over Connect).
 
 ```sh
 starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env CI_BOT_TOKEN \
   --data workflow=nightly --data status=running
 ```
 
-Exit 0 means the stream holds the event; a repeated `id` from one source is written once. Over Connect a refusal writes
-nothing: 401 for a missing or wrong token, 403 for another producer's `source`, machine or actor,
-400 for an event its machine does not declare or a malformed one, 413 for an oversize body. 503 means the database is
-unreachable, so retry. A missing entry never means the run failed.
+Exit 0 means the stream holds the event; a repeated `id` from one source is written once. The server logs and drops one it
+refuses (a missing or wrong token, another producer's `source`, machine or actor, an event its machine does not declare),
+and delivers it again while the database is unreachable. A missing entry never means the run failed.
 
 A scheduler worth a full adapter is a `[[runs]]` instance (`name`, `type`, `url`, and `start_url`, the runner's page where a run starts, which the jobs page links) whose module offers
 `follow(url, runs, group)`, publishing `Dag`s through `RunsSink.set_dags(dags, error, pools, cpu)` (a `Dag` lists its running and queued runs in `active`,

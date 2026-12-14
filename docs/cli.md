@@ -197,7 +197,7 @@ process's config blocks with the last reading, taken when `serve` started or at 
 - **re-executed**: `serve` replaced itself, in place, because its own closure changed. The `api` child is replaced
   beside the old one on the shared socket, as every reload does. Each other child whose own closure and config blocks did
   not change is `kept`: the new `serve` adopts the running process by pid and its stdin pipe, so its worker, and the
-  task actor's start recovery, are not interrupted. A child that changed is ended first, so it is `replaced`: the new
+  task actor's start, are not interrupted. A child that changed is ended first, so it is `replaced`: the new
   `serve` starts it again.
 
 A closure that cannot be read, such as a half-written module, or a config that does not load, changes nothing.

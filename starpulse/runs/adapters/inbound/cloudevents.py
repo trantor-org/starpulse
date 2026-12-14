@@ -1,4 +1,4 @@
-"""The CloudEvents ingest: the one public write path for a machine event, bound to Connect and gRPC.
+"""The CloudEvents ingest: the one public write path for a machine event.
 
 A producer sends one CloudEvents 1.0 structured JSON event (`application/cloudevents+json`) or a JSON array of them
 (`application/cloudevents-batch+json`) with `Authorization: Bearer <token>`:

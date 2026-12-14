@@ -11,6 +11,7 @@ from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.store_values import PolicyEnd
+from starpulse.event_log import changes
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
 from starpulse.event_log.tables import worker_state
 
@@ -97,3 +98,4 @@ def _revised(db: Connection) -> None:
     first = sqlite.insert(worker_state).values(name=REVISION, state={}, version=1, updated_at=now)
     raised = {"version": worker_state.c.version + 1, "updated_at": now}
     db.execute(first.on_conflict_do_update(index_elements=[worker_state.c.name], set_=raised))
+    changes.raise_change(db, changes.POLICY, {})

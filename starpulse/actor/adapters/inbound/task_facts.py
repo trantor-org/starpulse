@@ -2,7 +2,7 @@
 the actor's memory, and commands its effects, through the actor this adapter wraps."""
 
 import logging
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
@@ -23,9 +23,8 @@ logger = logging.getLogger("starpulse.actor.adapters.inbound.task_actor")
 class ActorFacts:
     """`TaskFacts` over one `TaskActor`'s feed, store, probes and bookkeeping."""
 
-    def __init__(self, actor: TaskActor, known: Mapping[str, dict[str, Any]] | None = None) -> None:
+    def __init__(self, actor: TaskActor) -> None:
         self._actor = actor
-        self._known = known or {}
 
     @property
     def roles(self) -> Roles:
@@ -128,7 +127,7 @@ class ActorFacts:
         return self._actor._feed.is_archived(name)
 
     def task(self, name: str) -> dict[str, Any] | None:
-        return self._known.get(name) or self._actor._feed.task(name, lean=True)
+        return self._actor._feed.task(name, lean=True)
 
     def open_dependencies(self) -> list[dict[str, Any]]:
         return self._actor._feed.open_tasks({"dependencies"})

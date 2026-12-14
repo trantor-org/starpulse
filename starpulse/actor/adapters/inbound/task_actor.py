@@ -6,14 +6,18 @@ touches only the tasks naming it, and when a task's pull request state, its own 
 re-derives that task's waits and writes the first that holds through the board's task editor as `starpulse/task-actor`.
 The actor reads the board's rules and the machine's guards as facts first (`Board.judge`) and skips a move one does not
 hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
-task's facts change or the actor next starts: the board reads its rules and guards at start, and one that stopped
-refusing changes no fact of the task, so no settled digest is kept for a task with a refused move, and a refused phase exit is
-not marked sent. A move to Done the board refuses (a Definition of Done item
+task's facts change: the board reads its rules and guards at start, and one that stopped refusing changes no fact of
+the task, so no settled digest is kept for a task with a refused move, and a refused phase exit is not marked sent, so
+the next start sends it. A move to Done the board refuses (a Definition of Done item
 left open) is commented on the task as `Held from Done: <reason>`; the last item checked tries the move again. A release to Ready the board refuses (a
 declared guard or any other refusal) leaves the task in its lane with the refusal as a comment and no
 operator question, because no operator move clears a task record alone, and the release is tried again when the task's
-description, profile, labels or dependencies change. A start
-re-derives every open task once, which is the recovery for a change that happened while the server was down.
+description, profile, labels or dependencies change.
+
+Every fact a move waits on reaches the actor as an entry of its durable consumer (`readers.TASK_ACTOR`), inserted by the
+write that made the change and acked once handled. A start derives no task: it indexes the open tasks, arms their
+deadlines from their rows and sends the phase exits and resumes they are owed, then handles what it missed as the
+consumer delivers it again.
 
 A lifecycle machine whose phase state links a skill machine with `exits` (`submachines[].exits`) advances that phase
 too: when the skill machine reaches an exit state the actor calls `advance(machine, task, event)` with the exit's event,
@@ -31,8 +35,7 @@ park, so an event racing the park releases at once; a wait met before the park r
 Nothing derives a lane on a period. A task moves when a fact its lane watches changes: its own record, a dependency's
 lane or checked criteria, a pull request, an event it waits on, or its deadline. Each derivation of a task in a lane that
 waits on `deps_done` comments once, as `Flagged in Waiting: <reason>`, when a dependency nothing will finish (the board
-holds no such task). A dependency Done or Archived is met. The start derivation reads every open
-task once as recovery and logs each move it makes as a defect: a move the events should have made before it.
+holds no such task). A dependency Done or Archived is met.
 """
 
 import hashlib
@@ -74,7 +77,6 @@ from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
-from starpulse.board.model.feed.views import LEAN_READS
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.seam import (
     COMMENT_CAP,
@@ -90,8 +92,9 @@ from starpulse.board.model.seam import (
     settling,
 )
 from starpulse.contracts.signals import QUIETED, trails
+from starpulse.event_log import changes as fact_streams
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import incident_requests, link_events, start_intents, start_requests, usage_limits
+from starpulse.event_log import incident_requests, link_events, readers, start_intents, start_requests, usage_limits
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import (
     INCIDENT_LABEL,
@@ -174,8 +177,6 @@ RESTART_CHECKPOINT = (
 )
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
 _BLOCKED_STOPS = 5
-#: Seconds between two progress lines of the start recovery.
-_PROGRESS_S = 30.0
 #: Seconds a dispatched or resumed session has to report its start; a healthy dispatch reports within seconds.
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
@@ -233,17 +234,17 @@ MERGE_LOCK_WAIT_METRIC = "starpulse_task_actor_merge_lock_wait_seconds"
 MERGE_BOARD_WRITE_METRIC = "starpulse_task_actor_merge_board_write_seconds"
 #: The facts whose write moves a task because its pull requests ended; the merge-to-move histogram observes them.
 _MERGE_FACTS = frozenset({"pr_terminal", "pr_merged", "pr_merged_unfinished"})
-#: Most seconds start recovery waits for the saves and changes pending before it takes its next task, so steady traffic
-#: slows recovery down but never stops it.
+#: Most seconds a pass over many tasks waits for the facts and changes pending before it takes its next task, so steady
+#: traffic slows the pass down but never stops it.
 _YIELD_S = 2.0
-#: Most seconds start recovery waits for a merge webhook that waits for the lock, a hang guard: a merge is rare and moves
+#: Most seconds such a pass waits for a merge webhook that waits for the lock, a hang guard: a merge is rare and moves
 #: its task for an operator, so unlike steady traffic it is never outwaited.
 _MERGE_YIELD_S = 30.0
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
 _NOTICE_JOIN_S = 10.0
 #: Most notifier threads running board hooks at once: a released hook waits up to a minute on a session start, so a
-#: start recovery releasing many tasks serves this many of them at a time.
+#: burst releasing many tasks serves this many of them at a time.
 _NOTIFIERS = 8
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
 #: caps its hook runs under.
@@ -638,8 +639,6 @@ class TaskActor:
         self._until: dict[str, set[str]] = {}
         #: The subjects of each gated task's gate that an event, or a last event at its park, has announced.
         self._heard: dict[str, set[str]] = {}
-        #: Whether the start derivation is running, which only recovers moves the events missed.
-        self._recovering = False
         self._gate = PinGate(feed, store, repos, pin_rule, pins, live)
         self._pins = pins
         self._board_repo = (
@@ -737,31 +736,27 @@ class TaskActor:
         self._merge_receipt_lock = Histogram(BUCKETS_S)
         self._merge_lock_wait = Histogram(BUCKETS_S)
         self._merge_board_write = Histogram(BUCKETS_S)
-        #: How many merge webhooks wait for the lock or hold it; start recovery takes no task while one does.
+        #: How many merge webhooks wait for the lock or hold it; a pass over many tasks takes none while one does.
         self._merging = 0
-        #: How many store saves, task or move changes and projections wait for the lock or hold it; start recovery takes
-        #: its next task only when none does. `_events` is notified each time one ends.
+        #: How many facts, task or move changes and projections wait for the lock or hold it; a pass over many tasks
+        #: takes its next only when none does. `_events` is notified each time one ends.
         self._pending = 0
         self._events = threading.Condition(threading.Lock())
-        #: Set by a store save; `_saved_at` is the clock when the oldest unread save happened.
-        self._saved = threading.Event()
-        self._saved_at = 0.0
         #: Set after each turn of the actor loop, for the writer of its metrics and views.
         self.turned = threading.Event()
         #: The last scrape's merged Review and idle holder counts, what they were read at, and until when they hold.
         self._counted: tuple[tuple[int, int, int], float, int, tuple[int, float, int]] | None = None
         self._pull_revision = 0  # reads made off the lock, which move a count with no row delta or store save
-        #: Set once the start's derivation of every open task is done. A task or move change and a store
-        #: save are handled from `indexed` on, while it runs.
+        #: Set once the start has sent the phase exits and resumes owed; facts and changes are handled from then on.
         self.ready = threading.Event()
-        #: Set once the start sweep has indexed the open tasks and read their pull requests, before it derives them.
+        #: Set once the start has indexed the open tasks and read their pull requests.
         self.indexed = threading.Event()
         #: How many times each task's waits were derived, for the tests and a diagnosis.
         self.derivations: Counter[str] = Counter()
 
     def exposition(self) -> str:
         """Prometheus text of the writes the board refused, how long a fact took to become a landed write, and whether the
-        actor is alive: whether start recovery finished and the merged Review tasks not yet Done."""
+        actor is alive: whether its start finished and the merged Review tasks not yet Done."""
         with self._metrics:
             counts, total = list(self._buckets), self._sum
             refusals = sorted(self._refusals.items()) or [(OTHER_REFUSAL, 0)]
@@ -826,7 +821,7 @@ class TaskActor:
                 f"# HELP {AWAIT_MISSES_METRIC} Awaits whose bound fell with no end event, by await: a defect of the source.",
                 f"# TYPE {AWAIT_MISSES_METRIC} counter",
                 *(f'{AWAIT_MISSES_METRIC}{{await="{wait}"}} {count}' for wait, count in misses),
-                f"# HELP {RECOVERY_FINISHED_METRIC} 1 once the start recovery derived every open task, else 0.",
+                f"# HELP {RECOVERY_FINISHED_METRIC} 1 once the start indexed the open tasks and sent what they were owed, else 0.",
                 f"# TYPE {RECOVERY_FINISHED_METRIC} gauge",
                 f"{RECOVERY_FINISHED_METRIC} {int(self.ready.is_set())}",
                 *self._held_lines(held),
@@ -839,7 +834,7 @@ class TaskActor:
     def _held_counts(self) -> tuple[int, int, tuple[int, float, int]] | None:
         """The series that read the actor's state under its lock (the tasks held for a pin) and the merged Review tasks,
         read after it is released. None when another thread holds the lock past `_LOCK_WAIT_S`: a scrape must answer
-        then, since a held lock is what the recovery gauge reports."""
+        then, since a held lock is what the start gauge reports."""
         if not self._lock.acquire(timeout=_LOCK_WAIT_S):
             return None
         try:
@@ -886,10 +881,6 @@ class TaskActor:
                         if left := _run_left(delivery, now):
                             until = min(until, now + left)
         return (len(since), min(since, default=0.0), ready), until
-
-    def _merged_untried(self, agent: dict[str, Any]) -> bool:
-        """Whether a Review task has a merged proof pull request and the actor has tried no move for it."""
-        return agent["id"] not in self._tried and self._merged_review(agent)
 
     def _merge_after_entry(self, agent: dict[str, Any], merged: float | None) -> bool:
         # a merge before a parked task's entry waited on the operator, and one before a reopen is no new delivery
@@ -952,7 +943,6 @@ class TaskActor:
         stop.listen(self._cancel_timers)
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
-        threading.Thread(target=self._follow_store, args=(stop,), name="task-actor-store", daemon=True).start()
         if self._policy is not None and self._log is not None:
             from starpulse.event_log import moments  # the server imports no database stack until a store opens
 
@@ -964,12 +954,6 @@ class TaskActor:
                 self._enders.append(threading.Thread(target=self._run_ends, name="task-actor-ends", daemon=True))
                 self._enders[-1].start()
         return thread
-
-    def store_changed(self) -> None:
-        """Tell the actor the pull request store saved. Only a flag is set, as the saving thread must not wait."""
-        if not self._saved.is_set():
-            self._saved_at = self._clock()
-        self._saved.set()
 
     def timed_projection(self, project: Callable[[], None]) -> Callable[[], None]:
         """`project` that records how long each run took, however it ends."""
@@ -983,28 +967,9 @@ class TaskActor:
 
         return timed
 
-    def _follow_store(self, stop: StopEvent) -> None:
-        """Re-derive the tasks whose pull requests changed as soon as the store saves, ahead of the projection that
-        saved it finishing its pin walk."""
-        self.indexed.wait()
-        stop.listen(self._saved.set)  # a stop wakes the wait below, which then sees it
-        try:
-            while not stop.is_set():
-                self._saved.wait()
-                if stop.is_set():
-                    return
-                try:
-                    with self._pressing():
-                        self._saved.clear()
-                        self._store_saved(self._saved_at)
-                except Exception:  # one pass must not end the thread
-                    logger.exception("task actor: cannot read the pull request store")
-        finally:
-            stop.unlisten(self._saved.set)
-
     @contextmanager
     def _pressing(self) -> Iterator[None]:
-        """Count the body as waiting for the lock or holding it, so start recovery yields to it."""
+        """Count the body as waiting for the lock or holding it, so a pass over many tasks yields to it."""
         with self._events:
             self._pending += 1
         try:
@@ -1015,16 +980,10 @@ class TaskActor:
                 self._events.notify_all()
 
     def _yield(self) -> None:
-        """Wait, up to `_YIELD_S`, until no save, change or projection is pending, then until no merge webhook is."""
+        """Wait, up to `_YIELD_S`, until no fact, change or projection is pending, then until no merge webhook is."""
         with self._events:
-            self._events.wait_for(lambda: not (self._pending or self._saved.is_set()), timeout=_YIELD_S)
+            self._events.wait_for(lambda: not self._pending, timeout=_YIELD_S)
             self._events.wait_for(lambda: not self._merging, timeout=_MERGE_YIELD_S)
-
-    def _store_saved(self, saved: float) -> None:
-        with self._lock:
-            observed = self._clock()
-            self._handoff.observe(observed - saved)
-            self.touch(self._webhooks(self._read_pulls(), "pull request store saved"), observed)
 
     def _stuck(self, agent: dict[str, Any]) -> tuple[str, ...]:
         """The dependencies that will not finish on their own: the Board holds no such task."""
@@ -1097,8 +1056,8 @@ class TaskActor:
         self._feed.wait_replayed()
         changes = self._feed.follow_changes()
         with self._lock:
-            observed = self._clock()
             tasks = self._feed.open_tasks()
+            since = time.time()  # the rows just read hold every fact published before this
             memories = self._memories() if self._memories else {}
             with self._memory.batched():  # the first boot keeps every task's memory in one write, not one per task
                 for agent in tasks:
@@ -1119,13 +1078,18 @@ class TaskActor:
                     if self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
                         self._at_work.add(agent["id"])
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
-            open_ids = {agent["id"] for agent in tasks}
-            self._derived = {name: digest for name, digest in self._derived.items() if name in open_ids}
+            for agent in tasks:
+                if agent["state"] in self._timed_lanes:
+                    self._rearm(agent["id"], memories.get(agent["id"]))
         self.indexed.set()
-        recovery = threading.Thread(
-            target=self._recovered, args=(tasks, observed, stop), name="task-actor-recovery", daemon=True
-        )
-        recovery.start()  # a task or move change, a phase exit above all, is handled while recovery derives the rest
+        try:
+            self._exit_all(tasks, stop)
+            self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
+        except Exception:  # the changes below still have to be handled
+            logger.exception("task actor: cannot send what the open tasks were owed at start")
+        self.ready.set()
+        if self._log is not None:
+            self._follow_facts(self._log, changes, stop)
 
         def stopped() -> None:
             changes.put(("stop", {}))  # a stop wakes the wait below, which then sees it
@@ -1142,10 +1106,75 @@ class TaskActor:
                             handle(data)
                     except Exception as error:  # one change must not end the actor
                         self._unhandled(kind, data["id"], error)
+                elif kind == "fact" and not stop.is_set():  # one left unacked is delivered again after a restart
+                    entry, ack = data
+                    try:
+                        with self._pressing():
+                            self._fact(entry, entry.at < since)
+                    except Exception:  # one fact must not end the actor; unacked, a restart delivers it again
+                        logger.exception("task actor: cannot handle the %s entry %s", entry.stream, entry.event_id)
+                    else:
+                        ack()
         finally:
             stop.unlisten(stopped)
-            recovery.join(timeout=_NOTICE_JOIN_S)  # a move recovery makes after the notices close would miss its hook
             self._end_notices()
+
+    @staticmethod
+    def _follow_facts(log: EventLog, changes: queue.Queue, stop: StopEvent) -> None:
+        """Put each entry of the actor's consumer, with its ack, on the queue the actor thread reads."""
+        facts = log.read(readers.TASK_ACTOR, readers.DURABLE[readers.TASK_ACTOR])
+
+        def received(entry: Entry, ack: Callable[[], None]) -> None:
+            changes.put(("fact", (entry, ack)))
+
+        threading.Thread(target=facts.run_acked, args=(received, stop), name="task-actor-facts", daemon=True).start()
+
+    def _fact(self, entry: Entry, missed: bool) -> None:
+        """Act on one entry of the actor's consumer. A `missed` one was published before this start read the rows, so
+        the index already holds what it changed and a comparison cannot see it: the tasks it names are derived outright.
+        A later one of a pull request or a checks run is read here; the actor's own followers carry every other."""
+        observed = self._clock()
+        fields = entry.fields
+        if entry.stream == fact_streams.CHECKS:
+            self.reads.main_checked()
+        elif entry.stream == fact_streams.PULLS:
+            self._handoff.observe(max(0.0, time.time() - entry.at))
+            keys = [(repo, number) for repo, number in fields["pulls"]]
+            self._store.refresh(keys)  # the entry can be read before the saving thread has taken its own rows
+            self._read_pulls_of(keys, missed, observed)
+        elif not missed:
+            return  # the feed's deltas and the policy follower handle one published while the actor runs
+        elif entry.stream == fact_streams.TASKS:
+            self._task_written(fields["task"], observed)
+        elif entry.stream == fact_streams.POLICY:
+            with self._lock:
+                self._rewatch.update(self._seen)
+            self.policy_written()
+        elif task := fields.get("task"):
+            with self._lock:
+                if "phase_resumed" in self._waits.get(self._seen.get(task, ("",))[0], {}):
+                    self.touch([TaskTouched(task, Trigger.ON_SUBSTATE_CHANGE, "phase_resumed")], observed)
+
+    def _read_pulls_of(self, keys: Sequence[tuple[str, int]], missed: bool, observed: float) -> None:
+        with self._lock:
+            touched = self._read_pulls()
+            if missed:
+                for repo, number in keys:
+                    touched |= self._by_pr.get(f"https://github.com/{repo}/pull/{number}", set())
+                touched |= self._pin_held  # a pull request no task cites may be a pin bump
+            self.touch(self._webhooks(touched, "pull request store saved"), observed)
+
+    def _task_written(self, task: str, observed: float) -> None:
+        """Derive a task written while the actor was down, and each task that depends on it."""
+        with self._lock:
+            name = self._feed.current_id(task)
+            events = []
+            if self._feed.task(name, lean=True) is None:
+                self._forget(name)
+            else:
+                self._unsettle([name])
+                events = [TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record")]
+            self.touch(events + self._dependency_touched(self._dependents(name), name), observed)
 
     def _unhandled(self, kind: str, name: str, error: Exception) -> None:
         # a change the actor could not handle is a fault on its task naming the event, never repaired later
@@ -1158,59 +1187,6 @@ class TaskActor:
         except Exception:  # the fault itself must not end the actor
             logger.exception("task actor: cannot report the %s change of %s", kind, name)
 
-    def _recovered(self, tasks: Sequence[dict[str, Any]], observed: float, stop: StopEvent) -> None:
-        self._recover(tasks, observed, stop)
-        self.ready.set()
-
-    def _recover(self, tasks: Sequence[dict[str, Any]], observed: float, stop: StopEvent | None = None) -> None:
-        """Move each Review task whose pull request merged, then send each phase's missed exit, then derive every other
-        open task. A merge or a verdict that
-        landed while the actor was down is the move an operator waits on, so neither waits for the derive of the whole
-        board, which takes minutes. Each task is handled under its own hold of the lock, so a store save or a task
-        change is handled between two tasks instead of waiting for the pass to end."""
-        started = self._clock()
-        report = self._reporter(started)
-        names = sorted(agent["id"] for agent in tasks)
-        with self._lock:
-            merged = [
-                agent["id"] for agent in sorted(tasks, key=lambda agent: agent["id"]) if self._merged_untried(agent)
-            ]
-
-        def derive(batch: Sequence[str], offset: int) -> int:
-            moved = 0
-            known = self._batched()
-            for done, name in enumerate(batch, offset + 1):
-                if stop is not None and stop.is_set():
-                    break  # a stopped actor closes its notices: a move made after would miss its hook
-                self._yield()
-                with (
-                    self._lock,
-                    self._feed.pinned_rows(),
-                ):  # the flag holds only under the lock, so no other thread's move reads it
-                    if stop is not None and stop.is_set():
-                        break  # the stop came while this pass waited for the lock
-                    if not self._unchanged(name, known):
-                        self._recovering = True
-                        try:
-                            self._derive(name, observed)
-                        finally:
-                            self._recovering = False
-                        moved += 1
-                report("derived", done, len(names))
-            return moved
-
-        derived = derive(merged, 0)
-        self._exit_all(tasks, lambda done, total: report("exited the phases of", done, total), stop)
-        settled = set(merged)
-        derived += derive([name for name in names if name not in settled], len(merged))
-        self._resume_dropped([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.working])
-        logger.info(
-            "task actor: start recovery finished: %d tasks in %.1fs, %d unchanged",
-            derived,
-            self._clock() - started,
-            len(names) - derived,
-        )
-
     def _resume_dropped(self, names: Sequence[str]) -> None:
         """Resume each In Progress task a stop left owed its release hook or its session's revival, and bound again the
         start of a restart whose bound the stop lost."""
@@ -1222,35 +1198,7 @@ class TaskActor:
             if {"release_due", "revive"} & kept.keys() and not self._session_live(name):
                 self._queue(name, lambda name=name: self._lose(name))
 
-    def _ported(self, known: Mapping[str, dict[str, Any]] | None) -> ActorFacts:
-        return self._port if known is None else ActorFacts(self, known)
-
-    def _batched(self) -> dict[str, dict[str, Any]]:
-        """Every open task and each task one depends on, in two reads, for the digests of a pass of recovery. A pass
-        that starts on these reads a task changed since only to digest it differently, which derives it once more."""
-        known = {agent["id"]: agent for agent in self._feed.open_tasks(LEAN_READS)}
-        wanted = {name for agent in known.values() for name in agent["dependencies"]} - known.keys()
-        return known | self._feed.tasks_of(wanted)
-
-    def _reporter(self, started: float) -> Callable[[str, int, int], None]:
-        """A function that logs how far recovery has come, at most once every `_PROGRESS_S`."""
-        last = started
-
-        def report(stage: str, done: int, total: int) -> None:
-            nonlocal last
-            now = self._clock()
-            if now - last >= _PROGRESS_S:
-                last = now
-                logger.info("task actor: start recovery %s %d of %d after %.0fs", stage, done, total, now - started)
-
-        return report
-
-    def _exit_all(
-        self,
-        tasks: Sequence[Mapping[str, Any]],
-        report: Callable[[int, int], None] = lambda done, total: None,
-        stop: StopEvent | None = None,
-    ) -> None:
+    def _exit_all(self, tasks: Sequence[Mapping[str, Any]], stop: StopEvent | None = None) -> None:
         """Send the exit event each of `tasks`, and each open task a phase machine places, is due, taking the lock once
         per task and stopping at the first task a stopped actor reaches. A phase machine keeps every placement it made (tens of thousands, nearly all of closed tasks), and
         `_exit_phase` reads every parent for the task it takes, so each open task is swept once and a closed task's
@@ -1264,7 +1212,7 @@ class TaskActor:
                 name for name in self._feed.machine_task_ids(parent) if self._feed.current_id(name) in open_ids
             )
         swept = sorted(names)
-        for done, name in enumerate(swept, 1):
+        for name in swept:
             if stop is not None and stop.is_set():
                 break  # a stopped actor closes its notices: an exit made after would miss its hook
             # a task owing none waited, live, behind the changes the lock served instead
@@ -1274,7 +1222,6 @@ class TaskActor:
                     if stop is not None and stop.is_set():
                         break
                     self._exit_phase(name)
-            report(done, len(swept))
 
     def _watch(self, name: str, agent: dict[str, Any]) -> bool:
         """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
@@ -1378,6 +1325,10 @@ class TaskActor:
         memory = self._memory.of(name) if memory is None else memory
         if "start_ask" in memory:
             self._start_asked.add(name)
+        if "pin_held" in memory:  # the merge of a pin bump, which no held task cites, derives each of these
+            self._pin_held.add(name)
+        if "lint_held" in memory:  # so an edit that repairs the record is still seen to change it
+            self._lint_held[name] = _lint_record(agent)
         left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
@@ -1418,6 +1369,7 @@ class TaskActor:
             if repaired:
                 del self._lint_held[name]
                 self._refused.pop(name, None)
+                self._memory.keep(name, lint_held=None)
             rearmed = agent["state"] in self._timed_lanes and tuple(
                 criteria.expect_dates(agent["start_criteria"])
             ) != self._dates.get(name, ())
@@ -1581,27 +1533,17 @@ class TaskActor:
         following = sequence[sequence.index(link["state"]) + 1 :][:1] if link["state"] in sequence else ()
         return link.get("routes", {}).get(following[0]) if following else None
 
-    def _unchanged(self, name: str, known: Mapping[str, dict[str, Any]] | None = None) -> bool:
-        """Whether the task's facts digest to what it was last derived on; when they do, arm its deadline, the one thing
-        a derivation leaves in memory that nothing else rebuilds at start. `known` holds the tasks read in one batch, by
-        id: a task or dependency in it is not read again."""
-        agent = (known or {}).get(name) or self._feed.task(name, lean=True)
-        if agent is None or self._derived.get(name) != self._digest(agent, known):
-            return False
-        self._arm(name, agent, known)
-        return True
-
-    def _digest(self, agent: dict[str, Any], known: Mapping[str, dict[str, Any]] | None = None) -> str:
+    def _digest(self, agent: dict[str, Any]) -> str:
         """A digest of every fact a derivation of the task reads: its record, its dependencies' lanes and checked
         criteria, the state of each pull request it cites, and whether its deadline has passed."""
         name = agent["id"]
         dependencies = []
         for dependency in agent["dependencies"]:
-            other = (known or {}).get(dependency) or self._feed.task(dependency, lean=True)
+            other = self._feed.task(dependency, lean=True)
             dependencies.append((dependency, self._cleared(dependency), other and _view(other)))
         pulls = [(url, self._pull_state(url)) for url in agent["prs"]]
         timed = agent["state"] in self._timed_lanes
-        deadline = derivation.deadline(self._ported(known), agent) if timed else None
+        deadline = derivation.deadline(self._port, agent) if timed else None
         facts = (
             name,
             _view(agent),
@@ -1684,7 +1626,7 @@ class TaskActor:
     def _reread_watches(self) -> None:
         """Take the watches a policy write left, and keep every open task to derive on them: none when unchanged.
 
-        Every settled digest goes with the old watches, so the start recovery derives a task not yet indexed."""
+        Every settled digest goes with the old watches, so the next touch of a task derives it."""
         if isinstance(self._watches, Watches):
             self._watches.reread()
         waits = dict(self._watches)
@@ -1705,7 +1647,7 @@ class TaskActor:
                 self._exit_phase(name)
             self._reread_watches()
             self._rederive(set(self._refused_moves).difference(self._rewatch))
-        for name in sorted(self._rewatch):  # the whole board, so one hold of the lock each, as the start recovery takes
+        for name in sorted(self._rewatch):  # the whole board, so one hold of the lock each
             self._yield()
             with self._lock:
                 if agent := self._feed.task(name, lean=True):
@@ -1720,7 +1662,7 @@ class TaskActor:
 
     def merge_received(self, received_at: float) -> None:
         """Re-derive the tasks whose pull requests changed, on the caller's thread: the merge webhook received at
-        `received_at` (wall time) moves its task without waiting on the save follower, a projection or older deliveries,
+        `received_at` (wall time) moves its task without waiting on the save's entry, a projection or older deliveries,
         any of which may still land the move first. A failure is logged, never raised to the consumer."""
         observed = self._clock()
         with self._events:
@@ -1881,8 +1823,15 @@ class TaskActor:
             return {name for name in names if not self._waiting_unchanged(name) and self._derive(name, observed)}
 
     def _waiting_unchanged(self, name: str) -> bool:
-        """Whether a Waiting task's facts digest to what it was last derived on, so touching it again has nothing to derive."""
-        return self._seen.get(name, ("",))[0] == self._feed.roles.waiting and self._unchanged(name)
+        """Whether a Waiting task's facts digest to what it was last derived on, so touching it again has nothing to
+        derive; its deadline is armed again, as a derivation would."""
+        if self._seen.get(name, ("",))[0] != self._feed.roles.waiting:
+            return False
+        agent = self._feed.task(name, lean=True)
+        if agent is None or self._derived.get(name) != self._digest(agent):
+            return False
+        self._arm(name, agent)
+        return True
 
     @staticmethod
     def _webhooks(names: Iterable[str], cause: str) -> list[TaskTouched]:
@@ -1912,6 +1861,7 @@ class TaskActor:
                     self._catching_up.discard(name)
             return False
         digest = self._digest(agent)
+        pin_held = name in self._pin_held
         self._hooked = self._unsettled = False
         if self._faults.get(name, (agent["state"],))[0] != agent["state"]:
             self._faults.pop(name)  # the task left the faulted lane: a fault met again on its return is written again
@@ -1923,6 +1873,8 @@ class TaskActor:
         finally:
             self._timed_derive(agent["state"], self._hooked, self._clock() - started)
         self._feed.repin()
+        if pin_held != (name in self._pin_held):
+            self._memory.keep(name, pin_held=None if pin_held else True)
         if self._unsettled or name in self._pin_held or name in self._refused_moves:
             self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
         else:
@@ -2030,7 +1982,7 @@ class TaskActor:
                     self._freeze(agent, fact)
                 return False
             merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
-            merged, record = merge if merge else (None, None)
+            merged, record = merge or (None, None)
             roles = self._feed.roles
             start = (
                 fact == "move_requested"
@@ -3788,10 +3740,6 @@ class TaskActor:
             )
         if merged is not None and refusal.ok:
             self._merge_board_write.observe(self._clock() - begun)
-        if written.ok and self._recovering:
-            logger.error(
-                "task actor: start recovery moved %s %s -> %s, a move its lane's events missed", name, source, target
-            )
         if written.ok:
             self._refused_moves.discard(name)
             if target == self._review:
@@ -4092,9 +4040,9 @@ class TaskActor:
 
     def _hold_for_repair(self, name: str, refusal: str) -> None:
         """Leave a task whose release the board refused in its lane and comment the refusal once, no operator
-        question: any editor of the record repairs it, and the actor tries the release again when the record changes,
-        and at each start."""
+        question: any editor of the record repairs it, and the actor tries the release again when the record changes."""
         self._lint_held[name] = _lint_record(self._feed.task(name, lean=True))
+        self._memory.keep(name, lint_held=True)
         note = f"{LINT_REFUSED} {refusal.rstrip('.')}."
         if note in self._comment_texts(name):
             return
@@ -4266,7 +4214,19 @@ class TaskActor:
             logger.warning("task actor: the hold of %s was not written: %s", name, written.output)
             self._refused_by(written)
 
-    def _arm(self, name: str, agent: dict[str, Any], known: Mapping[str, dict[str, Any]] | None = None) -> None:
+    def _rearm(self, name: str, memory: Mapping[str, Any] | None) -> None:
+        """Arm a task's deadline from its row at start, with no derive. One that passed while the actor was down fires at
+        once; one a derivation already read as passed (`overdue` in the task's memory) is no new fact."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None:
+            return
+        self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        if deadline := derivation.deadline(self._port, agent):
+            memory = self._memory.of(name) if memory is None else memory
+            if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
+                self._deadlines.arm(name, deadline[0])
+
+    def _arm(self, name: str, agent: dict[str, Any]) -> None:
         """Arm the deadline wait of a task in a lane that waits on `overdue`, when its deadline is still ahead; drop it
         from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
         change moves the deadline."""
@@ -4277,9 +4237,11 @@ class TaskActor:
             self._dates.pop(name, None)
             return
         self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
-        deadline = derivation.deadline(self._ported(known), agent)
+        deadline = derivation.deadline(self._port, agent)
         if deadline and deadline[0] > self._wall():
             self._deadlines.arm(name, deadline[0])
+        elif deadline:
+            self._memory.keep(name, overdue=deadline[0])
 
     def _owns_failure(self, task_id: str) -> bool:
         if not (self._owner_source and self.reads.watches_main):

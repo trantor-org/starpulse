@@ -18,7 +18,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.seam import Board
-from starpulse.event_log import events
+from starpulse.event_log import changes, events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
@@ -121,15 +121,9 @@ class Delivery:
 
     def merge_received(self, received_at: float) -> None:
         """Hand a merge webhook's write to the running task actor (`TaskActor.merge_received`); none running drops it,
-        as the next actor's start derives every open task."""
+        as the next actor reads the save's entry from its consumer."""
         if actor := self._actor:
             actor.merge_received(received_at)
-
-    def main_checked(self) -> None:
-        """Hand a finished checks run on main to the running task actor (`PullReader.main_checked`); none running drops it,
-        as the next actor's start derives every open task."""
-        if actor := self._actor:
-            actor.reads.main_checked()
 
     def reload(self, path: Path, load: Callable[[Path | None], PullsConfig]) -> None:
         """Re-read `path`. An invalid config is logged and the running loops kept; a changed Delivery block takes them
@@ -205,7 +199,7 @@ def start(
             _LogIngest(log),
             PullLinks(feed),
             delivery.merge_received,
-            delivery.main_checked,
+            lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs
         )
     stop.listen(delivery.stop)
     delivery.start()

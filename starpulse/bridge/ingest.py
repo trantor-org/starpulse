@@ -1,8 +1,8 @@
 """The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>` and the server applies it.
 
-A message is the HTTP ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
+A message is the ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
-actors and the append are the same ones the route makes. The stream keeps a message until `apply` settles it: an
+actors and the append are its own. The stream keeps a message until `apply` settles it: an
 accepted event is acknowledged, a refused one is logged with its type, machine and subject and dropped (no producer is waiting to be told), and one the
 event log did not take is delivered again. One message is in flight at a time and the backlog waits in the stream: a
 message queued in the client behind a slow apply would pass its ack wait and be delivered, and applied, again. A message the log never takes therefore holds back those behind it.

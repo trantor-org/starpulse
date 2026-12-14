@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from starpulse.event_log import moments
+from starpulse.event_log import changes, moments
 lazy from starpulse.event_log.readmodel import rows
 lazy from starpulse.event_log.readmodel.fold_appended import fold_appended
 
@@ -158,6 +158,8 @@ class EventStore:
         written = self._swap(db, subject_id, expected_version, written)
         stored = [_stored(row) for row in written]
         moments.raise_events(db, written)  # the Events and the moments they raise land together, or neither does
+        if any(row["writer"] != MIGRATION for row in written):  # a migration's write changes no fact
+            changes.raise_change(db, changes.TASKS, {"task": subject_id})
         if fold:
             try:
                 with db.begin_nested():
