@@ -82,6 +82,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const cx = cv.getContext("2d")!, { tip, panel } = els;
   const hhmm = (sec: number) => clockHm(sec, prefs().clock);
   let S: Sky | null = null, snap: Snapshot | null = null, scene: Scene | null = null, kept: BoardKeeps = KEEPS_DEFAULT;
+  /** The latest read's sky, which the HUD writes. `S` is the one the map draws: it keeps the Star Map's last read while the stream reads another view. */
+  let latest: Sky | null = null;
   /** Each DAG's runs as the panel last saw them, so a run that ends keeps its row for a moment. */
   const fans: Record<string, Fan> = {};
   const moves = new Moves();
@@ -92,9 +94,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let heldGo: Path | null = null;
   /** Whether a path ends on the Board's working state: the page is asked to drill into the lane's first task, and with none the level stays shut. */
   function drilled(p: Path, zoomAt?: Pt): boolean {
-    const last = p[p.length - 1], lane = S?.roles.working;
+    const last = p[p.length - 1], lane = latest?.roles.working;
     if (!lane || last?.kind !== "state" || last.id !== lane) return false;
-    const first = S!.board.agents.find((a) => a.state === lane)?.id;
+    const first = latest!.board.agents.find((a) => a.state === lane)?.id;
     if (first && drillTo && zoomAt && scene && !trans && !away) zoomInto(zoomAt, () => drillTo?.(first));
     else if (first && drillTo) drillTo(first);
     else if (first) heldDrill = first;
@@ -481,11 +483,14 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     snap = next;
     T = Date.now() / 1000;
     kept = keeps();
-    S = { ...merge(next), keeps: kept, ledgers: ledgerRows };
+    latest = { ...merge(next), keeps: kept, ledgers: ledgerRows };
+    for (const d of latest.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
+    moves.observe(latest, T, skew);
+    // the Kanban's read asks for no layout: drawn, it would empty the map until the Star Map's own read is back
+    if (S?.layout.length && !latest.layout.length) return publish();
+    S = latest;
     // the phase rows read after the first draw are the sky as it stands: its branches show as they are, not grown out with their tasks gliding on
     if (rowsWere === false && S.rowsRead) replace = true;
-    for (const d of S.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
-    moves.observe(S, T, skew);
     if (resynced) [resynced, replace] = [false, true];
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
@@ -551,12 +556,12 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   }
   const write = (next: Partial<HudState>) => writeHud(hud, next);
   function compose(): Partial<HudState> {
-    linked.lastAt = hhmm(S!.now);
-    return { path, ...composeHud(S!, prefs().clock, linked) };
+    linked.lastAt = hhmm(latest!.now);
+    return { path, ...composeHud(latest!, prefs().clock, linked) };
   }
   /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
   function heartbeat() {
-    if (S) beatHud(hud, S, EVENTS(), T, prefs().clock, moves.past);
+    if (latest) beatHud(hud, latest, EVENTS(), T, prefs().clock, moves.past);
   }
 
   // ---- motion: every orbiting body is placed from the clock each frame ----

@@ -246,6 +246,63 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
+  /** The Kanban's read, which asks for no layout: the sky it merges to places no state and no task. */
+  const kanban = (state: string): Snapshot => {
+    const { layout: _, ...sky } = snap(state);
+    return sky as Snapshot;
+  };
+
+  it("keeps the map it drew until its own read is handed, while the HUD follows the Kanban's", async () => {
+    const hud = new HudStore();
+    const { renderer } = await import("./renderer");
+    const cv = document.getElementById("c") as HTMLCanvasElement;
+    stubContext(cv);
+    const r = renderer(cv, hud, { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
+    r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    push.handlers!.snapshot(snap("in_progress"));
+    await frames();
+    await vi.dynamicImportSettled();
+    // the states a click reaches, and the tasks of the level as last laid out
+    const drawn = () => [(window as unknown as { flowProbe: () => Probe }).flowProbe().targets.map((t) => t.name), laid.scene!.tasks.length] as const;
+    const map = drawn();
+    expect(map).toEqual([["ready", "in_progress", "review", "TASK-1"], 1]);
+    r.show(false);
+    r.follow("kanban");
+    push.handlers!.snapshot(kanban("review"));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(hud.get().cards?.find((c) => c.id === "TASK-1")?.lane).toBe("review");
+    r.show(true);
+    expect(drawn()).toEqual(map); // shown again before the page points the stream back
+    r.follow("star-map");
+    dispatchEvent(new Event("resize")); // a layout during the wait is the map's too
+    await frames();
+    expect(drawn()).toEqual(map);
+    const next = snap("in_progress");
+    push.handlers!.snapshot({ ...next, flows: [{ ...next.flows[0], agents: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] }] });
+    await frames();
+    expect(drawn()[1]).toBe(2);
+    r.stop();
+  });
+
+  it("drills into the working lane's task of the current read, not the held map's", async () => {
+    const r = await open();
+    const roles = { ...snap("ready").roles!, working: "in_progress" };
+    const lane = (id: string): Snapshot => {
+      const sky = kanban("in_progress");
+      return { ...sky, roles, flows: [{ ...sky.flows[0], agents: [task(id, "in_progress")] }] };
+    };
+    const drilled = vi.fn();
+    r.onDrill(drilled);
+    r.show(false);
+    r.follow("kanban");
+    push.handlers!.snapshot(lane("TASK-2"));
+    r.go([{ kind: "board" }, { kind: "state", id: "in_progress" }]);
+    expect(drilled).toHaveBeenCalledWith("TASK-2");
+    await vi.dynamicImportSettled();
+    r.stop();
+  });
+
   it("places what changed while another level was open as it stands on returning to the Board", async () => {
     const r = await open();
     r.go([{ kind: "board" }, { kind: "state", id: "in_progress" }]);
