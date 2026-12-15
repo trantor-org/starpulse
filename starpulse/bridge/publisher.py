@@ -7,6 +7,7 @@ other JetStream operation (the consumers) the same connection.
 """
 
 import asyncio
+import collections
 import concurrent.futures
 import contextlib
 import logging
@@ -80,6 +81,14 @@ class Publisher:
         self._js: Any = None
         self._one = asyncio.Lock()
         self._listening: list[tuple[str, Callable[[], None]]] = []
+        #: What a pull request waits on: set when the connection was lost or replaced, since the server forgot its requests.
+        self._renewals: set[asyncio.Event] = set()
+        #: The messages readers have acknowledged and the loop has not yet sent: one wake of the loop sends them all.
+        self._acks: collections.deque[Any] = collections.deque()
+        self._acking = threading.Lock()
+        self._sending: set[asyncio.Task[None]] = (
+            set()
+        )  # held until done: a task nothing refers to may be collected mid-run
         threading.Thread(target=self._loop.run_forever, name="bridge-nats", daemon=True).start()
 
     def publish(self, subject: str, body: bytes, msg_id: str, headers: Mapping[str, str] | None = None) -> PubAck:
@@ -151,7 +160,11 @@ class Publisher:
             try:
                 if self._js is None:
                     self._client = await nats.connect(
-                        self._url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1, error_cb=log_nats_error
+                        self._url,
+                        connect_timeout=_TIMEOUT_S,
+                        max_reconnect_attempts=-1,
+                        error_cb=log_nats_error,
+                        reconnected_cb=self._renewed,
                     )
                     self._js = self._client.jetstream()
                     for subject, callback in self._listening:
@@ -169,6 +182,48 @@ class Publisher:
                 await self._drop()
                 raise
 
+    async def client(self) -> Any:
+        """The connected core client, for work that subscribes to a subject of its own."""
+        return await self._run(self._current)
+
+    async def _current(self, _js: Any) -> Any:
+        return self._client
+
+    def renewals(self) -> asyncio.Event:
+        """An event set each time the connection was lost or replaced; a call on the loop. `unrenewed` ends it."""
+        event = asyncio.Event()
+        self._renewals.add(event)
+        return event
+
+    def unrenewed(self, event: asyncio.Event) -> None:
+        self._renewals.discard(event)
+
+    async def _renewed(self) -> None:
+        for event in self._renewals:
+            event.set()
+
+    def acknowledger(self, message: Any) -> Callable[[], None]:
+        """A call, from any thread, that acknowledges `message`: the acks made before the loop next runs go out together,
+        as one write to the server. One that finds the connection gone is not sent, and the stream delivers it again."""
+
+        def acknowledge() -> None:
+            self._acks.append(message)
+            if self._acking.acquire(blocking=False):
+                self._loop.call_soon_threadsafe(self._send_acks)
+
+        return acknowledge
+
+    def _send_acks(self) -> None:
+        self._acking.release()
+        sending = self._loop.create_task(self._ack_all())
+        self._sending.add(sending)
+        sending.add_done_callback(self._sending.discard)
+
+    async def _ack_all(self) -> None:
+        while self._acks:
+            with contextlib.suppress(NatsError, OSError):
+                await self._acks.popleft().ack()
+
     async def _declare(self) -> None:
         """Create the stream, which also recreates a deleted store; a stream an older release made for other subjects is updated."""
         try:
@@ -181,6 +236,7 @@ class Publisher:
 
     async def _drop(self) -> None:
         client, self._client, self._js = self._client, None, None
+        await self._renewed()
         if client is not None:
             try:
                 await client.close()
