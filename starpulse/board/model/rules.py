@@ -6,7 +6,7 @@ is the refusal every writer, the CLI's and the page's, answers with. A primitive
 `{field: {...}}`, `{label: {...}}`,
 `{dependencies: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
-`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}`, `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
+`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}` (with `added: true`, only the pull requests the write adds to `references`), `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
 `references` cite, never GitHub), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
 the task as it was before the write (a create had none, so it holds). A write carries the actor that makes it
 (`operator`, `agent`, or `<instance>/<workflow>` as a machine's `writers` spell it), which `unless_actor` exempts.
@@ -537,11 +537,28 @@ def _counted(pulls: list[Mapping[str, Any] | None]) -> list[Mapping[str, Any] | 
     return [pull for pull in pulls if pull is None or pull["state"] != "CLOSED"] or pulls
 
 
+_PULL_PAGE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
+
+
+def _added_pulls(record: Record) -> list[Mapping[str, Any] | None]:
+    """The stored pull request of each one the write's `references` cite that the task's earlier `references` did not."""
+    kept = (
+        set(_PULL_PAGE.findall("\n".join(_values(record.earlier.front.get("references"))))) if record.earlier else set()
+    )
+    cited = _PULL_PAGE.findall("\n".join(_values(record.front.get("references"))))
+    return [
+        record.pull_of(repo, int(number), None) for repo, number in dict.fromkeys(cited) if (repo, number) not in kept
+    ]
+
+
 def _pulls_ready(spec: Mapping[str, Any], where: str) -> Primitive:
-    _unknown(spec, set(), where, "pulls_ready")
+    _unknown(spec, {"added"}, where, "pulls_ready")
+    added = spec.get("added", False)
+    if not isinstance(added, bool):
+        raise ValueError(f"{where}: pulls_ready `added` is true or false")
 
     def holds(record: Record) -> bool:
-        pulls = _pulls(record)
+        pulls = _added_pulls(record) if added else _pulls(record)
         return all(
             pull is not None
             and (
