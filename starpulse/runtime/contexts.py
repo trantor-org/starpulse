@@ -253,7 +253,7 @@ def default_starters(
             store,
             feed.titled,
             settled,
-            weigh=lambda task: folds.weigh(task, time.time() - PEER_HOURS * 3600),
+            weigh=lambda task, at: folds.weigh(task, time.time() - PEER_HOURS * 3600, before=at),
             state=state,
             goals=dict(config.analytics.size_goal_wte),
         )

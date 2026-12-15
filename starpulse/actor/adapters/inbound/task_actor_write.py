@@ -100,8 +100,9 @@ class WriteMixin:
                 lag = max(0.0, self._wall() - heard_at)
                 self.metrics.park_release.observe(lag)
                 logger.info("task actor: %s released to %s %.1f s after its event", name, target, lag)
+            visit = object()  # told apart from a later release of the task by its failure hook
             if source == roles.waiting and target == roles.working:
-                self._released_visit.add(name)
+                self._released_visit[name] = visit
             if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
                 if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
                     self._memory.keep(name, release_due=True)  # until answered; `_resume_dropped` reads it
@@ -109,7 +110,7 @@ class WriteMixin:
                     self._release if target == roles.working else lambda task: self._released(task, target),
                     name,
                     "was released but its holder was not told",
-                    on_failure=(lambda: self._attend_unstarted(name)) if target == roles.working else None,
+                    on_failure=(lambda: self._attend_unstarted(name, visit)) if target == roles.working else None,
                 )
             if dispatch is not None:  # a session was dispatched to the task: it holds it, and its answer wakes it
                 self._session_sent[name, "session_pinned"] = (dispatch[0], "hold", dispatch[2])
@@ -137,8 +138,8 @@ class WriteMixin:
         if dispatch is not None:
             self._unpinned[name] = _unpinned_why(written)
         moved = False
-        if raise_locked and written.transient and "database is locked" in written.output:  # the moment stays unacked
-            raise RuntimeError(written.output)
+        if raise_locked and written.transient:  # the moment stays unacked, and its retry judges the move again
+            raise shared.Raced(written.output)
         if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
             self._unsettled = True
             self._tried.pop(name, None)

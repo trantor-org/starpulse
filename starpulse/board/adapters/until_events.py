@@ -13,19 +13,19 @@ if TYPE_CHECKING:
 
 
 def follow_until_events(
-    seen: Callable[[str, str | None], None],
+    seen: Callable[[str, str | None, float | None], None],
     subject_of: Callable[[Entry], str | None],
     log: EventLog,
     stop: StopEvent,
     after: threading.Event | None = None,
 ) -> threading.Thread:
-    """Call `seen` with the subject, and the `sha` its data names, of each machine event recorded after this call, within
-    the event's own latency. With `after`, read as the durable consumer `readers.UNTIL` once it is set: each event
+    """Call `seen` with the subject, the `sha` its data names and the time it occurred, of each machine event recorded after
+    this call, within the event's own latency. With `after`, read as the durable consumer `readers.UNTIL` once it is set: each event
     that consumer has not acked is handed over too, those recorded while the process was down among them."""
 
     def handle(entry: Entry) -> None:
         if subject := subject_of(entry):
-            seen(subject, (entry.fields.get("data") or {}).get("sha"))
+            seen(subject, (entry.fields.get("data") or {}).get("sha"), entry.fields.get("time"))
 
     name = "board-until-events" if after is None else readers.UNTIL
     tail = log.read(name, [MACHINE_STREAM], live=after is None)

@@ -1248,8 +1248,13 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
         seen is not None
         and seen.event == SESSION_ENDED
         and seen.seq > facts.lost_answered(name)
-        # the end of a session the task has replaced is no loss of its holder
-        and not (seen.session and (held := facts.holder(name)) and not facts.same(held, seen.session))
+        # the end of a session the task has replaced is no loss of its holder: one that is not the ended session
+        # (`same` joins two sessions of one task by their shared name while either is not running) and still runs
+        and not (
+            seen.session
+            and (held := facts.holder(name))
+            and (not facts.same(held, seen.session) or (held != seen.session and not facts.gone(held)))
+        )
     )
     if not (fresh or memory.get("lost")):
         return None

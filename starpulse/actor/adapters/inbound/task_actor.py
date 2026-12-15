@@ -203,7 +203,7 @@ class TaskActor(
         answered: Callable[[str, dict[str, Any]], None] = lambda _event_id, _fields: None,
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
-        advance: Callable[[str, str, str], None] | None = None,
+        advance: Callable[[str, str, str], bool | None] | None = None,
         read: TaskReader = lambda _task: None,
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         idle: Callable[[str, str], None] | Literal["in-process"] | None = None,
@@ -398,7 +398,8 @@ class TaskActor(
         self._rewatch: set[str] = set()
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
-        self._released_visit: set[str] = set()  # tasks released into the working lane and not yet out of it again
+        #: Tasks released into the working lane and not yet out of it again, each with the token of its latest release.
+        self._released_visit: dict[str, object] = {}
         #: When each Waiting task was first heard released, for the park-release histogram.
         self._heard_at: dict[str, float] = {}
         #: How many merge webhooks wait for the lock or hold it; a pass over many tasks takes none while one does.

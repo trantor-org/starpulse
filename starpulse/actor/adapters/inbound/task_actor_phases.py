@@ -13,7 +13,7 @@ if TYPE_CHECKING:  # annotation only
 
 class PhasesMixin:
     def _init_phases(
-        self, advance: Callable[[str, str, str], None] | None, sequences: Mapping[str, Sequence[str]]
+        self, advance: Callable[[str, str, str], bool | None] | None, sequences: Mapping[str, Sequence[str]]
     ) -> None:
         self._advance = advance
         #: The phases a task of each type goes through, in order (`[sequences]`); `default` serves an unnamed type.
@@ -74,8 +74,11 @@ class PhasesMixin:
                         self._exit_refused[task] = exited.pop(BOARD)
                         self._memory.keep(task, exited=exited or None)
                 else:
-                    self._advance(parent, task, event)  # a refused or lost send leaves no marker: the exit goes again
-                    self._memory.keep(task, exited=exited)
+                    if (
+                        self._advance(parent, task, event) is False
+                    ):  # the log refused the send: no marker, the exit goes again
+                        exited.pop(parent)
+                    self._memory.keep(task, exited=exited or None)
 
     def _exit_owed(
         self: TaskActor, task: str, memory: Mapping[str, Any] | None = None, agent: dict[str, Any] | None = None

@@ -43,6 +43,11 @@ _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or m
 _FREEZE_ZONE = derivation.PHOENIX
 
 
+class Raced(RuntimeError):
+    """A write that failed for a lost race (the database locked, or the task edited after it was judged): the operation
+    that raised it runs again, judged anew, and what waits on it stays unacked until it has."""
+
+
 def _later(delay: float, fn: Callable[..., None], *args: Any) -> threading.Timer:
     timer = threading.Timer(delay, fn, args=args)
     timer.daemon = True

@@ -54,7 +54,7 @@ class NoticesMixin:
                 try:
                     return run()
                 except Exception as error:
-                    if "database is locked" not in str(error):
+                    if not (isinstance(error, shared.Raced) or "database is locked" in str(error)):
                         raise
                     # adr-exempt: retry
                     time.sleep(delay)

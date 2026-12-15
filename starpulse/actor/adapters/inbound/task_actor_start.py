@@ -214,7 +214,7 @@ class StartMixin:
                 if fresh := policy.resolve(entry):
                     policy.run(entry, fresh, self.policy_start, self.policy_move)
             except Exception as error:
-                if "database is locked" in str(error):
+                if isinstance(error, shared.Raced) or "database is locked" in str(error):
                     raise  # `queued` runs it again, and the ack waits for that
                 logger.exception("task actor: the policy actions of moment %s raised", entry.id)
             ack()  # a moment whose actions raised is acked too, or each start would read it again

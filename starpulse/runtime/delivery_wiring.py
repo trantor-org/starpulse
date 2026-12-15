@@ -426,8 +426,8 @@ def start_delivery(
             checks=_stranded_checks(
                 pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
             ),
-            advance=lambda machine, task, event: machine_events.publish(
-                machine, event, actor=ACTOR, task=task, log=log
+            advance=lambda machine, task, event: (
+                machine_events.publish(machine, event, actor=ACTOR, task=task, log=log) is not None
             ),
             sequences=config.sequences,
             awaits=config.awaits,
