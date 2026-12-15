@@ -1007,14 +1007,15 @@ class NeedsTaskIds(BadRequest):
 
 
 class NeedsEventSubjects(BadRequest):
-    """A park until events that names no event subject an alert, a deploy or a job emits."""
+    """A park until events that names no event subject an alert, a deploy, a job or a pull request emits."""
 
     code: Literal["needs_event_subjects"] = "needs_event_subjects"
 
     def _message(self) -> str:
         return (
-            "until needs a non-empty list of event subjects an alert, a deploy or a job emits, as in "
-            "`--until starpulse.<board>.deploy.web.applied`; a task wakes on events only, so a data condition "
+            "until needs a non-empty list of event subjects an alert, a deploy, a job or a pull request emits, as in "
+            "`--until starpulse.<board>.deploy.web.applied` or `--until starpulse.<board>.pr.<n>.merged`; a task wakes "
+            "on events only, so a data condition "
             "(a prom query, a date) needs an alert rule that emits one; to wait on a task use "
             "`--until-task TASK-N`, and use `--operator` only for a question the operator must answer"
         )
@@ -1164,7 +1165,7 @@ class CriterionChecked(Conflict):
 
 
 class NeverFires(Conflict):
-    """A wait on an event subject nothing publishes, or no alert, deploy or job has posted: `reason` says which."""
+    """A wait on an event subject nothing publishes, or no alert, deploy, job or pull request has posted: `reason` says which."""
 
     code: Literal["never_fires"] = "never_fires"
     reason: str

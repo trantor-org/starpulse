@@ -19,8 +19,8 @@ from starpulse.machine_engine.model.transitions import Table, tables
 TRAIL = 12
 #: A machine a third party moves (`source`) keeps more: its history is the data the task view totals, not a recent-steps strip.
 TRAIL_SOURCED = 120
-#: The harness steps a restarted hook reads past the cap: a task's newest dispatch and newest end, kept as the log's latest-event rows kept them.
-PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_ENDED"})
+#: The harness steps a restarted hook reads past the cap: a task's newest dispatch, start and end, kept as the log's latest-event rows kept them.
+PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_STARTED", "SESSION_ENDED"})
 #: A step's fields a list sends, in the order a stored trail names them.
 STEP_FIELDS = ("state", "event", "at", "id")
 

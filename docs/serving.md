@@ -1372,19 +1372,23 @@ The Board is such a machine, its phase the task's lane: the actor sends only the
 the Board's `writers` give to `starpulse/task-actor`, and ignores a skill
 placement from before the task entered the lane, so a task sent back and merged again starts its next round clean.
 
-A Waiting task waits on events, never on a polled check. `task park --until <subject>` stores each subject (an alert or a
-deploy event, `starpulse.<board>.alert.<rule>.<event>` or `starpulse.<board>.deploy.<component>.<event>`) as a
+A Waiting task waits on events, never on a polled check. `task park --until <subject>` stores each subject (an alert, deploy,
+job or pull request event, `starpulse.<board>.alert.<rule>.<event>`, `starpulse.<board>.deploy.<component>.<event>`,
+`starpulse.<board>.pr.<n>.merged` or `starpulse.<board>.pr.<n>.checks.<passed|failing|pending>`) as a
 `kind: event` entry of the task's Start Criteria. The actor keeps a `subject -> Waiting tasks` index and fires the state's
 `criteria_met` event on the first event, of any of the task's subjects, that the bridge publishes for a machine event.
 When a task enters Waiting, the actor reads each subject's latest event from the log (`latest`) and counts the subject
 heard only when that event was recorded at or after the park, so an event that raced the park releases at once and one
-from before it never does; an entry that sets `accept_met: true` accepts an event of any age. An alert subject's rule
+from before it never does; an entry that sets `accept_met: true` accepts an event of any age. A pull request's events
+are the exception: the latest read is the pull store's row (`MERGED`, or the head's rollup), a standing state, so a
+pull request already merged or green releases the park at once whenever it did. An alert subject's rule
 matches the published one whatever its case and punctuation, so a wait spelled `disk-full` is released by the rule
 titled `Disk Full`; a uid that differs from its title by more than that names no published rule. With `[board] alert_rules`
 set, a park on an alert subject no declared rule publishes is refused and writes nothing, naming the published subject when
 one spells alike. The key names a Grafana alerting provisioning file (`groups[].rules[].title`), from beside the config; a
 named file that does not exist is refused at load, and unset accepts any rule name. A subject the log cannot answer is
-refused at the park, as is one whose alert, deploy component or job has never recorded an event: it may never release. A
+refused at the park, as is one whose alert, deploy component or job has never recorded an event, or whose pull request the pull store does not hold:
+it may never release. A
 restart rebuilds the index from the records.
 
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A

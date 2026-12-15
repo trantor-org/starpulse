@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 HARNESS_MACHINE = "harness"
 SETTLED = "SESSION_SETTLED"
+STARTED = "SESSION_STARTED"
 ENDED = "SESSION_ENDED"
 DISPATCHED = "SESSION_DISPATCHED"
 FEEDBACK = "FEEDBACK"
@@ -47,7 +48,7 @@ def _task_of(entry: Entry, event: str) -> str | None:
 
 
 def _session_of(entry: Entry, key: str = "session") -> str:
-    """The session a dispatch or an end names under `key` in its data, else empty."""
+    """The session a dispatch, a start or an end names under `key` in its data, else empty."""
     return str((entry.fields.get("data") or {}).get(key) or "")
 
 
@@ -115,6 +116,17 @@ def _newest_many(engine: Engine, tasks: Sequence[str], until: float) -> dict[str
     return found
 
 
+def _newest_starts(engine: Engine, tasks: Sequence[str], until: float) -> dict[str, tuple[str, float]]:
+    """The session the newest start of each of `tasks` up to `until` names, and when it happened, for each one that names
+    a session."""
+    found: dict[str, tuple[str, float]] = {}
+    for task, agent in ReadModel(engine).machine_agents(HARNESS_MACHINE, tasks).items():
+        starts = [step for step in agent["trail"] if step["event"] == STARTED and step["at"] <= until]
+        if starts and (session := str((starts[-1].get("data") or {}).get("session") or "")):
+            found[task] = (session, starts[-1]["at"])
+    return found
+
+
 def _waiting(data: dict[str, Any] | None) -> bool:
     """Whether a settle's background tasks include a running one: its session waits on that task, which is no idle, and the
     next settle, after the task ends and its notice wakes the session, is the one that judges it."""
@@ -173,8 +185,8 @@ def follow_holder_idle(
     booted: Callable[[], float] = psutil.boot_time,
 ) -> threading.Thread:
     """Call `heard(task, event, at, **fields)` with each event that touches a task's holder, in the tail's order: every harness
-    event with the time it happened (`session`, `rebind` and `waiting` on a dispatch, an end and a settle that waits on a
-    background task of its own), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
+    event with the time it happened (`session`, `rebind` and `waiting` on a dispatch, a start, an end and a settle that
+    waits on a background task of its own), and `LANE_ENTERED` with the lane each task entered. A session a dispatch replaces gets
     `SESSION_REPLACED` first, and a task of `closed` whose session ended gets it in place of its end, since a closed lane's
     idle session is not revived. The actor decides what each event means from the task and its session record; this
     follows the log and nothing else. A catch-up event of a task that is judged by none is called with `record=False`: it
@@ -189,7 +201,9 @@ def follow_holder_idle(
     with any newest event but an end gets a settle too, `CATCH_UP_ENDS` of them, the most recently active first: the move
     that closed the lane may have come while the actor was down, and the reaper ends only a session once idle. A task of
     `working` whose newest event is a session's own and whose holder `gone` names (its process died while the actor was
-    down, so no exit watch saw it end) gets a `SESSION_ENDED` for that holder, logged, which the live tail then delivers.
+    down, so no exit watch saw it end) gets a `SESSION_ENDED` for that holder, logged, which the live tail then delivers,
+    unless its newest `SESSION_STARTED` names another session: that start is heard first, so the actor can give the task to
+    it while it runs.
     A task of `working` or `reviewing` that lost its session to the host boot `booted` names gets `HOST_BOOTED` first, with
     that time: its newest event is older than the boot and its holder is gone, or it is an end heard within `_SHUTDOWN_S` of
     the log's last entry before the boot, as the host went down. Nothing is called before `ready`."""
@@ -216,8 +230,8 @@ def follow_holder_idle(
         data = entry.fields.get("data") or {}
         if event == DISPATCHED:
             dispatch(task, data, at)
-        elif event == ENDED:
-            heard(task, ENDED, at, session=_session_of(entry))
+        elif event in (ENDED, STARTED):
+            heard(task, event, at, session=_session_of(entry))
         else:
             heard(task, event, at, waiting=event == SETTLED and _waiting(data))
 
@@ -251,6 +265,11 @@ def follow_holder_idle(
                 if data is not None:
                     replaced[task] = str(data.get("replaces") or "")
                     dispatch(task, data, at or started)
+            # a session that started for a task while the actor was down, and so was never pinned, is heard before any
+            # end: the actor gives it the task its gone holder leaves, and `gone` then names no holder to end
+            for task, (session, at) in _newest_starts(log.engine, [*tasks, *delivered], started).items():
+                if (holder := gone(task)) and session != holder:
+                    heard(task, STARTED, at, session=session)
             holders = {
                 task: holder
                 for task in [*tasks, *delivered]

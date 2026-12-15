@@ -51,12 +51,6 @@ class UntilEventMixin:
         ):
             return False
         entered = derivation.entered(agent)
-        heard = {
-            subject
-            for subject in gate
-            if self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
-        }
-        logger.info("task actor: %s waits on %s, already heard %s", name, sorted(gate), sorted(heard))
         self._unwatch(name)
         self._gates[name] = gate
         self._parked[name] = entered
@@ -66,6 +60,16 @@ class UntilEventMixin:
             self._commits[name] = commits
         for subject in gate:
             self._until.setdefault(wait_key(subject), set()).add(name)
+        try:  # read after the index, so an event the follower found no wait for was recorded before this read
+            heard = {
+                subject
+                for subject in gate
+                if self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
+            }
+        except BaseException:
+            self._unwatch(name)  # no partial index: the next watch indexes the gate again
+            raise
+        logger.info("task actor: %s waits on %s, already heard %s", name, sorted(gate), sorted(heard))
         if heard:
             self._heard[name] = heard
         return True
@@ -96,6 +100,11 @@ class UntilEventMixin:
         before a park that does not `accept_met`, releases nothing, however late the follower hands it over (a replay
         after a restart, a lagging reader)."""
         key = wait_key(subject)
+        if (
+            key not in self._until
+        ):  # no lock: a derive holds it for seconds, and _watch reads what was heard after it indexes
+            logger.info("task actor: event %s matched Waiting tasks none", subject)
+            return
         with self._lock:
             matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
             for name in self._until.get(key, ()):
