@@ -22,12 +22,13 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from prometheus_client import CollectorRegistry, Histogram
 from sqlalchemy import Row, delete, select, update
 
-from starpulse.event_log.event_log import EventLog, pool_role
+from starpulse.event_log.event_log import Entry, EventLog, pool_role
 from starpulse.event_log.stream import Rejected, Stream, subject_of
 from starpulse.event_log.tables import event_outbox
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -71,23 +72,26 @@ def drain(log: EventLog, stream: Stream) -> None:
                     _time(row, stream.publish(*_message(row)))
                 except Rejected:
                     logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
-                done.append(row.id)
+                done.append(row.event_id)
         finally:
             _delete(log, done)
 
 
-def _message(row: Row) -> tuple[str, bytes, str]:
-    body = json.dumps(
-        {"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at and row.at.timestamp()}
-    )
+def _epoch(at: datetime | float | None) -> float | None:
+    """A drained row holds its time as a datetime, a relayed one as the epoch seconds its commit's stamp read back."""
+    return at.timestamp() if isinstance(at, datetime) else at
+
+
+def _message(row: Row | Entry) -> tuple[str, bytes, str]:
+    body = json.dumps({"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": _epoch(row.at)})
     return subject_of(row.stream), body.encode(), row.event_id
 
 
-def _time(row: Row, stored: bool) -> None:
+def _time(row: Row | Entry, stored: bool) -> None:
     # A copy the stream already held is not timed, even after a publish whose ack was lost; a row an earlier release
     # wrote has no time
-    if stored and row.at is not None:
-        LATENCY.labels(pool_role()).observe(max(time.time() - row.at.timestamp(), 0.0))
+    if stored and (at := _epoch(row.at)) is not None:
+        LATENCY.labels(pool_role()).observe(max(time.time() - at, 0.0))
 
 
 def follow(log: EventLog, stream: Stream, stop: StopEvent) -> None:
@@ -159,10 +163,10 @@ def _claim(log: EventLog) -> str | None:
     return name
 
 
-def _delete(log: EventLog, ids: list[str]) -> None:
-    if ids:
+def _delete(log: EventLog, event_ids: list[str]) -> None:
+    if event_ids:
         with log.engine.begin() as db:
-            db.execute(delete(event_outbox).where(event_outbox.c.id.in_(ids)))
+            db.execute(delete(event_outbox).where(event_outbox.c.event_id.in_(event_ids)))
 
 
 def _give_up(log: EventLog, name: str | None, event_ids: list[str] | None = None) -> None:
@@ -176,13 +180,13 @@ def _give_up(log: EventLog, name: str | None, event_ids: list[str] | None = None
         db.execute(rows.values(claimed_by=None))
 
 
-def _publish_burst(stream: Stream, rows: Sequence[Row], remove: Callable[[list[str]], None]) -> None:
-    """Send `rows` together, time each as its ack arrives and pass the ids of those acked to `remove`, even when one raises."""
+def _publish_burst(stream: Stream, rows: Sequence[Entry], remove: Callable[[list[str]], None]) -> None:
+    """Send `rows` together, time each as its ack arrives and pass the event ids of those acked to `remove`, even when one raises."""
     done: list[str] = []
 
     def acked(n: int, stored: bool) -> None:
         _time(rows[n], stored)
-        done.append(rows[n].id)
+        done.append(rows[n].event_id)
 
     try:
         stream.publish_all([_message(row) for row in rows], acked)
@@ -193,35 +197,30 @@ def _publish_burst(stream: Stream, rows: Sequence[Row], remove: Callable[[list[s
 def relay(log: EventLog, stream: Stream) -> None:
     """Publish the rows this process commits from a thread of its own, each right after its commit, never waiting in the writer.
 
-    The thread reads its rows by `event_id`, so a row rolled back (a savepoint) is never published. A burst is sent
+    The writer's connection hands it each row it committed (a row rolled back, savepoint or not, is not among them), so
+    the thread reads nothing from the store before it publishes. A burst is sent
     without waiting for each ack, so its events do not wait on each other's; a commit made meanwhile waits for the burst.
     A publish that fails leaves its row for `follow`'s drain. A second thread deletes the acked rows and gives up the failed
     ones: each waits for the store's write lock, which would hold the next commit's publish behind it. It tries again until the
     store takes the write, since the drain leaves a claimed row alone.
     """
-    committed: queue.SimpleQueue[list[str]] = queue.SimpleQueue()
-    settled: queue.SimpleQueue[tuple[list[str], list[str]]] = queue.SimpleQueue()  # acked row ids, failed event ids
+    committed: queue.SimpleQueue[list[Entry]] = queue.SimpleQueue()
+    settled: queue.SimpleQueue[tuple[list[str], list[str]]] = queue.SimpleQueue()  # acked and failed event ids
     log.claim = _claim(log)
     log.relay = committed.put
 
     def run() -> None:
         while True:
-            ids = committed.get()
-            while not committed.empty():  # a burst shares one read and one delete
-                ids += committed.get_nowait()
+            rows = committed.get()
+            while not committed.empty():  # a burst shares one delete
+                rows += committed.get_nowait()
             done: list[str] = []
-            failed = ids
+            failed = [row.event_id for row in rows]
             try:
-                with log.engine.connect() as db:
-                    rows = list(
-                        db.execute(
-                            select(event_outbox).where(event_outbox.c.event_id.in_(ids)).order_by(event_outbox.c.seq)
-                        )
-                    )
                 _publish_burst(stream, rows, done.extend)
                 failed = []
             except Exception as exc:  # the drain publishes what is left
-                logger.warning("event outbox: relay left what failed of %d event(s) for the drain: %s", len(ids), exc)
+                logger.warning("event outbox: relay left what failed of %d event(s) for the drain: %s", len(rows), exc)
             settled.put((done, failed))
 
     def settle() -> None:

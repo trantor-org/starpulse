@@ -68,6 +68,10 @@ SNAPSHOT_TTL_S = 1.0
 _MISSES: dict[tuple[Path, str], float] = {}
 _LISTINGS: dict[Path, tuple[float, dict[str, list[Path]]]] = {}
 """Each transcripts directory's last listing: when it was made and where it found each session's transcripts."""
+_PROJECTS: dict[Path, dict[str, tuple[int, list[tuple[str, Path]]]]] = {}
+"""Each transcripts directory's project directories as last scanned: the modification time each had, and its transcripts."""
+SETTLE_NS = 2_000_000_000
+"""A project directory modified this recently is scanned again: a second file may land before its timestamp ticks."""
 _LISTING = threading.Lock()
 _clock = time.monotonic
 
@@ -115,17 +119,34 @@ def _list_transcripts(
     `session` at `gone`, a path found missing.
 
     One listing answers every session asked for: a board read asks after thousands of them, and a search of every
-    project directory for each would hold the interpreter lock for tens of seconds after a restart.
+    project directory for each would hold the interpreter lock for tens of seconds after a restart. A listing reads again
+    only the project directories whose modification time moved since the last, since a transcript created or removed in
+    one moves it.
     """
     with _LISTING:
         kept = _LISTINGS.get(root)
         stale = kept is None or _clock() >= kept[0] + max_age
         if stale or (gone is not None and gone in kept[1].get(session, ())):
             listed, paths = _clock(), {}
+            scanned = _PROJECTS.get(root, {})
+            projects = _PROJECTS[root] = {}
+            settled = time.time_ns() - SETTLE_NS
             for project in _entries(root):
-                for entry in _entries(project.path):
-                    if entry.name.endswith(".jsonl"):
-                        paths.setdefault(entry.name.removesuffix(".jsonl"), []).append(Path(entry.path))
+                try:
+                    changed = project.stat().st_mtime_ns
+                except OSError:
+                    continue  # removed since it was listed
+                before = scanned.get(project.path)
+                if before is None or before[0] != changed or changed > settled:
+                    found = [
+                        (entry.name.removesuffix(".jsonl"), Path(entry.path))
+                        for entry in _entries(project.path)
+                        if entry.name.endswith(".jsonl")
+                    ]
+                    before = (changed, found)
+                projects[project.path] = before
+                for name, path in before[1]:
+                    paths.setdefault(name, []).append(path)
             kept = _LISTINGS[root] = (listed, paths)
         return kept
 
