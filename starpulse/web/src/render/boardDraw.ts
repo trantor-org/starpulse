@@ -152,6 +152,20 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       drawTrackRings(s, s.color);
       return;
     }
+    // the Review level's sun is the approved design's: a dark violet disc in its ring, no glow, so its name reads on it
+    if (s.text) {
+      const dark = cx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r);
+      dark.addColorStop(0, rgba(s.color, 0.42));
+      dark.addColorStop(1, rgba(s.color, 0.14));
+      cx.fillStyle = dark;
+      cx.beginPath();
+      cx.arc(s.x, s.y, r, 0, TAU);
+      cx.fill();
+      circle(s.x, s.y, r, rgba(s.color, hot ? 0.9 : 0.4), hot ? 2 : 1.2);
+      drawTrackRings(s, s.color);
+      sunLabel(s.text, s.x, s.y, hot);
+      return;
+    }
     // the glow reaches five suns' radii past the sun
     const glow = cx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r + 5 * SUN_R);
     glow.addColorStop(0, rgba(s.color, 0.55));
@@ -203,9 +217,10 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     for (const l of [...sc.entries, ...sc.exits]) {
       if (!l.p0) continue;
       const lit = isHot("bedge", l), heat = l.busy ? 1 : 0;
-      flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0));
+      flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), l.reach ? [3.3, 2.5] : undefined);
       stroke(l as Curve);
-      label(l.lab!.name, l.lab!.x, l.lab!.y - 12 / dc.K, lit, null, 10.5);
+      if (l.lab!.align) text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
+      else label(l.lab!.name, l.lab!.x, l.lab!.y - 12 / dc.K, lit, null, 10.5);
     }
   }
   function drawMachineEdges(edges: MEdge[], thin = false) {

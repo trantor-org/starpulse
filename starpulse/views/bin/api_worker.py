@@ -271,6 +271,8 @@ def serve_page(
         )
 
     kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None
+    scheduler = Remote(log, state, kept_harnesses.can_start) if kept_harnesses else Remote(log, state)
+    scheduler.follow(stop)  # `GET /api/admin` and the scheduler reads answer from the status this keeps
     services = Services(
         machines=MachineStore(log.engine),
         policy_registry=PolicyRegistry(log.engine),
@@ -288,7 +290,7 @@ def serve_page(
         live=identity.current().live,
         restarts=HarnessRestarts(config.session_harness(), config.bridge.resume) if config.start_sessions else None,
         events=cloudevents,
-        scheduler=Remote(log, state, kept_harnesses.can_start) if kept_harnesses else Remote(log, state),
+        scheduler=scheduler,
         display=DisplaySettings(log),
         contract=lambda: host.contract(feed.contract_inputs(), config, host.probes),
         ready=host.readiness(log, feed, config),

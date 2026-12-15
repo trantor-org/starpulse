@@ -3,6 +3,7 @@
 import logging
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING
 
 from starpulse.board.model.feed.keep import Keep
@@ -19,6 +20,10 @@ class DisplaySettings:
 
     def __init__(self, log: EventLog) -> None:
         self._log = log
+
+    def holding(self) -> AbstractContextManager[None]:
+        """Within the block, this row and the scheduler's are read once over one connection (`EventLog.holding`)."""
+        return self._log.holding(preferences=True)
 
     def read(self) -> UiPreferences:
         try:

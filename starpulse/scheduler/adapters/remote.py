@@ -153,6 +153,7 @@ class Remote:
 
     def __init__(self, log: EventLog, state: Bucket, can_start: Callable[[str], bool] = lambda _: True) -> None:
         self._log, self._state = log, state
+        self._followed: dict[str, Any] | None = None  # the status `follow` last read, None until it has read one
         self._toggle = Toggle(log)
         self._quiet_hours = QuietHoursSetting(log)
         self._harness = HarnessSetting(log, can_start)
@@ -200,10 +201,19 @@ class Remote:
                 self._full_accounts,
             )
 
+    def follow(self, stop: StopEvent) -> None:
+        """Keep the worker's status as the bucket announces it until `stop`, so a read of it asks the bucket nothing."""
+
+        def apply() -> None:
+            status = kept.load(self._state, STATUS)
+            self._followed = status if isinstance(status, dict) else {}
+
+        kept.follow(self._state, STATUS, apply, stop)
+
     def served_status(self) -> dict[str, Any]:
         """The worker's last status, none before it has sampled, over the settings as the store holds them now, all read
-        over one connection."""
-        reported = _kept(self._state)
+        over one connection. Read from the bucket until `follow` has read it."""
+        reported = self._followed if self._followed is not None else _kept(self._state)
         with self._log.holding():
             return self._served(reported)
 
