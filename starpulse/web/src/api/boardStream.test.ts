@@ -26,7 +26,7 @@ const HARNESS_ROW = { machine: "harness", id: "TASK-1", title: "TASK-1", model: 
 const ROWS = { tasks: { harness: [HARNESS_ROW], ci: [] } };
 const JOBS_MODEL = "/api/views/jobs/model";
 const NO_JOBS = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
-const JOBS = { view: "jobs", template: "jobs", shaper: "list", position: 3, model: NO_JOBS };
+const JOBS = { view: "jobs", template: "jobs", position: 3, model: NO_JOBS };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 
 const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a byte at least this often
@@ -37,7 +37,7 @@ const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({ ...t, 
 
 /** The Kanban's View model over the same tasks: how the server groups them is its own test's, so they all ride in `off`. */
 const modelOf = ({ tasks, board }: typeof READ) => ({
-  view: "kanban", template: "kanban", shaper: "group-by-state", position: tasks.position,
+  view: "kanban", template: "kanban", position: tasks.position,
   model: {
     taskPrefix: board.taskPrefix, roles: board.roles, machines: board.machines, columns: [], off: tasks.items.map(summary),
     settled: tasks.settled, milestoneDone: tasks.milestoneDone, archivedToday: tasks.archivedToday, rows: tasks.machineTasks ?? [],

@@ -44,7 +44,6 @@ class KanbanModel(_Api):
 class ViewModel(_Api):
     view: str
     template: str
-    shaper: Literal["group-by-state", "layout", "list", "raw"]
     position: int
     model: KanbanModel
 
@@ -125,7 +124,6 @@ class JobsModel(_Api):
 class JobsViewModel(_Api):
     view: str
     template: str
-    shaper: Literal["group-by-state", "layout", "list", "raw"]
     position: int
     model: JobsModel
 

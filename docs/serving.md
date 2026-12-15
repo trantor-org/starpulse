@@ -386,7 +386,7 @@ GET /api/jobs      {position, items, total, domains, cues, pools, error}; the qu
                    position is no longer held, and 503 when the runs' changes are unavailable
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/views/jobs/model
-                   The Jobs view's first load: `{view, template, shaper: "list", position, model}`. `model` holds `rows` (one per job, with its `phase`, run
+                   The Jobs view's first load: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
                    line `note`, `facts`, `runs` and `group` caption already decided, and the job as the list holds it in `job`), the `panes` (the names of
                    Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
                    `cues`, `pools` and `error` the list carries. The page filters and lays out the rows by its search, its Domain and its width alone;
@@ -394,7 +394,7 @@ GET /api/views/jobs/model
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
 GET /api/views/kanban/model
-                   The Kanban's first load: `{view, template, shaper, position, model}`. `model` holds the columns in lane order, each
+                   The Kanban's first load: `{view, template, position, model}`. `model` holds the columns in lane order, each
                    with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
                    `GET /api/tasks` event stream from `position`. 404 for a key that names no built-in view
 GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on

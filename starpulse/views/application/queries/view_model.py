@@ -1,4 +1,4 @@
-"""`GET /api/views/{key}/model`: the View model of a built-in View, grouped by the Shaper its Template names."""
+"""`GET /api/views/{key}/model`: the View model of a built-in View, built by the view query its Template names."""
 
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -14,9 +14,9 @@ from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
-from starpulse.views.model.shapers import group_by_state, list_jobs
+from starpulse.views.model.view_queries import group_by_state, list_jobs
 
-#: The built-in Views by key, each with the Template that draws it and the Shaper that Template names.
+#: The built-in Views by key, each with the Template that draws it and the view query that Template names.
 BUILT_IN = {"kanban": ("kanban", "group-by-state"), "jobs": ("jobs", "list"), "clusters": ("clusters", "clusters")}
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
@@ -37,16 +37,16 @@ def view_model(
     """The View model of the built-in View `key` as JSON; 404 for a key that names none."""
     if key not in BUILT_IN:
         raise NoView(name=key).refused()
-    template, shaper = BUILT_IN[key]
+    template, query = BUILT_IN[key]
     at = position()  # before the rows: a change after it is replayed, none is missed
-    if shaper == "list":
-        head = {"view": key, "template": template, "shaper": shaper, "position": at}
+    if query == "list":
+        head = {"view": key, "template": template, "position": at}
         return to_json({**head, "model": jobs_model(feed.run_list())}, by_alias=True)
     selection = selection_of(TaskListRequest(), feed, now)
     listed, _ = feed.summaries(selection, _EVERY, worked, skip={"finishedDependencies"})  # SQL reads it per row
     machines = drawn(feed.machines)
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
-    if shaper == "clusters":
+    if query == "clusters":
         closed = frozenset(role for role in (feed.roles.done, feed.roles.final) if role)
         model = ClustersModel.model_validate(fold_clusters(from_json(listed), names, closed))
         return to_json({"view": key, "template": template, "position": at, "model": model}, by_alias=True)
@@ -61,15 +61,15 @@ def view_model(
         "off": off,
         **_done(feed, now),
     }
-    head = to_json({"view": key, "template": template, "shaper": shaper, "position": at})
+    head = to_json({"view": key, "template": template, "position": at})
     return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], _rows(feed))
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
     """The Jobs View model of the `dags`, `domains`, `cues`, `pools` and `error` the runs adapters report."""
-    shaped = list_jobs(listed["dags"], listed["domains"])
+    built = list_jobs(listed["dags"], listed["domains"])
     beside = {name: listed[name] for name in ("domains", "cues", "pools", "error")}
-    return JobsModel.model_validate({**shaped, **beside})
+    return JobsModel.model_validate({**built, **beside})
 
 
 def job_change(feed: BoardFeed, name: str, data: Mapping[str, Any]) -> bytes | None:

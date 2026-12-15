@@ -39,7 +39,7 @@ const data: DagData = jobsData({
   ],
   cues: [{ dag: "runs/reaper", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
-  // what the server's list Shaper decides: the latest finished jobs lead Idle under their own group
+  // what the server's list view query decides: the latest finished jobs lead Idle under their own group
   rows: { "runs/triage": { group: "Just finished · latest 5" }, "runs/pr-watch": { group: "Just finished · latest 5" } },
   panes: { processing: ["runs/deploy", "runs/backup"], idle: ["runs/triage", "runs/pr-watch", "runs/reaper", "runs/lost", "runs/stray"] },
 });
