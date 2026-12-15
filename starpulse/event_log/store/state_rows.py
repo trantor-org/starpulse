@@ -65,6 +65,9 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     if len(claimed) != len(carried) or db.execute(taken).first() is not None:
         raise MachineDefinitionError(f"{machine}: each state's uuid must be its own, held by no other state")
     held_ids = db.execute(select(machine_states.c.key, machine_states.c.id, machine_states.c.label).where(own)).all()
+    for key, state, _ in held_ids:
+        if key in carried and carried[key] != state and _named(db, state):
+            raise MachineDefinitionError(f"{machine}: the uuid of state {key} cannot change while a row names it")
     kept = {key: state for key, state, _ in held_ids if state not in claimed}
     rows = []
     for key, body in states.items():
@@ -81,6 +84,17 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     ]
     db.execute(delete(machine_states).where(own))
     db.execute(insert(machine_states), rows)
+
+
+def _named(db: Connection, state: str) -> bool:
+    """Whether any row of the store points at the state `state`."""
+    named = (
+        column
+        for table in machine_states.metadata.tables.values()
+        for column in table.c
+        if any(foreign.column is machine_states.c.id for foreign in column.foreign_keys)
+    )
+    return any(db.execute(select(column).where(column == state).limit(1)).first() for column in named)
 
 
 def rows_of(db: Connection, machine: str) -> list[StateRow]:

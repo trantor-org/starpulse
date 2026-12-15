@@ -104,12 +104,13 @@ def tail(path: Path, size: int) -> list[str]:
     return lines[1:] if start else lines
 
 
-def _entries(folder: Path | str) -> list[os.DirEntry[str]]:
+def _entries(folder: Path | str) -> list[os.DirEntry[str]] | None:
+    """What `folder` holds, or None when it cannot be read (absent, unreadable or not a directory)."""
     try:
         with os.scandir(folder) as entries:
             return list(entries)
     except OSError:
-        return []  # absent, unreadable or not a directory
+        return None
 
 
 def _list_transcripts(
@@ -131,19 +132,24 @@ def _list_transcripts(
             scanned = _PROJECTS.get(root, {})
             projects = _PROJECTS[root] = {}
             settled = time.time_ns() - SETTLE_NS
-            for project in _entries(root):
+            for project in _entries(root) or ():
                 try:
                     changed = project.stat().st_mtime_ns
                 except OSError:
                     continue  # removed since it was listed
                 before = scanned.get(project.path)
                 if before is None or before[0] != changed or changed > settled:
-                    found = [
-                        (entry.name.removesuffix(".jsonl"), Path(entry.path))
-                        for entry in _entries(project.path)
-                        if entry.name.endswith(".jsonl")
-                    ]
-                    before = (changed, found)
+                    if (
+                        entries := _entries(project.path)
+                    ) is None:  # keep what was known; the next listing reads it again
+                        before = (-1, before[1] if before else [])
+                    else:
+                        found = [
+                            (entry.name.removesuffix(".jsonl"), Path(entry.path))
+                            for entry in entries
+                            if entry.name.endswith(".jsonl")
+                        ]
+                        before = (changed, found)
                 projects[project.path] = before
                 for name, path in before[1]:
                     paths.setdefault(name, []).append(path)

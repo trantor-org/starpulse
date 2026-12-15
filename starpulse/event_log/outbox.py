@@ -214,6 +214,9 @@ def relay(log: EventLog, stream: Stream) -> None:
             rows = committed.get()
             while not committed.empty():  # a burst shares one delete
                 rows += committed.get_nowait()
+            rows.sort(
+                key=lambda row: row.id
+            )  # the connections returned to the pool in any order; the cursor is the publish order
             done: list[str] = []
             failed = [row.event_id for row in rows]
             try:
@@ -232,6 +235,7 @@ def relay(log: EventLog, stream: Stream) -> None:
             while True:
                 try:
                     _delete(log, done)
+                    done = []  # a retry must not delete again: its event id may name a row appended since
                     _give_up(log, log.claim, failed)  # an acked row among them is already deleted
                     break
                 except Exception as exc:
