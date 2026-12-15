@@ -35,8 +35,11 @@ from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
+from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
+from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
+from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
@@ -421,6 +424,7 @@ def start_delivery(
                     caller="task_actor_ended",
                 )
             ).pull,
+            conflicts=Conflicts(LogIngest(log), PullLinks(feed)),
             checks=_stranded_checks(
                 pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
             ),

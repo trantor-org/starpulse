@@ -237,6 +237,7 @@ class TaskActor(
         head: Callable[[str, int], str | None] | None = None,
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
         live_ended: Callable[[str, int], Mapping[str, Any]] | None = None,
+        conflicts: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
@@ -348,6 +349,7 @@ class TaskActor(
             derive_main=self._derive_main_readers,
             read_failed=lambda read: self.metrics.read_errors.labels(read).inc(),
             await_missed=lambda wait: self.metrics.await_misses.labels(wait).inc(),
+            heard=conflicts,
         )
         self._dates: dict[str, tuple[str, ...]] = {}
         #: The in-process wakes of a release and a send-back; any other `idle` wakes no one.
