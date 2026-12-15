@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.machine import Machine
@@ -13,8 +13,8 @@ class Settled(_Api):
     """A task that left the Board's lanes for good: where it settled, when, and the title, assignee, milestone and labels it settled with."""
 
     state: str
-    at: float | None
-    created: float | None
+    at: AwareDatetime | None
+    created: AwareDatetime | None
     title: str
     model: str
     effort: str = Field(default="", description="The effort it settled with; empty when it had none.")
@@ -40,7 +40,7 @@ class Stuck(_Api):
 
     machine: str
     state: str
-    since: float = Field(description="When the task last moved, epoch seconds.")
+    since: AwareDatetime = Field(description="When the task last moved.")
 
 
 class FlowSnapshot(_Api):

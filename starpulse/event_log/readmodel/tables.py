@@ -8,7 +8,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
-    Float,
     ForeignKey,
     Index,
     Integer,
@@ -22,6 +21,7 @@ from sqlalchemy import (
 from starpulse.contracts.classification import ALLOWED, CHECKED
 from starpulse.contracts.store_values import CriterionKind
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
+    UtcDateTime,
     metadata,
     one_of,
 )
@@ -37,13 +37,13 @@ tasks = Table(
     Column("key", String, key="id", nullable=False),
     Column("seq", Integer, nullable=False),
     Column("version", Integer, nullable=False),
-    Column("created_at", Float, nullable=False),
-    Column("updated_at", Float, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
+    Column("updated_at", UtcDateTime, nullable=False),
     #: When the Task entered the lane it holds: its creation, or its last lane change. A write that keeps the lane keeps it.
-    Column("entered_at", Float, nullable=False, server_default="0"),
+    Column("entered_at", UtcDateTime, nullable=False, server_default="1970-01-01 00:00:00.000000"),
     #: When the Task was last archived, a Done one included; None while it is not. `updated_at` moves with every write, this only
     #: with `Archived`. A Task not Done that is archived holds the final state, which is all that says it is archived.
-    Column("archived_at", Float, nullable=True),
+    Column("archived_at", UtcDateTime, nullable=True),
     Column("title", Text, nullable=False),
     Column("type", String, nullable=False),
     Column("state", String, nullable=False),
@@ -167,7 +167,7 @@ machine_tasks = Table(
     Column("steps", Integer, nullable=False),
     Column("trail", Text, nullable=False),
     Column("step_data", JSON(none_as_null=True)),
-    Column("active_at", Float, nullable=False),
+    Column("active_at", UtcDateTime, nullable=False),
     #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
     Column("task_id", String, nullable=False),
     UniqueConstraint("machine", "task_id"),
@@ -205,7 +205,7 @@ comments = Table(
         nullable=False,
     ),
     Column("n", Integer, nullable=False),
-    Column("at", Float, nullable=False),
+    Column("at", UtcDateTime, nullable=False),
     Column("actor", String, nullable=False),
     Column("text", Text, nullable=False),
     #: The stamp an imported comment carried from its task file; None for a comment that carried none.

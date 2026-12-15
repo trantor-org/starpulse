@@ -13,6 +13,7 @@ import time
 import uuid
 import weakref
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Any
@@ -26,6 +27,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, from_labels, settled
+from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log import outbox
 from starpulse.event_log.event_log import EventLog, store_engine
@@ -148,12 +150,12 @@ def adopt_board(engine: Engine, drawn: Mapping[str, Any], roles: StateRoles) -> 
     are what the tasks the store folds point at."""
     document = _board_document(drawn, roles)
     digest = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
-    now = time.time()
+    now = utc(time.time())
     with contextlib.suppress(IntegrityError):  # another process of this store adopted it first
         _record_board(engine, document, digest, now)
 
 
-def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: float) -> None:
+def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: datetime) -> None:
     with engine.begin() as db:
         held = db.execute(
             select(machine_versions.c.document, machine_versions.c.id)

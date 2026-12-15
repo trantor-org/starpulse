@@ -1034,15 +1034,15 @@ scheduler setting publishes one. `status` holds:
 {
   "enabled": false,
   "harness": "claude-code",
-  "sampledAt": 1788307200.5,
+  "sampledAt": "2026-09-02T00:00:00.500000Z",
   "dimensions": [{"name": "cpu", "use": 35.0, "limit": 80.0}],
-  "inFlight": [{"task": "TASK-1", "title": "First", "model": "standard", "started": 1788307000.0, "url": "https://claude.ai/code/session_01"}],
+  "inFlight": [{"task": "TASK-1", "title": "First", "model": "standard", "started": "2026-09-01T23:56:40Z", "url": "https://claude.ai/code/session_01"}],
   "next": {"task": "TASK-2", "title": "Second", "verdict": "waits", "reason": "cpu", "priority": "high/low"},
-  "pauses": [{"harness": "claude-code", "until": 1788344400.0, "reason": "usage limit"}],
+  "pauses": [{"harness": "claude-code", "until": "2026-09-02T10:20:00Z", "reason": "usage limit"}],
   "sessionsByHarness": [{"harness": "claude-code", "use": 1.0, "limit": 3.0}],
   "needsOperator": [{"task": "TASK-3", "title": "Choose the store"}],
   "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}, {"name": "start-limit", "use": 48, "limit": 48, "count": 3}],
-  "gateHistory": [{"at": 1788307200.5, "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}]
+  "gateHistory": [{"at": "2026-09-02T00:00:00.500000Z", "dimensions": [{"name": "cpu", "use": 95.0, "limit": 80.0}], "blockedBy": [{"name": "cpu", "use": 95.0, "limit": 80.0}]}]
 }
 ```
 
@@ -1059,7 +1059,7 @@ scheduler setting publishes one. `status` holds:
 is In Progress or it has shown an event inside half an hour of its start; one at a prompt that never claimed its task
 frees its slot. A credit or usage pause for one
 harness lands in `pauses` and blocks admission for that harness only.
-`sampledAt` is epoch seconds, and `dimensions` is empty with `sampledAt` null until the first sample.
+Every time in it is ISO 8601 text with its offset. `dimensions` is empty with `sampledAt` null until the first sample.
 
 - `cpu` and `memory` are the host's busy share over the last 60 seconds and its used share, in percent, read with psutil. With a dispatch loop each is the use `blockedBy` judges, the sampled value plus the demand of a start the sampler does not count yet.
 - `sessions` counts the tasks with an active harness session; with a dispatch loop it counts the selected harness's `inFlight` sessions that are active, so a session stopped between a reply and its next tool result frees its slot.
@@ -1068,7 +1068,7 @@ harness lands in `pauses` and blocks admission for that harness only.
 `inFlight`, `next`, `pauses` and `needsOperator` come from the dispatch loop, so a server that runs none leaves them out.
 
 - `inFlight` lists every live session holding an In Progress task, oldest first, each with its task, title, agent
-  model, start time in epoch seconds and session address (`url`); it is `[]` when none runs. It includes the
+  model, start time (ISO 8601) and session address (`url`); it is `[]` when none runs. It includes the
   sessions `POST /api/tasks/{id}/start` or the operator opened, which have no known address (`url` is `""`) and count against the
   default harness's cap; a session is live while its harness machine has an event in the last 30 minutes, active or stopped,
   because every mid-turn reply stops the machine until the next tool result. A task whose assignee session wrote a transcript under `[board] transcripts` in the last 30 minutes is listed too when no harness
@@ -1079,7 +1079,7 @@ harness lands in `pauses` and blocks admission for that harness only.
   whatever room the host has. While a harness pause holds, it `waits` with `reason` `<harness> <pause reason>`, such as `<harness> usage limit`. It is
   `null` before the first sample or with no workable task in the eligible lane. Reading it logs no decision. Its `priority`
   names the Priority matrix cell the task ranked by (`high/low`, or `default`).
-- `pauses` lists each harness whose admission is paused until `until` (epoch seconds) after a usage or credit-limit
+- `pauses` lists each harness whose admission is paused until `until` after a usage or credit-limit
   start, with `reason` `usage limit`, or an hour after a start halted on a missing binary, with `reason` `start halted: <the
   refusal, which names the path>`. The key is absent when none are paused.
 - `needsOperator` lists the `kind-decide` tasks in the eligible lane, each with its task and title. Admission starts one

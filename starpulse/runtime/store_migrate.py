@@ -19,6 +19,7 @@ from typing import Any
 
 lazy from sqlalchemy.engine import make_url
 
+lazy from starpulse.contracts.stamps import utc
 lazy from starpulse.event_log.event_log import EventLog, store_engine
 lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked
 lazy from starpulse.event_log.migrate import settled as at_head
@@ -152,7 +153,7 @@ def _import_toggle(log: EventLog, file: Path) -> None:
     except ValueError, KeyError, TypeError:
         value = None
     if isinstance(value, bool) and log.scheduler_settings().enabled_at is None:
-        log.put_scheduler_settings(enabled=value, enabled_at=written)
+        log.put_scheduler_settings(enabled=value, enabled_at=utc(written))
         logger.info("migrate: imported the scheduler switch from %s", file)
     _retire(file)
 

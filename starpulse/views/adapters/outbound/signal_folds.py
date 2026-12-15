@@ -24,7 +24,7 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import BOARD_MACHINE, machine_events
+from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound import stays
 from starpulse.flow_metrics.adapters.outbound.session_ledger import SPENT, Counting
@@ -46,7 +46,7 @@ _UNINDEXED_TASK = literal_column(f"+{machine_events.name}.task_id")
 _APPENDED = (
     select(
         task_uuid.key_of(_EVENT.task_id),
-        func.max(case((and_(_EVENT.machine == BOARD_MACHINE, _EVENT.state.is_not(None)), _EVENT.occurred_at))),
+        epoch(func.max(case((and_(_EVENT.machine == BOARD_MACHINE, _EVENT.state.is_not(None)), _EVENT.occurred_at)))),
         func.max(_EVENT.seq),
     )
     .where(_EVENT.seq > bindparam("seq"), _UNINDEXED_TASK.is_not(None), _EVENT.occurred_at >= bindparam("since"))

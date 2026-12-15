@@ -1,5 +1,6 @@
 // The fetch cache behind the hover back-trace: one /graphql read per task (and flow), shared by the card and the panel.
 import { apiFetch } from "./apiFetch";
+import { instant } from "./instants";
 import type { LaneStep, MachineEvent, MachineStep } from "../features/level/trace";
 
 export type Loaded<T> = T | "loading" | "unavailable";
@@ -39,7 +40,7 @@ const LANE = "query HistoryLane($id: ID!) { task(id: $id) { lanePath { at from t
 const MACHINE =
   "query HistoryMachine($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { steps path { at event state } } } }";
 const REPLAY =
-  "query HistoryReplay($id: ID!, $since: Float!) { task(id: $id) { events(since: $since) { at machine event from to } } }";
+  "query HistoryReplay($id: ID!, $since: DateTime!) { task(id: $id) { events(since: $since) { at machine event from to } } }";
 const DAY = 24 * 3600;
 
 export function createHistory({ onChange, fetch: post = (u, i) => apiFetch(u, i), now = () => Date.now() / 1000, ttl = 30 }: HistoryOptions): History {
@@ -69,6 +70,6 @@ export function createHistory({ onChange, fetch: post = (u, i) => apiFetch(u, i)
     lane: (id) => read(`lane ${id}`, LANE, () => ({ id }), (t) => t.lanePath, []),
     machine: (id, machine) =>
       read(`machine ${id} ${machine}`, MACHINE, () => ({ id, machine }), (t) => t.machinePath, { path: [], steps: 0 }),
-    replay: (id) => read(`replay ${id}`, REPLAY, () => ({ id, since: now() - DAY }), (t) => t.events, []),
+    replay: (id) => read(`replay ${id}`, REPLAY, () => ({ id, since: instant(now() - DAY) }), (t) => t.events, []),
   };
 }

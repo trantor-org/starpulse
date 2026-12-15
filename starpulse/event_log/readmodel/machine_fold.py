@@ -11,6 +11,7 @@ from pydantic_core import from_json, to_json
 
 from starpulse.contracts.adapters import MachineEvent, TaskKeys
 from starpulse.contracts.signals import QUIETED, trails
+from starpulse.contracts.stamps import utc
 from starpulse.event_log.store.event_store import UUID
 from starpulse.machine_engine.model.transitions import Table, tables
 
@@ -45,7 +46,7 @@ def columns_of(agent: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "state": agent["state"],
         "steps": agent["steps"],
-        "active_at": agent["active"],
+        "active_at": utc(agent["active"]),
         "trail": to_json([{field: step.get(field) for field in STEP_FIELDS} for step in trail]).decode(),
         "step_data": [step.get("data") for step in trail] if any("data" in step for step in trail) else None,
     }
@@ -59,7 +60,7 @@ def agent_of(machine: str, task: str, row: Any) -> dict[str, Any]:
             del step["id"]
         if data:
             step["data"] = data
-    return _agent(machine, task, row.state, row.steps, trail, row.active_at)
+    return _agent(machine, task, row.state, row.steps, trail, row.active_at.timestamp())
 
 
 def _agent(machine: str, task: str, state: str, steps: int, trail: list[Any], active: float) -> dict[str, Any]:

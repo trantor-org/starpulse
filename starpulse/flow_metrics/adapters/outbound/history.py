@@ -40,7 +40,7 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, pull_requests
+from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, epoch, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
@@ -119,7 +119,7 @@ def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str,
     """The status and time of the task's latest lane change; with a `source_name`, of the change that source sent."""
     c = _machine_events.c
     query = (
-        select(c.state, c.occurred_at)
+        select(c.state, epoch(c.occurred_at))
         .where(_LANE, c.task_id == task_uuid.of(task))
         .order_by(c.occurred_at.desc(), c.seq.desc())
         .limit(1)
@@ -328,14 +328,14 @@ class HistoryStore:
         c = _machine_events.c
         params = {"key": key, "machine": row["machine"]}
         newest = db.execute(_NEWEST, params).first()
-        newest = (newest[0], newest[2]) if newest else None
+        newest = (newest[0].timestamp(), newest[2]) if newest else None
         if machine is None:
             return None, (newest[0], newest[1] or "") if newest else None
         if newest is None:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
             mine = (or_(c.task_id == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            rows = db.execute(select(c.occurred_at, c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            rows = db.execute(select(epoch(c.occurred_at), c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
             path, _ = machine_steps(machine, [tuple(r) for r in rows])
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
         else:
@@ -423,7 +423,7 @@ class HistoryStore:
         """`(task, at, from, to)` for every lane change of every task, oldest first."""
         c = _machine_events.c
         query = (
-            select(task_uuid.key_of(c.task_id), c.occurred_at, _left(_machine_events), c.state)
+            select(task_uuid.key_of(c.task_id), epoch(c.occurred_at), _left(_machine_events), c.state)
             .where(_LANE)
             .order_by(*_STEP_ORDER)
         )
@@ -435,7 +435,9 @@ class HistoryStore:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
         c = _machine_events.c
         return self._read(
-            select(c.event_id, task_uuid.key_of(c.task_id), c.state, c.occurred_at).where(_LANE).order_by(*_STEP_ORDER)
+            select(c.event_id, task_uuid.key_of(c.task_id), c.state, epoch(c.occurred_at))
+            .where(_LANE)
+            .order_by(*_STEP_ORDER)
         )
 
     def _read(self, query):
@@ -455,7 +457,7 @@ class HistoryStore:
         with self.engine.connect() as db:
             uuids = dict(zip(db.execute(select(*(task_uuid.of(task) for task in keys))).one(), keys, strict=True))
             rows = db.execute(
-                select(c.task_id, c.occurred_at, _left(_machine_events), c.state, c.actor)
+                select(c.task_id, epoch(c.occurred_at), _left(_machine_events), c.state, c.actor)
                 .where(_LANE, c.task_id.in_(uuids))
                 .order_by(*_STEP_ORDER)
             ).all()
@@ -519,7 +521,7 @@ class HistoryStore:
         with self.engine.connect() as db:
             rows = trajectory_rows.path_of(db, task, flow)
             if not rows:
-                query = select(c.occurred_at, c.event, c.state).where(c.run == task, c.machine == flow)
+                query = select(epoch(c.occurred_at), c.event, c.state).where(c.run == task, c.machine == flow)
                 rows = [tuple(row) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
         return machine_steps(self._machines[flow], rows)
 
@@ -532,7 +534,7 @@ class HistoryStore:
         with self.engine.connect() as db:
             moves = trajectory_rows.of_task(db, task)
             lanes = db.execute(
-                select(lane.occurred_at, lane.state, lane.machine_version)
+                select(epoch(lane.occurred_at), lane.state, lane.machine_version)
                 .where(_LANE, lane.task_id == uuid)
                 .order_by(*_STEP_ORDER)
             ).all()

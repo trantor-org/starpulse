@@ -15,6 +15,7 @@ from typing import Any
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
+from starpulse.harness_telemetry.model.harness import HARNESS
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting
@@ -232,7 +233,9 @@ def build(
     sampler = Sampler(
         policy.effective_limits,
         probe or LocalProbe(),
-        sessions=lambda: sessions_held(feed.scheduled_tasks(), feed.roles.working),
+        sessions=lambda: sessions_held(
+            feed.scheduled_tasks(), feed.roles.working, feed.ended_in(HARNESS.name, feed.roles.working)
+        ),
         review=lambda: review_points(feed.scheduled_tasks(), policy.reviewed_lane(feed.roles.review)),
         on_crossing=crossed,
         clock=clock,

@@ -1,5 +1,6 @@
 // The `next` events of a GraphQL subscription answered as a graphql-sse event stream.
 
+import { epochs } from "./instants";
 import { QUIET_MS } from "./retry";
 
 /** A subscription's watch for silence: `signal` aborts with `stop`, or once QUIET_MS pass with no byte `heard`; `stop` ends the watch. */
@@ -37,7 +38,7 @@ export async function* frames(body: ReadableStream<Uint8Array>, heard: () => voi
       for (let at = rest.indexOf("\n\n"); at >= 0; at = rest.indexOf("\n\n")) {
         const lines = rest.slice(0, at).split("\n");
         rest = rest.slice(at + 2);
-        if (lines.some((l) => l === "event: next")) yield JSON.parse(lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n"));
+        if (lines.some((l) => l === "event: next")) yield epochs(JSON.parse(lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n")));
       }
     }
   } finally {

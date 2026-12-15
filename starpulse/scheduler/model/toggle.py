@@ -3,6 +3,7 @@
 import logging
 import time
 
+from starpulse.contracts.stamps import utc
 from starpulse.event_log.event_log import EventLog
 from starpulse.scheduler.model.changes import record
 
@@ -30,5 +31,5 @@ class Toggle:
 
     def set(self, value: bool) -> None:
         old = self.get()
-        self.log.put_scheduler_settings(enabled=value, enabled_at=time.time())
+        self.log.put_scheduler_settings(enabled=value, enabled_at=utc(time.time()))
         record(self.log, "enabled", old, value)

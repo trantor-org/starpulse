@@ -1,10 +1,15 @@
-"""The time stamps StarPulse writes and reads: ISO 8601 text and epoch seconds.
+"""The time stamps StarPulse writes and reads: ISO 8601 text, epoch seconds and aware datetimes.
 
 `iso_utc` writes epoch seconds as UTC to the second with a `Z`; `epoch_of` reads ISO 8601 text as epoch seconds and
 raises `ValueError` on text it cannot parse. A naive stamp is read in the local zone, as `datetime.timestamp` reads it.
+`utc` reads epoch seconds as the UTC datetime a stored or served time is; `.timestamp()` gives them back. `iso` writes a
+datetime or epoch seconds as the ISO 8601 text with its offset that a response carries. `epochs` reads a response's
+times back as epoch seconds, for a client that computes with them.
 """
 
+import re
 from datetime import UTC, datetime
+from typing import Any
 
 
 def iso_utc(at: float) -> str:
@@ -13,3 +18,60 @@ def iso_utc(at: float) -> str:
 
 def epoch_of(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
+
+
+def utc(at: float) -> datetime:
+    return datetime.fromtimestamp(at, UTC)
+
+
+def iso(at: datetime | float) -> str:
+    """The ISO 8601 text, with its offset, that a served time is: UTC with a `Z`, as a response model writes it."""
+    return (utc(at) if isinstance(at, int | float) else at).astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+#: The names a served time is under, in the REST and GraphQL schemas (`tests/unit/contracts/test_stamps.py` holds them to
+#: the schemas), and the names of a map of names to times.
+TIME_FIELDS = frozenset(
+    {
+        "active",
+        "at",
+        "created",
+        "entered",
+        "enteredAt",
+        "fetchedAt",
+        "last_renewal",
+        "openedAt",
+        "pinned_at",
+        "sampledAt",
+        "since",
+        "started",
+        "until",
+        "updatedAt",
+        "updated_at",
+        "workable_since",
+    }
+)
+TIME_MAPS = frozenset({"pauses"})
+_SERVED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)")
+
+
+def _read(value: Any) -> Any:
+    return epoch_of(value) if isinstance(value, str) and _SERVED.fullmatch(value) else value
+
+
+def epochs(value: Any) -> Any:
+    """`value`, a decoded response, with each served time (a `TIME_FIELDS` value in ISO 8601 text) as epoch seconds."""
+    if isinstance(value, list):
+        return [epochs(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    return {
+        key: (
+            _read(item)
+            if key in TIME_FIELDS
+            else {name: _read(at) for name, at in item.items()}
+            if key in TIME_MAPS and isinstance(item, dict)
+            else epochs(item)
+        )
+        for key, item in value.items()
+    }

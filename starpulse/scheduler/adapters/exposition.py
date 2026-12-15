@@ -17,7 +17,8 @@ def autopilot_exposition(log: EventLog, state: Bucket) -> str:
     """The `starpulse_autopilot_*` series the loop's process does not count, as exposition text."""
     tally = kept.load(state, TALLY_KEY) or {}
     gate_tally = kept.load(state, GATE_TALLY_KEY) or {}
-    switched = log.scheduler_settings().enabled_at or 0
+    at = log.scheduler_settings().enabled_at
+    switched = at.timestamp() if at else 0
     sample = SchedulerState(state).sample()
     held = dict(sorted(start_requests.waiting(state).items()))
     return "\n".join(

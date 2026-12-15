@@ -44,6 +44,13 @@ _LATER = {"head_ref": "headRefName", "unresolved": "unresolvedThreads", "title":
 
 #: How long after its last update a closed or merged pull request stays in memory: about 250 a day, 12 KB each.
 HOLD_WINDOW = timedelta(hours=24)
+
+
+def _plain(value: Any) -> Any:
+    """A stored time as the epoch seconds a record keeps it as."""
+    return value.timestamp() if isinstance(value, datetime) else value
+
+
 WRITE_METRIC = "starpulse_pulls_write_seconds"
 WRITE_PHASES = ("lock", "save", "announce")
 #: Buckets for a write that takes milliseconds when the store is idle and seconds when the host is loaded.
@@ -134,7 +141,7 @@ class PullStore:
         """The records of the rows `query` selects, with their `detail` when the query selects it (None otherwise)."""
         with self._engine.connect() as db:
             return [
-                {name: row[column] for column, name in (_FIELDS | _LATER).items() if column in row}
+                {name: _plain(row[column]) for column, name in (_FIELDS | _LATER).items() if column in row}
                 | {"detail": row["detail"] if "detail" in row else None}
                 for row in db.execute(query).mappings()
             ]
@@ -220,7 +227,7 @@ class PullStore:
             .mappings()
             .first()
         )
-        return stored is not None and all(stored[column] == value for column, value in row.items())
+        return stored is not None and all(_plain(stored[column]) == value for column, value in row.items())
 
     @staticmethod
     def _guarded(db: Any, row: dict[str, Any]) -> dict[str, Any] | None:
@@ -242,6 +249,7 @@ class PullStore:
         ).first()
         if stored is None:
             return row
+        fetched = stored.fetched_at.timestamp()
         if row["rollup"] is None or (stored.rollup or {}).get("at", 0) > row["rollup"].get("at", 0):
             row = row | {"rollup": stored.rollup}
         rolled = row["rollup"] or {}
@@ -254,12 +262,12 @@ class PullStore:
         row = row | {"required": settled(row["required"], row["fetched_at"])}
         if stored.state == "MERGED":
             return row if row["state"] == "MERGED" else None
-        if stored.state == "OPEN" and not stored.is_draft and row["is_draft"] and row["fetched_at"] < stored.fetched_at:
+        if stored.state == "OPEN" and not stored.is_draft and row["is_draft"] and row["fetched_at"] < fetched:
             return None  # a read begun while the PR was draft, saved after the ready event
-        if stored.state == "CLOSED" and row["state"] == "OPEN" and row["fetched_at"] < stored.fetched_at:
+        if stored.state == "CLOSED" and row["state"] == "OPEN" and row["fetched_at"] < fetched:
             return None
-        if stored.head == row["head"] and row["fetched_at"] < stored.fetched_at:
-            return row | {"required": settled(stored.required, stored.fetched_at), "fetched_at": stored.fetched_at}
+        if stored.head == row["head"] and row["fetched_at"] < fetched:
+            return row | {"required": settled(stored.required, fetched), "fetched_at": fetched}
         return row
 
     def refresh(self, keys: Iterable[tuple[str, int]]) -> None:

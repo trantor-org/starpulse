@@ -4,6 +4,7 @@ import logging
 import queue
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from datetime import datetime
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -140,6 +141,11 @@ def assigned(task: Mapping[str, Any], defaults: Cells) -> tuple[str | None, str 
     return cell.get("model"), cell.get("effort")
 
 
+def _seconds(at: datetime | float) -> float:
+    """A time of a read-model row as the epoch seconds the feed's cards hold it as: a summary read has them already."""
+    return at.timestamp() if isinstance(at, datetime) else at
+
+
 def summary_agent(
     summary: Mapping[str, Any],
     workable: bool = False,
@@ -187,11 +193,11 @@ def summary_agent(
         "pause_reason": None,
         "awaiting": awaited if isinstance(awaited := summary["actor_memory"].get("awaited"), dict) else None,
         "moves": dict(moves),
-        "created": summary["created_at"],
-        "entered": summary["entered_at"],
-        "updated_at": summary["updated_at"],
+        "created": _seconds(summary["created_at"]),
+        "entered": _seconds(summary["entered_at"]),
+        "updated_at": _seconds(summary["updated_at"]),
         "workable": workable,
-        "workable_since": summary["entered_at"] if workable else None,
+        "workable_since": _seconds(summary["entered_at"]) if workable else None,
         **({"reply_owed": owed} if (owed := summary["actor_memory"].get("reply_owed")) else {}),
         **({"slot_wanted": True} if summary["actor_memory"].get("slot_wanted") else {}),
         **(

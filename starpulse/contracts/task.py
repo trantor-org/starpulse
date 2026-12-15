@@ -7,7 +7,7 @@ and `tests/unit/contracts/test_task_model.py` fails on a name or a type the mode
 
 from typing import TypedDict
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
@@ -23,7 +23,7 @@ __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
 class Comment(TypedDict):
     """One comment on a task: who wrote it, when and what."""
 
-    at: float
+    at: AwareDatetime
     actor: str
     text: str
 
@@ -81,10 +81,10 @@ class Task(BaseModel):
     frozen: FrozenEdit | None
     released: ClaimRelease | None
     archived: bool
-    archived_at: float | None
+    archived_at: AwareDatetime | None
     comments: list[Comment]
-    created_at: float
-    updated_at: float
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
 
 
 class TaskDependency(BaseModel):

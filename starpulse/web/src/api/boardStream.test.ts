@@ -123,6 +123,26 @@ describe("openStream", () => {
     vi.useRealTimers();
   });
 
+  it("reads the times in the read index.html's head started as epoch seconds, as every later read does", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: { query: starMap } };
+    const written = modelOf(READ);
+    written.model.off = [{ ...written.model.off[0], created: "1970-01-01T00:01:40.000000Z", entered: "1970-01-01T00:03:20Z" } as never];
+    new Function("window", "fetch", head)(win, () => Promise.resolve(Response.json(written)));
+    vi.stubGlobal("__earlyRead", win.__earlyRead);
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents[0];
+    expect([card.created, card.entered]).toEqual([100, 200]);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
   it("takes the read index.html's head started, so the page asks for the board once, and reads again itself after a drop", async () => {
     const s = server();
     const skies: Snapshot[] = [];
@@ -169,7 +189,7 @@ describe("openStream", () => {
   it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: "star-map", query: starMap, read: Promise.resolve(Response.json({ data: READ })), jobs: Promise.resolve(Response.json(JOBS)) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", query: starMap, read: Promise.resolve(Response.json({ data: READ })), jobs: Promise.resolve(Response.json({ ...JOBS, items: [{ name: "nightly", started: "1970-01-01T00:01:40Z" }] })) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);

@@ -36,7 +36,7 @@ const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build
 function events() {
   const frames: Uint8Array[] = [], waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
   const read = () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => (frames.length ? r({ done: false, value: frames.shift()! }) : waiting.push(r)));
-  const response = { ok: true, status: 200, body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response;
+  const response = { ok: true, status: 200, json: async () => ({}), body: { getReader: () => ({ read, cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response;
   const send = (data: unknown) => {
     const value = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`);
     const reader = waiting.shift();

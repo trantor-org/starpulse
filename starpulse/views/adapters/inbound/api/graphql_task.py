@@ -20,6 +20,7 @@ from starpulse.views.adapters.inbound.api.graphql_runtime import (
     task,
 )
 from starpulse.views.adapters.inbound.api.graphql_selection import _PROJECTED, _fields
+from starpulse.views.adapters.inbound.api.graphql_types import DateTime
 from starpulse.views.adapters.inbound.api.tasks import history_key, machine_rows, stored_record, stored_records
 from starpulse.views.application.queries.responses import spend_reports
 from starpulse.views.application.queries.task_detail import incident_row, move_rows
@@ -505,7 +506,10 @@ async def _links(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
 
 
 @task("events")
-async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: float) -> list[dict]:
+async def _events(agent: strawberry.Parent[dict], info: strawberry.Info, since: DateTime) -> list[dict]:  # ty: ignore[invalid-type-form]
     return await _worker(
-        info, info.context["api"].history.task_events, history_key(agent["id"], info.context["feed"]), since
+        info,
+        info.context["api"].history.task_events,
+        history_key(agent["id"], info.context["feed"]),
+        since.timestamp(),
     )

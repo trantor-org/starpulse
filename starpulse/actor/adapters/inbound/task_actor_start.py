@@ -63,9 +63,7 @@ class StartMixin:
         self._blocked.add(name)
         self._await_headroom(start_requests.waiting(self._state)[name]["dimension"])
         # the card draws "waiting for room" from its own read; a working holder waits for none. A session that ended
-        # with a tool use its last event heard leaves the name in `_awake`, so an ended placement overrules it.
-        placed = self._feed.machine_task(HARNESS_MACHINE, name)
-        working = name in self._awake and not (placed and placed["state"] == "ended")
+        working = self._woke(name)
         with self._lock:
             self._memory.keep(name, slot_wanted=None if working else True)
         return False

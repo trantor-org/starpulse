@@ -11,6 +11,7 @@ from starpulse.board.model.feed.summaries import Worked
 from starpulse.contracts.api.dto.errors import BadCursor, BadPull
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
+from starpulse.contracts.stamps import iso
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.github.model.pulls import cited_pull
 from starpulse.machine_engine.model.transitions import Table
@@ -75,7 +76,7 @@ class TaskChanges:
         moved = {"task": task, "machine": machine, "event": step["event"], "from": before}
         if named := step.get("id"):
             moved["id"] = named  # a ci step's names the pull request it moved
-        return to_json(moved | {"to": step["state"], "at": step["at"]})
+        return to_json(moved | {"to": step["state"], "at": iso(step["at"])})
 
 
 def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:

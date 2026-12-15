@@ -5,7 +5,7 @@ A type an API response also draws is its DTO's; the rest are declared below, in 
 
 from typing import Any, Literal, NewType
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, RunStats, Step
 from starpulse.contracts.api._base import _Api
@@ -67,7 +67,7 @@ class PullRequest(_Api):
     mergedAt: str | None = None
     mergeSha: str | None = Field(None, description="The merge commit, null until merged.")
     updatedAt: str | None = Field(None, description="GitHub's last update of it, an ISO time.")
-    fetchedAt: float = Field(..., description="Seconds since the epoch the store last read it.")
+    fetchedAt: AwareDatetime = Field(..., description="When the store last read it.")
     files: list[str] | None = Field(
         None, description="The paths it changes, null for a record saved before they were kept."
     )
@@ -83,7 +83,7 @@ class GraphSessionActivity(_Api):
 class LaneStep(_Api):
     """One lane change of a task."""
 
-    at: float = Field(..., description="Seconds since the epoch.")
+    at: AwareDatetime = Field(..., description="When it happened.")
     from_: str | None = Field(None, alias="from", description="The lane it left, null for the task's first.")
     to: str
     by: str | None = Field(
@@ -94,14 +94,14 @@ class LaneStep(_Api):
 class Creation(_Api):
     """Who created a task, and when."""
 
-    at: float = Field(..., description="Seconds since the epoch.")
+    at: AwareDatetime = Field(..., description="When it happened.")
     by: str = Field(..., description="The session `created_by` names, else the actor that made the task.")
 
 
 class GraphMachineEvent(_Api):
     """One machine event of a task, with the states it moved the task between."""
 
-    at: float
+    at: AwareDatetime
     machine: str
     event: str
     from_: str = Field(..., alias="from")
@@ -111,7 +111,7 @@ class GraphMachineEvent(_Api):
 class MachineStep(_Api):
     """One event of a task on a lifecycle machine, with the state it left the task in."""
 
-    at: float
+    at: AwareDatetime
     event: str
     state: str
 
@@ -170,7 +170,7 @@ class Stay(_Api):
 
     machine: str
     state: str
-    enteredAt: float = Field(..., description="Seconds since the epoch the task entered the state.")
+    enteredAt: AwareDatetime = Field(..., description="When the task entered the state.")
     seconds: float = Field(..., description="How long the task held the state.")
     reconstructed: bool = Field(
         ..., description="Written by the one-time conversion of history from before Stays were kept."
@@ -195,7 +195,7 @@ class TaskSession(_Api):
         ..., description="The board's harness, the one every session runs in: a pin records none of its own."
     )
     session: SessionId
-    pinned_at: float = Field(..., description="When the session was first pinned to the task, epoch seconds.")
+    pinned_at: AwareDatetime = Field(..., description="When the session was first pinned to the task.")
 
 
 class TaskSkill(_Api):
@@ -237,8 +237,8 @@ class Incident(_Api):
     """The incident a task owns, as the board stores it."""
 
     source: str = Field(..., description="The incident's source, such as `incident.ci.wedged`.")
-    openedAt: float | None = Field(
-        None, description="Seconds since the epoch it opened; null on a record kept before the time was."
+    openedAt: AwareDatetime | None = Field(
+        None, description="When it opened; null on a record kept before the time was."
     )
     finders: list[str] = Field(..., description="The sessions that opened or joined it.")
     kinds: list[str] = Field(..., description="The task kinds its scope reaches.")
@@ -253,7 +253,7 @@ class TaskMachineState(_Api):
 
     machine: str
     state: str
-    since: float = Field(..., description="Seconds since the epoch the task entered `state`.")
+    since: AwareDatetime = Field(..., description="When the task entered `state`.")
 
 
 class TaskLink(_Api):
@@ -262,7 +262,7 @@ class TaskLink(_Api):
     role: LinkRole = Field(..., description="What the link says of what it names: `delivers`, `cites` or `holds`.")
     ref: str = Field(..., description="What the link names, as stored (`change:github:acme/widgets:7`).")
     requestedBy: str = Field(..., description="Who asked for the link.")
-    at: float = Field(..., description="Seconds since the epoch the link was written.")
+    at: AwareDatetime = Field(..., description="When the link was written.")
 
 
 class TrailStep(_Api):
@@ -270,7 +270,7 @@ class TrailStep(_Api):
 
     state: str
     event: str
-    at: float
+    at: AwareDatetime
     id: str | None = None
 
 
@@ -284,7 +284,7 @@ class MachineTask(_Api):
     task: str | None = Field(None, description="The board task it is tied to, null when none.")
     state: str
     steps: int
-    active: float
+    active: AwareDatetime
     trail: list[TrailStep]
 
 
@@ -339,10 +339,8 @@ class GraphTask(_Api):
         None, description="The incident the task owns, null for none. It reaches an archived task as `record` does."
     )
     workable: bool
-    created: float = Field(..., description="Seconds since the epoch the task was made.")
-    entered: float = Field(
-        ..., description="Seconds since the epoch the task entered its state: an archived task's last one."
-    )
+    created: AwareDatetime = Field(..., description="When the task was made.")
+    entered: AwareDatetime = Field(..., description="When the task entered its state: an archived task's last one.")
     description: str
     prs: list[PullRequest] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
     links: list[TaskLink] = Field(
@@ -414,7 +412,7 @@ class GraphTask(_Api):
     replyOwed: str | None = Field(
         None, description="The reply a send-back hold still waits on from the task's holder; null when none holds it."
     )
-    updatedAt: float = Field(..., description="Seconds since the epoch of the task's last write of any kind.")
+    updatedAt: AwareDatetime = Field(..., description="When the task was last written in any way.")
     startCriteria: list[dict[str, Any]] = Field(
         ..., description="The events a Waiting task waits on, or an operator answer; empty for none."
     )
@@ -464,8 +462,8 @@ class SettledTask(_Api):
 
     id: ID
     state: str
-    at: float | None = None
-    created: float | None = None
+    at: AwareDatetime | None = None
+    created: AwareDatetime | None = None
     title: str
     model: str
     effort: str = ""
@@ -539,9 +537,7 @@ class SchedulerChange(_Api):
     sessionCap: SchedulerSessionCap | None = None
     capacityLimits: SchedulerCapacityLimits | None = None
     fullAccounts: bool = False
-    sampledAt: float | None = Field(
-        None, description="Seconds since the epoch of the last sample, null before the first."
-    )
+    sampledAt: AwareDatetime | None = Field(None, description="When the loop last sampled, null before the first.")
     dimensions: list[SchedulerDimension]
     inFlight: list[SchedulerSession] | None = None
     next: SchedulerNext | None = None
@@ -640,7 +636,7 @@ class Health(_Api):
     restarting: bool = Field(
         ..., description="True once the server announced it is restarting: the stream ends soon after."
     )
-    at: float = Field(..., description="The server's clock, in epoch seconds, when this event was made.")
+    at: AwareDatetime = Field(..., description="The server's clock when this event was made.")
 
 
 #: The GraphQL type each model draws where it is not named for the model.

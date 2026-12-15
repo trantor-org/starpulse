@@ -69,7 +69,7 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
             session_tasks.c.harness == harness, session_tasks.c.session == session
         )
     ).first()
-    return (None, None) if row is None else (row.task, row.at)
+    return (None, None) if row is None else (row.task, row.at and row.at.timestamp())
 
 
 def _of(task: str) -> Any:
@@ -100,5 +100,5 @@ def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> di
         "session": row.dispatch_name or "",
         **({"replaces": row.replaces} if row.replaces else {}),
         **({"rebind": True} if row.rebind else {}),
-        "at": row.dispatched_at,
+        "at": row.dispatched_at.timestamp(),
     }

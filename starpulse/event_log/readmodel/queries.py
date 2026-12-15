@@ -143,7 +143,7 @@ CARD = (
 CARD_COLUMNS = frozenset(column.name for column in CARD)
 
 
-def live(done: str, since: float | BindParameter[float]) -> ColumnElement[bool]:
+def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     """The live Tasks: unarchived, and either outside the done lanes or changed at or after `since`.
 
     The partial index `ix_tasks_live_set` on `(state_id, updated_at)` serves it, so a Done Task

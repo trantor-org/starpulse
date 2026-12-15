@@ -49,7 +49,7 @@ def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, flo
     )
     with engine.connect() as db:
         row = db.execute(newest).first()
-    return (row.event, row.sha, row.occurred_at) if row else None
+    return (row.event, row.sha, row.occurred_at.timestamp()) if row else None
 
 
 def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str | None]:

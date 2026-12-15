@@ -2,6 +2,7 @@
 
 import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
+import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
 import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
@@ -259,7 +260,14 @@ function takeEarlyRead(): EarlyRead | undefined {
   const w = globalThis as { __earlyRead?: EarlyRead };
   const early = w.__earlyRead;
   delete w.__earlyRead;
-  return early;
+  if (!early) return early;
+  // the times of a head's answer are read as every later one's; a read this connection leaves unused may fail unheard
+  const timed = (read: Promise<Pick<Response, "ok" | "json">>) => {
+    const answer = read.then(epochResponse);
+    answer.catch(() => {});
+    return answer;
+  };
+  return { ...early, read: timed(early.read), jobs: early.jobs && timed(early.jobs) };
 }
 
 /**

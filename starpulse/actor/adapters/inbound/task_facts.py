@@ -223,7 +223,7 @@ class ActorFacts:
         return self._actor._idle is not None
 
     def awake(self, name: str) -> bool:
-        return name in self._actor._awake
+        return self._actor._woke(name)
 
     def awaiting(self, agent: dict[str, Any], lenses: bool = True) -> dict[str, Any] | None:
         return self._actor._awaits(agent, lenses=lenses)

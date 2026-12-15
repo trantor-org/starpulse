@@ -932,7 +932,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
     comments = [
         {
             "created": item.get("created")
-            or (f"{datetime.fromtimestamp(item['at']):%Y-%m-%d %H:%M}" if item["at"] else ""),
+            or (f"{item['at'].astimezone():%Y-%m-%d %H:%M}" if item["at"].timestamp() else ""),
             "text": item["text"],
             **({"author": item["actor"]} if item.get("actor") else {}),
         }

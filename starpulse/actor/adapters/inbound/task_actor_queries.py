@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _STOPPED
+from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.harness_telemetry.model.harness import WOKE
 
@@ -76,6 +77,14 @@ class QueriesMixin:
             working = agent is not None and agent["state"] == self._feed.roles.working
             answered = self._memory.of(name).get("nudged") if working else self._ended.get(name)
             return (answered or 0.0) >= at
+
+    def _woke(self: TaskActor, name: str) -> bool:
+        """Whether the session record shows `name`'s holder at work: its newest event, a stop included, woke it, and
+        came after the settle or end this actor heard last, which the read model may not have folded yet."""
+        trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
+        heard = self._sessions.get(name)
+        closed = heard.at if heard and heard.event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) else 0.0
+        return bool(trail) and trail[-1]["event"] in WOKE and trail[-1]["at"] > closed
 
     def _mid_turn(
         self: TaskActor, name: str, woken: frozenset[str] = WOKE, passed: frozenset[str] = frozenset({_STOPPED})

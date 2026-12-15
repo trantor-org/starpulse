@@ -7,7 +7,7 @@ and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 
 from typing import TypedDict
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.harness import Harness, SessionId
 from starpulse.contracts.store_values import Checks, CriterionKind, Effort, LinkRole, Mergeable, PullState
@@ -38,7 +38,7 @@ class CommentRow(_Row):
     id: str
     task_id: str
     n: int
-    at: float
+    at: AwareDatetime
     actor: str
     text: str
     created: str | None
@@ -64,7 +64,7 @@ class LinkRow(_Row):
     role: LinkRole
     ref: str
     requested_by: str
-    at: float
+    at: AwareDatetime
     pull_request_id: str | None
 
 
@@ -96,7 +96,7 @@ class PullRequestRow(_Row):
     updated_at: str
     merged_at: str | None
     merge_sha: str | None
-    fetched_at: float
+    fetched_at: AwareDatetime
     detail: dict[str, JsonValue] | None
     head_ref: str | None
     unresolved: list[UnresolvedThread] | None
@@ -111,11 +111,11 @@ class SessionTaskRow(_Row):
     harness: Harness
     session: SessionId
     task_id: str
-    at: float | None
+    at: AwareDatetime | None
     dispatch_name: str | None
     replaces: str | None
     rebind: bool | None
-    dispatched_at: float | None
+    dispatched_at: AwareDatetime | None
 
 
 class SpendRow(_Row):

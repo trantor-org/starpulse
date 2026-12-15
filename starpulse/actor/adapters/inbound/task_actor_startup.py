@@ -103,8 +103,6 @@ class StartupMixin:
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
-                    if self._mid_turn(agent["id"]):  # before any settle runs: `_awake` is empty until the tail is read
-                        self._awake.add(agent["id"])
                     if self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
                         self._at_work.add(agent["id"])
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again

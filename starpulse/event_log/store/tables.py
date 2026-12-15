@@ -2,10 +2,10 @@
 
 from typing import get_args
 
-from sqlalchemy import JSON, Column, Float, ForeignKey, MetaData, String, Table, UniqueConstraint
+from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, UniqueConstraint
 
 from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
-from starpulse.event_log.tables import one_of, uuid_id
+from starpulse.event_log.tables import UtcDateTime, one_of, uuid_id
 
 metadata = MetaData()
 
@@ -18,7 +18,7 @@ machine_versions = Table(
     Column("hash", String, nullable=False, unique=True),
     Column("machine", String, nullable=False),
     Column("document", JSON, nullable=False),
-    Column("created_at", Float, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
 )
 
 #: The version a machine's commands validate against: one row per machine.
@@ -28,7 +28,7 @@ machine_active = Table(
     uuid_id(),
     Column("machine", String, nullable=False, unique=True),
     Column("machine_version_id", String, ForeignKey("machine_versions.id"), nullable=False),
-    Column("activated_at", Float, nullable=False),
+    Column("activated_at", UtcDateTime, nullable=False),
 )
 
 #: Every machine ever activated, by the name it declares: its id outlives a retire.
@@ -69,7 +69,7 @@ policy_versions = Table(
     Column("policy_id", String(36), ForeignKey("policies.id"), nullable=False),
     Column("hash", String, nullable=False, index=True),
     Column("document", JSON, nullable=False),
-    Column("created_at", Float, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
 )
 
 #: The state each end of a governing policy's Transition hooks named, by id. A machine write replaces its state rows

@@ -20,6 +20,7 @@ from starpulse.event_log.readmodel.tables import comments, criteria, dependencie
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
+from starpulse.event_log.tables import stored as stored_time
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +131,7 @@ def add_comments(db: Connection, uuid: str, notes: list[dict[str, Any]], at: flo
     """Add `notes` to the comments of the row stored under `uuid`, last changed `at` and folded to `seq`, reading and
     writing nothing else of it."""
     _add_comments(db, [(uuid, notes)])
-    db.exec_driver_sql(_TOUCH, {"at": at, "seq": seq, "uuid": uuid})
+    db.exec_driver_sql(_TOUCH, {"at": stored_time(at), "seq": seq, "uuid": uuid})
 
 
 def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:

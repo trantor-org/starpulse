@@ -11,6 +11,7 @@ from typing import Any
 
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, CHECKED, settled, split_profile
+from starpulse.contracts.stamps import utc
 from starpulse.event_log.store import StoredEvent
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.store.state_rows import StateIndex
@@ -66,9 +67,9 @@ def _blank(event: StoredEvent) -> Row:
     row: Row = {
         "id": event.subject_id,
         "version": 0,
-        "created_at": event.at,
-        "entered_at": event.at,
-        "updated_at": event.at,
+        "created_at": utc(event.at),
+        "entered_at": utc(event.at),
+        "updated_at": utc(event.at),
     }
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
@@ -106,6 +107,8 @@ def _set(row: Row, values: dict[str, Any]) -> None:
             row[name] = settled(name, value)
         elif name in OWN_FIELDS:
             row[name] = list(value) if name in LIST_FIELDS else str(value)
+        elif name == "comments":  # an Event records a comment's time as epoch seconds
+            row[name] = [{**comment, "at": utc(comment["at"])} for comment in value]
         else:
             row[name] = copy.deepcopy(value)
 
@@ -179,7 +182,7 @@ def _remapped(row: Row, event: StoredEvent) -> None:
 
 def note(event: StoredEvent) -> dict[str, Any]:
     """The comment a `CommentAdded` adds."""
-    return {"at": event.at, "actor": event.actor, "text": event.payload["text"]}
+    return {"at": utc(event.at), "actor": event.actor, "text": event.payload["text"]}
 
 
 def _comment(row: Row, event: StoredEvent) -> None:
@@ -230,7 +233,7 @@ def _moved(row: Row, event: StoredEvent) -> None:
     the last change, and `entered_at`, when the Task entered its lane, as they were."""
     lane = event.payload["to"]
     if lane != row["state"]:
-        row.update(previous=row["state"], state=lane, entered_at=event.at)
+        row.update(previous=row["state"], state=lane, entered_at=utc(event.at))
 
 
 def _freeze(row: Row, frozen: dict[str, Any] | None) -> None:
@@ -263,7 +266,7 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
     "Remapped": _remapped,
-    "Archived": lambda row, event: row.update(archived_at=event.at),
+    "Archived": lambda row, event: row.update(archived_at=utc(event.at)),
     "Rehydrated": lambda row, event: row.update(archived_at=None),
     "Migrated": _nothing,  # a stored History holds these, and the migration that restores criteria replays it
 }
@@ -322,7 +325,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
             role != "done" and row["archived_at"] is not None and states.final_label() is None
         )
     row["version"] = event.version
-    row["updated_at"] = event.at
+    row["updated_at"] = utc(event.at)
     return row
 
 
