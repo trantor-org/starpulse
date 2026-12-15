@@ -52,8 +52,7 @@ writers:
     - {actor: github, trigger: "the ci trail, when a task pull request's required checks turn green"}
   CHECKS_FAILED:
     - {actor: github, trigger: "the events consumer, from a saved GitHub check_suite or check_run failure delivery"}
-    - {actor: ci, trigger: "pr-checks-wait, when a task branch's checks settle red"}
   CONFLICTED: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
   MERGEABLE: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
   THREADS_CHANGED:
-    - {actor: reviewer, trigger: ".github/workflows/review-threads.yml"}
+    - {actor: github, trigger: "the pulls consumer, from a saved GitHub pull_request_review_comment delivery"}

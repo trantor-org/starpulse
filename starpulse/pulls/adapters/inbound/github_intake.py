@@ -27,6 +27,7 @@ from starpulse.pulls.adapters.inbound.pull_deliveries import handle, note_merges
 from starpulse.pulls.adapters.inbound.pull_facts import Kept, unkept
 from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_reads import PULL_READS, READ_EVENTS, PullReads
+from starpulse.pulls.adapters.outbound.pull_threads import Threads
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = ["GitHubAdapter", "consumer_types", "external_types"]
@@ -124,7 +125,7 @@ class GitHubAdapter:
         self._settings, self._secret = settings, secret
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
-        self._conflicts = Conflicts(ingest, links)
+        self._conflicts, self._threads = Conflicts(ingest, links), Threads(ingest, links, pulls)
         self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
         self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
 
@@ -145,6 +146,7 @@ class GitHubAdapter:
             one(_Settle(), self._ingest, self._links, entry, self._checks)
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
+            self._threads(delivery)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):
             read(
                 self._pulls,
