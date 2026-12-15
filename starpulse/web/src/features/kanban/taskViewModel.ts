@@ -297,13 +297,20 @@ export interface TaskDetail {
   incident: Incident | null;
 }
 
+/** Milliseconds a Detail read may wait for the server's answer before it is aborted and counts as failed, so the modal shows its Retry rather than staying busy. */
+export const DETAIL_TIMEOUT_MS = 15_000;
+
 /** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null when the board cannot read it, holds no such task or the request failed or was aborted. index.html's early read asks the same. */
 export async function fetchDetail(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<TaskDetail | null> {
+  const limit = new AbortController();
+  const timer = setTimeout(() => limit.abort(), DETAIL_TIMEOUT_MS);
   try {
-    const response = await fetcher(`/api/tasks/${encodeURIComponent(id)}`, { signal });
+    const response = await fetcher(`/api/tasks/${encodeURIComponent(id)}`, { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
     return response.ok ? await response.json() : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -397,7 +404,7 @@ export const READ_AHEAD_MS = 10_000;
 export const PRE_DRAW_REST_MS = 80;
 
 /** A Detail read ahead: when it was asked for, the read, and its result once that has landed. */
-export interface HeldDetail { at: number; read: Promise<TaskDetail | null>; got?: TaskDetail | null }
+export interface HeldDetail { at: number; lane?: string; read: Promise<TaskDetail | null>; got?: TaskDetail | null }
 
 /**
  * Records read while the pointer rests on a card, so the click draws the whole record at once instead of the snapshot's
@@ -407,10 +414,10 @@ export class DetailCache {
   private held = new Map<string, HeldDetail>();
   constructor(private fetcher: typeof apiFetch = apiFetch, private clock: () => number = Date.now) {}
 
-  /** Read `id`'s record ahead with `fetcher`, unless a fresh read of it is already held. */
-  readAhead(id: string, fetcher: typeof apiFetch = this.fetcher): void {
-    if (this.fresh(id)) return;
-    const held: HeldDetail = { at: this.clock(), read: fetchDetail(id, fetcher) };
+  /** Read `id`'s record ahead with `fetcher` in `lane`, unless a fresh read of it is already held for that lane. */
+  readAhead(id: string, fetcher: typeof apiFetch = this.fetcher, lane?: string): void {
+    if (this.fresh(id, lane)) return;
+    const held: HeldDetail = { at: this.clock(), lane, read: fetchDetail(id, fetcher) };
     void held.read.then((record) => { held.got = record; });
     this.held.set(id, held);
   }
@@ -421,15 +428,16 @@ export class DetailCache {
     return this.held.get(id)!.read;
   }
 
-  /** The fresh read held for `id`, if any. */
-  fresh(id: string): HeldDetail | undefined {
-    const held = this.held.get(id);
+  /** The fresh read held for `id`, if any; with `lane`, only one read in that lane (its verdicts are the lane's). */
+  fresh(id: string, lane?: string): HeldDetail | undefined {
+    const held = this.last(id, lane);
     return held && this.clock() - held.at < READ_AHEAD_MS ? held : undefined;
   }
 
-  /** The read held for `id` however old, to seed a modal that reads the record again anyway. */
-  last(id: string): HeldDetail | undefined {
-    return this.held.get(id);
+  /** The read held for `id` however old, to seed a modal that reads the record again anyway; with `lane`, only one read in that lane. */
+  last(id: string, lane?: string): HeldDetail | undefined {
+    const held = this.held.get(id);
+    return held && (lane === undefined || held.lane === undefined || held.lane === lane) ? held : undefined;
   }
 
   /** Drop `id`'s read, once a save has made it stale. */
