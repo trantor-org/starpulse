@@ -41,10 +41,23 @@ def _task_name(name: str) -> str:
     return name.lower() if _TASK_NAME.fullmatch(name) else ""
 
 
-@functools.lru_cache(maxsize=512)
-def _declared_bridges(path: Path, mtime_ns: int, size: int) -> frozenset[str]:
-    matches = map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(_ends(path)))
-    return frozenset(match[1] for match in matches if match)
+@functools.lru_cache(maxsize=8192)
+def _declared(path: Path, mtime_ns: int, size: int) -> tuple[frozenset[str], frozenset[str]]:
+    """The bridge ids and task names a transcript declares, read once per version of the file."""
+    text = _ends(path)
+    matches = map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text))
+    return (
+        frozenset(match[1] for match in matches if match),
+        frozenset(filter(None, map(_task_name, _NAME_FIELD.findall(text)))),
+    )
+
+
+def _declared_in(path: Path | None) -> tuple[frozenset[str], frozenset[str]]:
+    try:
+        stat = path.stat() if path else None
+    except FileNotFoundError:
+        stat = None
+    return _declared(path, stat.st_mtime_ns, stat.st_size) if path and stat else (frozenset(), frozenset())
 
 
 class ClaudeCodeIdentity:
@@ -84,12 +97,7 @@ class ClaudeCodeIdentity:
 
     def _bridges(self, session: str) -> frozenset[str]:
         # `transcript_path` lists the projects once for all of them.
-        path = transcript_path(self._transcripts, session)
-        try:
-            stat = path.stat() if path else None
-        except FileNotFoundError:
-            stat = None
-        return _declared_bridges(path, stat.st_mtime_ns, stat.st_size) if path and stat else frozenset()
+        return _declared_in(transcript_path(self._transcripts, session))[0]
 
     def _from_record(self, session: str) -> frozenset[str]:
         if (record := record_of(self._sessions, session)) is None:
@@ -102,8 +110,11 @@ class ClaudeCodeIdentity:
         kept = self._kept.get(session)
         if kept is not None and self._clock() < kept[0]:
             return kept[1]
-        text = "\n".join(map(_ends, transcript_paths(self._transcripts, session)))
-        bridges = (match[1] for match in map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text)) if match)
-        found = frozenset((*bridges, *filter(None, map(_task_name, _NAME_FIELD.findall(text)))))
+        found = frozenset(
+            declared
+            for path in transcript_paths(self._transcripts, session)
+            for each in _declared_in(path)
+            for declared in each
+        )
         self._kept[session] = (self._clock() + MISS_TTL_S, found)
         return found
