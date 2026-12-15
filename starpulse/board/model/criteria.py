@@ -1,8 +1,10 @@
 """A task's Start Criteria: the stored field naming the event subjects a Waiting task waits on, or an operator's answer.
 
-Each entry is `{id, kind, subject}`, `kind` the condition type (`event`, `operator_answer` or `check`), with an
+Each entry is `{id, kind, subject}`, `kind` the condition type (`event`, `operator_answer`, `check`, `pushback` or `milestone`), with an
 optional `gate` (`start`, the default, or `stop`), `met`, `evidence`, `ask`, `commit`, `acceptMet` and `expectBy`. An `event` entry's `subject` is the event (`starpulse.<board>.<entity>.<id>.<event>`) the
-task actor waits on, so the first event of any of them releases the task; no command evaluates them.
+task actor waits on, so the first event of any of them releases the task; no command evaluates them. A `milestone`
+entry's `subject` is a milestone key: the task actor waits on it as `milestone:<key>`, met once the milestone holds
+another task and every other task in it is Done or Archived.
 """
 
 import time
@@ -28,6 +30,10 @@ __all__ = [
 ]
 
 EVENT = "event"
+MILESTONE = "milestone"
+#: The kinds whose entries gate a Waiting task.
+WAITS = (EVENT, MILESTONE)
+_MILESTONE_WAIT = "milestone:"
 PUSHBACK = "pushback"
 OPERATOR_ANSWER = "operator_answer"
 _Entries = Sequence[dict[str, Any]]
@@ -143,13 +149,27 @@ def stop_entries(conditions: Sequence[str]) -> list[dict[str, Any]]:
 
 
 def waits(entries: _Entries) -> list[dict[str, Any]]:
-    """The entries the task actor reads: the `event` ones, which release a Waiting task."""
-    return [each for each in entries if each["kind"] == EVENT]
+    """The entries the task actor reads: the `event` and `milestone` ones, which release a Waiting task."""
+    return [each for each in entries if each["kind"] in WAITS]
 
 
 def subjects(entries: _Entries) -> tuple[str, ...]:
-    """The event subjects the Start Criteria wait on, in the order written."""
-    return tuple(each["subject"] for each in entries if each["kind"] == EVENT and each["subject"])
+    """The subjects the Start Criteria wait on, in the order written: an event's own, a milestone's `milestone_wait`."""
+    return tuple(
+        each["subject"] if each["kind"] == EVENT else milestone_wait(each["subject"])
+        for each in entries
+        if each["kind"] in WAITS and each["subject"]
+    )
+
+
+def milestone_wait(milestone: str) -> str:
+    """The subject a wait on `milestone` is indexed under, whatever its case."""
+    return f"{_MILESTONE_WAIT}{milestone.casefold()}"
+
+
+def milestone_of(subject: str) -> str:
+    """The milestone key a `milestone_wait` subject names, empty for an event subject."""
+    return subject.removeprefix(_MILESTONE_WAIT) if subject.startswith(_MILESTONE_WAIT) else ""
 
 
 def commits(entries: _Entries) -> dict[str, str]:

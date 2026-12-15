@@ -23,7 +23,7 @@ from fnmatch import fnmatchcase
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-from starpulse.board.model import entry, readable
+from starpulse.board.model import criteria, entry, readable
 from starpulse.board.model.entry import Cells, keyed
 from starpulse.contracts.classification import from_labels
 from starpulse.github.model.pulls import pull_page
@@ -206,7 +206,9 @@ def _field(spec: Mapping[str, Any], where: str) -> Primitive:
     def holds(record: Record) -> bool:
         value = record.front.get(name)
         if name == "start_criteria" and isinstance(value, list):  # a rule on Start Criteria judges what a task waits on
-            value = [each for each in value if not isinstance(each, dict) or each.get("kind", "event") == "event"]
+            value = [
+                each for each in value if not isinstance(each, dict) or each.get("kind", "event") in criteria.WAITS
+            ]
         values = _values(value)
         found = [
             item

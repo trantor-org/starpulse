@@ -91,11 +91,12 @@ def _expected(text: str) -> str:
 class StartCriterion(TypedDict):
     """One criterion in the `start_criteria` field. `kind` is its condition type: an `event` subject a Waiting task waits
     on, the `operator_answer` to the question in `subject` (`met` once the answer is recorded, `evidence` its line), a `check` an agent
-    judges, or a `pushback` on a Review task, `subject` the resolution its holder declared. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
+    judges, a `milestone` key whose other tasks, one at least, a Waiting task waits on to be Done or Archived, or a
+    `pushback` on a Review task, `subject` the resolution its holder declared. `gate` is `start` (the default) or `stop`, a condition on which the work stops."""
 
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     id: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    kind: Literal["event", "operator_answer", "check", "pushback"]
+    kind: Literal["event", "operator_answer", "check", "pushback", "milestone"]
     gate: NotRequired[Literal["start", "stop"]]
     subject: str
     met: NotRequired[StrictBool]
