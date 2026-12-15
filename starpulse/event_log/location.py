@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-__all__ = ["DEFAULT_FILE", "database_url"]
+__all__ = ["DEFAULT_FILE", "database_url", "sqlite_file"]
 
 #: The file a config without `database_url` keeps its history in, beside the config.
 DEFAULT_FILE = "starpulse-history.sqlite"
@@ -11,3 +11,11 @@ DEFAULT_FILE = "starpulse-history.sqlite"
 def database_url(configured: str | None, directory: Path) -> str:
     """The configured URL, else a SQLite file `DEFAULT_FILE` in `directory`."""
     return configured or f"sqlite:///{(directory / DEFAULT_FILE).resolve()}"
+
+
+def sqlite_file(url: str) -> Path:
+    """The file a `sqlite:///` URL names. Raises `ValueError` for any other URL, the one kind StarPulse stores history in."""
+    scheme, separator, path = url.partition(":///")
+    if not (scheme.startswith("sqlite") and separator and path):
+        raise ValueError("the history store must be a sqlite:/// file: StarPulse supports no other database")
+    return Path(path.partition("?")[0])
