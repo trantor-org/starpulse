@@ -364,6 +364,9 @@ machine_states = Table(
     Column("id", String(36), primary_key=True),
     Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
     Column("key", String, nullable=False),
+    #: The words a person reads for the state, which the key is not: the label its version declares, else the key. A task
+    #: shows it as its state; a state no version declares keeps the label it last had.
+    Column("label", String, nullable=False),
     Column("role", String),
     one_of("machine_states", "role", get_args(MachineStateRole)),
     UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),

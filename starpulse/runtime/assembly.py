@@ -37,8 +37,8 @@ lazy from starpulse.bridge.intake import STREAM, Intake
 lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
-lazy from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
+lazy from starpulse.metrics.adapters.outbound.history import HistoryStore
 lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 
 logger = logging.getLogger(__name__)

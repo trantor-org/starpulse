@@ -22,7 +22,6 @@ from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.harness_telemetry.adapters.inbound.telemetry import TelemetryLog, redactor, signals
 from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
@@ -31,6 +30,7 @@ from starpulse.intake.consume import dead_letters
 from starpulse.intake.core import consume
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
+from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
 
 __all__ = ["NAME", "OtelAdapter", "fold", "publisher", "start"]
 

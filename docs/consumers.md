@@ -94,6 +94,36 @@ resident reader does in a loop.
 - **A record that fails validation** raises out of `drain` before anything commits and before the ack, so the sink never
   holds a record the contract rejects. Report it: the package's own producers write only valid records.
 
+## Follow a subject
+
+A consumer of the bridge's subjects, or of the events stream, calls `follow` instead of declaring its own consumer. It
+passes the config file, a subject, a durable name and an async handler; StarPulse resolves the NATS address, the board
+and the stream names, so renaming a stream breaks no consumer. The contract is the subject, without its
+`starpulse.<board>.` prefix (`alert-notice.>`, `task.*.moved`), or a subject of the events stream (`events.task:moments`),
+and the entry's `fields`.
+
+```python
+from starpulse.runtime.follow import Entry, Outcome, follow
+
+async def handle(entries: list[Entry]) -> Outcome:
+    save(entries)  # idempotent: a delivery can repeat
+    return Outcome.DONE
+
+await follow(config, "task.*.moved", "my-sink", handle, stop, deliver="new", batch=50)
+```
+
+- **StarPulse owns the loop and the ack.** It pulls, binds to the durable by name so a restart resumes from the last acked
+  entry, and renews the ack deadline while a handler runs. `DONE` acks the batch, `RETRY` (or a raised exception) naks
+  it after `retry_s`, and `DROP` terminates it. An entry whose body is not a record is dropped before the handler.
+- **Set `ack_wait_s` and `max_deliver` on purpose.** An entry still unsettled after `max_deliver` deliveries (10 by
+  default; `-1` for no limit) is dropped. `concurrency` batches of at most `batch` entries run at once, and bound the
+  consumer's `MaxAckPending`.
+- **`started`** runs once the durable exists, before the first fetch, for a catch-up pass whose events the durable then
+  holds. `stop` (an `asyncio.Event`) ends the call after the batches in flight.
+- **A test** replaces `follow` with `starpulse.testing.follow.ScriptedFollow(entries)`, which delivers the scripted
+  entries matching each subject and records the outcomes.
+- A new durable starts at the whole history (`deliver="all"`) or only at what follows (`"new"`).
+
 ## Query the sink
 
 Your store is plain SQL, so the dashboards it feeds are yours to shape. Here, how many tasks entered each lane:

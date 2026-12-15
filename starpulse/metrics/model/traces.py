@@ -7,7 +7,7 @@ case that ran `git status` three times in a row performed it once.
 
 from typing import Any
 
-from starpulse.flow_metrics.model.steps import NO_SKILL
+from starpulse.metrics.model.steps import NO_SKILL
 
 __all__ = ["cases_of"]
 

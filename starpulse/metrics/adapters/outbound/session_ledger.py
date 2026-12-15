@@ -1,6 +1,6 @@
 """The sessions' ledgers, advanced one export at a time and kept in a JetStream key-value bucket.
 
-A session's key (`harness.session`) holds its `ledger` (`flow_metrics.model.ledger`'s state, the one the next export
+A session's key (`harness.session`) holds its `ledger` (`metrics.model.ledger`'s state, the one the next export
 reads: the carry, the tail of signals not yet settled and what the settled stretch adds up to), and the `cost` and `calls`
 results the series have counted so far (`counted`, `counted_calls`). No per-step result is stored. The value is
 compressed JSON, so a long tail stays under the server's message limit, and the bucket expires a key 30 days after its
@@ -16,10 +16,10 @@ steps are given to their Stays again. A crash between the key's write and the se
 export's growth, for good: the delivery again folds against the new key and counts nothing, and a series that only rises
 is not rewound.
 
-The same write observes each case the export ended (`flow_metrics.adapters.outbound.skill_cases`) once its key is put;
+The same write observes each case the export ended (`metrics.adapters.outbound.skill_cases`) once its key is put;
 an `ended` export settles the whole tail and observes the case still open, as unfinished. It also adds each Model step
 the export brought, and each compaction of a bound session, to its task's Trajectory points
-(`flow_metrics.adapters.outbound.stays`), once: the ledger keeps under `given` the steps past its settle cut it already
+(`metrics.adapters.outbound.stays`), once: the ledger keeps under `given` the steps past its settle cut it already
 gave out, and under `pending` those no task took, so a later export that names one gives it once.
 """
 
@@ -37,9 +37,9 @@ from starpulse.event_log import session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep_entry, load_map, swap_entry
-from starpulse.flow_metrics.adapters.outbound import skill_cases, stays
-from starpulse.flow_metrics.model import ledger
-from starpulse.flow_metrics.model.steps import session_totals
+from starpulse.metrics.adapters.outbound import skill_cases, stays
+from starpulse.metrics.model import ledger
+from starpulse.metrics.model.steps import session_totals
 
 __all__ = ["SPENT", "Counting", "SessionLedger", "decode", "encode", "key_of"]
 
@@ -50,7 +50,7 @@ _ADVANCING = threading.Lock()
 
 #: The map of the `state` bucket whose entries name each task a fold added spend to, at the time it did: a reader that
 #: keeps a task's sum follows it. An entry older than `_SPENT_KEPT_S` is dropped, so it holds only the tasks spending lately.
-SPENT = "flow_metrics.spent"
+SPENT = "metrics.spent"
 _SPENT_KEPT_S = 7 * 24 * 3600.0
 
 #: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.

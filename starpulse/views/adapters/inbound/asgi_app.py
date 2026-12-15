@@ -63,7 +63,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
+    from starpulse.metrics.adapters.outbound.history import HistoryStore
 
 
 logger = logging.getLogger(__name__)

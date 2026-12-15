@@ -42,7 +42,8 @@ _COLUMNS = (
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
     f'{dependency_keys(_ID)} AS "dependencies"'
     + "".join(
-        f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key"'
+        f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key",'
+        f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id"), \'\') AS "{column}"'
         for column in ("state", "previous")
     )
     + f', {ARCHIVED_SQL} AS "archived"'
@@ -240,7 +241,18 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         {
             key: value
             for key, value in row.items()
-            if key not in ("criteria", "comments", "dependencies", "milestone", "state_key", "previous_key", "archived")
+            if key
+            not in (
+                "criteria",
+                "comments",
+                "dependencies",
+                "milestone",
+                "state",
+                "previous",
+                "state_key",
+                "previous_key",
+                "archived",
+            )
         }
         | {"seq": seq, "uuid": uuid, "milestone_id": named.get(row["milestone"])}
         for row, seq, uuid in items

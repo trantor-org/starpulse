@@ -24,7 +24,7 @@ def render(api: Api) -> str:
     gauges = (
         services.worker_metrics,
         services.alert_owner_metrics,
-        services.flow_metrics,
+        services.flow_aggregate_metrics,
         services.autopilot_metrics,
         services.storage_metrics,
         services.bridge_metrics,

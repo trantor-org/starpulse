@@ -294,7 +294,8 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     """`row` after `event`, changed in place; `row` is None before a Task's first Event.
 
     With `states`, a row whose lane an Event changed takes the id of that state: a `Transitioned` Event's `state_key` names
-    it, else the label the row holds is resolved through the legacy mapping, and a lane the machine lacks leaves it None.
+    it, else the label the row holds is resolved through the legacy mapping, and a lane the machine lacks gets a state row of
+    its own with no role.
     Without, `state_id` stays as it was.
 
     Not `strict`, a Task field this release does not hold is passed over rather than refused, so a worker a reload is

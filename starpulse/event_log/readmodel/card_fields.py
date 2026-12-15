@@ -4,16 +4,17 @@ a list reads them with no resolver pass. They leave `seq` alone: the machine str
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, select, update
+from sqlalchemy import ColumnElement, Connection, bindparam, select, update
 
 from starpulse.event_log import machine_refs
 from starpulse.event_log.readmodel.queries import ID, STATE_KEY, UUID
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.tables import machine_states, machines
 from starpulse.machine_engine.model.phase import phase_of
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 #: The `tasks` columns a fold neither reads nor writes: derived.
-STORED = ("phase", "substate", "skill", "prs")
+STORED = ("phase_id", "substate_id", "skill_id", "prs")
 
 
 def restate_phase(
@@ -46,14 +47,39 @@ def restate_phase(
         "flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]
     }
     values = []
+    inner = (drawn["board"].get("submachines") or [{}])[0].get("machine")
     for task, state in held.items():
         phase, substate, flow = phase_of({"id": task}, snapshot) if state == roles.working else (None, None, None)
-        values.append({"task": task, "b_phase": phase, "b_substate": substate, "b_skill": flow and flow["name"]})
+        skill = flow["name"] if flow else None
+        values.append(
+            {
+                "task": task,
+                "b_phase_of": inner,
+                "b_phase": phase,
+                "b_substate_of": skill,
+                "b_substate": substate,
+                "b_skill": skill,
+            }
+        )
     db.execute(
         update(tasks)
         .where(tasks.c.id == bindparam("task"))
-        .values(phase=bindparam("b_phase"), substate=bindparam("b_substate"), skill=bindparam("b_skill")),
+        .values(
+            phase_id=_state_id("b_phase_of", "b_phase"),
+            substate_id=_state_id("b_substate_of", "b_substate"),
+            skill_id=select(machines.c.id).where(machines.c.name == bindparam("b_skill")).scalar_subquery(),
+        ),
         values,
+    )
+
+
+def _state_id(machine: str, key: str) -> ColumnElement[str]:
+    """The id of the state the parameter `key` names of the machine the parameter `machine` names, null for none."""
+    return (
+        select(machine_states.c.id)
+        .join(machines, machines.c.id == machine_states.c.machine_id)
+        .where(machines.c.name == bindparam(machine), machine_states.c.key == bindparam(key))
+        .scalar_subquery()
     )
 
 

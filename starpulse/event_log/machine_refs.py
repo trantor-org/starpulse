@@ -40,7 +40,7 @@ def declare(db: Connection, machine: str, states: Iterable[str]) -> None:
     mid = machine_id(db, machine)
     held = set(db.execute(select(machine_states.c.key).where(machine_states.c.machine_id == mid)).scalars())
     rows = [
-        {"id": str(uuid.uuid7()), "machine_id": mid, "key": key, "role": None}
+        {"id": str(uuid.uuid7()), "machine_id": mid, "key": key, "label": key, "role": None}
         for key in dict.fromkeys(states)
         if key not in held
     ]
