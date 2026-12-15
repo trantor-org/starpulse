@@ -225,11 +225,8 @@ type Incident {
   """The sessions that opened or joined it."""
   finders: [String!]!
 
-  """The task kinds its scope reaches."""
-  kinds: [String!]!
-
-  """The areas its scope reaches, none for every area."""
-  areas: [String!]!
+  """The topic it was posted to: the second token of its source."""
+  topic: String!
 
   """It holds only tasks whose pull request checks fail."""
   failingPull: Boolean!

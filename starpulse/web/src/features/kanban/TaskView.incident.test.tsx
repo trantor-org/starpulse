@@ -69,7 +69,7 @@ describe("an incident owner's dialog", () => {
   const owner: KanbanTask = { ...task, id: "TASK-7", labels: ["incident"], dependencies: [] };
   const parked = Array.from({ length: 8 }, (_, i) => card(`TASK-${101 + i}`, "waiting", { dependencies: ["TASK-7"], labels: i === 0 ? ["incident"] : [] }));
   const incident = {
-    source: SOURCE, openedAt: 500, finders: ["claude:0a1b2c3d-0000", "codex:9f8e"], kinds: ["execute"], areas: ["ci"], failingPull: true,
+    source: SOURCE, openedAt: 500, finders: ["claude:0a1b2c3d-0000", "codex:9f8e"], topic: "ci", failingPull: true,
     fixPulls: ["https://github.com/o/r/pull/31"], parked: [...parked, card("TASK-200", "done")].map((t) => ({ id: t.id, key: t.id })),
   };
 
@@ -78,7 +78,9 @@ describe("an incident owner's dialog", () => {
     const host = await mounted({ task: owner, tasks: [owner, ...parked], detail: detailOf(record, { incident }) }, reads);
 
     const found = section(host, "Incident")!;
-    for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "execute", "ci", "failing pull requests only"]) expect(found.textContent).toContain(text);
+    for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "ci · failing pull requests only"]) expect(found.textContent).toContain(text);
+    expect([...found.querySelectorAll(".props td:first-child")].map((td) => td.textContent)).toContain("topic");
+    expect(found.textContent).not.toContain("scope");
     expect(found.querySelector('a[href="https://github.com/o/r/pull/31"]')!.textContent).toContain("o/r#31");
     expect([...found.querySelectorAll(".dep .id")].map((id) => id.textContent)).toEqual(incident.parked.map((ref) => ref.key));
     expect([...found.querySelectorAll(".dep .tt")].slice(0, 2).map((t) => t.textContent)).toEqual(["⚡ title TASK-101", "title TASK-102"]);

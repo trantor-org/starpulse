@@ -205,9 +205,8 @@ function FixName({ name }: { name: string }) {
 
 /** The incident the task owns, from its Detail: what it holds and every task it parked, uncapped. */
 function IncidentSection({ incident, tasks, names, roles, open }: { incident: Incident; tasks: KanbanTask[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
-  const { source, openedAt, finders, kinds, areas, failingPull, fixPulls, parked } = incident;
+  const { source, openedAt, finders, topic, failingPull, fixPulls, parked } = incident;
   const row = depRow(new Map(tasks.map((t) => [t.id, t])));
-  const scope = [kinds.join(", ") || "every kind", areas.join(", ") || "every area", ...(failingPull ? ["failing pull requests only"] : [])].join(" · ");
   const field = (name: string, value: ReactNode) => <tr><td>{name}</td><td>{value}</td></tr>;
   return (
     <RailSection name="Incident">
@@ -215,7 +214,7 @@ function IncidentSection({ incident, tasks, names, roles, open }: { incident: In
         {field("source", source)}
         {field("opened", openedAt ? fmtAt(openedAt) : "—")}
         {field("finders", finders.map((s) => sessionNickname(s) ?? s).join(", "))}
-        {field("scope", scope)}
+        {field("topic", failingPull ? `${topic} · failing pull requests only` : topic)}
         {field("fix", fixPulls.length ? fixPulls.map((url) => <div key={url}><a href={url} target="_blank" rel="noopener"><FixName name={pullName(url)} /></a></div>) : "no pull request yet")}
       </tbody></table>
       {parked.length > 0 && <div className="deps">
