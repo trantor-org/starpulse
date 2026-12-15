@@ -3,10 +3,12 @@
 
 from collections.abc import Callable, Iterator, Mapping
 
+from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
 from starpulse.board.model import rules
 from starpulse.board.model.bindings import guards_of, policy_of
 from starpulse.contracts.api.dto.errors import (
     BindingNeedsCondition,
+    BindingNeedsTask,
     BindingRuleUnloadable,
     BindingTwice,
     BindingUnknownEvent,
@@ -24,6 +26,7 @@ from starpulse.contracts.api.dto.policy_definition import (
     PolicyPage,
     PolicyRetired,
     PostEventAction,
+    RunCommandAction,
     TransitionHook,
 )
 from starpulse.contracts.api.dto.requests import PolicyListRequest
@@ -37,13 +40,14 @@ from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.model.machine_shape import Documents
 
-#: The machines the GitHub bridge publishes beside the board's, in the shape of a declared document.
-_GITHUB: Documents = {
+#: The machines StarPulse ships beside the board's (the GitHub bridge's and the milestone's), in the shape of a declared
+#: document.
+_SHIPPED: Documents = {
     name: {
         "events": {move["event"]: None for move in drawn["transitions"]},
         "states": {state["id"]: None for state in drawn["states"]},
     }
-    for name, drawn in GITHUB_MACHINES.items()
+    for name, drawn in {**GITHUB_MACHINES, **MILESTONE_MACHINES}.items()
 }
 
 
@@ -108,6 +112,16 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
     return found
 
 
+def _taskless(bindings: list[Binding]) -> None:
+    """422 for the first binding on a machine whose moves name no task that has a condition or an action needing one."""
+    for binding in bindings:
+        hook = binding.hook
+        if not isinstance(hook, TransitionHook) or hook.machine not in TASKLESS:
+            continue
+        if binding.condition is not None or not isinstance(binding.action, RunCommandAction):
+            raise BindingNeedsTask(binding=binding.name, machine=hook.machine).refused()
+
+
 def _loaded(bindings: list[Binding]) -> None:
     """422 for the first write rule the board cannot load from the policy as stored, which would stop its next start."""
     for binding in bindings:
@@ -123,15 +137,16 @@ def _loaded(bindings: list[Binding]) -> None:
 
 
 def bound(request: PolicyDocument, known: Documents, machines: MachineStore | None = None) -> list[StateRef]:
-    """The state ids the bindings of `request` name among the machines `known` draws beside the GitHub bridge's; 422
-    for a binding listed twice, naming a machine, event or state key they lack, or holding a write rule the board cannot
-    load. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
+    """The state ids the bindings of `request` name among the machines `known` draws beside those StarPulse ships; 422
+    for a binding listed twice, naming a machine, event or state key they lack, holding a write rule the board cannot
+    load, or needing a task on a machine whose moves name none. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
     with no server."""
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
         raise BindingTwice(binding=twice).refused()
     _loaded(request.bindings)
-    return _resolved(request.bindings, {**_GITHUB, **known}, machines)
+    _taskless(request.bindings)
+    return _resolved(request.bindings, {**_SHIPPED, **known}, machines)
 
 
 def put_policy(

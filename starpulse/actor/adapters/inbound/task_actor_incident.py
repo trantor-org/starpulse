@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import logger
+from starpulse.actor.adapters.inbound.task_actor_shared import logger, note_unsettled
 from starpulse.actor.model import derivation, incident_park
 from starpulse.event_log import incident_requests
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
@@ -61,9 +61,7 @@ class IncidentMixin:
             if written.ok:
                 for owner in owners:
                     self._record_parked(owner, [name])
-            self._unsettled = (
-                self._unsettled or written.transient
-            )  # a locked board: the next pass judges the start anew
+            note_unsettled(written.transient)  # a locked board: the next pass judges the start anew
             return written.ok or written.transient
 
     def _dependency_kinds(self: TaskActor, name: str) -> Mapping[str, Any]:

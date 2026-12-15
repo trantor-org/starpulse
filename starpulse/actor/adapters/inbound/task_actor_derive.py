@@ -1,13 +1,23 @@
 """Touching a task: derive what its lane waits on and write the first move that holds."""
 
 import hashlib
-from collections import Counter
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _FREEZE_ZONE, _STARTED, _lint_record, _view, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _FREEZE_ZONE,
+    _STARTED,
+    CATCHING,
+    PASS,
+    Pass,
+    _lint_record,
+    _view,
+    is_unsettled,
+    logger,
+    note_unsettled,
+)
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
 from starpulse.actor.model.effects import REQUEST_START, effects_of
@@ -67,9 +77,6 @@ class DeriveMixin:
         #: The session whose dispatch to a task is mid-write, so its retry runs only while that session still holds it.
         #: Whether a session was ever dispatched to a task, given its id, which the start event answers.
         self._started = started
-        self._catching_up: set[str] = set()  # tasks whose lane change `_derive` is handling, so it runs once
-        #: How many times each task's waits were derived, for the tests and a diagnosis.
-        self.derivations: Counter[str] = Counter()
 
     def _digest(self: TaskActor, agent: dict[str, Any]) -> str:
         """A digest of every fact a derivation of the task reads: its record, its dependencies' lanes and checked
@@ -91,8 +98,8 @@ class DeriveMixin:
             pulls,
             agent.get("entered") if timed else None,
             bool(deadline and deadline[0] <= self._wall()),
-            sorted(self._heard.get(name, ())),
-            self._sessions.get(name),
+            sorted(self._watching.heard.get(name, ())),
+            self._session_of(name),
         )
         return hashlib.sha1(repr(facts).encode(), usedforsecurity=False).hexdigest()[:16]
 
@@ -105,12 +112,12 @@ class DeriveMixin:
         webhook = {each.task for each in events if each.trigger == Trigger.ON_WEBHOOK}
 
         def merged(name: str) -> bool:
-            urls = self._seen[name][2] if name in webhook and name in self._seen else ()
+            urls = self._open.seen[name][2] if name in webhook and name in self._open.seen else ()
             return any((record := self._record(url)) and record["state"] == "MERGED" for url in urls)
 
         names = sorted({each.task for each in events}, key=lambda name: (not merged(name), name))
         for each in events:
-            lane = self._seen.get(each.task, ("",))[0]
+            lane = self._open.seen.get(each.task, ("",))[0]
             self.metrics.touches.labels(lane, each.cause if each.cause in _TOUCH_SOURCES else each.trigger.value).inc()
         with self._feed.pinned_rows(names):  # one read of every row the pass starts on
             return {name for name in names if not self._waiting_unchanged(name) and self._derive(name, observed)}
@@ -118,7 +125,7 @@ class DeriveMixin:
     def _waiting_unchanged(self: TaskActor, name: str) -> bool:
         """Whether a Waiting task's facts digest to what it was last derived on, so touching it again has nothing to
         derive; its deadline is armed again, as a derivation would."""
-        if self._seen.get(name, ("",))[0] != self._feed.roles.waiting:
+        if self._open.seen.get(name, ("",))[0] != self._feed.roles.waiting:
             return False
         agent = self._feed.task(name, lean=True)
         if agent is None or self._derived.get(name) != self._digest(agent):
@@ -137,23 +144,24 @@ class DeriveMixin:
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return False
-        if self._seen.get(name, ("",))[0] != agent["state"]:  # a task unseen is one reopened out of the archive
-            if name not in self._catching_up:  # a feed still behind after the catch-up re-derives on its next event
-                self._catching_up.add(name)
+        if self._open.seen.get(name, ("",))[0] != agent["state"]:  # a task unseen is one reopened out of the archive
+            if name not in CATCHING.get():  # a feed still behind after the catch-up re-derives on its next event
+                token = CATCHING.set(CATCHING.get() | {name})
                 try:
                     self._changed(
                         {"id": name, "agent": agent}
                     )  # its change event, still queued behind the lock's other work
-                    if self._seen.get(name, ("",))[0] == agent["state"]:
+                    if self._open.seen.get(name, ("",))[0] == agent["state"]:
                         return self._derive(name, observed)  # indexed now: this touch is still owed its derive
                 finally:
-                    self._catching_up.discard(name)
+                    CATCHING.reset(token)
             return False
         digest = self._digest(agent)
-        pin_held = name in self._pin_held
-        self._hooked = self._unsettled = False
-        if self._faults.get(name, (agent["state"],))[0] != agent["state"]:
-            self._faults.pop(name)  # the task left the faulted lane: a fault met again on its return is written again
+        passing = PASS.set(this := Pass())
+        if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
+            self._memory.keep(
+                name, fault=None
+            )  # the task left the faulted lane: a fault met again on its return is written again
         started = self._clock()
         try:
             with self._memory.batched():  # the facts' holds merge: one that undoes another's leaves nothing to write
@@ -161,14 +169,14 @@ class DeriveMixin:
         except Exception as error:
             moved = self._fault(agent, "derive", error)
         finally:
-            self._timed_derive(agent["state"], self._hooked, self._clock() - started)
+            self._timed_derive(agent["state"], this.hooked, self._clock() - started)
         self._feed.repin()
-        if pin_held != (name in self._pin_held):
-            self._memory.keep(name, pin_held=None if pin_held else True)
-        if self._unsettled or name in self._pin_held or name in self._refused_moves:
+        kept = self._memory.of(name)
+        if this.unsettled or "pin_held" in kept or "move_refused" in kept:
             self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
         else:
             self._derived[name] = digest
+        PASS.reset(passing)
         return moved
 
     def _derive_waits(self: TaskActor, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
@@ -177,7 +185,7 @@ class DeriveMixin:
         return to Review is refused still reaches Ready, and a move skipped is tried again once the facts digest changes. A
         transient refusal ends the pass instead: its facts are stale, so a later fact (a closed pull request's ask) must
         not win over the change that raced it (an archive request)."""
-        self.derivations[name] += 1
+        self.metrics.derivations[name] += 1
         self._arm(name, agent)
         frozen = agent.get("frozen")
         if agent["state"] in self._sweep_lanes and not frozen and (reasons := self._stuck(agent)):
@@ -250,19 +258,19 @@ class DeriveMixin:
                 return False
             if reserved and not self._session_live(name) and not self._room(name, "resume", reserve=True):
                 logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
-                self._unsettled = True  # `capacity_changed` derives it again once room frees
+                note_unsettled()  # `capacity_changed` derives it again once room frees
                 return False
             if reserved:
-                self._admitted.add(name)  # its slot is reserved: `_release` asks for none
-            mid_turn = name in self._turns_open and not self._memory.has(name, "stuck")
+                self._memory.keep(name, admitted=True)  # its slot is reserved: `_release` asks for none
+            mid_turn = self._memory.has(name, "turn_open") and not self._memory.has(name, "stuck")
             if target == self._feed.roles.attention and fact != "move_requested" and mid_turn:
                 continue  # the operator is asked once the holder's turn ends
             sent = (agent["state"], event, evidence, digest)
-            if self._tried.get(name) == sent:
+            if self._was_tried(name, sent):
                 if reserved:
                     self._unreserve(name)
                 continue
-            self._tried[name] = sent
+            self._try(name, sent)
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if idle:  # the wait replaces the actor's own question: a stored ask would send the task back after it
                 changes = {"ask": None}
@@ -319,9 +327,9 @@ class DeriveMixin:
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)
                     if fact == "settled_idle_spent":
-                        self._settle_answered[name] = (evidence[0], evidence[2])
-                    if fact == "session_lost_spent" and name in self._sessions:
-                        self._lost_answered[name] = self._sessions[name].seq
+                        self._memory.keep(name, settle_answered=[evidence[0], evidence[2]])
+                    if fact == "session_lost_spent" and (heard := self._session_of(name)):
+                        self._memory.keep(name, lost_answered=heard.seq)
                 if fact in _START_FACTS:  # the start's failure is answered: the scheduler's record of it is taken back
                     failure = self._start_failures.pop(name, None)
                     if fact == "start_failed" and failure is not None and failure.unstarted:
@@ -335,14 +343,14 @@ class DeriveMixin:
                 self._unreserve(name)
             if (
                 fact in _START_FACTS
-                and self._unsettled
-                and name not in self._lock_tries
+                and is_unsettled()
+                and name not in self._retries.lock_tries
                 and (longest := max(shared.LOCK_BACKOFF_S, default=None)) is not None
             ):
                 self._retry_after(
                     longest, self._derive_overdue, name
                 )  # the backoffs ran out with no timer armed: it retries
-            if self._tried.get(name) != sent:
+            if not self._was_tried(name, sent):
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:
             self._log_unready(agent)
@@ -356,17 +364,17 @@ class DeriveMixin:
         if not lost:
             return None
         sent = (agent["state"], "dead", tuple(lost), digest)
-        if self._tried.get(name) == sent:
+        if self._was_tried(name, sent):
             return False
-        self._tried[name] = sent
+        self._try(name, sent)
         kept = [dependency for dependency in agent["dependencies"] if dependency not in lost]
         written = self._apply(name, {"dependencies": kept}, f"Dropped dead dependency: {'; '.join(lost.values())}.")
         if not written.ok:
             logger.warning("task actor: the dead dependency of %s was not dropped: %s", name, written.output)
             self._refused_by(written)
             if written.transient:
-                self._unsettled = True
-                self._tried.pop(name, None)  # tried again on the next derivation
+                note_unsettled()
+                self._untry(name)  # tried again on the next derivation
         return written.ok
 
     def _answer_request(self: TaskActor, agent: dict[str, Any], text: str, digest: str) -> None:
@@ -374,16 +382,16 @@ class DeriveMixin:
         close that lands nothing) with one comment, once per facts `digest`."""
         name, asked = agent["id"], self._request(agent)
         sent = ("answered", text, digest)
-        if asked is None or self._tried.get(name) == sent:
+        if asked is None or self._was_tried(name, sent):
             return
-        self._tried[name] = sent
+        self._try(name, sent)
         with settling(asked.version):
             written = self._apply(name, {}, text)
         if not written.ok:
             logger.warning("task actor: the request of %s was not answered: %s", name, written.output)
             if written.transient:
-                self._unsettled = True
-                self._tried.pop(name, None)
+                note_unsettled()
+                self._untry(name)
             else:
                 self._refused_by(written)
 
@@ -422,19 +430,18 @@ class DeriveMixin:
         if not written.ok:
             logger.warning("task actor: the %s of %s was not written: %s", fact, name, written.output)
             if written.transient:  # not a refusal: the next pass carries the request out
-                self._unsettled = True
-                self._tried.pop(name, None)
+                note_unsettled()
+                self._untry(name)
             else:
                 self._refused_by(written)
 
     def _log_unready(self: TaskActor, agent: dict[str, Any]) -> None:
         """Log once per change the condition that keeps a working task's open pull request from being ready."""
         reasons = derivation.unready(self._port, agent)
-        if reasons is None:
-            self._unready_logged.pop(agent["id"], None)
-            return
         name = agent["id"]
-        if self._unready_logged.get(name) == reasons:
+        if reasons is None:
+            self._memory.keep(name, unready=None)
             return
-        self._unready_logged[name] = reasons
+        if not self._newly(name, "unready", reasons):
+            return
         logger.info("task actor: %s has a pull request that is not ready: %s", agent["id"], reasons)

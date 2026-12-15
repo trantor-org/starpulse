@@ -814,6 +814,17 @@ class BindingUnknownState(Unprocessable):
         return f"binding {self.binding}: {self.machine} has no state {self.state}"
 
 
+class BindingNeedsTask(Unprocessable):
+    """A policy binding on a machine whose moves name no task, with an action or a condition that reads one."""
+
+    code: Literal["binding_needs_task"] = "binding_needs_task"
+    binding: str
+    machine: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: a {self.machine} move has no task, so it takes a run_command and no condition"
+
+
 class BindingNeedsCondition(Unprocessable):
     """A refuse binding with no condition."""
 
@@ -1405,6 +1416,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingUnknownEvent,
         BindingUnknownState,
         BindingNeedsCondition,
+        BindingNeedsTask,
         BindingRuleUnloadable,
         BindingTwice,
         PolicyNameMismatch,

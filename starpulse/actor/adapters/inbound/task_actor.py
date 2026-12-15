@@ -46,10 +46,9 @@ This module wires the actor. Each concern is a `task_actor_<concern>` sibling ho
 it reads; what two concerns read is in `task_actor_shared` or set up here.
 """
 
-import queue
 import threading
 import time
-from collections import deque
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
@@ -63,6 +62,8 @@ from starpulse.actor.adapters.inbound.task_actor_endings import EndingsMixin
 from starpulse.actor.adapters.inbound.task_actor_faults import FaultsMixin
 from starpulse.actor.adapters.inbound.task_actor_holder_idle import HolderIdleMixin
 from starpulse.actor.adapters.inbound.task_actor_incident import IncidentMixin
+from starpulse.actor.adapters.inbound.task_actor_index import Index, Watching
+from starpulse.actor.adapters.inbound.task_actor_memos import MemosMixin
 from starpulse.actor.adapters.inbound.task_actor_metrics import MetricsMixin
 from starpulse.actor.adapters.inbound.task_actor_notices import NoticesMixin
 from starpulse.actor.adapters.inbound.task_actor_phases import PhasesMixin
@@ -74,11 +75,12 @@ from starpulse.actor.adapters.inbound.task_actor_session_rows import SessionRows
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD
 from starpulse.actor.adapters.inbound.task_actor_start import StartMixin
 from starpulse.actor.adapters.inbound.task_actor_startup import StartupMixin
+from starpulse.actor.adapters.inbound.task_actor_threads import Ends, Hooks, Pressure, Retries
 from starpulse.actor.adapters.inbound.task_actor_until_event import UntilEventMixin
 from starpulse.actor.adapters.inbound.task_actor_write import WriteMixin
 from starpulse.actor.adapters.inbound.task_facts import ActorFacts
 from starpulse.actor.adapters.inbound.timed_lock import TimedLock
-from starpulse.actor.model.derivation import ATTENTION_QUESTION, SessionEvent, StartFailure
+from starpulse.actor.model.derivation import ATTENTION_QUESTION, StartFailure
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
@@ -162,6 +164,7 @@ class TaskActor(
     PhasesMixin,
     PullReadsMixin,
     DeriveMixin,
+    MemosMixin,
     DeadlinesMixin,
     SessionRowsMixin,
     EndingsMixin,
@@ -253,10 +256,6 @@ class TaskActor(
         self._archive_milestone = archive_milestone
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
-        #: The tries of each task's write the board refused as locked, whose next try waits off the lock.
-        self._lock_tries: dict[str, int] = {}
-        #: The resume or restart each task's `retry:` deadline runs again (`_resume`).
-        self._retrying: dict[str, Callable[[], None]] = {}
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
         self._hold = hold
         self._read = read
@@ -266,15 +265,7 @@ class TaskActor(
         self._end_lanes = end_lanes
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
         self._session_gone = session_gone
-        #: The end lane each task's session was last ended for on its entry, by the lane event or the board's read of
-        #: the move, whichever came first: the other is the same entry.
-        self._entered_end: dict[str, str] = {}
-        #: The closed-lane tasks with a session stop's end waiting to run: the burst of stops of one busy turn queues one.
-        self._stop_ends: set[str] = set()
-        #: The ends waiting for a thread that runs them: an end waits for its reap for seconds to minutes, so it never
-        #: holds a hook thread, and a burst of ends queues here rather than in processes. One task's ends run in turn.
-        self._ends: queue.SimpleQueue[Callable[[], None] | None] = queue.SimpleQueue()
-        self._enders: list[threading.Thread] = []
+        self._endings = Ends()
         self._memories = memories
         self._memory = TaskMemory(
             read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""), remember
@@ -286,15 +277,11 @@ class TaskActor(
         #: Each non-Board machine's links that exit on a skill machine's state, when there is somewhere to send the exit.
         self._links = _exit_links(feed.machines) if advance else {}
         self._feed = feed
-        self._init_metrics()
-        self._init_startup()
-        self._init_records()
         self._init_until_event(pins, board_repo, latest, latest_sha)
         self._init_phases(advance, sequences)
+        self._open = Index(store.rev)
         self._init_pull_reads(store, awaits, owner_source, live_pull)
         self._init_derive(started, deployed)
-        self._init_session_rows()
-        self._init_endings()
         self._init_holder_idle(resume, background, log, requests)
         self._init_start(alive)
         self._init_dispatch(answer_link, answer_start, answered)
@@ -303,7 +290,6 @@ class TaskActor(
             feed.roles.attention
         )  # the guards of the exits the actor judges before it writes are those of its lane
         self._init_write(edit, judge, {edge: guard for edge, guard in guards.items() if edge[0] == attention})
-        self._init_notices()
         self._store = store
         #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.
         self._watches = waits
@@ -313,20 +299,9 @@ class TaskActor(
         self._clock = clock
         #: Epoch seconds, which a task's `entered` and `expect_by` are in; `clock` is monotonic and has no date.
         self._wall = wall
-        #: The tasks whose session last reported work of its own (`_AT_WORK`), so a failed start parks none of them.
-        self._at_work: set[str] = set()
-        #: The tasks holding the ask of a failed start (`start_ask`), so only their sessions' events read the board for it.
-        self._start_asked: set[str] = set()
-        #: The tasks whose holder is mid-turn: at work since its last settle or end. A reply exported mid-turn stops the
-        #: session without ending its turn, so unlike `_woke` a stop changes nothing here.
-        self._turns_open: set[str] = set()
-        self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
-        #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the
-        #: next derivation that reads one settles it again, as its holder may never settle again. An archived task is
-        #: never one: no derivation reads it, and each move of its kept session would end that session again.
         #: When each timed task's deadline falls, if still ahead; a fired one derives its task again.
         self._deadlines = Deadlines(self._derive_overdue, clock=wall)
-        self._halted: StopEvent | None = None
+        self._halted = StopEvent()
         #: The live reads of a pull request's facts, and the bound of each await on one: a head's checks, a base push's
         #: mergeability. The actor asks it, and gets a value or nothing.
         #: The actor's series: refusals, latencies, derivations, touches, reads and the gauges `publish` sets.
@@ -349,86 +324,53 @@ class TaskActor(
             await_missed=lambda wait: self.metrics.await_misses.labels(wait).inc(),
             heard=conflicts,
         )
-        self._dates: dict[str, tuple[str, ...]] = {}
         #: The in-process wakes of a release and a send-back; any other `idle` wakes no one.
         self._released = self._wake_released if idle == IN_PROCESS else _ignore
         self._returned = self._wake_nudge if idle == IN_PROCESS else _ignore
-        #: The subjects of each gated task's gate that an event, or a last event at its park, has announced.
-        self._heard: dict[str, set[str]] = {}
+        self._watching = Watching()
         self._gate = PinGate(feed, store, repos, pin_rule, pins, live)
         self._port = ActorFacts(self)
         self._lock = TimedLock(clock, self.metrics.lock_hold, self.metrics.lock_blocked)
-        #: Each open task's lane, dependencies and pull requests as the actor last saw them.
-        self._seen: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...]]] = {}
-        self._by_pr: dict[str, set[str]] = {}
         self._log = log
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
+        self._endings.launched = self._kept_ends()
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._ask_start = ask_start  # the start `POST /api/tasks/{id}/start` handed over: the actor launches it
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
-        #: When each task's closed-lane end last launched (`_ENDED`).
-        self._ended: dict[str, float] = self._kept_ends()
         self._adopt(dict(waits))
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no
         #: derivation.
         self._derived: dict[str, str] = {}
-        #: Whether the derivation running now called a board hook, or could not settle (a transient write failure, a
-        #: hold it could not read), which keeps its digest out of `_derived`.
-        self._hooked = False
-        self._unsettled = False
         #: The board hooks of moves already written, each task's run in the order written on notifier threads of their
         #: own: a hook runs a command for seconds, and run under `_lock` it held back the move of every task behind it.
-        #: `_lanes` holds each task's notices, queued-at first and the running one included, until each returns; `_notices` the tasks waiting for one.
-        self._lanes: dict[str, deque[tuple[float, Callable[[], None]]]] = {}
-        self._noticing_ended = False
-        self._noticing = threading.Lock()
-        #: The newest harness event of each task's session, the record the session facts read, and the evidence each
-        #: session fact was last carried out on, so one event is carried out once.
-        self._sessions: dict[str, SessionEvent] = {}
-        self._session_sent: dict[tuple[str, str], Any] = {}
-        #: Why the latest dispatch of a task was not written, which the start that asked for it is refused with.
-        self._unpinned: dict[str, str] = {}
-        self._booted: dict[str, float] = {}
-        self._lost_answered: dict[str, int] = {}
-        self._unread_settles: set[str] = set()
-        self._settle_answered: dict[str, tuple[int, float]] = {}
-        #: The start each task needed and could not have, until its row parks the task.
+        #: Set after each turn of the actor loop, for the writer of its metrics and views.
+        self.turned = threading.Event()
+        self._hooks = Hooks(lambda: self._wall(), self.turned)
+        self._retries = Retries(lambda: self._halted.is_set())
+        self._pressure = Pressure()
+        #: The start each task needed and could not have, until its row parks the task: the park waits on a board that may be locked.
         self._start_failures: dict[str, StartFailure] = {}
-        #: Tasks whose dependencies are done but wait for a pin bump, and the store revision last read for them.
-        self._pin_held: set[str] = set()
-        #: The move last tried for each task, until the task changes lane: the same facts are not tried twice.
-        self._tried: dict[str, tuple] = {}
-        #: The fault each task last had written or refused, by (lane, reason): a fault is not written again on another trigger.
-        self._faults: dict[str, tuple[str, str]] = {}
-        self._unready_logged: dict[str, str] = {}
-        #: The record each task's release was last refused on by the board, so a repaired record is tried again.
-        self._lint_held: dict[str, tuple[Any, ...]] = {}
-        #: The note of each task's standing Review refusal, until a change repairs it: the holder's resume carries it.
-        self._refused: dict[str, str] = {}
-        #: The tasks with a refused move none has landed since, which `_derived` keeps none of: the next touch derives them.
-        self._refused_moves: set[str] = set()
+        #: The settle each task heard while the board could not read it, which its next read replays onto its record.
+        self._unread_settles: dict[str, list[Any]] = {}
         #: Open tasks still to watch and derive on the watches a policy write left.
         self._rewatch: set[str] = set()
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
-        #: Tasks released into the working lane and not yet out of it again, each with the token of its latest release.
-        self._released_visit: dict[str, object] = {}
-        #: When each Waiting task was first heard released, for the park-release histogram.
-        self._heard_at: dict[str, float] = {}
-        #: How many merge webhooks wait for the lock or hold it; a pass over many tasks takes none while one does.
-        self._merging = 0
-        self._events = threading.Condition(threading.Lock())
-        #: Set after each turn of the actor loop, for the writer of its metrics and views.
-        self.turned = threading.Event()
-        self._pull_revision = 0  # reads made off the lock, which move a count with no row delta or store save
+        #: Set once the start has indexed the open tasks and read their pull requests.
+        self.indexed = threading.Event()
         #: Set once the start has sent the phase exits and resumes owed; facts and changes are handled from then on.
         self.ready = threading.Event()
+
+    @property
+    def derivations(self) -> Counter[str]:
+        """How many times each task's waits were derived, for the tests and a diagnosis."""
+        return self.metrics.derivations
 
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop
-        stop.listen(self._cancel_timers)
+        stop.listen(self._retries.cancel)
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         if self._policy is not None and self._log is not None:
@@ -438,7 +380,5 @@ class TaskActor(
         if self._timed_lanes or self._idle is not None or self._end is not None or isinstance(self._watches, Watches):
             self._deadlines.start(stop, thread_name="task-actor-deadlines")
         if self._end is not None:
-            for _ in range(_ENDERS):
-                self._enders.append(threading.Thread(target=self._run_ends, name="task-actor-ends", daemon=True))
-                self._enders[-1].start()
+            self._endings.start(_ENDERS)
         return thread

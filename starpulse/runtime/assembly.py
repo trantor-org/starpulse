@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
+lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
 lazy from starpulse.bridge.intake import STREAM, Intake
 lazy from starpulse.bridge.metrics import ConsumerLag
@@ -216,13 +217,18 @@ def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Native
 def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> HistoryStore:
     """StarPulse's store at `database_url` or beside the config: the one history `serve` records into and the page reads.
 
-    Opening it puts every StarPulse table, the event log's included, on that database. It reads the pull request and
-    `pr-checks` machines beside the board's, so a task's check rollup is in its events and a pull request's moves are known.
+    Opening it puts every StarPulse table, the event log's included, on that database. It reads the pull request,
+    `pr-checks` and milestone machines beside the board's, so a task's check rollup is in its events and a pull request's
+    and a milestone's moves are known.
     """
 
     return HistoryStore(
         database_url(config.database_url, base),
-        {**machines, **{name: GITHUB_MACHINES[name] for name in ("github-pull-request", "pr-checks")}},
+        {
+            **machines,
+            **{name: GITHUB_MACHINES[name] for name in ("github-pull-request", "pr-checks")},
+            **MILESTONE_MACHINES,
+        },
     )
 
 

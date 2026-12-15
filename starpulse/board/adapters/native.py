@@ -68,6 +68,7 @@ from starpulse.contracts.classification import ALLOWED, TaskType
 from starpulse.contracts.doc_links import doc_id, upcast
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
+from starpulse.event_log import events as machine_events
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
 from starpulse.event_log.store import StaleVersion
@@ -75,6 +76,7 @@ from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
+lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
 lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
@@ -1699,6 +1701,7 @@ class NativeBoard:
         self._milestones = stored_milestones.lister(stored)
         self._read_milestone = stored_milestones.reader(stored)
         self._create_milestone = stored_milestones.creator(stored)
+        self._milestone_log: EventLog | None = None  # the log a created milestone's open move is published on
         self._edit_milestone = stored_milestones.editor(stored)
         self._archive_milestone = stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names))
         self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
@@ -1723,6 +1726,7 @@ class NativeBoard:
         """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log:
         given the machines the page draws, a write saves its task's row, card fields and search entry in its own transaction."""
         self._store.engine = log.engine  # the pull requests and links live in the view's history store
+        self._milestone_log = log
         self._doc_index.engine = log.engine
         self._history.attach(log.engine, drawn=drawn)
         self._governing.held = policy_store.current(
@@ -1859,8 +1863,19 @@ class NativeBoard:
     def create_milestone(self, title: str, details: Mapping[str, Any]) -> Written:
         """Open a milestone with this title and details (`outcome` and `retro` as text, `adrs` as a list, each optional; any
         other detail is refused). Its `specs` are the docs it owns, filed with `create_doc`, never set here. A successful
-        `Written.output` is the new milestone's id."""
-        return self._create_milestone(title, details)
+        `Written.output` is the new milestone's id, and its open move is published on the `milestone` machine once."""
+        written = self._create_milestone(title, details)
+        if written.ok and self._milestone_log is not None:
+            milestone = written.output
+            machine_events.publish(
+                MILESTONE,
+                OPENED,
+                actor="starpulse",
+                run=milestone,
+                event_id=f"{MILESTONE}:{milestone}:{OPENED}",
+                log=self._milestone_log,
+            )
+        return written
 
     def edit_milestone(self, milestone: str, changes: Mapping[str, Any]) -> Written:
         """Replace the `title`, `outcome`, `adrs` or `retro` a milestone is given, keeping the rest. Its `specs` are the docs

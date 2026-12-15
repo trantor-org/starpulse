@@ -11,6 +11,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     BOARD,
     HOLDER_RESUME,
     logger,
+    note_unsettled,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, StartFailure
@@ -121,7 +122,7 @@ class HolderIdleMixin:
             self._memory.keep(name, resumes=self._memory.tally(key, 0))
         if not self._confirmed(name):
             return False
-        if refusal := self._refused.get(name):
+        if refusal := self._memory.of(name).get("refused"):
             latest = (self._comments({"id": name}) or [""])[-1].strip()
             if not opened and latest != refusal:
                 self._apply(name, {}, refusal)  # the nudge reads the latest comment: make the refusal the latest
@@ -163,7 +164,7 @@ class HolderIdleMixin:
             return self._requests.pending(agent["id"], agent.get("entered") or 0.0)
         except Exception as error:
             logger.warning("task actor: cannot read the requests of %s: %s", agent["id"], error)
-            self._unsettled = True
+            note_unsettled()
             return None
 
     def _confirmed(self: TaskActor, name: str) -> bool:
@@ -204,7 +205,9 @@ class HolderIdleMixin:
             agent = self._feed.task(name, lean=True) or {}
         if agent.get("state") == self._feed.roles.attention:  # revived to receive the operator's answer, not to work
             self._resumer(name, text=_parked_wait(name, agent.get("ask")))
-        elif refusal := self._refused.get(name):  # an unheld task's resume is told why its Review move was refused
+        elif refusal := self._memory.of(name).get(
+            "refused"
+        ):  # an unheld task's resume is told why its Review move was refused
             self._resumer(name, text=_refusal_step(refusal))
         else:
             self._resumer(name)
@@ -230,7 +233,7 @@ class HolderIdleMixin:
     def _next_step(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
         """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else
         its open phase and state, then each open criterion by number and text."""
-        refusal = self._refused.get(name)
+        refusal = self._memory.of(name).get("refused")
         if refusal:
             step = _refusal_step(refusal)
         elif conflicting := derivation.pr_conflicting(self._port, agent):
@@ -298,7 +301,7 @@ class HolderIdleMixin:
         """Whether the holder of `name` is under restart, or live and at work: a failed start was then a competing one, and
         parks nothing."""
         agent = self._feed.task(name, lean=True)
-        at_work = name in self._at_work and self._port.alive(name) is True
+        at_work = self._memory.has(name, "at_work") and self._port.alive(name) is True
         if agent is None or not (at_work or self._under_restart(name, agent)):
             return False
         logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
@@ -307,7 +310,6 @@ class HolderIdleMixin:
     def _keep_start_ask(self: TaskActor, name: str, reason: str) -> None:
         """Keep the paragraph the board shows for a failed start's ask, so a later ask that replaces it is told apart."""
         self._memory.keep(name, start_ask=reason)
-        self._start_asked.add(name)
 
     def touch_failed_starts(self: TaskActor) -> None:
         """The follower's callback for the scheduler's failed starts: each is a start its task needed, so the task is touched

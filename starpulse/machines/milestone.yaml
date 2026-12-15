@@ -1,0 +1,12 @@
+# A milestone as StarPulse moves it: opened when it is created, closed when its last open task is Done. Its moves carry
+# no task, only the milestone's key as their run. A milestone stored before this machine closes from its start state.
+name: milestone
+states:
+  start: {initial: true}
+  open: {}
+  closed: {final: true}
+events:
+  MILESTONE_OPENED:
+    - {from: start, to: open}
+  MILESTONE_CLOSED:
+    - {from: [start, open], to: closed}

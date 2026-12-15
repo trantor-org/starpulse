@@ -5,6 +5,7 @@ API serves them on `/metrics`. The gauges read the actor's state: `TaskActor.pub
 scrape reads the value the newest process set.
 """
 
+import collections
 from functools import partial
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
@@ -78,6 +79,12 @@ PARK_RELEASE_BUCKETS_S = (1.0, 10.0, 60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.
 class ActorMetrics:
     def __init__(self) -> None:
         self.registry = registry = CollectorRegistry()
+        #: How many times each task's waits were derived, for the tests and a diagnosis.
+        self.derivations: collections.Counter[str] = collections.Counter()
+        #: Reads made off the actor's lock, which move a count with no row delta or store save.
+        self.pull_revision = 0
+        #: The last scrape's merged Review and idle holder counts, what they were read at, and until when they hold.
+        self.counted: tuple[tuple[int, int, int], float, int, tuple[int, float, int]] | None = None
         counter, histogram = partial(Counter, registry=registry), partial(Histogram, registry=registry)
         gauge = partial(Gauge, registry=registry, multiprocess_mode="mostrecent")  # one actor: no `pid` label
         self.refusals = counter(REFUSALS_METRIC, "Writes the board refused to the task actor.", ["reason"])

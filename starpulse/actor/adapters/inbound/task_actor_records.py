@@ -16,6 +16,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import criteria
 from starpulse.board.model.bindings import Watches
+from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -38,21 +39,14 @@ _COMMENTED = frozenset(
 
 
 class RecordsMixin:
-    def _init_records(self) -> None:
-        self._journaled: dict[str, str] = {}
-
     def _index(self: TaskActor, agent: dict[str, Any], memory: Mapping[str, Any] | None = None) -> None:
         """Take `agent`'s lane, dependencies, pull requests and checked criteria into the indexes; `memory` is its memory
         when the caller read it with the rest, else it is read here."""
         name = agent["id"]
-        for url in self._seen.get(name, ("", (), (), ()))[2]:
-            self._by_pr.get(url, set()).discard(name)
-        self._seen[name] = _view(agent)
+        for url in self._open.seen.get(name, ("", (), (), ()))[2]:
+            self._open.by_pr.get(url, set()).discard(name)
+        self._open.seen[name] = _view(agent)
         memory = self._memory.of(name) if memory is None else memory
-        if "start_ask" in memory:
-            self._start_asked.add(name)
-        if "pin_held" in memory:  # the merge of a pin bump, which no held task cites, derives each of these
-            self._pin_held.add(name)
         left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
@@ -71,7 +65,7 @@ class RecordsMixin:
             self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
         self._watch(name, agent)
         for url in agent.get("prs", ()):
-            self._by_pr.setdefault(url, set()).add(name)
+            self._open.by_pr.setdefault(url, set()).add(name)
 
     def _changed(self: TaskActor, data: dict[str, Any]) -> None:
         """Re-derive what a change of one task's record touches: the task itself when its lane, dependencies, pull
@@ -80,19 +74,19 @@ class RecordsMixin:
         observed = self._clock()
         name, agent = data["id"], data["agent"]
         with self._lock:
-            before = self._seen.get(name)
+            before = self._open.seen.get(name)
             if agent is None:  # merged or gone: the tasks that waited on it may now proceed
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
                 return
             regated = self._watch(name, agent)
-            repaired = name in self._lint_held and self._lint_held[name] != _lint_record(agent)
+            held = self._memory.of(name).get("lint_held")
+            repaired = held is not None and held != digest(_lint_record(agent))
             if repaired:
-                del self._lint_held[name]
-                self._refused.pop(name, None)
+                self._memory.keep(name, lint_held=None, refused=None)
             rearmed = agent["state"] in self._timed_lanes and tuple(
                 criteria.expect_dates(agent["start_criteria"])
-            ) != self._dates.get(name, ())
+            ) != self._open.dates.get(name, ())
             waits = self._waits.get(agent["state"], {})
             pushable = bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
@@ -102,16 +96,12 @@ class RecordsMixin:
                 self._unsettle([name])
             self._index(agent)
             lane = before is None or before[0] != now[0]
-            if now[0] != self._feed.roles.working:
-                self._released_visit.pop(name, None)
             events = [TaskTouched(name, Trigger.ON_ENTRY, now[0])] if lane else []
             if before is not None and lane:
                 events.append(TaskTouched(name, Trigger.ON_EXIT, before[0]))
             if not lane:
                 events.append(TaskTouched(name, Trigger.ON_SUBSTATE_CHANGE, "record"))
             if before is None or before[0] != now[0]:
-                self._tried.pop(name, None)
-                self._unready_logged.pop(name, None)
                 working = self._feed.roles.working
                 # the launch, revive or release resume of a move in waits for room across the record change telling of it
                 verb = self._waiting_verb(name)
@@ -122,7 +112,9 @@ class RecordsMixin:
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free
-                kept: dict[str, Any] = {} if now[0] == working else {"busy": None, "resumes": None, "revive": None}
+                kept: dict[str, Any] = {"tried": None, "unready": None}
+                if now[0] != working:
+                    kept.update(busy=None, resumes=None, revive=None, released_visit=None)
                 roles = self._feed.roles
                 if before and before[0] == roles.attention and (spent := derivation.answer_key(agent)) is not None:
                     kept["spent_answer"] = spent
@@ -146,7 +138,7 @@ class RecordsMixin:
         it names may be fixed, so the holder re-checks it, then resumes or re-parks with a current reason."""
         cited = re.compile(rf"(?i)(?<![\w-]){re.escape(name)}(?!\d)")
         attention = self._feed.roles.attention
-        for other in [other for other, (lane, *_) in self._seen.items() if lane == attention]:
+        for other in [other for other, (lane, *_) in self._open.seen.items() if lane == attention]:
             agent = self._feed.task(other, lean=True)
             if not (agent and cited.search(derivation.question(agent))):
                 continue
@@ -159,10 +151,13 @@ class RecordsMixin:
     def _moved(self: TaskActor, data: dict[str, Any]) -> None:
         with self._lock, self._feed.pinned_rows():
             self._exit_phase(data["id"])
-            if self._memory.has(data["id"], "awaited") or data["id"] in self._unread_settles:  # its wait may be over
-                if self._feed.task(data["id"], lean=True) is not None:  # still unreadable: a later event derives it
-                    self._unread_settles.discard(data["id"])
-                self._touch_awaited(data["id"])
+            name = data["id"]
+            if self._memory.has(name, "awaited") or name in self._unread_settles:  # its wait may be over
+                if self._feed.task(name, lean=True) is not None:  # still unreadable: a later event derives it
+                    held = self._unread_settles.pop(name, None)
+                    if held is not None and self._memory.of(name).get("session_event") != held:
+                        self._memory.keep(name, session_event=held)
+                self._touch_awaited(name)
             self._settle_busy(data)
             agent = self._feed.task(data["id"], lean=True)
             if agent and "phase_resumed" in self._waits.get(agent["state"], {}):
@@ -175,41 +170,22 @@ class RecordsMixin:
 
     def _forget(self: TaskActor, name: str) -> None:
         self._derived.pop(name, None)
-        for url in self._seen.pop(name, ("", (), (), ()))[2]:
-            self._by_pr.get(url, set()).discard(name)
-        self._tried.pop(name, None)
-        self._turns_open.discard(name)
-        self._lint_held.pop(name, None)
-        self._refused.pop(name, None)
-        self._refused_moves.discard(name)
+        for url in self._open.seen.pop(name, ("", (), (), ()))[2]:
+            self._open.by_pr.get(url, set()).discard(name)
         self._exit_refused.pop(name, None)
-        self._released_visit.pop(name, None)
-        self._entered_end.pop(name, None)
-        self._unready_logged.pop(name, None)
+        self._unread_settles.pop(name, None)
+        self._start_failures.pop(name, None)
         self._deadlines.cancel(name)
         self._deadlines.cancel(_STARTED + name)
         self._deadlines.cancel(_RETRY + name)
-        self._retrying.pop(name, None)
-        self._dates.pop(name, None)
-        for each in (
-            self._sessions,
-            self._booted,
-            self._lost_answered,
-            self._unpinned,
-            self._settle_answered,
-            self._journaled,
-            self._start_failures,
-        ):
-            each.pop(name, None)
-        self._unread_settles.discard(name)
-        for key in [key for key in self._session_sent if key[0] == name]:
-            del self._session_sent[key]
+        self._retries.owed.pop(name, None)
+        self._open.dates.pop(name, None)
         self._unwatch(name)
 
     def _dependents(self: TaskActor, name: str) -> set[str]:
         return {
             other
-            for other, (_, dependencies, *_) in self._seen.items()
+            for other, (_, dependencies, *_) in self._open.seen.items()
             if name in map(self._feed.current_id, dependencies)
         }
 
@@ -233,7 +209,7 @@ class RecordsMixin:
         if repr(waits) == repr(self._waits):  # a reorder changes which fact wins, which `==` would not see
             return
         self._adopt(waits)
-        self._rewatch.update(self._seen)
+        self._rewatch.update(self._open.seen)
         self._unsettle(list(self._derived))
 
     def policy_written(self: TaskActor) -> None:
@@ -246,7 +222,7 @@ class RecordsMixin:
             for name in exits:
                 self._exit_phase(name)
             self._reread_watches()
-            self._rederive(set(self._refused_moves).difference(self._rewatch))
+            self._rederive(self._holding("move_refused").difference(self._rewatch))
         for name in sorted(self._rewatch):  # the whole board, so one hold of the lock each
             self._yield()
             with self._lock:
@@ -257,7 +233,7 @@ class RecordsMixin:
 
     def _rederive(self: TaskActor, names: Collection[str]) -> None:
         for name in names:
-            self._tried.pop(name, None)  # a move is not sent twice on the same facts, and only the policy changed
+            self._untry(name)  # a move is not sent twice on the same facts, and only the policy changed
         self.touch(TaskTouched(name, Trigger.ON_POLICY_REVISED, "policy written") for name in names)
 
     @staticmethod

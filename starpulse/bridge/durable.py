@@ -278,6 +278,11 @@ def events_stream_name(board: str) -> str:
     return f"starpulse-events-{board}"
 
 
+def relay_stream(url: str, board: str) -> JetStreamStream:
+    """`board`'s events stream on a connection of its own, declaring no consumer: for the outbox relay's publishes alone."""
+    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"])
+
+
 def events_stream(url: str, board: str) -> JetStreamStream:
     """`board`'s events stream on the NATS server at `url`, with the consumer of every durable reader declared and each
     retired one deleted."""

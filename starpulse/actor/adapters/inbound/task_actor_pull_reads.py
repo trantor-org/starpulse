@@ -39,9 +39,6 @@ class PullReadsMixin:
         self._owner_source = owner_source
         #: The machines whose unfinished placement of a task holds its settled session (`awaits`).
         self._awaiting = tuple(awaits)
-        #: What each pull request last read as, so a refresh that changed nothing derives nothing.
-        self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool]] = {}
-        self._store_rev = store.rev
 
     def _merge_after_entry(self: TaskActor, agent: dict[str, Any], merged: float | None) -> bool:
         # a merge before a parked task's entry waited on the operator, and one before a reopen is no new delivery
@@ -58,9 +55,9 @@ class PullReadsMixin:
         observed = self._clock()
         with self._pressing(), self._lock:
             touched = self._read_pulls()
-            if self._store.rev != self._store_rev:  # a pin bump is no pull request any task cites
-                self._store_rev = self._store.rev
-                touched |= self._pin_held
+            if self._store.rev != self._open.store_rev:  # a pin bump is no pull request any task cites
+                self._open.store_rev = self._store.rev
+                touched |= self._holding("pin_held")
             self.touch(self._webhooks(touched, "pull requests projected"), observed)
 
     def merge_received(self: TaskActor, received_at: float) -> None:
@@ -68,19 +65,14 @@ class PullReadsMixin:
         `received_at` (wall time) moves its task without waiting on the save's entry, a projection or older deliveries,
         any of which may still land the move first. A failure is logged, never raised to the consumer."""
         observed = self._clock()
-        with self._events:
-            self._merging += 1
-        try:
-            with self._pressing(), self._lock:
-                self.metrics.merge_lock_wait.observe(self._clock() - observed)
-                self.metrics.merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
-                self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
-        except Exception:
-            logger.exception("task actor: cannot derive the tasks of a merge webhook")
-        finally:
-            with self._events:
-                self._merging -= 1
-                self._events.notify_all()
+        with self._pressure.merging():
+            try:
+                with self._pressing(), self._lock:
+                    self.metrics.merge_lock_wait.observe(self._clock() - observed)
+                    self.metrics.merge_receipt_lock.observe(max(0.0, self._wall() - received_at))
+                    self.touch(self._webhooks(self._read_pulls(), "merge webhook"), observed)
+            except Exception:
+                logger.exception("task actor: cannot derive the tasks of a merge webhook")
 
     def _derive_main_readers(self: TaskActor) -> None:
         """Re-derive every open task whose checks read main's health (`_reads_main`), on the caller's thread. A failure is
@@ -88,7 +80,7 @@ class PullReadsMixin:
         observed = self._clock()
         try:
             with self._pressing(), self._lock:
-                names = [name for name in self._seen if self._reads_main(name)]
+                names = [name for name in self._open.seen if self._reads_main(name)]
                 self._unsettle(names)  # main's health is no fact a digest holds
                 self.touch(self._webhooks(names, "main checks run"), observed)
         except Exception:
@@ -96,14 +88,14 @@ class PullReadsMixin:
 
     def _reads_main(self: TaskActor, name: str) -> bool:
         """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
-        return self._owns_failure(name) or any(map(self._owns_failure, self._seen[name][1]))
+        return self._owns_failure(name) or any(map(self._owns_failure, self._open.seen[name][1]))
 
     def _read_pulls(self: TaskActor) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""
         touched: set[str] = set()
-        for url, names in tuple(self._by_pr.items()):
-            if self._pull_states.get(url) != (state := self._pull_state(url)):
-                self._pull_states[url] = state
+        for url, names in tuple(self._open.by_pr.items()):
+            if self._open.pull_states.get(url) != (state := self._pull_state(url)):
+                self._open.pull_states[url] = state
                 touched |= names
         return touched
 
@@ -115,14 +107,14 @@ class PullReadsMixin:
         says the answer changed nothing."""
         try:
             with self._pressing(), self._lock:
-                if self._noticing_ended:  # a move made after the notices close would miss its hook
+                if self._hooks.ended:  # a move made after the notices close would miss its hook
                     return
                 if settle() is False:
                     return
-                self._pull_revision += 1
-                self._pull_states[url] = self._pull_state(url)
-                if not self._noticing_ended:  # a move made after the notices close would miss its hook
-                    self.touch(self._webhooks(sorted(self._by_pr.get(url, ())), why))
+                self.metrics.pull_revision += 1
+                self._open.pull_states[url] = self._pull_state(url)
+                if not self._hooks.ended:  # a move made after the notices close would miss its hook
+                    self.touch(self._webhooks(sorted(self._open.by_pr.get(url, ())), why))
         except Exception:  # touch derives under the lock and may raise
             logger.exception("task actor: cannot derive the tasks of %s on its %s", url, why)
 
