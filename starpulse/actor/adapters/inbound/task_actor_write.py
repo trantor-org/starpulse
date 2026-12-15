@@ -61,10 +61,12 @@ class WriteMixin:
         parked: str = "",
         again: Callable[[], None] | None = None,
         raise_locked: bool = False,
+        lifts_ask: bool = False,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
         (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`)."""
-        if self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
+        # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
+        if not lifts_ask and self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
             return False
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name)  # read before another writer can save
