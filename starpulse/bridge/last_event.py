@@ -2,27 +2,61 @@
 
 It is read from the history rows, which commit with the event's own append; no table of events is kept.
 
+A `pr` subject is read from the pull store's row (`pr.<n>.merged`, `pr.<n>.checks.<passed|failing|pending>`), which the `github-pull-request`
+and `pr-checks` events keep current; it is a standing state, so a wait on it ignores `since`.
+
 A `job` machine reports a recurring job's runs: `SUCCEEDED` or `FAILED` keyed by the job as its run, and, before the
 first ends, `DECLARED` keyed `<job>:declared`. A park is refused on a job that has posted neither, or on another event,
 and on an alert or a deploy component that has posted no event."""
 
 from sqlalchemy import Engine, func, select
 
+from starpulse.board.model.rollup import checks_verdict
 from starpulse.bridge.subjects import token
 from starpulse.event_log.incident_scope import wait_key
 from starpulse.event_log.machine_refs import id_of
-from starpulse.event_log.tables import machine_events
+from starpulse.event_log.tables import machine_events, pull_requests
 
 #: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
-#: a lookup.
-LAST_READABLE = frozenset({"alert", "deploy", "job"})
+#: a lookup, and the pull requests (`pr.<n>`), which the pull store's rows answer.
+LAST_READABLE = frozenset({"alert", "deploy", "job", "pr"})
 _JOB_ENDS = ("succeeded", "failed")
+_PULL_EVENTS = ("merged", *(f"checks.{state}" for state in ("passed", "failing", "pending")))
 
 
 def readable(subject: str) -> bool:
-    """Whether `subject` is `starpulse.<board>.<entity>.<id>.<event>` of an entity whose latest event can be read."""
+    """Whether `subject` is `starpulse.<board>.<entity>.<id>.<event>` of an entity whose latest event can be read, or
+    a pull request's `starpulse.<board>.pr.<n>.checks.<state>`."""
     parts = subject.split(".")
-    return len(parts) == 5 and parts[0] == "starpulse" and parts[2] in LAST_READABLE and all(parts)
+    if len(parts) not in (5, 6) or parts[0] != "starpulse" or parts[2] not in LAST_READABLE or not all(parts):
+        return False
+    if parts[2] != "pr":
+        return len(parts) == 5
+    return parts[3].isdigit() and (len(parts) == 5 or parts[4] == "checks")
+
+
+def _parts(subject: str) -> tuple[str, str, str]:
+    """The entity, id and event of a readable `subject`; a pull request's `checks.<state>` is one event."""
+    _, _, entity, run, *event = subject.split(".")
+    return entity, run, ".".join(event)
+
+
+def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
+    """The state and the checks event (`passed`, `failing`, `pending` or `none`) of pull request `number` as the pull store
+    last read it, None when it holds none. The checks are the board's verdict: a rollup of another head is `pending`."""
+    c = pull_requests.c
+    newest = (
+        select(c.state, c.checks, c.head, c.rollup, c.required)
+        .where(c.number == int(number))
+        .order_by(c.fetched_at.desc())
+        .limit(1)
+    )
+    with engine.connect() as db:
+        row = db.execute(newest).first()
+    if row is None:
+        return None
+    verdict = checks_verdict(row.state, row.checks, row.head, row.rollup, row.required)
+    return row.state, "passed" if verdict == "pass" else verdict
 
 
 def _stored_run(engine: Engine, entity: str, run: str) -> str:
@@ -64,7 +98,12 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
     after `since` (epoch seconds), else `(None, None)`."""
     if not readable(subject):
         return None, None
-    _, _, entity, run, event = subject.split(".")
+    entity, run, event = _parts(subject)
+    if entity == "pr":
+        found = _pull(engine, run)
+        merged, rollup = found or (None, None)
+        met = merged == "MERGED" if event == "merged" else rollup == event.removeprefix("checks.")
+        return (event, None) if met else (None, None)
     last = _stored(engine, entity, _stored_run(engine, entity, run))
     if last is None or last[2] < since or token(last[0].removeprefix("PR_").lower()) != event:
         return None, None
@@ -72,9 +111,15 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
 
 
 def never_fires(engine: Engine, subject: str) -> str | None:
-    """Why a wait on the readable `subject` may never release: its alert, deploy or job has posted no event, or no job
-    run ends with its event."""
-    _, _, entity, run, event = subject.split(".")
+    """Why a wait on the readable `subject` may never release: its alert, deploy or job has posted no event, no job run
+    ends with its event, or its pull request is not in the pull store or publishes no such event."""
+    entity, run, event = _parts(subject)
+    if entity == "pr":
+        if event not in _PULL_EVENTS:
+            return f"pull request {run} publishes merged and checks.<passed|failing|pending>, so {subject} never fires"
+        if _pull(engine, run) is None:
+            return f"pull request {run} is not in the pull store, so {subject} may never fire"
+        return None
     if entity != "job":
         if _stored(engine, entity, _stored_run(engine, entity, run)):
             return None

@@ -64,7 +64,7 @@ class ParkArguments(BaseModel):
 
     reason: Text = Field(description="what is outstanding, recorded with the move")
     until: Text = Field(
-        description="TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy or job event subject whose "
+        description="TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy, job or pull request (`pr.<n>.merged`) event subject whose "
         "first arrival releases the task; to ask the operator instead, use board_ask"
     )
 

@@ -61,6 +61,7 @@ logger = logging.getLogger(__name__)
 ACTOR = "claude-code"
 CLAUDE = ClaudeHarness()
 TASKS = native_keys("TASK")
+_STARTED = "SESSION_STARTED"
 
 
 @dataclass(frozen=True)
@@ -110,9 +111,10 @@ class ClaudeCodeAdapter:
 
     def _event(self, log: LogEvent, name: str | None = None) -> dict:
         task = self.task_of(log.session)
+        event = name or CLAUDE.events[log.kind]
         return {
             "machine": HARNESS.name,
-            "event": name or CLAUDE.events[log.kind],
+            "event": event,
             "task": task,
             "run": None if task else log.session,
             "actor": ACTOR,
@@ -120,6 +122,9 @@ class ClaudeCodeAdapter:
             **(
                 {"data": {"background_tasks": list(log.background_tasks)}}
                 if name is None and log.kind == SETTLED
+                # a start names its session: the task actor holds the task on it from its first prompt
+                else {"data": {"session": log.session}}
+                if event == _STARTED
                 else {}
             ),
         }

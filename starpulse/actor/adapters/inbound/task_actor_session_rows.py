@@ -7,7 +7,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY,
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
-from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
+from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.harness_telemetry.model.harness import WOKE
 
@@ -16,7 +16,6 @@ if TYPE_CHECKING:  # annotation only
 
 #: Blocks of one prompt's Stop hook in a row (a settle the turn resumed from, no prompt between) that park the task.
 _BLOCKED_STOPS = 5
-_SESSION_STARTED = "SESSION_STARTED"  # a session began or took a prompt: the harness event a resume waits for
 _SETTLED = "SESSION_SETTLED"
 _LANE_ENTERED = "LANE_ENTERED"  # the board moved the task into `lane`: not a harness event, the follower's other source
 _HOST_BOOTED = "HOST_BOOTED"  # the host booted at `at`: the task's session was lost to it, no fault of the task's
@@ -24,7 +23,7 @@ _HOST_BOOTED = "HOST_BOOTED"  # the host booted at `at`: the task's session was 
 _ROW_EVENTS = frozenset(
     {derivation.SESSION_SETTLED, derivation.SESSION_ENDED, derivation.SESSION_REPLACED, derivation.SESSION_DISPATCHED}
 )
-_PROMPTED = frozenset({_SESSION_STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
+_PROMPTED = frozenset({STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 _TURN_OVER = frozenset({_SETTLED, "SESSION_ENDED"})  # a stop alone is none: a reply exported mid-turn stops too
 
 
@@ -74,7 +73,7 @@ class SessionRowsMixin:
                     self._settles.pop(name)
                     turn = self._turns.get(name, 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
-            if event == _SESSION_STARTED:
+            if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
                 self._memory.keep(name, resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
@@ -146,6 +145,21 @@ class SessionRowsMixin:
         holder = str((self._read(name) or {}).get("assignee") or "")
         return holder if holder and self._session_gone(holder) else ""
 
+    def _adopt_started(self: TaskActor, name: str, session: str) -> None:
+        """Pin `session`, which started or took a prompt for `name`, as its holder when the task holds no running session:
+        the session a resume started holds the task from its own start, whatever became of the start's answer or its
+        dispatch. A running holder keeps the task, and only a lane that keeps a session takes one."""
+        roles = self._feed.roles
+        with self._lock:  # held across the pin, so a dispatch pinned meanwhile is not written over
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] not in (roles.working, roles.attention, roles.review):
+                return
+            holder = self._holder(name)
+            if holder == session or self._session_gone(session) or holder and self._port.alive(name) is not False:
+                return
+            logger.info("task actor: %s holds no running session, so %s, which started for it, takes it", name, session)
+            self._pin(name, session, "pin")
+
     @staticmethod
     def _start_bound() -> float:
         return shared._START_BOUND_S
@@ -173,6 +187,8 @@ class SessionRowsMixin:
             with self._lock:
                 self._booted[name] = at
             return
+        if event == STARTED and session:
+            self._adopt_started(name, session)
         if event != derivation.SESSION_REPLACED:
             self.session_moved(name, event, at)
         if event not in _ROW_EVENTS or not record:

@@ -122,6 +122,7 @@ is public for the names listed here:
 - `starpulse.intake.port`: `Delivery(id, type, subject)`, a verified POST, for a test that builds a stream message with `envelope.encode(adapter, delivery, body, content_type)`.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
+- `starpulse.views.adapters.inbound.fastapi_document`: `render()`, the OpenAPI document of every JSON route as JSON text, for a project that checks the routes its clients name against it.
 - `starpulse.views.application.commands.policies`: `put_policy(request, name, documents, machines, registry)`, the write `PUT /api/policies/{name}` makes, for a project that checks each policy it declares writes over its own machine files.
 - `starpulse.views.application.commands.tasks`: `create_task`, `patch_task` and `Onto`, the writes `POST /api/tasks` and `PATCH /api/tasks/{id}` make, for a test that checks a project's declared policy over those writes.
 - `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.

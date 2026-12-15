@@ -212,8 +212,9 @@ def _open_criterion(feed: BoardFeed, need: str) -> None:
 def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: list[StartCriterion]) -> dict[str, Any]:
     """The edit that makes the task wait for the first of the `found` event criteria, which replace those it waits on.
 
-    A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>`: the three whose latest event the log answers, so a
-    wait already met releases at once. A subject is refused until its alert, deploy or job has posted an event, as one that
+    A subject is `starpulse.<board>.<alert|deploy|job>.<name>.<event>` or a pull request's `.pr.<n>.merged` and
+    `.pr.<n>.checks.<state>`: those whose latest event the log or the pull store answers, so a wait already met releases at
+    once. A subject is refused until its alert, deploy or job has posted an event or its pull request is stored, as one that
     reports nothing would hold the task for good, and so is an alert subject no rule of `[board] alert_rules` publishes. The
     task actor wakes a task on events only.
     """
