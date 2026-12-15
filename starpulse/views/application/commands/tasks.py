@@ -240,7 +240,10 @@ def _changed(
         each for each in current.get("startCriteria") or [] if each.get("gate") == "stop" and each["kind"] != "pushback"
     ]
     if "description" in todo and (stops := _stops(todo["description"])) != held:
-        todo["startCriteria"] = stops
+        todo["startCriteria"] = [
+            *stops,
+            *(each for each in todo.get("startCriteria", []) if each["kind"] == "pushback"),
+        ]
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
