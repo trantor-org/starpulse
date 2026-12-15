@@ -216,7 +216,7 @@ def relay(log: EventLog, stream: Stream) -> None:
                 rows += committed.get_nowait()
             rows.sort(
                 key=lambda row: row.id
-            )  # the connections returned to the pool in any order; the cursor is the publish order
+            )  # the connections returned to the pool in any order; a burst goes in cursor order, bursts in ack order
             done: list[str] = []
             failed = [row.event_id for row in rows]
             try:

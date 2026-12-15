@@ -268,7 +268,7 @@ def follow_holder_idle(
             # a session that started for a task while the actor was down, and so was never pinned, is heard before any
             # end: the actor gives it the task its gone holder leaves, and `gone` then names no holder to end
             for task, (session, at) in _newest_starts(log.engine, [*tasks, *delivered], started).items():
-                if (holder := gone(task)) and session != holder:
+                if session != gone(task):
                     heard(task, STARTED, at, session=session)
             holders = {
                 task: holder

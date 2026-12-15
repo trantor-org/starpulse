@@ -43,7 +43,8 @@ def _parts(subject: str) -> tuple[str, str, str]:
 
 def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
     """The state and the checks event (`passed`, `failing`, `pending` or `none`) of pull request `number` as the pull store
-    last read it, None when it holds none. The checks are the board's verdict: a rollup of another head is `pending`."""
+    last read it, None when it holds none, or when two repositories hold one of that number: a subject names no repository,
+    so no row is the one it means. The checks are the board's verdict: a rollup of another head is `pending`."""
     c = pull_requests.c
     newest = (
         select(c.state, c.checks, c.head, c.rollup, c.required)
@@ -52,6 +53,8 @@ def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
         .limit(1)
     )
     with engine.connect() as db:
+        if len(db.execute(select(c.repo).where(c.number == int(number)).distinct().limit(2)).all()) > 1:
+            return None
         row = db.execute(newest).first()
     if row is None:
         return None
@@ -118,7 +121,7 @@ def never_fires(engine: Engine, subject: str) -> str | None:
         if event not in _PULL_EVENTS:
             return f"pull request {run} publishes merged and checks.<passed|failing|pending>, so {subject} never fires"
         if _pull(engine, run) is None:
-            return f"pull request {run} is not in the pull store, so {subject} may never fire"
+            return f"pull request {run} is not in the pull store, or two repositories hold one, so {subject} may never fire"
         return None
     if entity != "job":
         if _stored(engine, entity, _stored_run(engine, entity, run)):
