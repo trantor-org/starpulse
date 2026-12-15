@@ -18,9 +18,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.requests import MachineBatchRequest
-from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
-from starpulse.views.adapters.inbound.api.board import task_prefix
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
@@ -54,8 +52,6 @@ def record(request: Request) -> Encoded:
     held = api.machine_records.get(name)
     if held is None or held[0] != inputs:
         found = machine_record(name, services.machines)
-        if name == TASK_MACHINE:
-            found = found.model_copy(update={"taskPrefix": task_prefix(api.feed)})
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
     return held[1]
 

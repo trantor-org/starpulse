@@ -173,7 +173,7 @@ MachineType = Literal["machine", "phase machine", "sub-machine"]
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-    Board's `layout`. `skill`, `hash` and the Board's `taskPrefix` (the prefix of its task keys, `CAP` in `CAP-12`) are read only, `base` is written only."""
+    Board's `layout`. `skill` and `hash` are read only, `base` is written only."""
 
     name: Annotated[str, Field(pattern=_NAME)]
     type: MachineType
@@ -188,5 +188,4 @@ class MachineRecord(_Request):
     layout: dict[str, JsonValue] = {}
     next: MachineNext | SkipJsonSchema[None] = None
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
-    taskPrefix: Annotated[str | SkipJsonSchema[None], Field(json_schema_extra={"readOnly": True})] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""

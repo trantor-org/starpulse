@@ -41,7 +41,7 @@ from starpulse.contracts.api.dto.results import (
     Started,
     TasksBatched,
 )
-from starpulse.contracts.api.dto.snapshot import Snapshot
+from starpulse.contracts.api.dto.snapshot import BoardRead, Snapshot
 from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_graph import (
     Health,
@@ -89,6 +89,7 @@ BODIES: dict[str, Any] = {
     "adapter": AdapterConfig | ApiError,
     "doctor": ContractReport,
     "ready": ReadyReport,
+    "board_read": BoardRead,
     "scheduler": SchedulerRead | ApiError,
     "scheduler_change": SchedulerChange,
     "health_change": Health,
@@ -174,6 +175,7 @@ TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
     "machines": "The declared lifecycle machines",
+    "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
     "policies": "Policies, each a named, versioned list of bindings",
