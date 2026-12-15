@@ -175,7 +175,7 @@ class RunCommandAction(_Request):
 
 class CreateTaskAction(_Request):
     """File a task into the moment's milestone, on a moment with no task: `{milestone}` and `{milestone_title}` in its
-    title, description and Start Criteria subjects read as the milestone's key and title. With Start Criteria it parks
+    title, description, labels and Start Criteria subjects read as the milestone's key and title. With Start Criteria it parks
     in Waiting; `task_kind` is the task's `kind`."""
 
     kind: Literal["create_task"]
