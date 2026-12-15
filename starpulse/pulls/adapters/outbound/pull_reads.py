@@ -89,9 +89,10 @@ class PullReads:
         return first, items
 
     def files(
-        self, repository: str, number: int, held: list[str] | None, save: Callable[[list[str] | None], bool]
+        self, repository: str, number: int, held: list[str] | None, save: Callable[[list[str] | None, list[str]], bool]
     ) -> None:
-        """Pass `save` the paths pull request `number` changes (None when the listing is cut at its cap), and keep the
+        """Pass `save` the paths pull request `number` changes (None when the listing is cut at its cap) and the paths it
+        renames away from, and keep the
         ETag only once it says it saved them: a failed or skipped save leaves the prior ETag, so the read repeats.
         Nothing is saved when GitHub answers 304."""
         name = f"files:{repository}#{number}"
@@ -101,7 +102,11 @@ class PullReads:
         if got is None:
             return
         first, items = got
-        if save(None if len(items) >= _PAGE * _FILES_PAGES else [item["filename"] for item in items]):
+        cut = len(items) >= _PAGE * _FILES_PAGES
+        if save(
+            None if cut else [item["filename"] for item in items],
+            [item["previous_filename"] for item in items if "previous_filename" in item],
+        ):
             self._etags.put(name, Cursor("", first.etag))
 
     def behind(
@@ -316,8 +321,15 @@ def refresh(
                 return  # a later push superseded this head: its own delivery reads the record's current one
             raise LookupError(f"{repository}#{pull['number']} does not hold the head and base this delivery names yet")
         _put(store, record, baseOid=pull["base"]["sha"], mergeBase=pull["base"]["sha"])
-        held = record["detail"].get("files")
-        reads.files(repository, pull["number"], held, lambda files: _put(store, record, files=files))
+        held = (
+            record["detail"].get("files") if "renamedFrom" in record["detail"] else None
+        )  # None re-reads without the ETag
+        reads.files(
+            repository,
+            pull["number"],
+            held,
+            lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed),
+        )
         reads.required(repository, record["baseRefName"], force=False)
         if delivery.action == "synchronize":
             _behind(store, reads, record, record["headRefOid"], record["baseRefName"])
@@ -338,7 +350,10 @@ def refresh(
         tip, judged = newest[2], []
         for record in records:
             files = record["detail"].get("files")
-            moved = changed is None or files is None or not changed.isdisjoint(files)
+            renamed = (
+                record["detail"].get("renamedFrom") or ()
+            )  # kept apart from `files`, which its readers take as current paths
+            moved = changed is None or files is None or not changed.isdisjoint((*files, *renamed))
             # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
             judging = {"mergeBase": tip, "judgingAt": [record["headRefOid"], tip]}
             _put(store, record, baseOid=tip, basePush=newest, **(judging if moved else {}))
