@@ -151,11 +151,14 @@ class EndingsMixin:
         return True
 
     def _end_lease(self: TaskActor, name: str, session: str) -> None:
-        """The harness ended `session`: the task keeps its lane, since started work never returns to Ready, and keeps its
-        holder too, which names the thread a resume reopens; only the reap of a task in a closed lane (`end_lanes`)
-        clears it. The stop of a restart (`_restart_checkpoint`) keeps the lease and starts nothing: the client
-        resumes the same session itself, so its end, sent twice included, is dropped until that session starts, and the
-        session has its one resume anew. One not started within the start bound loses the lease (`_restart_unstarted`)."""
+        """The harness ended `session`: the task keeps its lane, since started work never returns to Ready. An end in
+        any lane but Waiting is a fault (the lane table of the One Session Record ADR), not a state to design for, so
+        each cause is to be removed, and until then the end clears the holder rather than leave the board naming a dead
+        session; a resume needs none, since it reopens the thread the session record names. Only a task in Waiting
+        keeps the holder, whose session hibernated, a sleep herdr resumes. The stop of a restart (`_restart_checkpoint`)
+        keeps the lease and starts nothing: the client resumes the same session itself, so its end, sent twice included,
+        is dropped until that session starts, and the session has its one resume anew. One not started within the start
+        bound loses the lease (`_restart_unstarted`)."""
 
         with self._lock:
             holder = str((self._read(name) or {}).get("assignee") or "")
@@ -167,8 +170,8 @@ class EndingsMixin:
             if agent is not None and (checkpoint := self._restart_checkpoint(name, agent)):
                 self._restart_began(name, session, checkpoint)
                 return
-            if derivation.closed_lane(self._port, name, self._end_lanes) is None:
-                written = Written(True, name)  # a hibernated or lost session's task still names it
+            if agent is not None and agent["state"] == self._port.roles.waiting:
+                written = Written(True, name)  # a hibernated session sleeps: its task still names it
             else:
                 written = self._apply(
                     name,
