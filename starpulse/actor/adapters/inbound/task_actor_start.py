@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _LAUNCH, _RETRY, _ROOM, logger
 from starpulse.actor.model import TaskTouched, Trigger
+from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.event_log import start_requests, usage_limits
 from starpulse.event_log.bucket import Bucket
@@ -226,15 +227,15 @@ class StartMixin:
         actor's is; of these, only a send-back out of Review tells the holder. Say whether the task moved."""
 
         with self._lock:
-            sent_back = source == self._feed.roles.review
+            sent_back = self._feed.roles.has("review", source)
             return self._write(
                 name,
                 target,
                 "",
                 self._clock(),
                 source,
+                effects=[e for e in effects_of(self._feed.roles, source, "", target) if sent_back or e != TELL_HOLDER],
                 event=event,
-                wake=sent_back,
                 again=lambda: None,
                 raise_locked=True,
             )

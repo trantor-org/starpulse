@@ -45,8 +45,6 @@ class RecordsMixin:
             self._start_asked.add(name)
         if "pin_held" in memory:  # the merge of a pin bump, which no held task cites, derives each of these
             self._pin_held.add(name)
-        if "lint_held" in memory:  # so an edit that repairs the record is still seen to change it
-            self._lint_held[name] = _lint_record(agent)
         left = memory.get("lane_entered", [""])[0]
         if left != agent["state"]:
             if left:  # a task the actor first meets has no entry it saw: a restart re-reads each one
@@ -84,7 +82,6 @@ class RecordsMixin:
             if repaired:
                 del self._lint_held[name]
                 self._refused.pop(name, None)
-                self._memory.keep(name, lint_held=None)
             rearmed = agent["state"] in self._timed_lanes and tuple(
                 criteria.expect_dates(agent["start_criteria"])
             ) != self._dates.get(name, ())

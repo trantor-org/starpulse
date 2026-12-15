@@ -10,6 +10,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _FREEZE_ZONE, _STARTED, _lint_record, _view, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
+from starpulse.actor.model.effects import REQUEST_START, effects_of
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.seam import FLAGGED, OPERATOR, settling
 from starpulse.event_log import start_requests
@@ -267,14 +268,7 @@ class DeriveMixin:
                 return False
             merge = derivation.latest_merge(self._port, agent) if fact in _MERGE_FACTS else None
             merged, record = merge or (None, None)
-            roles = self._feed.roles
-            start = (
-                fact == "move_requested"
-                and target == roles.working
-                and agent["state"] != roles.waiting
-                and not agent["assignee"]
-                and bool(agent["model"])
-            )
+            effects = effects_of(self._feed.roles, agent["state"], fact, target)
             if self._write(
                 name,
                 target,
@@ -285,7 +279,8 @@ class DeriveMixin:
                 merged=merged,
                 timed=self._merge_after_entry(agent, merged),
                 received=self._store.merge_webhook_at(record["repo"], record["number"]) if record else None,
-                start=start,
+                effects=effects,
+                start=REQUEST_START in effects and not agent["assignee"] and bool(agent["model"]),
                 event=event,
                 answer=evidence if fact == "answer_recorded" else "",
                 session=dispatch[0]

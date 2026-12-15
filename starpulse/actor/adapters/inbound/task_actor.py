@@ -8,11 +8,14 @@ The actor reads the board's rules and the machine's guards as facts first (`Boar
 hold; the board writer accepts every move it makes. A move so refused is logged and counted, and not tried again until the
 task's facts change: the board reads its rules and guards at start, and one that stopped refusing changes no fact of
 the task, so no settled digest is kept for a task with a refused move, and a refused phase exit is not marked sent, so
-the next start sends it. A move to Done the board refuses (a Definition of Done item
-left open) is commented on the task as `Held from Done: <reason>`; the last item checked tries the move again. A release to Ready the board refuses (a
-declared guard or any other refusal) leaves the task in its lane with the refusal as a comment and no
-operator question, because no operator move clears a task record alone, and the release is tried again when the task's
-description, profile, labels or dependencies change.
+the next start sends it. A move the board refuses by a rule or guard (a Definition of Done item left open, a declared guard on a release to Ready)
+tells the task's holder when its session is alive: the refusal is commented on the task (`Held from Done: <reason>`,
+`Review refused: <reason>`, else `Move refused: <reason>`) and woken to the holder once per reason and pull request head, and the move is
+tried again when the task's record or its pull request changes. With no live holder the task goes to Needs attention
+with the refusal. Any other refusal is a failed action and goes to Needs attention too.
+
+An effect of a move (release or tell the holder, request a start, pin a dispatch, close a milestone) is named on the row
+that moves the task (`actor/model/effects.py`); the one write runs the names it is given and knows no lane.
 
 Every fact a move waits on reaches the actor as an entry of its durable consumer (`readers.TASK_ACTOR`), inserted by the
 write that made the change and acked once handled. A start derives no task: it indexes the open tasks, arms their
@@ -53,7 +56,9 @@ from starpulse.actor.adapters.inbound.actor_metrics import ActorMetrics
 from starpulse.actor.adapters.inbound.task_actor_deadlines import DeadlinesMixin
 from starpulse.actor.adapters.inbound.task_actor_derive import DeriveMixin
 from starpulse.actor.adapters.inbound.task_actor_dispatch import DispatchMixin
+from starpulse.actor.adapters.inbound.task_actor_effects import EffectsMixin
 from starpulse.actor.adapters.inbound.task_actor_endings import EndingsMixin
+from starpulse.actor.adapters.inbound.task_actor_faults import FaultsMixin
 from starpulse.actor.adapters.inbound.task_actor_holder_idle import HolderIdleMixin
 from starpulse.actor.adapters.inbound.task_actor_incident import IncidentMixin
 from starpulse.actor.adapters.inbound.task_actor_metrics import MetricsMixin
@@ -62,7 +67,6 @@ from starpulse.actor.adapters.inbound.task_actor_phases import PhasesMixin
 from starpulse.actor.adapters.inbound.task_actor_pull_reads import PullReadsMixin
 from starpulse.actor.adapters.inbound.task_actor_queries import QueriesMixin
 from starpulse.actor.adapters.inbound.task_actor_records import RecordsMixin
-from starpulse.actor.adapters.inbound.task_actor_refusals import LINT_REFUSED, RefusalsMixin
 from starpulse.actor.adapters.inbound.task_actor_restart import RestartMixin
 from starpulse.actor.adapters.inbound.task_actor_session_rows import SessionRowsMixin
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD
@@ -92,7 +96,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
 
-__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "guards_of", "moves_of"]
+__all__ = ["ACTOR", "ATTENTION_QUESTION", "TaskActor", "guards_of", "moves_of"]
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
@@ -165,7 +169,8 @@ class TaskActor(
     DispatchMixin,
     IncidentMixin,
     WriteMixin,
-    RefusalsMixin,
+    EffectsMixin,
+    FaultsMixin,
     NoticesMixin,
 ):
     """Moves each open task whose lane waits on a fact that holds, once per change of that fact.
@@ -287,7 +292,10 @@ class TaskActor(
         self._init_start(alive)
         self._init_dispatch(answer_link, answer_start, answered)
         self._init_incident(cite, publish, incidents, create)
-        self._init_write(edit, judge, guards)
+        attention = (
+            feed.roles.attention
+        )  # the guards of the exits the actor judges before it writes are those of its lane
+        self._init_write(edit, judge, {edge: guard for edge, guard in guards.items() if edge[0] == attention})
         self._init_notices()
         self._store = store
         #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.

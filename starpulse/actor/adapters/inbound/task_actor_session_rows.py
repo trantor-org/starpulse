@@ -6,6 +6,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, _run_left, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
+from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.harness_telemetry.model.harness import WOKE
@@ -102,7 +103,14 @@ class SessionRowsMixin:
                 logger.warning("task actor: the start ask of %s was not cleared: %s", name, written.output)
                 return
         elif not (event := self._event_into(attention, working, "RESUME")) or not self._write(
-            name, working, comment, self._clock(), agent["state"], cleared, event=event, wake=False
+            name,
+            working,
+            comment,
+            self._clock(),
+            agent["state"],
+            cleared,
+            effects=[e for e in effects_of(self._feed.roles, agent["state"], "", working) if e != TELL_HOLDER],
+            event=event,
         ):
             return
         self._start_asked.discard(name)

@@ -266,12 +266,10 @@ def graphql(
             time.sleep(min(busy.extra["retry_after"], BUSY_PAUSE_MAX_S))
     else:
         raise AssertionError("unreachable")
-    errors = [str(error.get("message")) for error in reply.get("errors") or []]
+    raised = reply.get("errors") or []
+    errors = [str(error.get("message")) for error in raised]
     if status != 200 or not isinstance(reply.get("data"), dict) or (whole and errors):
-        older = any(
-            error.startswith(("Cannot query field", "Unknown argument")) or "not to include unknown field" in error
-            for error in errors
-        )
+        older = any((error.get("extensions") or {}).get("code") == "GRAPHQL_VALIDATION_FAILED" for error in raised)
         hint = " (the server is older than this CLI: update it)" if older else ""
         raise CliError("unavailable", f"{base} /graphql: {'; '.join(errors) or f'answered {status}'}{hint}")
     return reply["data"]
