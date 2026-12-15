@@ -23,6 +23,7 @@ _RUN_COLUMNS = {
     "attempt": "attempt",
     "failure": "failure",
     "url": "url",
+    "params": "params",
 }
 
 
@@ -55,27 +56,32 @@ def _workflow(row: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str,
 
 def _run(held: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str, Any]:
     """A run's row once `entry` is folded. A run's own start never reopens one that has ended, so entries that arrive
-    out of order leave it ended; a step the entry names joins the row, with the dependencies it said it waits on."""
+    out of order leave it ended; a step the entry names joins the row, with the dependencies it said it waits on. The
+    engine's `raw` status goes with the status it explains: it is replaced whenever the status is, even by none."""
     row: dict[str, Any] = held or {
         "status": "not_started",
         "started_at": None,
         "finished_at": None,
         **dict.fromkeys(_RUN_COLUMNS.values()),
+        "raw": None,
         "steps": {},
     }
     at, started = entry["time"], entry["event"] == "StepStarted"
     row = row | {column: entry[fact] for fact, column in _RUN_COLUMNS.items() if fact in entry}
     if (step := entry.get("step")) is None:
         if not started:
-            return row | {"status": entry["status"], "finished_at": at}
+            return row | {"status": entry["status"], "raw": entry.get("raw"), "finished_at": at}
+        reopens = row["status"] in UNSETTLED
         return row | {
-            "status": entry["status"] if row["status"] in UNSETTLED else row["status"],
+            "status": entry["status"] if reopens else row["status"],
+            "raw": entry.get("raw") if reopens else row["raw"],
             "started_at": row["started_at"] if row["started_at"] is not None else at,
         }
     prior = row["steps"].get(step) or {"depends": [], "status": "not_started", "started_at": None, "finished_at": None}
     began = entry.get("started", at if started else None)
     moved = prior | {
         "status": entry["status"],
+        "raw": entry.get("raw"),
         "depends": entry.get("depends", prior["depends"]),
         "started_at": prior["started_at"] if began is None else iso_utc(began),
         "finished_at": prior["finished_at"] if started else iso_utc(at),

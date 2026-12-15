@@ -7,8 +7,10 @@ holds.
 Each entry carries `event_id` plus these fields (absent when empty): `time` (epoch seconds), `event` (`StepStarted`
 or `StepFinished`), `workflow`, `run_id`, `status` (one of `contracts.RunStatus`), and, for a step's entry,
 `step` (its name) and `depends` (a JSON list of the step names it waits on). A run's or step's entry may add the facts
-a Jobs row draws, each when known: `task`, `pr`, `commit`, `attempt`, `failure`, `url`, and for a step's entry
-`started`, when the step started (epoch seconds). A workflow's entry (`WorkflowDeclared`, which sets what it carries and
+a Jobs row draws, each when known: `task`, `pr`, `commit`, `attempt`, `failure`, `url`, `raw` (the engine's own status
+of the run, or of the step when the entry names one, which an entry's status replaces: one without `raw` leaves none),
+`params` (the run's `KEY=value` parameters by name) and for a step's entry `started`, when the step started (epoch
+seconds). A workflow's entry (`WorkflowDeclared`, which sets what it carries and
 resets the rest, or `WorkflowChanged`, which sets only what it carries) names the `workflow`, no `run_id`, and adds
 `schedule`, `pool`, `rerun` and `start_url`. An entry the ingest wrote also carries `instance`, the producer that posted
 it: it is that instance's, so another instance's reader ignores it.
@@ -28,7 +30,7 @@ EVENTS = ("StepStarted", "StepFinished")
 #: The events that declare a workflow or change what is known of it, which name no run.
 WORKFLOW_EVENTS = ("WorkflowDeclared", "WorkflowChanged")
 #: The facts a run's entries may carry beside its status.
-RUN_FACTS = ("task", "pr", "commit", "attempt", "failure", "url")
+RUN_FACTS = ("task", "pr", "commit", "attempt", "failure", "url", "raw", "params")
 #: The facts a workflow's entries carry.
 WORKFLOW_FACTS = ("schedule", "pool", "rerun", "start_url")
 

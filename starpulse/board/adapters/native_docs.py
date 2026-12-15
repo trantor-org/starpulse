@@ -13,7 +13,7 @@ import re
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -87,14 +87,18 @@ def _stamp_of(mtime: float) -> str:
 
 def _load(root: Path, index: DocIndex, doc: str) -> _Doc | None:
     """The open doc `doc` names, its row found by the index and its file read alone; None when the index has no such row or its file is gone."""
-    entry = next((entry for entry in index.holding(doc) if not entry.path.startswith(ARCHIVE)), None)
+    entry = next((entry for entry in index.holding([doc])[doc] if not entry.path.startswith(ARCHIVE)), None)
     return None if entry is None else _read(root, entry)
 
 
 def _either(root: Path, index: DocIndex, doc: str) -> tuple[_Doc, bool] | None:
     """The open doc `doc` names, else the archived one, with whether it is archived; a doc's own id wins over another's
     former id."""
-    for entry in index.holding(doc):
+    return _first(root, index.holding([doc])[doc])
+
+
+def _first(root: Path, entries: Iterable[Entry]) -> tuple[_Doc, bool] | None:
+    for entry in entries:
         if (found := _read(root, entry)) is not None:
             return found, entry.path.startswith(ARCHIVE)
     return None
@@ -163,15 +167,21 @@ def linked(field: str, entries: list[str]) -> list[str]:
     return upcast(links)
 
 
-def reader(root: Path, index: DocIndex) -> Callable[[str], Mapping[str, Any] | None]:
-    """A board reader of one doc's record with its body, an archived doc's included, or None."""
+def reader(root: Path, index: DocIndex) -> Callable[[Sequence[str]], list[Mapping[str, Any] | None]]:
+    """A board reader of the records, each with its body, of the docs a list of ids names in that order, an archived
+    doc's included, None for an id naming none; the ids' index rows are read together, each doc file alone."""
 
-    def read(doc: str, /) -> dict[str, Any] | None:
-        if (either := _either(root, index, doc)) is None:
-            return None
-        found, archived = either
-        prefix = f"{root / 'archive' / 'docs'}/" if archived else f"{root / 'docs'}/"
-        return {**_record(prefix, found.path, found.front, archived, found.entry), "body": found.body}
+    def read(docs: Sequence[str], /) -> list[Mapping[str, Any] | None]:
+        held = index.holding(docs)
+        records: list[Mapping[str, Any] | None] = []
+        for doc in docs:
+            if (either := _first(root, held[doc])) is None:
+                records.append(None)
+                continue
+            found, archived = either
+            prefix = f"{root / 'archive' / 'docs'}/" if archived else f"{root / 'docs'}/"
+            records.append({**_record(prefix, found.path, found.front, archived, found.entry), "body": found.body})
+        return records
 
     return read
 
