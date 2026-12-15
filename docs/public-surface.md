@@ -133,6 +133,7 @@ is public for the names listed here:
 - `starpulse.board.model.view`: `read_lane(state, phase=None, *, archived=False, done=None)`, the lane a task reads in.
 - `starpulse.machine_engine.model.board_lanes`: `lane_id(name)`, the lane id of a column name.
 - `starpulse.sessions.identity`: `same_session(held, name)`, whether two names are one session.
+- `starpulse.cli.lane_mcp`: `lane_server`, the lane MCP server, whose source a test reads for the `/api/` paths it names, for that check.
 - `starpulse.views.adapters.outbound.request_durations`: `CALLERS`, the first-party client names `X-StarPulse-Client` carries, for a dashboard that checks it lists each.
 - `starpulse.bridge.publisher`: `Publisher(url, stream, subjects)`, which creates a stream and publishes to it, for a test that needs a stream to consume; `Unavailable`, raised when NATS cannot take a publish.
 - `starpulse.bridge.link_ask`: `ask(url, board, token, source, data)`, which publishes a `link-requested` ask and returns the task actor's answer event and data, `unlink(url, board, token, source, data)`, which publishes a `link-unrequested` ask and returns `link-removed` or `link-refused`, and `start(url, board, token, source, data)`, which publishes a `start-requested` intent and returns the answer, and `WAIT_S`, how long either waits for one.
