@@ -22,7 +22,6 @@ const HARNESSES: Harnesses = {
     { name: "other", label: "Other", sessions: false, reason: "Remote Control is Claude's", tiers: { standard: { model: "gpt-5", efforts: ["medium", "high"] } } },
   ],
 };
-const SESSION = "https://claude.ai/code/session_01";
 
 /** A session-start the test settles by hand, so the card can be read while the start is in flight. */
 const service = () => {
@@ -172,20 +171,20 @@ describe("the pick", () => {
 });
 
 describe("a started card", () => {
-  it("moves to In progress at once, marked starting, then waiting for its claim with the session link", async () => {
+  it("moves to In progress at once, marked starting, then waiting for its claim", async () => {
     const { starts, settle } = stores();
     const t = task("TASK-D1", "ready");
     starts.ask(t, "play", LIFECYCLE_ROLES);
     starts.key("1");
 
-    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "starting", url: "", at: null });
+    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "starting", at: null });
     expect(placeClaims([t], starts.get(), LIFECYCLE_ROLES)[0].lane).toBe("in_progress");
     expect(canDrag("TASK-D1", starts.get())).toBe(false);
 
-    settle({ ok: true, url: SESSION, at: 1000 });
+    settle({ ok: true, at: 1000 });
     await flush();
 
-    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "waiting", url: SESSION, at: 1000 });
+    expect(starts.get().claiming["TASK-D1"]).toEqual({ from: "ready", phase: "waiting", at: 1000 });
   });
 
   it("returns to its column with the reason when the start fails", async () => {
@@ -207,7 +206,7 @@ describe("a started card", () => {
     const { starts, settle } = stores();
     starts.ask(task("TASK-D1", "ready"), "play", LIFECYCLE_ROLES);
     starts.key("1");
-    settle({ ok: true, url: SESSION, at: 1000 });
+    settle({ ok: true, at: 1000 });
     await flush();
 
     starts.sync([task("TASK-D1", "in_progress")]);
@@ -218,14 +217,20 @@ describe("a started card", () => {
 });
 
 describe("the requests", () => {
-  it("POSTs the model, effort and harness to the task's start and reads the session and when the start began", async () => {
-    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", url: SESSION, at: 1000 }))));
+  it("POSTs the model, effort and harness to the task's start and reads when the start began", async () => {
+    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: 1000 }))));
 
-    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, url: SESSION, at: 1000 });
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, at: 1000 });
     expect(fetcher).toHaveBeenCalledWith("/api/tasks/TASK-D1/start", {
       method: "POST",
       body: JSON.stringify({ model: "deep", effort: "high", harness: "claude-code" }),
     });
+  });
+
+  it("reads the served ISO start time as epoch seconds", async () => {
+    const fetcher = vi.fn<typeof fetch>(() => Promise.resolve(new Response(JSON.stringify({ task: "TASK-D1", at: "1970-01-01T00:16:40Z" }))));
+
+    expect(await postStart("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" }, fetcher)).toEqual({ ok: true, at: 1000 });
   });
 
   it("reads a refused or failed start's reason, and an unreachable server as one", async () => {

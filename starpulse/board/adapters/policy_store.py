@@ -68,7 +68,5 @@ def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) ->
 
 
 def _bound(registry: PolicyRegistry) -> Policy | None:
-    found = policy_of(
-        [binding for each in registry.governing() if each.document.get("on") for binding in each.document["bindings"]]
-    )
+    found = policy_of([binding for each in registry.running_policies() for binding in each.document["bindings"]])
     return found if found != Policy() else None

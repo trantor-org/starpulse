@@ -3,7 +3,7 @@
 GitHub answers what a pull request is now, not what it went through. `parse` keeps the parts of that answer that say
 when it was opened, pushed to, force-pushed, checked, conflicted, merged and closed, and `steps` turns them into the machine's
 events in order. `CiTrail` publishes each step under an id made of the pull request and the fact (`ci:<url>:push:<sha>`),
-so the log's own dedupe makes every poll idempotent, across a restart too, and the log is the only history kept.
+so every poll is idempotent: a step is skipped while its id is in the outbox or the history, and the log is the only history kept.
 
 GitHub dates a push, a force-push, a check suite, a merge and a close. It dates neither an earlier attempt of a re-run suite nor
 a conflict, so a conflict is stamped by the poll that first saw it and an earlier attempt takes the time of the step
@@ -12,7 +12,7 @@ before it. A conflict is left only by a new head, because the machine leaves Con
 
 import logging
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -197,6 +197,12 @@ class CiTrail:
         self._published: set[str] = set()
         self._conflicts: dict[str, float] = {}
 
+    def _held(self, pending: Iterable[Step]) -> set[str]:
+        """The ids of the `pending` steps whose every event the history holds: one indexed read, so a restart republishes none."""
+        wanted = {step.event_id: [step.event_id + suffix for _, suffix in _targets(step)] for step in pending}
+        held = self._log.history_holds([event for ids in wanted.values() for event in ids]) if wanted else set()
+        return {step for step, ids in wanted.items() if held.issuperset(ids)}
+
     def record(self, pulls: Mapping[str, Sequence[PullHistory]]) -> None:
         """Publish the steps of each task's pull requests, oldest pull request first, that were not published before.
 
@@ -211,7 +217,9 @@ class CiTrail:
                     seen_at = self._conflicts.setdefault(pull.url, now)
                 else:
                     seen_at = self._conflicts.pop(pull.url, now)
-                for step in steps(pull, seen_at=seen_at, floor=floor):
+                pending = steps(pull, seen_at=seen_at, floor=floor)
+                self._published |= self._held(step for step in pending if step.event_id not in self._published)
+                for step in pending:
                     floor = step.at
                     if step.event_id in self._published:
                         continue

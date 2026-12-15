@@ -37,7 +37,7 @@ from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
 from starpulse.contracts import task_graphql
-from starpulse.event_log import incident_requests, served_tools
+from starpulse.event_log import incident_requests, served_tools, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
@@ -58,7 +58,6 @@ from starpulse.runs.model import opt_in
 from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
-from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.views.adapters.inbound import tracing
 from starpulse.views.adapters.inbound.api import graphql
 from starpulse.views.adapters.inbound.asgi_app import page_app
@@ -280,7 +279,7 @@ def serve_page(
         harness_settings=kept_harnesses,
         harness=config.harness,
         views=config.views,
-        start_session=starter(config.session_start_url) if config.start_sessions else None,
+        ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         dispatch=dispatcher(log, config.session_harness().local_id),
         tell_holder=teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,

@@ -15,6 +15,7 @@ from starpulse.contracts.api.dto.errors import (
     NoPolicyStore,
     NotHere,
     PolicyNameMismatch,
+    PolicyUnknownAdapter,
 )
 from starpulse.contracts.api.dto.policy_definition import (
     Binding,
@@ -30,6 +31,7 @@ from starpulse.contracts.store_rows import PolicyEnd
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
+from starpulse.intake.catalog import CATALOG
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import known_machines, stored_name
@@ -51,26 +53,29 @@ def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
     return registry
 
 
-def _policy(found: PolicyVersion) -> Policy:
-    return Policy.model_validate({**found.document, "id": found.id, "version": found.version})
+def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
+    missing = registry.missing(found.document)
+    shown = {"missing": missing} if "requires" in found.document else {}
+    return Policy.model_validate({**found.document, **shown, "id": found.id, "version": found.version})
 
 
 def policies_list(query: Mapping[str, list[str]], registry: PolicyRegistry | None) -> PolicyPage:
     """The page of the policies the `query` asks for, by name, and how many its `name` and `on` keep; none on a server
     keeping no policy store, and 422 for a query the list does not take."""
     asked = checked_query(PolicyListRequest, query)
-    governing = registry.governing(asked.name) if registry else []
-    kept = [found for found in governing if asked.on in (None, found.document["on"])]
+    if registry is None:
+        return PolicyPage(items=[], total=0)
+    kept = [found for found in registry.governing(asked.name) if asked.on in (None, found.document["on"])]
     return PolicyPage(
-        items=[_policy(found) for found in kept[asked.offset : asked.offset + asked.limit]], total=len(kept)
+        items=[_policy(found, registry) for found in kept[asked.offset : asked.offset + asked.limit]], total=len(kept)
     )
 
 
 def policy_record(name: str, registry: PolicyRegistry | None) -> Policy:
     """The governing version of the policy `name`; 404 for a name with none."""
-    if not (found := registry.governing(name) if registry else []):
+    if registry is None or not (found := registry.governing(name)):
         raise NotHere(noun="policy", ref=name).refused()
-    return _policy(found[0])
+    return _policy(found[0], registry)
 
 
 def _named(binding: Binding) -> Iterator[tuple[str, str | None, dict[PolicyEnd, str]]]:
@@ -143,8 +148,10 @@ def put_policy(
     registry = _held(registry)
     if request.name != name:
         raise PolicyNameMismatch(named=request.name, path=name).refused()
+    if unknown := next((each for each in request.requires or [] if each not in CATALOG), None):
+        raise PolicyUnknownAdapter(adapter=unknown).refused()
     states = bound(request, known_machines(documents, machines), machines)
-    return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states))
+    return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states), registry)
 
 
 def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:

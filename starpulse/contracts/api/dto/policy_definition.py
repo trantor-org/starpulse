@@ -218,19 +218,24 @@ class Binding(_Request):
 
 
 class PolicyDocument(_Request):
-    """What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act."""
+    """What `PUT /api/policies/{name}` takes: the whole policy. Off, none of its bindings act; with a `requires` adapter not
+    enabled, they do not either."""
 
     name: Text
     on: StrictBool
+    requires: list[Text] | None = None
     bindings: list[Binding]
 
 
 class Policy(_Api):
-    """A policy as the version that governs holds it. `version` is the hash of its name, `on` and bindings."""
+    """A policy as the version that governs holds it. `version` is the hash of its name, `on`, `requires` and bindings.
+    `missing` names the adapters `requires` lists that are not enabled, so the policy is skipped."""
 
     id: str
     name: str
     on: bool
+    requires: list[str] | None = None
+    missing: list[str] | None = None
     bindings: list[Binding]
     version: str
 

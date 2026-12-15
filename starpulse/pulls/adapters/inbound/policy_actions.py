@@ -129,7 +129,7 @@ class PolicyActions:
         with self._on_lock:
             version = self._revision()
             if self._on is None or self._on[0] != version:
-                self._on = (version, [each for each in self._policies.governing() if each.document.get("on")])
+                self._on = (version, self._policies.running_policies())
             return self._on[1]
 
     def resolve(self, entry: Entry) -> Moment | None:

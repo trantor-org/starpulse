@@ -257,12 +257,12 @@ class NoRecord(NotFound):
 
 
 class NoSessionStart(NotFound):
-    """A start on a deployment with no session-start service."""
+    """A start on a deployment that launches no session: sessions are off, or no task actor runs to launch one."""
 
     code: Literal["no_session_start"] = "no_session_start"
 
     def _message(self) -> str:
-        return "no session-start service is configured (session_start_url)"
+        return "this server launches no session: start_sessions is off or no task actor runs"
 
 
 class NotHere(NotFound):
@@ -856,6 +856,16 @@ class PolicyNameMismatch(Unprocessable):
         return f"the body names {self.named}, the path {self.path}"
 
 
+class PolicyUnknownAdapter(Unprocessable):
+    """A policy requiring an adapter this server does not know."""
+
+    code: Literal["policy_unknown_adapter"] = "policy_unknown_adapter"
+    adapter: str
+
+    def _message(self) -> str:
+        return f"requires {self.adapter}, which is no adapter here"
+
+
 class BadPull(Unprocessable):
     """A pull filter that is no `owner/name#N`."""
 
@@ -943,27 +953,6 @@ class DispatchNotAppended(BadGateway):
 
     def _message(self) -> str:
         return f"the event log refused the dispatch of {self.session} to {self.task}: dispatch again"
-
-
-class StartFailed(BadGateway):
-    """A session the start service could not start, with its reason."""
-
-    code: Literal["start_failed"] = "start_failed"
-    reason: str
-
-    def _message(self) -> str:
-        return self.reason
-
-
-class NotPinned(BadGateway):
-    """A started session that was not pinned to its task."""
-
-    code: Literal["not_pinned"] = "not_pinned"
-    task: str
-    session: str
-
-    def _message(self) -> str:
-        return f"{self.task} is running at {self.session} but was not pinned: start again"
 
 
 class SessionNotStopped(BadGateway):
@@ -1418,11 +1407,12 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingRuleUnloadable,
         BindingTwice,
         PolicyNameMismatch,
+        PolicyUnknownAdapter,
         BadPull,
         BadCursor,
     ),
     501: (Unimplemented, NoDispatchEvents, NoIncidentOpen),
-    502: (BadGateway, DispatchNotAppended, StartFailed, NotPinned, SessionNotStopped, SessionNotResumed),
+    502: (BadGateway, DispatchNotAppended, SessionNotStopped, SessionNotResumed),
     503: (
         Unavailable,
         DatabaseLocked,
