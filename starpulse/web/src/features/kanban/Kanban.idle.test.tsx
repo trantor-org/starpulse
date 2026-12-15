@@ -8,6 +8,7 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore, startLane } from "./start";
+import { card } from "../../tests/cards";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -15,9 +16,6 @@ vi.mock("./start", async (actual) => {
   return { ...start, startLane: vi.fn(start.startLane) };
 });
 
-const card = (id: string, title = `title ${id}`): KanbanTask => ({
-  id, title, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
-});
 const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES, settled: [], stats: "live · 10:00 MST", dags: ["a"], pools: [], feed: [] } as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
@@ -51,7 +49,7 @@ describe("a stream event that changes no card the board shows", () => {
   });
 
   it("still draws the card that changes, and only that one", () => {
-    show({ ...hud, cards: [card("TASK-1", "renamed"), ...hud.cards.slice(1)] });
+    show({ ...hud, cards: [card("TASK-1", "ready", { title: "renamed" }), ...hud.cards.slice(1)] });
 
     expect(drawn()).toBe(1);
     expect(host.querySelector('#cols .card[data-id="TASK-1"]')?.textContent).toContain("renamed");

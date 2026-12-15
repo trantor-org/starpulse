@@ -8,6 +8,7 @@ import type { HudStore } from "./render/hud";
 import type { KanbanTask } from "./features/kanban/kanbanModel";
 import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
+import { card } from "./tests/cards";
 
 // the canvas renderer needs a browser's 2D context; this one only hands the test the store the page reads
 const held = vi.hoisted(() => ({ store: undefined as HudStore | undefined }));
@@ -74,8 +75,8 @@ describe("the page's first tree", () => {
     act(() => held.store!.set({ tree: { states: ["In Progress"], subs: {}, children: {} }, roles: { working: "In Progress" }, cards: [{ id: "TASK-1", title: "T", lane: "In Progress", dependencies: [] } as unknown as KanbanTask] }));
     await act(async () => void (await import("./features/level/SunsDrillIn")));
     // the drill-in fills the navigator's slot once the shell has it, else its own strip: the query takes either
-    const card = () => host.querySelector('nav[aria-label="In Progress tasks"] button')?.getAttribute("aria-label");
-    await eventually(() => expect(card()).toMatch(/^TASK-1 T, /)); // the lazy view resolves late on a loaded shard
+    const label = () => host.querySelector('nav[aria-label="In Progress tasks"] button')?.getAttribute("aria-label");
+    await eventually(() => expect(label()).toMatch(/^TASK-1 T, /)); // the lazy view resolves late on a loaded shard
     frame();
     expect(mounted("#rail #feed, #rail section")).toBe(true);
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Back to the Board"]')!.click());
@@ -104,12 +105,11 @@ describe("the page's first tree", () => {
 
   it("counts on the Kanban entry only the cards the Kanban draws, no Done ones", () => {
     const now = Date.now() / 1000;
-    const card = (id: string, lane: string, entered: number) => ({ id, lane, entered }) as unknown as KanbanTask;
     act(() => root.render(<App />));
     act(() => held.store!.set({
       tree: { states: ["ready"], subs: {}, children: {} },
       roles: LIFECYCLE_ROLES,
-      cards: [card("T-1", "ready", now), card("T-2", "done", now), card("T-3", "done", now - 3 * 86400)],
+      cards: [card("T-1", "ready", { entered: now }), card("T-2", "done", { entered: now }), card("T-3", "done", { entered: now - 3 * 86400 })],
     }));
     frame();
 

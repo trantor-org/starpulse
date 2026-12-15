@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { card } from "./cards";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import type { TaskView } from "../features/kanban/TaskView";
@@ -25,7 +26,6 @@ export const record: TaskRecord = {
   definitionOfDone: [{ n: 1, text: "The completing-tasks skill was invoked", checked: false }],
   session: "",
 };
-export const card = (id: string, lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({ ...task, id, title: `title ${id}`, lane, dependencies: [], prs: [], machines: [], ...over });
 export const board = [card("TASK-1", "done"), task];
 export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Parameters<typeof TaskView>[0] => ({
   task, record, lane: "Ready", now: 1000, tasks: board, open: () => {}, milestones: [], refusal: null, startNote: null,

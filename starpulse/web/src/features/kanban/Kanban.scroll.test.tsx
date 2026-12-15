@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore, startLane } from "./start";
+import { card } from "../../tests/cards";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -15,9 +15,6 @@ vi.mock("./start", async (actual) => {
   return { ...start, startLane: vi.fn(start.startLane) };
 });
 
-const card = (id: string, title = `title ${id}`): KanbanTask => ({
-  id, title, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
-});
 const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES, settled: [], stats: "live · 10:00 MST", dags: ["a"], pools: [], feed: [] } as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
@@ -71,7 +68,7 @@ describe("a spotted card", () => {
     show(hud, "TASK-2");
     expect(scroll).toHaveBeenCalledTimes(1);
 
-    show({ ...hud, cards: [card("TASK-1", "renamed"), ...hud.cards.slice(1)] } as HudState, "TASK-2");
+    show({ ...hud, cards: [card("TASK-1", "ready", { title: "renamed" }), ...hud.cards.slice(1)] } as HudState, "TASK-2");
     expect(scroll).toHaveBeenCalledTimes(1);
 
     show(hud, "TASK-3");

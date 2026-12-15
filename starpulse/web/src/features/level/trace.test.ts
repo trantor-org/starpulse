@@ -191,14 +191,14 @@ describe("the hover card and the pinned panel's hop table", () => {
   const live = laneRun(looped.slice(0, 4), board, T0 + 3 * 3600), finished = laneRun(looped, board, T0 + 9999);
 
   it("shows a live run's steps, loops and time so far, when it began in Arizona time, and the forecast slot", () => {
-    const card = traceCard(head, live);
+    const tip = traceCard(head, live);
 
-    expect(card).toContain("PROJ-7");
-    expect(card).toContain("<b>4</b> steps");
-    expect(card).toContain("<b>1</b> loop</span>");
-    expect(card).toContain("<b>3h 0m</b> so far");
-    expect(card).toContain("since Jan 12, 06:46 MST");
-    expect(card).toContain("Proposal D, not built");
+    expect(tip).toContain("PROJ-7");
+    expect(tip).toContain("<b>4</b> steps");
+    expect(tip).toContain("<b>1</b> loop</span>");
+    expect(tip).toContain("<b>3h 0m</b> so far");
+    expect(tip).toContain("since Jan 12, 06:46 MST");
+    expect(tip).toContain("Proposal D, not built");
   });
 
   it("writes those moments in the 12-hour clock when the operator chose it", () => {
@@ -207,10 +207,10 @@ describe("the hover card and the pinned panel's hop table", () => {
   });
 
   it("shows a finished run from start to end with no forecast", () => {
-    const card = traceCard(head, finished);
+    const tip = traceCard(head, finished);
 
-    expect(card).toContain("<b>33m</b> start to end");
-    expect(card).not.toContain("forecast");
+    expect(tip).toContain("<b>33m</b> start to end");
+    expect(tip).not.toContain("forecast");
   });
 
   it("says so while the history loads or when it cannot be had, and escapes what it was given", () => {

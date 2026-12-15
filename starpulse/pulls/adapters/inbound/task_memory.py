@@ -29,6 +29,7 @@ class TaskMemory:
         self._write = write
         self._write_all = write_all
         self._held: dict[str, dict[str, Any]] | None = None
+        self._before: dict[str, dict[str, Any]] = {}  # each held task's memory as the record had it
 
     def _record(self, name: str) -> Mapping[str, Any] | None:
         try:
@@ -45,19 +46,23 @@ class TaskMemory:
     def has(self, name: str, flag: str) -> bool:
         return flag in self.of(name)
 
-    def kept(self, name: str, **changes: Any) -> dict[str, Any] | None:
-        """`name`'s memory with each change set, a `None` removing its key; None when it is unread or would not change."""
+    def _next(self, name: str, **changes: Any) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """`name`'s memory as the record has it and with each change set, a `None` removing its key; None when it is unread
+        or would not change."""
         if (record := self._record(name)) is None:
             return None
-        memory = self._held[name] if self._held is not None and name in self._held else record.get("actorMemory") or {}
+        recorded = record.get("actorMemory") or {}
+        memory = self._held[name] if self._held is not None and name in self._held else recorded
         kept = {key: copy.deepcopy(value) for key, value in {**memory, **changes}.items() if value is not None}
-        return None if kept == memory else kept
+        return None if kept == memory else (recorded, kept)
 
     def keep(self, name: str, **changes: Any) -> None:
         """Set each change of `name`'s memory in one write that a no-change leaves out."""
-        if (kept := self.kept(name, **changes)) is None:
+        if (next_ := self._next(name, **changes)) is None:
             return
+        recorded, kept = next_
         if self._held is not None:
+            self._before.setdefault(name, recorded)
             self._held[name] = kept
             return
         written = self._write(name, kept)
@@ -66,21 +71,33 @@ class TaskMemory:
 
     @contextmanager
     def batched(self) -> Iterator[None]:
-        """Hold each `keep` made in the block, one task's changes merged, and write every task's memory in one call when it
-        ends. A block run by one thread at a time, as the actor's lock makes it; a board with no batch write, or a block
-        inside one, writes at once."""
-        if self._write_all is None or self._held is not None:
+        """Hold each `keep` made in the block, one task's changes merged, and write the memory of each task the block left
+        unlike its record in one call when it ends. A block run by one thread at a time, as the actor's lock makes it; a
+        board with no batch write writes each one by one, and a block inside one joins it."""
+        if self._held is not None:
             yield
             return
         self._held = {}
         try:
             yield
         finally:
-            held, self._held = self._held, None
+            held, before, self._held, self._before = self._held, self._before, None, {}
+            held = {name: memory for name, memory in held.items() if memory != before[name]}
             if held:
-                for name, written in self._write_all(held).items():
+                written_all = self._write_batch(held)
+                for name, written in written_all.items():
                     if not written.ok:
                         logger.warning("task actor: the memory of %s was not kept: %s", name, written.output)
+
+    def _write_batch(self, held: Mapping[str, dict[str, Any]]) -> Mapping[str, Written]:
+        """`held` in one call, or task by task when the board has no batch write or the batch raised (a locked store),
+        which `_write` retries."""
+        if self._write_all is not None:
+            try:
+                return self._write_all(dict(held))
+            except Exception:
+                logger.warning("task actor: the memory of %d tasks was not kept in one write", len(held), exc_info=True)
+        return {name: self._write(name, memory) for name, memory in held.items()}
 
     def resumes(self, name: str, key: Any) -> tuple[bool, int]:
         """Whether the resumes counted on `name` were counted at `key`'s progress, and how many (none at another)."""

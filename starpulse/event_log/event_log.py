@@ -584,7 +584,7 @@ class EventLog:
         signal = signal if self.file else None
         while not stop.is_set():
             try:
-                seen = self.appends if signal is None else self._signal_version(signal)
+                seen = self.appends if signal is None else self.signal_version(signal)
                 step()
             except Exception:
                 logger.exception(failure)
@@ -610,7 +610,8 @@ class EventLog:
         database = make_url(self.url).database
         return None if database in (None, "", ":memory:") else database
 
-    def _signal_version(self, sql: str) -> int:
+    def signal_version(self, sql: str) -> int:
+        """How many times the commit watch saw the value of `sql` move, read once per commit for every reader of the statement."""
         self._watch()
         return self._signal_watch().version(sql, self._read_signal)
 

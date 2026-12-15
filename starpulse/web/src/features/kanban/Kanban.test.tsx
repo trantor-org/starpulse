@@ -186,14 +186,14 @@ describe("what holds the Waiting lane", () => {
 describe("a Kanban card's start control", () => {
   type El = ReactElement<{ children?: ReactNode; className?: string; onClick?: (e: unknown) => void; disabled?: boolean; title?: string }>;
   const ready = (allowed = true): KanbanTask => ({ ...task, lane: "ready", moves: { in_progress: { allowed, reason: allowed ? "" : "needs an Implementation Plan", skill: "" } } });
-  const card = (t: KanbanTask, onOpen = () => {}, onPlay = () => {}) =>
+  const drawCard = (t: KanbanTask, onOpen = () => {}, onPlay = () => {}) =>
     Card({ task: t, now: 160, marks: {}, names: {}, roles: LIFECYCLE_ROLES, onOpen, onPlay, dismiss: () => {} }) as El;
   const kids = (el: El) => [el.props.children].flat(Infinity).filter(isValidElement) as El[];
   const play = (el: El) => kids(el).find((k) => k.type === "button" && /\bplay\b/.test(k.props.className ?? ""));
   const click = () => ({ stopPropagation: vi.fn() });
 
   it("draws the start control as the right-edge strip beside the card body, not beside the id", () => {
-    const root = card(ready());
+    const root = drawCard(ready());
     const top = kids(root).find((k) => k.props.className === "top")!;
 
     expect(play(root)?.props.className).toBe("play edge");
@@ -204,7 +204,7 @@ describe("a Kanban card's start control", () => {
   it("asks the start question on a click of the strip without opening the card", () => {
     const onOpen = vi.fn(), onPlay = vi.fn(), e = click();
 
-    const strip = play(card(ready(), onOpen, onPlay));
+    const strip = play(drawCard(ready(), onOpen, onPlay));
     expect(strip).toBeDefined();
     strip!.props.onClick!(e);
 
@@ -216,14 +216,14 @@ describe("a Kanban card's start control", () => {
   it("opens the task on a click of the card beside the strip", () => {
     const onOpen = vi.fn(), onPlay = vi.fn();
 
-    card(ready(), onOpen, onPlay).props.onClick!(click());
+    drawCard(ready(), onOpen, onPlay).props.onClick!(click());
 
     expect(onOpen).toHaveBeenCalledOnce();
     expect(onPlay).not.toHaveBeenCalled();
   });
 
   it("disables the strip with the guard's reason as its title while a guard refuses the move", () => {
-    const strip = play(card(ready(false)));
+    const strip = play(drawCard(ready(false)));
 
     expect(strip).toBeDefined();
     expect(strip!.props.disabled).toBe(true);
@@ -231,7 +231,7 @@ describe("a Kanban card's start control", () => {
   });
 
   it("draws no strip on a card in a lane a session does not start from", () => {
-    expect(play(card({ ...ready(), lane: "in_progress" }))).toBeUndefined();
+    expect(play(drawCard({ ...ready(), lane: "in_progress" }))).toBeUndefined();
   });
 });
 
@@ -239,13 +239,13 @@ describe("a Waiting stack", () => {
   const wait = (id: string, ...dependencies: string[]): KanbanTask => ({ ...task, id, title: `Title of ${id}`, lane: "waiting", dependencies, openDeps: dependencies.length, live: null });
   const chain = [wait("T-1"), wait("T-2", "T-1"), wait("T-3", "T-2")];
   const stack = stacksOf(chain)[0];
-  const card = (t: KanbanTask, extra: { under?: boolean; links?: string[] } = {}) =>
+  const cardOf = (t: KanbanTask, extra: { under?: boolean; links?: string[] } = {}) =>
     <Card key={t.id} task={t} holds={t.id === "T-1" ? 2 : undefined} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} {...extra} />;
   type Root = ReactElement<{ onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: (e: unknown) => void; onKeyDown: (e: { key: string }) => void }>;
   /** The stack drawn from its state, with the events it raises applied to that state, as the Kanban's stack does. */
   const drive = () => {
     let state = CLOSED;
-    const root = () => StackView({ stack, state, card, onEvent: (e: StackEvent) => (state = stackStep(state, e)) }) as Root;
+    const root = () => StackView({ stack, state, card: cardOf, onEvent: (e: StackEvent) => (state = stackStep(state, e)) }) as Root;
     return { root, html: () => renderToStaticMarkup(root()) };
   };
 
@@ -257,7 +257,7 @@ describe("a Waiting stack", () => {
     expect(html).toMatch(/class="holds"[^>]*>⛓2/);
     expect(html).not.toContain('class="sk');
     expect(html.match(/class="edge"/g)).toHaveLength(2);
-    expect(renderToStaticMarkup(<StackView stack={stacksOf(chain.slice(0, 2))[0]} state={CLOSED} card={card} onEvent={() => {}} />).match(/class="edge"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<StackView stack={stacksOf(chain.slice(0, 2))[0]} state={CLOSED} card={cardOf} onEvent={() => {}} />).match(/class="edge"/g)).toHaveLength(1);
     expect(html).not.toContain("waits on");
   });
 
@@ -309,7 +309,7 @@ describe("a Waiting stack", () => {
 
   it("re-forms when a drag moves a stacked task out of Waiting, so the badge and its cards go with it", () => {
     const draw = (tasks: KanbanTask[]) => renderToStaticMarkup(
-      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={card} enabled />)}</>,
+      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={cardOf} enabled />)}</>,
     );
     const moved = place(chain, { pending: { "T-2": { from: "waiting", to: "ready", saving: true, at: 1 } }, refused: {}, asking: null });
 
@@ -342,7 +342,7 @@ describe("a Waiting card linked to a blocker in another milestone", () => {
   type El = ReactElement<{ children?: ReactNode; className?: string; title?: string; onClick?: (e: unknown) => void; onPointerDown?: (e: unknown) => void; onKeyDown?: (e: unknown) => void }>;
   const blocker: KanbanTask = { ...task, id: "T-1", milestone: "m-1", lane: "waiting" };
   const waiting: KanbanTask = { ...task, id: "T-2", milestone: "m-2", lane: "waiting", dependencies: ["T-1"], openDeps: 1 };
-  const card = (onOpen = () => {}, onCross = () => {}, cross: KanbanTask[] = [blocker]) =>
+  const drawBlocked = (onOpen = () => {}, onCross = () => {}, cross: KanbanTask[] = [blocker]) =>
     Card({ task: waiting, now: 160, marks: {}, names: {}, roles: LIFECYCLE_ROLES, onOpen, dismiss: () => {}, cross, onCross }) as El;
   const walk = (el: El): El[] => [el, ...[el.props.children].flat(Infinity).filter(isValidElement).flatMap((k) => walk(k as El))];
   const badge = (el: El) => walk(el).find((k) => /\bxm\b/.test(k.props.className ?? ""));
@@ -362,20 +362,20 @@ describe("a Waiting card linked to a blocker in another milestone", () => {
   });
 
   it("draws a badge in the footer naming the blocker's milestone and id, and none on a card with no blocker elsewhere", () => {
-    const html = renderToStaticMarkup(card());
+    const html = renderToStaticMarkup(drawBlocked());
 
     expect(html).toMatch(/<button[^>]*class="xm"[^>]*>↗ <span class="nw">m-1<\/span> · <span class="nw">T-1<\/span><\/button>/);
     expect(html).toContain("Waits on T-1 in m-1");
     expect(html.indexOf("⧗1")).toBeLessThan(html.indexOf('class="xm"'));
     expect(html.indexOf('class="xm"')).toBeLessThan(html.indexOf('class="who"'));
-    expect(badge(card(() => {}, () => {}, []))).toBeUndefined();
+    expect(badge(drawBlocked(() => {}, () => {}, []))).toBeUndefined();
     expect(renderToStaticMarkup(<Card task={waiting} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} />)).not.toContain("↗");
   });
 
   it("opens the blocker's task on a click of the badge, without opening the card or starting a drag", () => {
     const onOpen = vi.fn(), onCross = vi.fn(), click = ev(), press = ev();
 
-    const xm = badge(card(onOpen, onCross))!;
+    const xm = badge(drawBlocked(onOpen, onCross))!;
     xm.props.onPointerDown!(press);
     xm.props.onClick!(click);
 
@@ -388,13 +388,13 @@ describe("a Waiting card linked to a blocker in another milestone", () => {
   it("keeps Enter and Space on the badge from opening the card", () => {
     const key = ev();
 
-    badge(card())!.props.onKeyDown!(key);
+    badge(drawBlocked())!.props.onKeyDown!(key);
 
     expect(key.stopPropagation).toHaveBeenCalled();
   });
 
   it("draws a badge per blocker, and names a blocker with no milestone", () => {
-    const html = renderToStaticMarkup(card(() => {}, () => {}, [blocker, { ...blocker, id: "T-9", milestone: "" }]));
+    const html = renderToStaticMarkup(drawBlocked(() => {}, () => {}, [blocker, { ...blocker, id: "T-9", milestone: "" }]));
 
     expect(html.match(/class="xm"/g)).toHaveLength(2);
     expect(html).toContain("no milestone");

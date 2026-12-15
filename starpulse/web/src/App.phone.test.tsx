@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { HudStore } from "./render/hud";
 import { BOARD_DRAWN } from "./shared/boardDrawn";
 import type { DagData } from "./features/dags/dagsModel";
+import { mount } from "./tests/mount";
 
 // the page's boot holds a renderer that draws on a 2D context; this one records the calls the page makes on it
 const boot = vi.hoisted(() => ({ held: null as object | null, calls: [] as string[] }));
@@ -36,7 +37,7 @@ const type = (input: HTMLInputElement, value: string) =>
   });
 
 /** Mounts the page past its first frame, over a Board with a Ready state. */
-const mount = async () => {
+const openApp = async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
   const store = new HudStore();
   store.set({ tree: { states: ["ready"], subs: {}, children: {} }, states: [{ id: "ready", name: "Ready", count: 2 }], dagData: { domains: [] } as unknown as DagData });
@@ -47,19 +48,17 @@ const mount = async () => {
     panel: document.createElement("div"),
     renderer: new Proxy({}, { get: (_t, name) => () => void boot.calls.push(String(name)) }),
   };
-  root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
   await act(async () => root.render(<App />));
   for (let i = 0; i < 5; i++) await act(async () => {});
 };
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   boot.calls.length = 0;
   history.replaceState(null, "", "/?view=constellation");
   viewport.install();
-  host = document.body.appendChild(document.createElement("div"));
+  ({ host, root } = mount(null));
 });
 /** A viewport the page's phone query (`max-width: 900px`) reads; `resize` fires the change the page listens for. */
 const viewport = {
@@ -79,8 +78,6 @@ const viewport = {
   },
 };
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
   performance.clearMarks(BOARD_DRAWN);
   vi.unstubAllGlobals();
 });
@@ -88,7 +85,7 @@ afterEach(() => {
 describe("the phone-width view bar", () => {
   it("draws a button per view and then More, in the navigator's order, with the Star Map greyed out", async () => {
     await viewport.resize(true);
-    await mount();
+    await openApp();
 
     expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Jobs", "Admin", "More"]);
     expect(button("Star Map").disabled).toBe(true);
@@ -97,7 +94,7 @@ describe("the phone-width view bar", () => {
 
   it("does nothing on a tap on the greyed-out Star Map, in the bar or the sheet", async () => {
     await viewport.resize(true);
-    await mount();
+    await openApp();
 
     tap("Star Map");
     tap("More");
@@ -111,7 +108,7 @@ describe("the phone-width view bar", () => {
 
   it("marks the view showing, and a tap on another button opens that view", async () => {
     await viewport.resize(true);
-    await mount();
+    await openApp();
     expect(button("Kanban").getAttribute("aria-current")).toBe("page");
     expect(button("Jobs").getAttribute("aria-current")).toBeNull();
 
@@ -124,13 +121,13 @@ describe("the phone-width view bar", () => {
   });
 
   it("keeps the Star Map button on a page wider than the phone", async () => {
-    await mount();
+    await openApp();
 
     expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Jobs", "Admin", "More"]);
   });
 
   it("refits the Board on a tap on the Star Map while it shows, as the navigator's entry does", async () => {
-    await mount();
+    await openApp();
 
     tap("Star Map");
 
@@ -146,7 +143,7 @@ describe("phone width disables the Star Map", () => {
   ])("opens the Kanban for %s and never shows the Star Map view", async (_name, address) => {
     address();
     await viewport.resize(true);
-    await mount();
+    await openApp();
 
     expect(button("Kanban").getAttribute("aria-current")).toBe("page");
     expect(host.querySelector("#first-run")).toBeNull();
@@ -155,7 +152,7 @@ describe("phone width disables the Star Map", () => {
   it("brings the Star Map back when the page widens past the phone, and takes it away again when it narrows", async () => {
     history.replaceState(null, "", "/?view=constellation");
     await viewport.resize(true);
-    await mount();
+    await openApp();
     expect(button("Kanban").getAttribute("aria-current")).toBe("page");
 
     await viewport.resize(false);
@@ -174,7 +171,7 @@ describe("phone width disables the Star Map", () => {
   it("keeps a view the address names other than the Star Map", async () => {
     history.replaceState(null, "", "/?view=jobs");
     await viewport.resize(true);
-    await mount();
+    await openApp();
 
     expect(button("Jobs").getAttribute("aria-current")).toBe("page");
   });
@@ -182,7 +179,7 @@ describe("phone width disables the Star Map", () => {
 
 describe("the phone-width navigator sheet", () => {
   it("keeps the navigator shut until More opens it over a scrim", async () => {
-    await mount();
+    await openApp();
     expect(shown()).toBe(false);
     expect(host.querySelector("#pn-scrim")).toBeNull();
     expect(button("More").getAttribute("aria-expanded")).toBe("false");
@@ -204,7 +201,7 @@ describe("the phone-width navigator sheet", () => {
       act(() => host.querySelector<HTMLElement>("#nav .hit")!.click());
     }],
   ])("closes on %s", async (_name, close) => {
-    await mount();
+    await openApp();
     tap("More");
     expect(shown()).toBe(true);
 
@@ -226,7 +223,7 @@ describe("the canvas ending above the bar", () => {
 
   it("asks the renderer to fit again when the bar's height changes, and not while the bar is not drawn", async () => {
     const notify = watch();
-    await mount();
+    await openApp();
     const resized = vi.fn();
     addEventListener("resize", resized);
     try {

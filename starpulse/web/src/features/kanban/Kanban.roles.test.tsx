@@ -7,7 +7,8 @@ import type { HudState } from "../../render/hud";
 import { Kanban } from "../../templates/kanban/Kanban";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
-import { RENAMED_NAMES, RENAMED_ROLES, card } from "./rolesFixtures";
+import { RENAMED_NAMES, RENAMED_ROLES } from "./rolesFixtures";
+import { card } from "../../tests/cards";
 
 const board = (cards: ReturnType<typeof card>[]) =>
   ({ cards, names: RENAMED_NAMES, roles: RENAMED_ROLES, settled: [] }) as unknown as HudState;

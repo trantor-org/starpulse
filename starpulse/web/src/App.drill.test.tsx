@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // The In Progress sun opens the Suns lenses drill-in: the renderer refuses the machine ledger level for it and asks the page to drill into the first working task instead.
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { KanbanTask } from "./features/kanban/kanbanModel";
 import type { HudStore } from "./render/hud";
 import { BOARD, type Path } from "./render/levels";
+import { mount } from "./tests/mount";
+import { card } from "./tests/cards";
 
 // the canvas renderer needs a browser's 2D context; this one hands the test the store the page reads and the drill the page registers, and hands a drill the renderer held before registration over on it, as the renderer does
 const held = vi.hoisted(() => ({ store: undefined as HudStore | undefined, drill: null as null | ((task: string) => void), early: null as string | null, calls: [] as [string, unknown[]][] }));
@@ -21,7 +23,6 @@ vi.mock("./lazyViews", async (original) => ({ ...(await original<typeof import("
 
 let host: HTMLDivElement, root: Root, frames: FrameRequestCallback[];
 const drillIn = '[aria-label="In Progress drill-in"]';
-const card = (id: string, lane: string) => ({ id, title: id, lane, dependencies: [] }) as unknown as KanbanTask;
 const lane = (id: string): Path => [...BOARD, { kind: "state", id }];
 /** The renderer asking the page to drill into a task; it opens the drill-in, so it runs inside `act`. */
 const drills = (id: string) => act(() => held.drill!(id));
@@ -32,7 +33,6 @@ const board = (cards: KanbanTask[]) => {
 };
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   frames = [];
   held.drill = null;
   held.early = null;
@@ -41,22 +41,19 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   localStorage.clear();
   history.replaceState(null, "", "/?view=constellation");
-  host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
+  ({ host, root } = mount(null));
 });
-const mount = () => act(() => root.render(<App />));
+const drawApp = () => act(() => root.render(<App />));
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
   document.body.className = "";
   vi.unstubAllGlobals();
 });
 
 describe("the In Progress sun", () => {
-  beforeEach(() => mount());
+  beforeEach(() => drawApp());
 
   it("opens the Suns drill-in on the task the renderer names, and puts the task in the address", async () => {
-    board([card("TASK-1", "Ready"), card("TASK-2", "In Progress"), card("TASK-3", "In Progress")]);
+    board([card("TASK-1", "Ready", { workableSince: 0 }), card("TASK-2", "In Progress", { workableSince: 0 }), card("TASK-3", "In Progress", { workableSince: 0 })]);
 
     drills("TASK-2");
     await act(async () => void (await import("./features/level/SunsDrillIn")));
@@ -66,7 +63,7 @@ describe("the In Progress sun", () => {
   });
 
   it("makes the Navigator the In Progress task list while the drill-in is open, in place of the Leaderboard, and gives it back on close", async () => {
-    board([card("TASK-2", "In Progress"), card("TASK-3", "In Progress")]);
+    board([card("TASK-2", "In Progress", { workableSince: 0 }), card("TASK-3", "In Progress", { workableSince: 0 })]);
     drills("TASK-2");
     await act(async () => void (await import("./features/level/SunsDrillIn")));
 
@@ -89,7 +86,7 @@ describe("the In Progress sun", () => {
   });
 
   it("stops the Star Map's frames while the drill-in covers it, and draws them again on close", async () => {
-    board([card("TASK-2", "In Progress")]);
+    board([card("TASK-2", "In Progress", { workableSince: 0 })]);
     const shown = () => held.calls.filter(([k]) => k === "show").at(-1)?.[1][0];
     expect(shown()).toBe(true);
 
@@ -102,7 +99,7 @@ describe("the In Progress sun", () => {
   });
 
   it("the Star Map in the side panel closes the drill-in and starts the Star Map at the Board's top level, from any view and depth", async () => {
-    board([card("TASK-2", "In Progress")]);
+    board([card("TASK-2", "In Progress", { workableSince: 0 })]);
     act(() => held.store!.set({ path: lane("Review") }));
     drills("TASK-2");
     await act(async () => void (await import("./features/level/SunsDrillIn")));
@@ -123,7 +120,7 @@ describe("the In Progress sun", () => {
 describe("a drill the renderer asked for before the page registered", () => {
   it("opens once the page registers, before the first snapshot's cards reach it", async () => {
     held.early = "TASK-5";
-    mount();
+    drawApp();
     await act(async () => void (await import("./features/level/SunsDrillIn")));
 
     expect(location.search).toContain("drill=TASK-5");

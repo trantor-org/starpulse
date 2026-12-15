@@ -8,11 +8,8 @@ import { Kanban } from "../../templates/kanban/Kanban";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
 
-const card = (id: string, lane: string, moves: KanbanTask["moves"] = {}): KanbanTask => ({
-  id, title: `title ${id}`, lane, milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], pauseReason: "", live: null, released: false, moves, entered: 100, created: null, workableSince: null, machines: [],
-});
 const LANES = { ready: "Ready", waiting: "Waiting", in_progress: "In Progress", review: "Review", needs_attention: "Needs attention", done: "Done" };
 const board = (cards: KanbanTask[], names: Record<string, string> = LANES) => ({ cards, names, roles: names === LANES ? LIFECYCLE_ROLES : { lanes: Object.keys(names) }, settled: [] }) as unknown as HudState;
 
@@ -86,7 +83,7 @@ describe("the Kanban lane strip", () => {
 });
 
 describe("a pointer drag on a Kanban card", () => {
-  const movable = card("T-1", "ready", { review: { allowed: true } });
+  const movable = card("T-1", "ready", { moves: { review: { allowed: true } } });
   const fire = (target: EventTarget, type: string, x: number, y: number) =>
     act(() => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })));
   const drag = async () => {

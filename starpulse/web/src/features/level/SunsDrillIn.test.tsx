@@ -1,37 +1,33 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Roles } from "../../api/types.gen";
 import { applyPack, packTokens } from "../../tests/themeFixtures";
 import sheet from "../../style.css?raw";
 import { SunsDrillIn, type DrillTask } from "./SunsDrillIn";
+import { mount } from "../../tests/mount";
 
 const roles = { working: "In Progress" } as Roles;
 const task = (id: string, lane: string) => ({ id, title: `Title ${id}`, lane, model: "standard" }) as DrillTask;
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { task: { events: [] } } }), { status: 200 })));
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+  ({ host, root } = mount(null));
 });
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
   vi.unstubAllGlobals();
   applyPack("starpulse");
 });
-const mount = (onClose = () => undefined) =>
+const drawDrill = (onClose = () => undefined) =>
   act(() => root.render(<SunsDrillIn tasks={[task("TASK-1", "In Progress"), task("TASK-2", "In Progress"), task("TASK-3", "Ready")]} roles={roles} task="TASK-1" onClose={onClose} />));
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const fleet = () => [...host.querySelectorAll('nav[aria-label="In Progress tasks"] button')].map((b) => b.getAttribute("aria-label"));
 
 describe("SunsDrillIn", () => {
   it("repaints the scene in a new theme's colours when the theme changes, with no remount", () => {
-    mount();
+    drawDrill();
     const dots = () => [...host.querySelectorAll<HTMLElement>("span")].map((e) => e.getAttribute("style") ?? "").join(" ");
     const serialized = (hex: string) => Object.assign(document.createElement("i").style, { color: hex }).color;
     expect(dots()).toContain(serialized(packTokens("starpulse").waits));
@@ -45,7 +41,7 @@ describe("SunsDrillIn", () => {
   it("reads each task's moves again every 5 seconds while it is open, so a phase a task enters is drawn without a reload", async () => {
     vi.useFakeTimers();
     try {
-      mount();
+      drawDrill();
       const reads = () => vi.mocked(fetch).mock.calls.filter(([, i]) => String(i?.body).includes("\"id\":\"TASK-2\"")).length;
       await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
       const first = reads();
@@ -87,7 +83,7 @@ describe("SunsDrillIn", () => {
   });
 
   it("lists the In Progress tasks in its Tasks strip and shows the drilled one", () => {
-    mount();
+    drawDrill();
     expect(fleet().map((a) => a?.split(" ")[0])).toEqual(["TASK-1", "TASK-2"]);
     expect(host.textContent).toContain("Board › In Progress");
     expect(host.textContent).toContain("2 tasks · showing TASK-1");
@@ -111,7 +107,7 @@ describe("SunsDrillIn", () => {
   });
 
   it("draws inside the app shell: no copy of the Navigator, search or Recent, no fixed overlay and no scaled stage", () => {
-    mount();
+    drawDrill();
     const region = host.querySelector<HTMLElement>("#sd")!;
 
     expect(region).not.toBeNull();
@@ -128,13 +124,13 @@ describe("SunsDrillIn", () => {
   });
 
   it("draws the approved board: its phases and the Board's entries and exits", () => {
-    mount();
+    drawDrill();
     for (const t of ["Build", "Deliver", "Review fix"]) expect(host.textContent).toContain(t);
     expect(button("From Ready")).not.toBeNull();
   });
 
   it("shows a tooltip on hover and pins its details on click, closed by ×", () => {
-    mount();
+    drawDrill();
     act(() => void button("From Ready").dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
     expect(host.querySelector('[role="tooltip"]')?.textContent).toContain("From Ready");
     act(() => button("From Ready").click());
@@ -144,19 +140,19 @@ describe("SunsDrillIn", () => {
   });
 
   it("picks another task from the Tasks strip", () => {
-    mount();
+    drawDrill();
     act(() => host.querySelector<HTMLButtonElement>('nav[aria-label="In Progress tasks"] button[aria-label^="TASK-2"]')!.click());
     expect(host.textContent).toContain("showing TASK-2");
   });
 
   it("plays the replay and pauses it", () => {
-    mount();
+    drawDrill();
     act(() => button("Play replay").click());
     expect(button("Pause replay")).not.toBeNull();
   });
 
   it("paints its surfaces and text from the theme's tokens, so a theme change repaints it with no reload", () => {
-    mount();
+    drawDrill();
     const stage = host.querySelector<HTMLElement>(".sd-stage")!.firstElementChild as HTMLElement;
 
     // the sky is the section's own, from the stylesheet's theme tokens, so the stage paints none over it
@@ -165,12 +161,12 @@ describe("SunsDrillIn", () => {
   });
 
   it("draws nothing yellow", () => {
-    mount();
+    drawDrill();
     expect(host.innerHTML).not.toMatch(/#fbbf24|#fcd34d|#fde68a|251,\s*191,\s*36/i);
   });
 
   it("marks the page while open so the Star Map crumb hides without a page-wide :has() rule", () => {
-    mount();
+    drawDrill();
     expect(document.body.classList.contains("drilling")).toBe(true);
     act(() => root.render(null));
     expect(document.body.classList.contains("drilling")).toBe(false);
@@ -178,7 +174,7 @@ describe("SunsDrillIn", () => {
 
   it("closes from the Board crumb and on Escape", () => {
     const close = vi.fn();
-    mount(close);
+    drawDrill(close);
     act(() => button("Back to the Board").click());
     act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(close).toHaveBeenCalledTimes(2);
@@ -186,7 +182,7 @@ describe("SunsDrillIn", () => {
 
   it("steps out one level per right-click, Escape or Backspace, as the Star Map does, and closes to the Board from the top", () => {
     const close = vi.fn();
-    mount(close);
+    drawDrill(close);
     const sd = host.querySelector<HTMLElement>("#sd")!;
     const rightClick = () => {
       const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
@@ -219,7 +215,7 @@ describe("SunsDrillIn", () => {
 
   it("leaves Backspace to a text field that has focus", () => {
     const close = vi.fn();
-    mount(close);
+    drawDrill(close);
     const field = document.body.appendChild(document.createElement("input"));
     act(() => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true })));
     field.remove();
@@ -244,7 +240,7 @@ describe("SunsDrillIn", () => {
     vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return isBody(this) ? Math.round(box(this).h) : 0; });
     const observers: ResizeObserverCallback[] = [];
     vi.stubGlobal("ResizeObserver", class { constructor(cb: ResizeObserverCallback) { observers.push(cb); } observe() {} disconnect() {} });
-    mount();
+    drawDrill();
     const body = document.querySelector(".sd-body")!;
     const frame = () => {
       const { w, h } = box(body);

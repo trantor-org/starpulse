@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from starpulse.board.model.bindings import Policy, policy_of
 from starpulse.event_log.event_log import EventLog, store_engine
-from starpulse.event_log.store.policy_registry import PolicyRegistry, revision
+from starpulse.event_log.store.policy_registry import PolicyRegistry, kept
 
 __all__ = ["current", "held"]
 
@@ -52,10 +52,11 @@ def current[T](log: EventLog, started: T, load: Callable[[Policy | None], T]) ->
     write by any process; `started` while the store holds no write. A written rule `load` refuses keeps the last ones."""
     seen: tuple[object, ...] = ()  # what a store holding no policy reads
     held_now = started
+    revision = kept(log)
 
     def read() -> T:
         nonlocal seen, held_now
-        if (version := revision(log.engine)) != seen:
+        if (version := revision()) != seen:
             try:
                 held_now = load(_bound(PolicyRegistry(log.engine)))
             except ValueError:  # only another write can change the answer, so this version is not loaded again

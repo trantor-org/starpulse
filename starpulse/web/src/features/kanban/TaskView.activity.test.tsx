@@ -1,22 +1,13 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, record, task, stubWrites } from "../../tests/taskViewFixtures";
+import { mount } from "../../tests/mount";
 
 describe("the task view's Activity and Comments sections", () => {
-  const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
-  const mount = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
-    const host = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(host);
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    act(() => root.render(<TaskView {...props(over)} />));
-    mounted.push({ root, host });
-    return host;
-  };
+  const taskView = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => mount(<TaskView {...props(over)} />).host;
   afterEach(() => {
-    for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove(); }
     vi.unstubAllGlobals();
   });
   const q = <T extends Element>(host: ParentNode, selector: string) => host.querySelector<T>(selector);
@@ -34,7 +25,7 @@ describe("the task view's Activity and Comments sections", () => {
   const evidence = { created: "2026-10-26 10:28", author: "agent", text: "Verified AC #1: `vitest` failed, then passed" };
 
   it("activity draws checkpoint evidence flat and each machine's steps in its own collapsed group, with no checkbox, button or select inside it", () => {
-    const host = mount({ task: { ...task, machines }, record: { ...record, comments: [evidence] } });
+    const host = taskView({ task: { ...task, machines }, record: { ...record, comments: [evidence] } });
     const activity = q<HTMLElement>(host, "#activity")!;
     const flat = [...activity.querySelectorAll<HTMLElement>(":scope > .acts2 > .ev")];
     const groups = [...activity.querySelectorAll<HTMLDetailsElement>("details.mgroup")];
@@ -49,7 +40,7 @@ describe("the task view's Activity and Comments sections", () => {
   });
 
   it("clicking a machine group's summary expands it", () => {
-    const host = mount({ task: { ...task, machines } });
+    const host = taskView({ task: { ...task, machines } });
     const group = q<HTMLDetailsElement>(host, "#activity details.mgroup")!;
 
     act(() => group.querySelector<HTMLElement>("summary")!.click());
@@ -59,7 +50,7 @@ describe("the task view's Activity and Comments sections", () => {
 
   it("activity folds a checkpoint's command output under its one-line evidence", () => {
     const run = { ...evidence, text: "Verified AC #1: `vitest` exited 0\n\n```\nTests  3 passed\n```" };
-    const host = mount({ record: { ...record, comments: [run] } });
+    const host = taskView({ record: { ...record, comments: [run] } });
     const row = q<HTMLElement>(host, "#activity .ev")!;
 
     expect(row.querySelector(".bd")?.textContent).toBe("vitest exited 0");
@@ -69,7 +60,7 @@ describe("the task view's Activity and Comments sections", () => {
   it("a checkpoint's AC tag scrolls to its criterion and flashes it", () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
-    const host = mount({ record: { ...record, comments: [evidence] } });
+    const host = taskView({ record: { ...record, comments: [evidence] } });
 
     act(() => { q<HTMLAnchorElement>(host, "#activity .tag")!.click(); });
 
@@ -81,7 +72,7 @@ describe("the task view's Activity and Comments sections", () => {
   it("comment posts an edit carrying the comment and writes no field", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ task: "TASK-9" })));
     stubWrites(fetcher);
-    const host = mount({ record: { ...record, comments: [] } });
+    const host = taskView({ record: { ...record, comments: [] } });
     typeInto(q<HTMLTextAreaElement>(host, "#comments textarea")!, "ship it");
 
     await act(async () => { q<HTMLButtonElement>(host, "#comments .compose button")!.click(); });
@@ -92,7 +83,7 @@ describe("the task view's Activity and Comments sections", () => {
   });
 
   it("comment draws the task's comments under Comments, never under Activity, and checkpoint evidence never under Comments", () => {
-    const host = mount({ record: { ...record, comments: [evidence, { created: "2026-10-26 10:00", author: "Adin", text: "looks good" }] } });
+    const host = taskView({ record: { ...record, comments: [evidence, { created: "2026-10-26 10:00", author: "Adin", text: "looks good" }] } });
 
     expect(q<HTMLElement>(host, "#comments")?.textContent).toContain("looks good");
     expect(q<HTMLElement>(host, "#comments")?.textContent).not.toContain("failed, then passed");

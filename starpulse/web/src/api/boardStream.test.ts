@@ -423,9 +423,9 @@ describe("openStream", () => {
     // the card's fragment alone: the rest of the posted view document reads milestones and skills of its own
     const selected = /^fragment StarMapCard[\s\S]*?\n\}/m.exec(queries.find((q) => q.includes("fragment StarMapCard"))!)![0];
     for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(selected).not.toContain(unused);
-    const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
-    expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
-    expect(card.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
+    const agent = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
+    expect([agent.milestone, agent.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
+    expect(agent.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
     stream.close();
   });
 

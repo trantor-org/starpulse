@@ -10,6 +10,7 @@ actor.
 import logging
 import re
 import subprocess
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion
+from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.github.ports.forge import Forge
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
@@ -88,6 +89,9 @@ class PolicyActions:
         self._sessions = sessions
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
+        self._revision = kept(log)
+        self._on_lock = threading.Lock()
+        self._on: tuple[tuple[Any, ...], list[PolicyVersion]] | None = None
         self.registry = CollectorRegistry()
         self._counted = Counter(
             ACTIONS_METRIC,
@@ -111,13 +115,22 @@ class PolicyActions:
     ) -> None:
         """Carry out the actions of the bindings the moment `entry`, resolved to `moment`, matches; `starts` is how a
         start is handed on, and `moves` how a board event moves a task: (task, from state, to state, event)."""
-        if not (policies := [each for each in self._policies.governing() if each.document.get("on")]):
+        if not (policies := self._policies_on()):
             return
         task, raised, pull = moment
         depth = int(entry.fields.get("depth") or 0)  # the policy actions that led to this moment
         for index, hook in enumerate(raised):
             source = f"{entry.event_id}:{index}" if entry.stream == moments.STREAM else entry.event_id
             self._raise(source, hook, task, policies, pull, starts, moves, depth)
+
+    def _policies_on(self) -> list[PolicyVersion]:
+        """The governing policies that are on, read from the store again only after a policy write: each moment of every
+        task asks, and a moment no policy binds to is most of them."""
+        with self._on_lock:
+            version = self._revision()
+            if self._on is None or self._on[0] != version:
+                self._on = (version, [each for each in self._policies.governing() if each.document.get("on")])
+            return self._on[1]
 
     def resolve(self, entry: Entry) -> Moment | None:
         """The task a moment names as its row stands, the hook points it raises and the pull request it names."""

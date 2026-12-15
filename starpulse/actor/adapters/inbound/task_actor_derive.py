@@ -152,7 +152,8 @@ class DeriveMixin:
             self._faults.pop(name)  # the task left the faulted lane: a fault met again on its return is written again
         started = self._clock()
         try:
-            moved = self._derive_waits(name, agent, observed, digest)
+            with self._memory.batched():  # the facts' holds merge: one that undoes another's leaves nothing to write
+                moved = self._derive_waits(name, agent, observed, digest)
         except Exception as error:
             moved = self._fault(agent, "derive", error)
         finally:

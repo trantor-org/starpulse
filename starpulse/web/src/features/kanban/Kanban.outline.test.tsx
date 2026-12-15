@@ -5,18 +5,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
 
-const card = (id: string, lane: string, milestone: string): KanbanTask => ({
-  id, title: id, lane, milestone, labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
-});
 // m-1 is open (1 of 2 done), m-2 is finished, m-3 is open and the largest (0 of 3)
 const cards = [
-  card("TASK-1", "done", "m-1"), card("TASK-2", "ready", "m-1"),
-  card("TASK-3", "done", "m-2"),
-  card("TASK-4", "ready", "m-3"), card("TASK-5", "ready", "m-3"), card("TASK-6", "review", "m-3"),
+  card("TASK-1", "done", { milestone: "m-1" }), card("TASK-2", "ready", { milestone: "m-1" }),
+  card("TASK-3", "done", { milestone: "m-2" }),
+  card("TASK-4", "ready", { milestone: "m-3" }), card("TASK-5", "ready", { milestone: "m-3" }), card("TASK-6", "review", { milestone: "m-3" }),
 ];
 const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 

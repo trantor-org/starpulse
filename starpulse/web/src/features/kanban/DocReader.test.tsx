@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, record, task } from "../../tests/taskViewFixtures";
+import { mountAsync, type Mounted } from "../../tests/mount";
 
 const bodies: Record<string, string> = {
   "doc-993": "# Task dialog redesign\n\n## Decisions\n\nD9 opens **docs** via `Md`.\n\n```mermaid\nflowchart LR\n  A --> B\n```",
@@ -17,41 +17,36 @@ const served: Record<string, unknown> = {
 };
 
 describe("the task view's Docs", () => {
-  const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
-  const mount = async (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
+  let shown: Mounted;
+  const view = async (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url in served ? new Response(JSON.stringify(served[url]), { status: 200 }) : new Response("{}", { status: 404 }))));
-    const host = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(host);
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    await act(async () => root.render(<TaskView {...props({ record: { ...record, documentation: ["docs/specs/doc-993 - Task dialog redesign.md", "docs/doc-12 - Working notes.md"] }, ...over })} />));
-    mounted.push({ root, host });
-    return host;
+    shown = await mountAsync(<TaskView {...props({ record: { ...record, documentation: ["docs/specs/doc-993 - Task dialog redesign.md", "docs/doc-12 - Working notes.md"] }, ...over })} />);
+    return shown.host;
   };
   afterEach(() => {
-    for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove(); }
     vi.unstubAllGlobals();
   });
   const rows = (host: HTMLElement) => [...host.querySelectorAll<HTMLAnchorElement>(".tvrail .doc")];
   const press = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); }); };
 
   it("reads no doc or milestone while the task's record is still being read, so the record read has the connection", async () => {
-    await mount({ record: undefined, task });
+    await view({ record: undefined, task });
     const urls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
 
     expect(urls.filter((u) => u.startsWith("/api/docs") || u.startsWith("/api/milestones"))).toEqual([]);
   });
 
   it("drops the old milestone's rows when the milestone is cleared on a task that links no docs", async () => {
-    const host = await mount({ record: { ...record, documentation: [] } });
+    const host = await view({ record: { ...record, documentation: [] } });
     expect(rows(host).map((r) => r.querySelector(".kd")?.textContent)).toEqual(["Milestone", "Spec"]);
 
-    await act(async () => mounted[0].root.render(<TaskView {...props({ record: { ...record, milestone: "", documentation: [] } })} />));
+    await act(async () => shown.root.render(<TaskView {...props({ record: { ...record, milestone: "", documentation: [] } })} />));
 
     expect(rows(host)).toEqual([]);
   });
 
   it("lists the milestone, its spec and the linked doc in the rail, asking only for those docs", async () => {
-    const host = await mount();
+    const host = await view();
     const listed = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith("/api/docs?"));
     expect(listed).toEqual(["/api/docs?ids=doc-993%2Cdoc-12&limit=2"]);
     expect(rows(host).map((r) => [r.querySelector(".kd")?.textContent, r.querySelector(".tt")?.textContent])).toEqual([
@@ -62,7 +57,7 @@ describe("the task view's Docs", () => {
   });
 
   it("opens a spec in the dialog with its mermaid fence as a code block, and Back to task restores the task", async () => {
-    const host = await mount();
+    const host = await view();
     await press(rows(host)[1]!);
 
     expect(host.querySelector(".docbar button")?.textContent).toContain("Back to task");
@@ -82,7 +77,7 @@ describe("the task view's Docs", () => {
   });
 
   it("reads the milestone's own description, and a linked doc's own body", async () => {
-    const host = await mount();
+    const host = await view();
     await press(rows(host)[0]!);
     expect(host.querySelector(".tvleft h4")?.textContent).toBe("Goal");
     await press(host.querySelector(".docbar button")!);
@@ -91,13 +86,13 @@ describe("the task view's Docs", () => {
   });
 
   it("shows no Docs row for a task with no milestone and no linked doc", async () => {
-    const host = await mount({ record: { ...record, milestone: "", documentation: [] } });
+    const host = await view({ record: { ...record, milestone: "", documentation: [] } });
     expect(rows(host)).toEqual([]);
     expect(host.textContent).not.toContain("Docs");
   });
 
   it("keeps a linked file the board does not serve as a row that does not open", async () => {
-    const host = await mount({ record: { ...record, milestone: "", documentation: ["docs/doc-404 - Gone.md"] } });
+    const host = await view({ record: { ...record, milestone: "", documentation: ["docs/doc-404 - Gone.md"] } });
     const [row] = rows(host);
     expect(row?.textContent).toBe("Docdoc-404Gone");
     expect(row?.getAttribute("href")).toBeNull();

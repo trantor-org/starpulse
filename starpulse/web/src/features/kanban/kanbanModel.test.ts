@@ -10,11 +10,10 @@ import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { TaskRecord } from "./taskViewModel";
 import { sessionNickname } from "./nickname";
 import type { Pull, RawTask, Snapshot } from "../../api";
+import { card } from "../../tests/cards";
 
 const NAMES = { ready: "Ready", waiting: "Waiting", in_progress: "In progress", review: "Review", verifying: "Verifying", needs_attention: "Needs attention", done: "Done" };
-const task = (id: string, lane: string, milestone = "", at = 0, entered = 0): KanbanTask => ({
-  id, title: id, lane, milestone, labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: at ? { machine: "m", state: "s", at } : null, released: false, moves: {}, entered, created: null, workableSince: null, machines: [],
-});
+const task = (id: string, lane: string, milestone = "", at = 0, entered = 0): KanbanTask => card(id, lane, { title: id, milestone, live: at ? { machine: "m", state: "s", at } : null, entered });
 const view = (tasks: KanbanTask[], prefs = NO_PREFS) => layout(tasks, NAMES, LIFECYCLE_ROLES, prefs);
 const column = (v: ReturnType<typeof view>, id: string) => v.columns.find((c) => c.id === id)!;
 const headers = (v: ReturnType<typeof view>, id: string) => column(v, id).buckets.map((b) => b.milestone);
@@ -396,26 +395,24 @@ describe("the cards drawn from a snapshot", () => {
 describe("a Done task opened by id", () => {
   const pull = "https://github.com/trantor-org/trantor/pull/9601";
   const record = { references: [pull, "https://example.com/x"] } as unknown as TaskRecord;
-  const card = (lane: string): KanbanTask => ({ ...task("PROJ-1", lane), prs: [] });
 
   it("takes the pull request its record cites, since the snapshot's Done entry carries none", () => {
-    expect(withRecordPulls(card("done"), record, LIFECYCLE_ROLES).prs.map((p) => p.url)).toEqual([pull]);
+    expect(withRecordPulls(task("PROJ-1", "done"), record, LIFECYCLE_ROLES).prs.map((p) => p.url)).toEqual([pull]);
   });
 
   it("leaves a task that is not Done as it was", () => {
-    const open = card("ready");
+    const open = task("PROJ-1", "ready");
 
     expect(withRecordPulls(open, record, LIFECYCLE_ROLES)).toBe(open);
   });
 });
 
 describe("the filters", () => {
-  const card = (id: string, title: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({ ...task(id, "ready"), title, ...extra });
   const tasks = [
-    card("PROJ-2482", "Kanban filters", { labels: ["needs-review", "size-3"], assignee: "@alice", milestone: "m-12" }),
-    card("PROJ-2483", "Guard verdict per move", { labels: ["size-5"], assignee: "@alice", milestone: "m-12" }),
-    card("PROJ-9", "Human review of the needs list", { labels: ["kind-decide"], assignee: "@agent-deep-high", milestone: "m-9" }),
-    card("PROJ-10", "Unowned chore", { labels: ["size-3"] }),
+    card("PROJ-2482", "ready", { title: "Kanban filters", labels: ["needs-review", "size-3"], assignee: "@alice", milestone: "m-12" }),
+    card("PROJ-2483", "ready", { title: "Guard verdict per move", labels: ["size-5"], assignee: "@alice", milestone: "m-12" }),
+    card("PROJ-9", "ready", { title: "Human review of the needs list", labels: ["kind-decide"], assignee: "@agent-deep-high", milestone: "m-9" }),
+    card("PROJ-10", "ready", { title: "Unowned chore", labels: ["size-3"] }),
   ];
   const ids = (prefs: Partial<typeof NO_PREFS>) => view(tasks, { ...NO_PREFS, ...prefs }).columns.flatMap((c) => c.buckets.flatMap((b) => b.tasks.map((t) => t.id))).sort();
 
@@ -432,7 +429,7 @@ describe("the filters", () => {
   });
 
   it.each(["https://claude.ai/code/session_01AbCdEfGh", "1491aced-f6da-42b1-9303-9c19adfcc87d"])("match a held session's nickname: %s", (session) => {
-    const held = [...tasks, card("PROJ-11", "Held chore", { assignee: session })];
+    const held = [...tasks, card("PROJ-11", "ready", { title: "Held chore", assignee: session })];
     const shown = view(held, { ...NO_PREFS, query: sessionNickname(session)! }).columns.flatMap((c) => c.buckets.flatMap((b) => b.tasks.map((t) => t.id)));
     expect(shown).toEqual(["PROJ-11"]);
   });
