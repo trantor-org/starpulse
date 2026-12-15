@@ -3,7 +3,7 @@ their stacks and Cards in display order (the newest milestone first, none last),
 `TaskSummary` with an empty one left out, `off` holds the listed Tasks no column draws,
 `rows` the rows of the machines a Card's status line reads, and a stream `from` `position` carries each later change.
 The Jobs View model holds a row for each job and the two panes that name them in order; the change of its stream is the
-whole model again."""
+whole model again. The Clusters View model holds the open tasks that link to one another as sectors of nested cells."""
 
 from typing import Literal
 
@@ -128,3 +128,62 @@ class JobsViewModel(_Api):
     shaper: Literal["group-by-state", "layout", "list", "raw"]
     position: int
     model: JobsModel
+
+
+class ClusterBlocker(_Api):
+    """One entry of a Biggest blockers ranking: a task and the tasks drawn under it."""
+
+    id: str
+    held: int
+
+
+class ClusterCell(_Api):
+    """One linked open task, drawn once under the blocker it waits on that holds the most. `count` is the tasks in its
+    group, itself included; `held` those under it, `heldDirect` the ones drawn directly under it. `waitsOn` are its open
+    blockers, `alternates` those among them it is not drawn under, `upstream` and `downstream` every task it waits on
+    or that waits on it through any depth. `blockers` ranks the tasks of its group, empty for a task holding none."""
+
+    id: str
+    title: str
+    state: str
+    lane: str
+    type: str
+    milestone: str | None
+    count: int
+    held: int
+    heldDirect: int
+    waitsOn: list[str]
+    drawnUnder: str | None
+    alternates: list[str]
+    upstream: list[str]
+    downstream: list[str]
+    blockers: list[ClusterBlocker]
+    children: list[ClusterCell]
+
+
+class ClusterSector(_Api):
+    """One connected group of linked open work: `id` its largest root, `name` the milestone most of it shares else that
+    root, `count` its tasks, `incident` set when a root owns an incident a task is parked on."""
+
+    id: str
+    name: str
+    count: int
+    incident: bool
+    blockers: list[ClusterBlocker]
+    roots: list[ClusterCell]
+
+
+class ClustersModel(_Api):
+    """`open` the Board's open tasks, `linked` those drawn, `blockers` the Biggest blockers of the whole Board."""
+
+    open: int
+    linked: int
+    blockers: list[ClusterBlocker]
+    sectors: list[ClusterSector]
+
+
+class ClustersViewModel(_Api):
+    view: str
+    template: str
+    position: int
+    model: ClustersModel

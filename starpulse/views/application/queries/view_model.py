@@ -9,14 +9,15 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
-from starpulse.contracts.api.dto.view_model import JobsModel
+from starpulse.contracts.api.dto.view_model import ClustersModel, JobsModel
 from starpulse.views.application.queries.task_list import selection_of
+from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
 from starpulse.views.model.shapers import group_by_state, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the Shaper that Template names.
-BUILT_IN = {"kanban": ("kanban", "group-by-state"), "jobs": ("jobs", "list")}
+BUILT_IN = {"kanban": ("kanban", "group-by-state"), "jobs": ("jobs", "list"), "clusters": ("clusters", "clusters")}
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
 _TRAIL = 5
@@ -45,6 +46,10 @@ def view_model(
     listed, _ = feed.summaries(selection, _EVERY, worked, skip={"finishedDependencies"})  # SQL reads it per row
     machines = drawn(feed.machines)
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
+    if shaper == "clusters":
+        closed = frozenset(role for role in (feed.roles.done, feed.roles.final) if role)
+        model = ClustersModel.model_validate(fold_clusters(from_json(listed), names, closed))
+        return to_json({"view": key, "template": template, "position": at, "model": model}, by_alias=True)
     roles = feed.roles.wire()
     cards = [_card(task) for task in from_json(listed)]
     columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
