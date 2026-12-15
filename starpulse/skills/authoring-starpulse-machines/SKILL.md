@@ -15,10 +15,10 @@ A state that waits on `overdue` may set its service level expectation as `sle: {
 
 ## Write the machine
 
-1. Start from the shape, naming every state and event:
+1. Start from the shape, naming every state and event. The `name` is lowercase words joined by `-`, the file's stem:
 
    ```yaml
-   name: Board
+   name: board
    states:
      ready: {initial: true}
      in_progress: {}

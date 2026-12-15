@@ -617,7 +617,7 @@ def _skill_text(root: Path, name: str) -> str:
 
 def served_lanes(base: str) -> dict[str, Any]:
     """Each lane's surface, read off the Board machine the server at `base` serves."""
-    _, body = agent_wire.get(base, "/api/machines/Board")
+    _, body = agent_wire.get(base, "/api/machines/board")
     return lanes_of(body)
 
 

@@ -30,6 +30,7 @@ from starpulse.contracts.classification import ALLOWED, from_labels, settled
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log import outbox
+from starpulse.event_log import machine_refs
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
@@ -160,24 +161,21 @@ def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: da
         held = db.execute(
             select(machine_versions.c.document, machine_versions.c.id)
             .join(machine_active, machine_active.c.machine_version_id == machine_versions.c.id)
-            .where(machine_active.c.machine == TASK_MACHINE)
+            .where(machine_active.c.machine_id == machine_refs.id_of(TASK_MACHINE))
         ).first()
         if held is not None and held.document == document:
             return
+        mid = machine_refs.machine_id(db, TASK_MACHINE)
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:
-            added = insert(machine_versions).values(
-                hash=digest, machine=TASK_MACHINE, document=document, created_at=now
-            )
+            added = insert(machine_versions).values(hash=digest, machine_id=mid, document=document, created_at=now)
             version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
         if held is None:
-            db.execute(
-                insert(machine_active).values(machine=TASK_MACHINE, machine_version_id=version, activated_at=now)
-            )
+            db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_at=now))
         else:
             db.execute(
                 update(machine_active)
-                .where(machine_active.c.machine == TASK_MACHINE)
+                .where(machine_active.c.machine_id == mid)
                 .values(machine_version_id=version, activated_at=now)
             )
         index_states(db, TASK_MACHINE, document["states"], {})

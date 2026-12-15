@@ -1,7 +1,7 @@
 # The fix-checks phase: a task PR's failing checks read, placed and fixed through delivery, then the task actor's
 # move to review, or parked on the owner of the incident a fault that is not the branch's opens. Each transition cites the sentence of this
 # skill that authorizes it, and `writers` names who fires each event.
-name: FixChecks
+name: fix-checks
 states:
   start: {initial: true}
   review_recorded: {final: true}

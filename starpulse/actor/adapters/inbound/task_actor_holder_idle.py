@@ -36,6 +36,14 @@ def _refusal_step(refusal: str) -> str:
     return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
 
 
+def _parked_wait(name: str, ask: object) -> str:
+    question = str(ask.get("question") or "") if isinstance(ask, dict) else ""
+    return (
+        f"{name} is parked in Needs attention on the operator's question: {question[:_CRITERION_CHARS]}. "
+        "Do no work, change nothing and run no checks: wait for the operator's answer, which arrives in this session."
+    )
+
+
 _CRITERION_CHARS = 200
 START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
 
@@ -192,7 +200,11 @@ class HolderIdleMixin:
         new session the resumer pins in place of a dead holder, leaving the task in its lane."""
         if self._resumer is None:
             raise ValueError("no session-start service is configured")
-        if refusal := self._refused.get(name):  # an unheld task's resume is told why its Review move was refused
+        with self._lock:
+            agent = self._feed.task(name, lean=True) or {}
+        if agent.get("state") == self._feed.roles.attention:  # revived to receive the operator's answer, not to work
+            self._resumer(name, text=_parked_wait(name, agent.get("ask")))
+        elif refusal := self._refused.get(name):  # an unheld task's resume is told why its Review move was refused
             self._resumer(name, text=_refusal_step(refusal))
         else:
             self._resumer(name)

@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import Connection, bindparam, select, update
 
+from starpulse.event_log import machine_refs
 from starpulse.event_log.readmodel.queries import ID, STATE_KEY, UUID
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.machine_engine.model.phase import phase_of
@@ -30,7 +31,13 @@ def restate_phase(
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
     mt = machine_tasks.c
     keys = {row.uuid: row.id for row in found}
-    for row in db.execute(select(mt.machine, mt.task_id, mt.state, mt.active_at).where(mt.task_id.in_(keys))):
+    named = select(
+        machine_refs.name_of(mt.machine_id).label("machine"),
+        mt.task_id,
+        machine_refs.key_of(mt.state_id).label("state"),
+        mt.active_at,
+    )
+    for row in db.execute(named.where(mt.task_id.in_(keys))):
         if row.machine in agents:
             agents[row.machine].append(
                 {"task": keys[row.task_id], "state": row.state, "active": row.active_at.timestamp()}

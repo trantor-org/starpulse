@@ -32,13 +32,13 @@ from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import lane_events
+from starpulse.event_log import lane_events, machine_refs
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.store.machine_registry import TASK_MACHINE, recorded_version
+from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, epoch, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
@@ -60,15 +60,15 @@ _SQLITE_BUSY_TIMEOUT = 60.0
 _TASKS_PER_QUERY = 500
 #: A path's order: by time, and the earlier insert first when two rows share one.
 _STEP_ORDER = (_machine_events.c.occurred_at, _machine_events.c.seq)
-_LANE = _machine_events.c.machine == BOARD_MACHINE
+_LANE = _machine_events.c.machine_id == machine_refs.id_of(BOARD_MACHINE)
 #: The UUID of the task a written row names, built once for the same reason.
 _TASK_UUID = task_uuid.of(bindparam("task_key"))
 #: A key's newest row on a machine, the later of its newest by task and by run: each read in index order, and built
 #: once, since building the `task_uuid.of` lookup per call cost more than running it.
 _NEWER = union_all(
     *(
-        select(*_STEP_ORDER, _machine_events.c.state)
-        .where(match == value, _machine_events.c.machine == bindparam("machine"))
+        select(*_STEP_ORDER, machine_refs.key_of(_machine_events.c.state_id).label("state"))
+        .where(match == value, _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")))
         .order_by(*(o.desc() for o in _STEP_ORDER))
         .limit(1)
         .subquery()
@@ -84,10 +84,13 @@ _NEWEST = select(_NEWER).order_by(_NEWER.c.occurred_at.desc(), _NEWER.c.seq.desc
 _OLDER_RUN_ROWS = delete(_machine_events).where(
     _machine_events.c.task_id.is_(None),
     _machine_events.c.run == bindparam("run"),
-    _machine_events.c.machine == bindparam("machine"),
+    _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
     _machine_events.c.seq
     < select(func.max(_machine_events.c.seq))
-    .where(_machine_events.c.run == bindparam("run"), _machine_events.c.machine == bindparam("machine"))
+    .where(
+        _machine_events.c.run == bindparam("run"),
+        _machine_events.c.machine_id == machine_refs.id_of(bindparam("machine")),
+    )
     .scalar_subquery(),
 )
 
@@ -101,9 +104,9 @@ def _left(row: Alias | Table) -> ColumnElement:
     """The lane the task stood in before `row`'s move: the state of its newest earlier lane row of the same source."""
     p = _machine_events.alias("earlier")
     return (
-        select(p.c.state)
+        select(machine_refs.key_of(p.c.state_id))
         .where(
-            p.c.machine == BOARD_MACHINE,
+            p.c.machine_id == machine_refs.id_of(BOARD_MACHINE),
             p.c.task_id == row.c.task_id,
             _source(p.c.event_id) == _source(row.c.event_id),
             tuple_(p.c.occurred_at, p.c.seq) < tuple_(row.c.occurred_at, row.c.seq),
@@ -119,7 +122,7 @@ def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str,
     """The status and time of the task's latest lane change; with a `source_name`, of the change that source sent."""
     c = _machine_events.c
     query = (
-        select(c.state, epoch(c.occurred_at))
+        select(machine_refs.key_of(c.state_id), epoch(c.occurred_at))
         .where(_LANE, c.task_id == task_uuid.of(task))
         .order_by(c.occurred_at.desc(), c.seq.desc())
         .limit(1)
@@ -133,7 +136,11 @@ def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str,
 def _holds_move(db: Connection, task: str, source_name: str | None, status: str, at: float) -> bool:
     """Whether the history holds the task's move into `status` at `at`: a second writer of the move adds nothing."""
     c = _machine_events.c
-    query = select(c.id).where(_LANE, c.task_id == task_uuid.of(task), c.state == status, c.occurred_at == at).limit(1)
+    query = (
+        select(c.id)
+        .where(_LANE, c.task_id == task_uuid.of(task), machine_refs.key_of(c.state_id) == status, c.occurred_at == at)
+        .limit(1)
+    )
     if source_name is not None:
         query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
     return db.execute(query).first() is not None
@@ -152,15 +159,24 @@ def _held_ids(db: Connection, event_ids: list[str]) -> set[str]:
     return held
 
 
-def _lane_row(event_id: str, status: str, at: float, actor: str | None) -> dict[str, Any]:
-    """The `board` machine event of a task entering lane `status` at `at`: it is the lane, and the event names it."""
+def _lane_row(db: Connection, event_id: str, status: str, at: float, actor: str | None) -> dict[str, Any] | None:
+    """The `board` machine event of a task entering lane `status` at `at`: it is the lane, and the event names it. None
+    for a lane the Board machine has never declared, which is the lane of no row."""
+    try:
+        refs = machine_refs.ids(db, BOARD_MACHINE, status)
+    except machine_refs.UndeclaredState:
+        logger.warning(
+            "history: lane %s of %s is no state of the %s machine, not recorded", status, event_id, BOARD_MACHINE
+        )
+        return None
     return {
         "event_id": event_id,
-        "machine": BOARD_MACHINE,
+        "machine_id": refs.machine_id,
         "event": f"to_{status}",
         "actor": actor,
         "occurred_at": at,
-        "state": status,
+        "state_id": refs.state_id,
+        "machine_version_id": refs.machine_version_id,
     }
 
 
@@ -236,6 +252,11 @@ class HistoryStore:
         sa_event.listen(self.engine, "connect", _sqlite_tune)
         self._machines = machines
         require_migrated(self.engine)
+        with (
+            self.engine.begin() as db
+        ):  # a machine drawn here has a row, and its states, for the history that names them
+            for name, drawn in machines.items():
+                machine_refs.declare(db, name, (state["id"] for state in drawn["states"]))
         self._board = ReadModel(self.engine)
 
     def _insert(self, table: Table):
@@ -249,6 +270,9 @@ class HistoryStore:
     def write_machine(self, db: Connection, entry_id: str, fields: dict) -> None:
         task = fields.get("task")
         row = machine_row(entry_id, fields)
+        if task and not task_uuid.held(db, task):  # an event of a task no row holds names it as a run, not as a task
+            row["run"] = row["run"] or task
+            task = None
         if row["occurred_at"] < machine_events.EARLIEST_TIME:
             logger.warning(
                 "history: machine event %s timed %s is before %s, not recorded",
@@ -260,9 +284,15 @@ class HistoryStore:
             self._count_move(db, task, row, fields)
         else:
             state, before = self._entered(db, task, row)
-            version = recorded_version(db, row["machine"])
-            stamp = {"task_id": _TASK_UUID, "state": state, "machine_version": version}
-            insert = self._insert(_machine_events).values(row | stamp).on_conflict_do_nothing()
+            refs = machine_refs.ids(db, row["machine"], state)
+            named = {name: value for name, value in row.items() if name != "machine"}
+            stamp = {
+                "task_id": _TASK_UUID,
+                "machine_id": refs.machine_id,
+                "state_id": refs.state_id,
+                "machine_version_id": refs.machine_version_id,
+            }
+            insert = self._insert(_machine_events).values(named | stamp).on_conflict_do_nothing()
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
                 self._moved(db, task, row, before and before[1], _depth(fields))
@@ -334,8 +364,15 @@ class HistoryStore:
         if newest is None:
             return _after(Transitions(machine), Transitions(machine).initial, row["event"], None), None
         if newest[1] is None:  # a row recorded before states were kept: place the path from its start
-            mine = (or_(c.task_id == task_uuid.of(key), c.run == key), c.machine == row["machine"])
-            rows = db.execute(select(epoch(c.occurred_at), c.event, c.state).where(*mine).order_by(*_STEP_ORDER)).all()
+            mine = (
+                or_(c.task_id == task_uuid.of(key), c.run == key),
+                c.machine_id == machine_refs.id_of(row["machine"]),
+            )
+            rows = db.execute(
+                select(epoch(c.occurred_at), c.event, machine_refs.key_of(c.state_id))
+                .where(*mine)
+                .order_by(*_STEP_ORDER)
+            ).all()
             path, _ = machine_steps(machine, [tuple(r) for r in rows])
             before, last = path[-1]["state"], (path[-1]["at"], path[-1]["state"])
         else:
@@ -382,11 +419,9 @@ class HistoryStore:
         left = None if last is None else states.key_of(last) or last
         if left == status or _holds_move(db, task, source, status, at):
             return False
-        move = {
-            **_lane_row(event_id, status, at, actor),
-            "task_id": _TASK_UUID,
-            "machine_version": recorded_version(db, TASK_MACHINE),
-        }
+        if (lane := _lane_row(db, event_id, status, at, actor)) is None:
+            return False
+        move = {**lane, "task_id": _TASK_UUID}
         written = db.execute(self._insert(_machine_events).values(move).on_conflict_do_nothing(), {"task_key": task})
         return bool(written.rowcount)
 
@@ -414,7 +449,9 @@ class HistoryStore:
                 last[source, task] = status
                 if _holds_move(db, task, name if slash and name else None, status, at):
                     continue
-                row = _lane_row(event_id, status, at, None) | {"task_id": _TASK_UUID}
+                if (lane := _lane_row(db, event_id, status, at, None)) is None:
+                    continue
+                row = lane | {"task_id": _TASK_UUID}
                 db.execute(self._insert(_machine_events).values(row).on_conflict_do_nothing(), {"task_key": task})
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
@@ -423,7 +460,12 @@ class HistoryStore:
         """`(task, at, from, to)` for every lane change of every task, oldest first."""
         c = _machine_events.c
         query = (
-            select(task_uuid.key_of(c.task_id), epoch(c.occurred_at), _left(_machine_events), c.state)
+            select(
+                task_uuid.key_of(c.task_id),
+                epoch(c.occurred_at),
+                _left(_machine_events),
+                machine_refs.key_of(c.state_id),
+            )
             .where(_LANE)
             .order_by(*_STEP_ORDER)
         )
@@ -435,7 +477,7 @@ class HistoryStore:
         """`(event_id, task, lane, at)` for every lane change of every task, oldest first."""
         c = _machine_events.c
         return self._read(
-            select(c.event_id, task_uuid.key_of(c.task_id), c.state, epoch(c.occurred_at))
+            select(c.event_id, task_uuid.key_of(c.task_id), machine_refs.key_of(c.state_id), epoch(c.occurred_at))
             .where(_LANE)
             .order_by(*_STEP_ORDER)
         )
@@ -457,7 +499,9 @@ class HistoryStore:
         with self.engine.connect() as db:
             uuids = dict(zip(db.execute(select(*(task_uuid.of(task) for task in keys))).one(), keys, strict=True))
             rows = db.execute(
-                select(c.task_id, epoch(c.occurred_at), _left(_machine_events), c.state, c.actor)
+                select(
+                    c.task_id, epoch(c.occurred_at), _left(_machine_events), machine_refs.key_of(c.state_id), c.actor
+                )
                 .where(_LANE, c.task_id.in_(uuids))
                 .order_by(*_STEP_ORDER)
             ).all()
@@ -519,10 +563,12 @@ class HistoryStore:
         count: a task's from its Trajectory, a run's from its latest machine-event row."""
         c = _machine_events.c
         with self.engine.connect() as db:
-            rows = trajectory_rows.path_of(db, task, flow)
+            rows: list[tuple[float, str, str | None]] = trajectory_rows.path_of(db, task, flow)
             if not rows:
-                query = select(epoch(c.occurred_at), c.event, c.state).where(c.run == task, c.machine == flow)
-                rows = [tuple(row) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
+                query = select(epoch(c.occurred_at), c.event, machine_refs.key_of(c.state_id)).where(
+                    c.run == task, c.machine_id == machine_refs.id_of(flow)
+                )
+                rows = [(float(row[0]), str(row[1]), row[2]) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
         return machine_steps(self._machines[flow], rows)
 
     def trajectory(self, task: str) -> list[dict]:
@@ -534,7 +580,11 @@ class HistoryStore:
         with self.engine.connect() as db:
             moves = trajectory_rows.of_task(db, task)
             lanes = db.execute(
-                select(epoch(lane.occurred_at), lane.state, lane.machine_version)
+                select(
+                    epoch(lane.occurred_at),
+                    machine_refs.key_of(lane.state_id),
+                    machine_refs.hash_of(lane.machine_version_id),
+                )
                 .where(_LANE, lane.task_id == uuid)
                 .order_by(*_STEP_ORDER)
             ).all()

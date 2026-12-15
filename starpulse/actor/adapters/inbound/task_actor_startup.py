@@ -81,8 +81,8 @@ class StartupMixin:
     def _run(self: TaskActor, stop: StopEvent) -> None:
         self._feed.wait_replayed()
         changes = self._feed.follow_changes()
+        tasks = self._feed.open_tasks()  # the longest read of the start: a webhook never waits on it
         with self._lock:
-            tasks = self._feed.open_tasks()
             since = time.time()  # the rows just read hold every fact published before this
             memories = self._memories() if self._memories else {}
             with self._memory.batched():  # the first boot keeps every task's memory in one write, not one per task

@@ -11,29 +11,29 @@ that differs from the one kept under that digest gets a hash of the digest and i
 
 import hashlib
 import json
-import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Connection, Engine, delete, func, insert, select, update
+from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.contracts.stamps import utc
+from starpulse.event_log import machine_refs
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
-from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions
+from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions, machines
 from starpulse.machine_engine.adapters.machine_loader import validate
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError, compile_document
 from starpulse.machine_engine.model.machine_namespace import definition_of
 
-_A, _V = f'"{machine_active.name}"', f'"{machine_versions.name}"'
-_JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id"'
-_ACTIVE_VERSION = f'SELECT {_V}."hash" {_JOINED} WHERE {_A}."machine" = :machine'
-_ACTIVE_DEFINITIONS = f'SELECT {_A}."machine", {_V}."document" {_JOINED} ORDER BY {_A}."machine"'
-_ACTIVE_VERSIONS = f"""({_A}."machine" || ' ' || {_V}."hash", '\n') {_JOINED}"""
+_A, _V, _M = f'"{machine_active.name}"', f'"{machine_versions.name}"', f'"{machines.name}"'
+_JOINED = f'FROM {_A} JOIN {_V} ON {_V}."id" = {_A}."machine_version_id" JOIN {_M} ON {_M}."id" = {_A}."machine_id"'
+_ACTIVE_VERSION = f'SELECT {_V}."hash" {_JOINED} WHERE {_M}."name" = :machine'
+_ACTIVE_DEFINITIONS = f'SELECT {_M}."name", {_V}."document" {_JOINED} ORDER BY {_M}."name"'
+_ACTIVE_VERSIONS = f"""({_M}."name" || ' ' || {_V}."hash", '\n') {_JOINED}"""
 
 
 def active_versions(db: Connection) -> dict[str, str]:
@@ -45,25 +45,6 @@ def active_versions(db: Connection) -> dict[str, str]:
 def active_version(db: Connection, machine: str) -> str | None:
     """The hash of the version `machine` runs under, read on `db`; None before its first activation."""
     return db.exec_driver_sql(_ACTIVE_VERSION, {"machine": machine}).scalar()
-
-
-def _spelled(name: object) -> str:
-    """A machine name as its links spell it: a stem (`in-progress`) and a store key (`InProgress`) match."""
-    return re.sub(r"[-_ ]", "", str(name).lower())
-
-
-def recorded_version(db: Connection, history_id: str) -> str | None:
-    """The active hash of the machine a history id (`in-progress`, `review_fix`) names: the machine of that exact name,
-    else the one whose name matches it ignoring case, `-`, `_` and spaces (`InProgress`, `ReviewFix`)."""
-    name = machine_active.c.machine
-    spelled = func.lower(func.replace(func.replace(func.replace(name, "-", ""), "_", ""), " ", ""))
-    return db.execute(
-        select(machine_versions.c.hash)
-        .join_from(machine_active, machine_versions)
-        .where(spelled == _spelled(history_id))
-        .order_by((name == history_id).desc(), name)
-        .limit(1)
-    ).scalar()
 
 
 #: The payload field of each Event that names a State.
@@ -130,8 +111,8 @@ class MachineRegistry:
         mapping = state_mapping(document, live)
         with self._engine.begin() as db:
             if revision is not None:  # a write that changes nothing: SQLite locks out every writer from here to commit
-                own = machine_active.c.machine == name
-                db.execute(update(machine_active).where(own).values(machine=machine_active.c.machine))
+                own = machine_active.c.machine_id == machine_refs.id_of(name)
+                db.execute(update(machine_active).where(own).values(machine_id=machine_active.c.machine_id))
             held = self._active(db, name)
             stored = state_rows.without_ids(document)
             digest = self._version_hash(db, stored)
@@ -184,12 +165,10 @@ class MachineRegistry:
         with self._engine.begin() as db:
             if self._active(db, machine) is None:
                 raise MissingMachine(machine)
-            parents = [
-                name for name, document in self._documents(db).items() if _spelled(machine) in _submachines(document)
-            ]
+            parents = [name for name, document in self._documents(db).items() if machine in _submachines(document)]
             if parents:
                 raise RefusedRetire(f"{machine}: still a submachine of {', '.join(sorted(parents))}")
-            db.execute(delete(machine_active).where(machine_active.c.machine == machine))
+            db.execute(delete(machine_active).where(machine_active.c.machine_id == machine_refs.id_of(machine)))
 
     def definition(self, digest: str) -> Mapping[str, Any]:
         """The definition document that has `digest`."""
@@ -227,9 +206,10 @@ class MachineRegistry:
     @staticmethod
     def _documents(db: Connection) -> dict[str, Mapping[str, Any]]:
         rows = db.execute(
-            select(machine_active.c.machine, machine_versions.c.document).join(
-                machine_versions, machine_versions.c.id == machine_active.c.machine_version_id
-            )
+            select(machines.c.name, machine_versions.c.document)
+            .select_from(machine_active)
+            .join(machine_versions, machine_versions.c.id == machine_active.c.machine_version_id)
+            .join(machines, machines.c.id == machine_active.c.machine_id)
         )
         return {name: document for name, document in rows}
 
@@ -250,20 +230,21 @@ class MachineRegistry:
         """Make `digest` active in place of `held`, the version the caller read: a write that finds another active raises
         `StaleBase`. It writes before the caller's checks, so a SQLite store holds its write lock for what they read."""
         now = utc(time.time())
+        mid = machine_refs.machine_id(db, machine)
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:
             added = insert(machine_versions).values(
-                hash=digest, machine=machine, document=dict(document), created_at=now
+                hash=digest, machine_id=mid, document=dict(document), created_at=now
             )
             version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
         try:
             if held is None:
-                db.execute(insert(machine_active).values(machine=machine, machine_version_id=version, activated_at=now))
+                db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_at=now))
                 return
             read = select(machine_versions.c.id).where(machine_versions.c.hash == held).scalar_subquery()
             moved = db.execute(
                 update(machine_active)
-                .where(machine_active.c.machine == machine, machine_active.c.machine_version_id == read)
+                .where(machine_active.c.machine_id == mid, machine_active.c.machine_version_id == read)
                 .values(machine_version_id=version, activated_at=now)
             )
         except IntegrityError as error:
@@ -273,16 +254,16 @@ class MachineRegistry:
 
 
 def _submachines(document: Mapping[str, Any]) -> set[str]:
-    return {_spelled(link.get("machine")) for link in document.get("submachines", ())}
+    return {link.get("machine") for link in document.get("submachines", ())}
 
 
 def _check_parents(machine: str, document: Mapping[str, Any], active: Mapping[str, Mapping[str, Any]]) -> None:
     """Refuse a document whose `parents` disagree with the active machines whose `submachines` name it. A declared parent
     with no active version yet is not held against it, so a first install may import a child before its parent."""
-    declared = {_spelled(parent) for parent in document.get("parents", ())}
-    linked = {name for name, other in active.items() if name != machine and _spelled(machine) in _submachines(other)}
-    absent = {name for name in active if name != machine and _spelled(name) in declared} - linked
-    unnamed = {name for name in linked if _spelled(name) not in declared}
+    declared = set(document.get("parents", ()))
+    linked = {name for name, other in active.items() if name != machine and machine in _submachines(other)}
+    absent = {name for name in active if name != machine and name in declared} - linked
+    unnamed = {name for name in linked if name not in declared}
     if absent or unnamed:
         raise MachineDefinitionError(
             f"{machine}: parents {sorted(document.get('parents', ()))} disagree with the active machines whose submachines name it {sorted(linked)}"

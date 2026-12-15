@@ -856,6 +856,16 @@ class PolicyNameMismatch(Unprocessable):
         return f"the body names {self.named}, the path {self.path}"
 
 
+class PolicyUnknownAdapter(Unprocessable):
+    """A policy requiring an adapter this server does not know."""
+
+    code: Literal["policy_unknown_adapter"] = "policy_unknown_adapter"
+    adapter: str
+
+    def _message(self) -> str:
+        return f"requires {self.adapter}, which is no adapter here"
+
+
 class BadPull(Unprocessable):
     """A pull filter that is no `owner/name#N`."""
 
@@ -1397,6 +1407,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingRuleUnloadable,
         BindingTwice,
         PolicyNameMismatch,
+        PolicyUnknownAdapter,
         BadPull,
         BadCursor,
     ),

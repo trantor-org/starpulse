@@ -7,6 +7,7 @@ import json
 
 from sqlalchemy import Connection, Row, func, select
 
+from starpulse.event_log import machine_refs
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
 
@@ -20,18 +21,30 @@ def of_task(db: Connection, task: str, machine: str | None = None) -> list[Row]:
     """The task's events, on `machine` or on every machine but the board's for None, oldest first, as `(at, machine,
     event, state, version)` rows."""
     query = (
-        select(epoch(_C.occurred_at).label("at"), _C.machine, _C.event, _C.state, _C.machine_version.label("version"))
-        .where(_C.task_id == task_uuid.of(task), _C.machine != BOARD_MACHINE)
+        select(
+            epoch(_C.occurred_at).label("at"),
+            machine_refs.name_of(_C.machine_id).label("machine"),
+            _C.event,
+            machine_refs.key_of(_C.state_id).label("state"),
+            machine_refs.hash_of(_C.machine_version_id).label("version"),
+        )
+        .where(_C.task_id == task_uuid.of(task), _C.machine_id != machine_refs.id_of(BOARD_MACHINE))
         .order_by(*_ORDER)
     )
-    return list(db.execute(query if machine is None else query.where(_C.machine == machine)).all())
+    return list(
+        db.execute(query if machine is None else query.where(_C.machine_id == machine_refs.id_of(machine))).all()
+    )
 
 
 def path_of(db: Connection, task: str, machine: str) -> list[tuple[float, str, str | None]]:
     """`task`'s events on `machine`, oldest first, as `(at, event, state)`, read as one row so a busy server is waited
     on once rather than at every event."""
-    step = func.json_array(func.printf("%!.17g", epoch(_C.occurred_at)), _C.event, _C.state)  # the time whole
+    step = func.json_array(
+        func.printf("%!.17g", epoch(_C.occurred_at)), _C.event, machine_refs.key_of(_C.state_id)
+    )  # the time whole
     query = select(func.json_group_array(step).aggregate_order_by(*_ORDER)).where(
-        _C.task_id == task_uuid.of(task), _C.machine == machine, _C.machine != BOARD_MACHINE
+        _C.task_id == task_uuid.of(task),
+        _C.machine_id == machine_refs.id_of(machine),
+        _C.machine_id != machine_refs.id_of(BOARD_MACHINE),
     )
     return [(float(at), event, state) for at, event, state in json.loads(db.execute(query).scalar_one())]

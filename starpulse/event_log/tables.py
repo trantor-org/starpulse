@@ -17,6 +17,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -32,7 +33,16 @@ from sqlalchemy import (
 
 from starpulse.contracts.doc_types import DocType
 from starpulse.contracts.stamps import utc
-from starpulse.contracts.store_values import Checks, Effort, Harness, LinkRole, Mergeable, PullState, RunStatus
+from starpulse.contracts.store_values import (
+    Checks,
+    Effort,
+    Harness,
+    LinkRole,
+    MachineStateRole,
+    Mergeable,
+    PullState,
+    RunStatus,
+)
 
 metadata = MetaData()
 
@@ -311,6 +321,75 @@ jobs = Table(
     one_of("jobs", "status", get_args(RunStatus)),
 )
 
+#: Every machine ever registered, by the one name it is spelled everywhere: lowercase, words joined by `-`, the stem of
+#: its definition file. Its id outlives a retire. A row names no machine a document declares until one is activated.
+machines = Table(
+    "machines",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("name", String, nullable=False, unique=True),
+)
+
+#: Every compiled definition ever activated, kept by the hash of the whole compiled definition so an Event is read
+#: under the version that wrote it. Nothing prunes or rewrites it. `(machine_id, id)` is unique so a row that names a
+#: version beside its machine can be held to the machine the version belongs to.
+machine_versions = Table(
+    "machine_versions",
+    metadata,
+    uuid_id(),
+    Column("hash", String, nullable=False, unique=True),
+    Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
+    Column("document", JSON, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False),
+    UniqueConstraint("machine_id", "id", name="uq_machine_versions_machine_id_id"),
+)
+
+#: The version a machine's commands validate against: one row per machine.
+machine_active = Table(
+    "machine_active",
+    metadata,
+    uuid_id(),
+    Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False, unique=True),
+    Column("machine_version_id", String, nullable=False),
+    Column("activated_at", UtcDateTime, nullable=False),
+    ForeignKeyConstraint(["machine_id", "machine_version_id"], ["machine_versions.machine_id", "machine_versions.id"]),
+)
+
+#: One row per state a machine has declared in a version it activated: a state a later version drops keeps its row, so
+#: the history that names it still points at it. Written in the activating transaction. `(machine_id, id)` is unique so
+#: a row that names a state beside its machine can be held to a state that machine declares.
+machine_states = Table(
+    "machine_states",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
+    Column("key", String, nullable=False),
+    Column("role", String),
+    one_of("machine_states", "role", get_args(MachineStateRole)),
+    UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
+    UniqueConstraint("machine_id", "id", name="uq_machine_states_machine_id_id"),
+)
+
+
+def machine_constraints() -> list:
+    """The constraints of a table that names its machine by `machine_id`, its state by `state_id` and its version by
+    `machine_version_id`: each is held to a row of that machine, and a state or version left null is no reference. The
+    state is checked at the commit, so a machine that re-keys its states in one transaction may delete and rewrite
+    their rows."""
+    return [
+        ForeignKeyConstraint(["machine_id"], ["machines.id"]),
+        ForeignKeyConstraint(
+            ["machine_id", "state_id"],
+            ["machine_states.machine_id", "machine_states.id"],
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["machine_id", "machine_version_id"], ["machine_versions.machine_id", "machine_versions.id"]
+        ),
+    ]
+
+
 #: Each machine's events, a task's history until its task is deleted. `seq` is the order they were recorded in, which a
 #: reader orders by, never by the UUID `id`: a row takes the next one past the newest.
 machine_events = Table(
@@ -326,19 +405,20 @@ machine_events = Table(
     ),
     Column("event_id", String, nullable=False, unique=True),
     Column("run", String),
-    Column("machine", String, nullable=False),
+    Column("machine_id", String(36), nullable=False),
     Column("event", String, nullable=False),
     Column("actor", String),
     Column("occurred_at", UtcDateTime, nullable=False),
     Column("sha", String),
-    Column("task_id", String),
-    #: The state the event left the task in and the hash of the machine version active when it was recorded; null in a
-    #: row recorded before they were kept, and `machine_version` null where the machine had no active version.
-    Column("state", String),
-    Column("machine_version", String),
-    Index("ix_machine_events_task_id", "task_id", "machine", "occurred_at"),
-    Index("ix_machine_events_run", "run", "machine", "occurred_at"),
-    Index("ix_machine_events_machine", "machine", "occurred_at"),
+    Column("task_id", String, task_key()),
+    #: The state the event left the task in and the machine version active when it was recorded; null in a row recorded
+    #: before they were kept, and `machine_version_id` null where the machine had no active version.
+    Column("state_id", String(36)),
+    Column("machine_version_id", String),
+    *machine_constraints(),
+    Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_at"),
+    Index("ix_machine_events_run", "run", "machine_id", "occurred_at"),
+    Index("ix_machine_events_machine", "machine_id", "occurred_at"),
 )
 
 #: The machine whose events are a task's lane moves: `event` is `to_<lane>` and `state` the lane entered.

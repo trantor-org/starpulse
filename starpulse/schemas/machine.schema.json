@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["name", "states", "events"],
   "properties": {
-    "name": {"$ref": "#/$defs/name"},
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "description": "The machine's one name: lowercase words joined by -, the stem of its file"},
     "source": {
       "description": "The third party that moves this machine, such as GitHub. Only that party's events move it; StarPulse observes, and the page draws the machine apart from one StarPulse's own actors move.",
       "type": "string",
