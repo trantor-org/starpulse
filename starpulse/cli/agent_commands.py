@@ -6,13 +6,13 @@ import string
 import subprocess
 import tempfile
 import time
+import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any
 
 from starpulse.cli.agent_wire import CliError
-from starpulse.cli.project import Project
-from starpulse.runtime.config import ConfigError, load
+from starpulse.cli.project import Project, parse_project
 
 #: What a caller does for a step the project has not mapped.
 FALLBACK = "AGENTS.md"
@@ -67,14 +67,22 @@ def _argv(template: tuple[str, ...], values: _Values, extra: Sequence[str]) -> l
     return argv
 
 
+def _load_project(path: Path | None) -> Project:
+    """The `[project]` table alone, so a key elsewhere that only a newer release knows never refuses a step."""
+    if path is None:
+        return Project()
+    raw = tomllib.loads(path.read_text()).get("project")
+    return Project() if raw is None else parse_project(raw)
+
+
 def _superproject(directory: Path, name: str) -> Path | None:
     """The nearest checkout enclosing `directory` whose config maps `name`, where a child worktree's step runs."""
     for parent in directory.resolve().parents:
         candidate = (parent / "starpulse.toml").resolve()
         try:
-            if candidate.is_file() and name in load(candidate).project.commands:
+            if candidate.is_file() and name in _load_project(candidate).commands:
                 return parent
-        except ConfigError, OSError, ValueError:
+        except OSError, ValueError:
             continue
     return None
 
@@ -82,8 +90,8 @@ def _superproject(directory: Path, name: str) -> Path | None:
 def _project(config: Path | None, directory: Path, name: str, rerun: Callable[[Path, Path], str]) -> Project:
     """The project `config` declares, which maps `name`; `rerun` words how to run it from an enclosing checkout."""
     try:
-        project = load(config).project
-    except (ConfigError, OSError, ValueError) as exc:
+        project = _load_project(config)
+    except (OSError, ValueError) as exc:
         raise CliError("refused", f"config: {exc}") from exc
     if name not in project.commands:
         parent = _superproject(directory, name)
