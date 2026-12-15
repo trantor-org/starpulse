@@ -53,6 +53,7 @@ class MachineStateRow(_Row):
     id: str
     machine_id: str
     key: str
+    label: str
     role: MachineStateRole | None
 
 

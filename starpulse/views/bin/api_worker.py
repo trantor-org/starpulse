@@ -31,7 +31,7 @@ lazy from sqlalchemy.engine import make_url
 from starpulse.board.adapters import project_machines
 from starpulse.board.adapters.alert_owner_metrics import alert_owner_exposition
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
-from starpulse.board.adapters.flow_aggregates import metrics_of as flow_metrics_of
+from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.bridge import down_incidents
@@ -308,7 +308,7 @@ def serve_page(
         alert_owner_metrics=lambda: alert_owner_exposition(
             feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
         ),
-        flow_metrics=flow_metrics_of(state),
+        flow_aggregate_metrics=flow_aggregates_metrics_of(state),
         autopilot_metrics=lambda: autopilot_exposition(log, state) + incident_hold_exposition(feed, ready_lane),
         storage_metrics=Held(
             lambda: (

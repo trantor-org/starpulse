@@ -27,11 +27,11 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound import stays
-from starpulse.flow_metrics.adapters.outbound.session_ledger import SPENT, Counting
-from starpulse.flow_metrics.model import cells, spend
-from starpulse.flow_metrics.model.spend import Weight
-from starpulse.flow_metrics.model.steps import session_increase
+from starpulse.metrics.adapters.outbound import stays
+from starpulse.metrics.adapters.outbound.session_ledger import SPENT, Counting
+from starpulse.metrics.model import cells, spend
+from starpulse.metrics.model.spend import Weight
+from starpulse.metrics.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost
 from starpulse.views.ports.signal_folds import Spend, Weighed
 

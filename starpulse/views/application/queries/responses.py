@@ -5,8 +5,8 @@ from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.api.dto.errors import Unavailable
-from starpulse.flow_metrics.model.spend import task_spend
 from starpulse.github.model.pulls import pull_at
+from starpulse.metrics.model.spend import task_spend
 from starpulse.views.model.encoding import encode
 
 logger = logging.getLogger(__name__)

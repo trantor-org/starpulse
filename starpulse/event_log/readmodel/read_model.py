@@ -31,7 +31,7 @@ from starpulse.event_log.tables import epoch, epoch_sql, stored
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
-    f"SELECT key AS id, id AS uuid, state, {epoch_sql('updated_at')} AS updated_at, {epoch_sql('archived_at')} AS archived_at, "
+    f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_at')} AS updated_at, {epoch_sql('archived_at')} AS archived_at, "
     f"{rows.ARCHIVED_SQL} AS archived, "
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
 )

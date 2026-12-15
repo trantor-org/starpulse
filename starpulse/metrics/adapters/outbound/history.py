@@ -42,12 +42,12 @@ from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
 from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, epoch, pull_requests
 from starpulse.event_log.tables import machine_events as _machine_events
-from starpulse.flow_metrics.adapters.outbound import machine_moves, trajectory_rows
-from starpulse.flow_metrics.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.flow_metrics.adapters.outbound.stays import stay_of, totals_in
-from starpulse.flow_metrics.adapters.outbound.stays import stored as stored_stays
-from starpulse.flow_metrics.model.spend import time_in_phases
 from starpulse.machine_engine.model.transitions import Table as Transitions
+from starpulse.metrics.adapters.outbound import machine_moves, trajectory_rows
+from starpulse.metrics.adapters.outbound.stays import of_tasks as task_stays
+from starpulse.metrics.adapters.outbound.stays import stay_of, totals_in
+from starpulse.metrics.adapters.outbound.stays import stored as stored_stays
+from starpulse.metrics.model.spend import time_in_phases
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
 

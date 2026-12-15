@@ -48,18 +48,16 @@ tasks = Table(
     Column("archived_at", UtcDateTime, nullable=True),
     Column("title", Text, nullable=False),
     Column("type", String, nullable=False),
-    Column("state", String, nullable=False),
-    #: The id of the `machine_states` row the Task's lane is, null for a lane the Board machine lacks. It names no foreign
-    #: key: a machine write replaces the rows under the same ids. `state` stays the label the Task shows.
-    Column("state_id", String(36), nullable=True),
+    #: The `machine_states` row the Task's lane is, whose `label` is the lane the Task shows; null for a Task with none. A
+    #: state no version declares has a retired row. The key is checked at the commit: a machine write replaces its rows
+    #: under the same ids.
+    Column("state_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     Column("priority", String, nullable=True),
     #: The `id` of the Task's milestone, null for a Task with none or one naming a milestone no row holds.
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True),
     Column("assignee", String, nullable=False),
-    #: The lane the Task held before its last lane change; empty for a Task that never changed lane.
-    Column("previous", String, nullable=False, server_default=""),
-    #: The id of the `machine_states` row `previous` is, null for none or a lane the Board machine lacks.
-    Column("previous_id", String(36), nullable=True),
+    #: The `machine_states` row of the lane the Task held before its last lane change; null for a Task that never changed lane.
+    Column("previous_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
     #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
     Column("kind", String, nullable=True),
     Column("size", Integer, nullable=True),
@@ -110,11 +108,11 @@ tasks = Table(
     #: The item's stored UUID (the key for a stream that has none): the stream's `subject_id`.
     Column("id", String, key="uuid", primary_key=True),
     #: The card's derived fields, restated when they change so a list reads them with no resolver pass: the phase, substate
-    #: and skill flow a working task holds in the machines (null off the working lane), its pull requests as `[{repo, number,
-    #: state}]`.
-    Column("phase", String),
-    Column("substate", String),
-    Column("skill", String),
+    #: and skill flow a working task holds in the machines (null off the working lane) as the rows that name them, its pull
+    #: requests as `[{repo, number, state}]`.
+    Column("phase_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
+    Column("substate_id", String(36), ForeignKey("machine_states.id", deferrable=True, initially="DEFERRED")),
+    Column("skill_id", String(36), ForeignKey("machines.id")),
     Column("prs", JSON, nullable=False, server_default="[]"),
     *(one_of("tasks", field, allowed) for field, allowed in (ALLOWED | CHECKED).items()),
     Index("ux_tasks_id", "id", unique=True),

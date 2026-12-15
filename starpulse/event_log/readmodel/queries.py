@@ -67,8 +67,18 @@ def _in_done(done: str, table: Any = tasks) -> ColumnElement[bool]:
     return table.c.state_id == state_named(done)
 
 
-#: The key of the state a Task's `state_id` names and of its `previous_id`, null for a lane the machine lacks.
+#: The key of the state a Task's `state_id` names and of its `previous_id`, null for none.
 STATE_KEY, PREVIOUS_KEY = _key_of(tasks.c.state_id, "state_key"), _key_of(tasks.c.previous_id, "previous_key")
+#: The lane a Task shows as the label of its `state_id` and `previous_id`, empty for none, as the Task model holds them,
+#: and the phase, substate and skill flow its `phase_id`, `substate_id` and `skill_id` name, null for none.
+STATE = func.coalesce(
+    select(machine_states.c.label).where(machine_states.c.id == tasks.c.state_id).scalar_subquery(), ""
+).label("state")
+PREVIOUS = func.coalesce(
+    select(machine_states.c.label).where(machine_states.c.id == tasks.c.previous_id).scalar_subquery(), ""
+).label("previous")
+PHASE, SUBSTATE = _key_of(tasks.c.phase_id, "phase"), _key_of(tasks.c.substate_id, "substate")
+SKILL = select(machines.c.name).where(machines.c.id == tasks.c.skill_id).scalar_subquery().label("skill")
 
 
 def _holds(role: str) -> ColumnElement[bool]:
@@ -94,13 +104,13 @@ SUMMARY = (
     tasks.c.version,
     tasks.c.title,
     tasks.c.type,
-    tasks.c.state,
+    STATE,
     STATE_KEY,
     PREVIOUS_KEY,
     tasks.c.priority,
     MILESTONE,
     tasks.c.assignee,
-    tasks.c.previous,
+    PREVIOUS,
     tasks.c.released,
     ARCHIVED,
     tasks.c.archived_at,
@@ -135,9 +145,9 @@ CARD = (
     tasks.c.final_summary,
     DEPENDENCIES,
     tasks.c.references,
-    tasks.c.phase,
-    tasks.c.substate,
-    tasks.c.skill,
+    PHASE,
+    SUBSTATE,
+    SKILL,
 )
 #: The columns a `snapshot` summary holds, by name.
 CARD_COLUMNS = frozenset(column.name for column in CARD)
@@ -156,7 +166,7 @@ def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
 
 def held_tasks() -> Select[Any, Any, str]:
     """The key and State of each unarchived Task, Done ones of any age included."""
-    return select(tasks.c.id.label("task"), tasks.c.state, STATE_KEY).where(tasks.c.archived_at.is_(None))
+    return select(tasks.c.id.label("task"), STATE, STATE_KEY).where(tasks.c.archived_at.is_(None))
 
 
 def live_uuids(done: str, since: float) -> Select[Any]:
@@ -363,7 +373,7 @@ _IN_CELL = (
 
 def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str, Any]]:
     """The driver SQL and parameters for one JSON array of the id of each Task of `among` in the (kind, size) cell, a batch
-    umbrella in none: a Task's `kind` and `size` fields (`flow_metrics.model.cells.cell_of`). It goes to the driver as it
+    umbrella in none: a Task's `kind` and `size` fields (`metrics.model.cells.cell_of`). It goes to the driver as it
     is: the answer is read on every task modal, where compiling a statement costs more than running it. Only the Tasks
     `among` are looked at, each by its primary key: a cell holds every Task ever filed in it, archived ones too."""
     return _IN_CELL, {"ids": json.dumps(list(among)), "kind": kind, "size": size}

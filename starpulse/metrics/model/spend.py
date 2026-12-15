@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
-from starpulse.flow_metrics.model.cells import MIN_N, cell_of, is_umbrella, norm_cells, profile_of
+from starpulse.metrics.model.cells import MIN_N, cell_of, is_umbrella, norm_cells, profile_of
 
 __all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "Weight", "phases", "task_spend", "time_in_phases", "weight", "wte"]
 

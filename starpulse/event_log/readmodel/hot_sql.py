@@ -41,6 +41,16 @@ def _key_of(column: str) -> str:
     return f'(SELECT s."key" FROM {_STATES} AS s WHERE s."id" = {column})'
 
 
+def _label_of(column: str) -> str:
+    """The label of the state whose id `column` holds, empty when it holds none."""
+    return f'coalesce((SELECT s."label" FROM {_STATES} AS s WHERE s."id" = {column}), \'\')'
+
+
+def _skill_of(column: str) -> str:
+    """The name of the machine whose id `column` holds, null when it holds none."""
+    return f'(SELECT m."name" FROM "{machines.name}" AS m WHERE m."id" = {column})'
+
+
 _DONE = _state_id("done")
 
 
@@ -62,6 +72,12 @@ def _named(field: str) -> str:
         return f"coalesce({_milestone_key()}, '') AS \"milestone\""
     if field in ("state_key", "previous_key"):
         return f'{_key_of(_column(field.replace("_key", "_id")))} AS "{field}"'
+    if field in ("state", "previous"):
+        return f'{_label_of(_column(field + "_id"))} AS "{field}"'
+    if field in ("phase", "substate"):
+        return f'{_key_of(_column(field + "_id"))} AS "{field}"'
+    if field == "skill":
+        return f'{_skill_of(_column("skill_id"))} AS "skill"'
     if field == "dependencies":
         return f'{dependency_keys(_column("uuid"))} AS "dependencies"'
     return f'{_column(field)} AS "{field}"'
@@ -260,8 +276,8 @@ _PLAIN: dict[str, str] = {
     "entered": iso_sql(_column("entered_at")),
     "description": f"coalesce({_column('description')}, '')",
     "previousLane": _key_of(_column("previous_id")),
-    "phase": _column("phase"),
-    "substate": _column("substate"),
+    "phase": _key_of(_column("phase_id")),
+    "substate": _key_of(_column("substate_id")),
     "aliases": f"json({_column('aliases')})",
     "startCriteria": f"json({_column('start_criteria')})",
     "ask": f"json(nullif({_column('ask')}, '{{}}'))",
@@ -317,8 +333,8 @@ def _card_row(shape: Shape, parts: bool, overrides: Mapping[str, str] = MappingP
                 f"({_at(_column('actor_memory'), f'$.{name}')}) || ''"
                 for name in ("awaited", "resume_held", "slot_wanted")
             ),
-            f"CASE WHEN {live} THEN {_column('skill')} END",
-            _column("substate"),
+            f"CASE WHEN {live} THEN {_skill_of(_column('skill_id'))} END",
+            _key_of(_column("substate_id")),
         ]
     return card, columns
 
@@ -346,9 +362,9 @@ _FINISHED = (
 #: The Task-list fields written another way than a card's: an archived Task is never workable and draws no phase, a lane
 #: the machine lacks keeps its label, and a milestone is its key alone.
 _SUMMARY_JSON = {
-    "state": f"coalesce({_key_of(_column('state_id'))}, {_column('state')})",
-    "phase": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_column('phase')} END",
-    "substate": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_column('substate')} END",
+    "state": f"coalesce({_key_of(_column('state_id'))}, '')",
+    "phase": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_key_of(_column('phase_id'))} END",
+    "substate": f"CASE WHEN {_column('archived_at')} IS NULL THEN {_key_of(_column('substate_id'))} END",
     "workable": f"json(CASE WHEN {_column('archived_at')} IS NULL AND ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
     "milestone": _milestone_key(),
     "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",

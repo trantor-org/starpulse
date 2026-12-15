@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select
 
-from starpulse.event_log.machine_refs import machine_id
+from starpulse.event_log.machine_refs import declare, machine_id
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.contracts.store_rows import MachineStateRow
@@ -28,6 +28,7 @@ class StateRow(NamedTuple):
     id: str
     machine_id: str
     key: str
+    label: str
     role: str | None
 
 
@@ -63,18 +64,19 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     taken = select(machine_states.c.id).where(machine_states.c.id.in_(claimed), ~own)
     if len(claimed) != len(carried) or db.execute(taken).first() is not None:
         raise MachineDefinitionError(f"{machine}: each state's uuid must be its own, held by no other state")
-    held_ids = db.execute(select(machine_states.c.key, machine_states.c.id).where(own)).all()
-    kept = {key: state for key, state in held_ids if state not in claimed}
+    held_ids = db.execute(select(machine_states.c.key, machine_states.c.id, machine_states.c.label).where(own)).all()
+    kept = {key: state for key, state, _ in held_ids if state not in claimed}
     rows = []
     for key, body in states.items():
         found = carried.get(key) or kept.get(key)
         role = declared_role(body or {})
-        row = MachineStateRow(id=found or str(uuid.uuid7()), machine_id=held, key=key, role=role)
+        label = (body or {}).get("label", key)
+        row = MachineStateRow(id=found or str(uuid.uuid7()), machine_id=held, key=key, label=label, role=role)
         rows.append(row.model_dump())
     named = {row["id"] for row in rows}
     rows += [
-        {"id": state, "machine_id": held, "key": key, "role": None}
-        for key, state in held_ids
+        {"id": state, "machine_id": held, "key": key, "label": label, "role": None}
+        for key, state, label in held_ids
         if state not in named and key not in states
     ]
     db.execute(delete(machine_states).where(own))
@@ -84,7 +86,13 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
 def rows_of(db: Connection, machine: str) -> list[StateRow]:
     """`machine`'s state rows, by key."""
     found = db.execute(
-        select(machine_states.c.id, machine_states.c.machine_id, machine_states.c.key, machine_states.c.role)
+        select(
+            machine_states.c.id,
+            machine_states.c.machine_id,
+            machine_states.c.key,
+            machine_states.c.label,
+            machine_states.c.role,
+        )
         .join(machines, machines.c.id == machine_states.c.machine_id)
         .where(machines.c.name == machine)
         .order_by(machine_states.c.key)
@@ -123,8 +131,9 @@ class StateIndex:
     An Event written with the state's key resolves by it; one stored with a label resolves through the legacy mapping,
     which only the fold reads: the machine's label, alias or key as written, in any case."""
 
-    def __init__(self, load: Callable[[], StateTable]) -> None:
+    def __init__(self, load: Callable[[], StateTable], retire: Callable[[str], None] | None = None) -> None:
         self._load = load
+        self._retire = retire
         self._table: StateTable | None = None
 
     def _held(self) -> StateTable:
@@ -133,10 +142,22 @@ class StateIndex:
         return self._table
 
     def resolve(self, key: str | None, label: str) -> str | None:
-        """The id of the state `key` names, else of the one `label` names; None for a state the machine lacks."""
+        """The id of the state `key` names, else of the one `label` names. A state the machine has no row for is made
+        one with no role, when the index can write; None when it cannot, or `label` is empty."""
         table = self._held()
         if key and (found := table.ids.get(key)):
             return found
+        if found := self.find(label):
+            return found
+        if not (label := label.strip()) or self._retire is None:
+            return None
+        self._retire(label)
+        self._table = None
+        return self._held().ids.get(label)
+
+    def find(self, label: str) -> str | None:
+        """The id of the state `label` names, by label, alias or key in any case; None for a state the machine has no row for."""
+        table = self._held()
         return table.ids.get(table.names.get(label.strip().casefold()) or "")
 
     def key_of(self, label: str) -> str | None:
@@ -170,12 +191,15 @@ def _table(db: Connection, machine: str) -> StateTable:
         .where(machines.c.name == machine)
     ).scalar()
     declared = (document or {}).get("states", {})
-    labels = {key: (body or {}).get("label", key) for key, body in declared.items()}
-    return StateTable(
-        ids, {row.id: row.role for row in rows}, spelled_names(declared), {row.id: row.key for row in rows}, labels
-    )
+    labels = {row.key: row.label for row in rows}
+    names = spelled_names(declared)
+    for row in rows:  # a state no version declares is still named by the key and label it was kept with
+        names.setdefault(row.key.casefold(), row.key)
+        names.setdefault(row.label.casefold(), row.key)
+    return StateTable(ids, {row.id: row.role for row in rows}, names, {row.id: row.key for row in rows}, labels)
 
 
 def state_index(db: Connection, machine: str) -> StateIndex:
-    """The `StateIndex` of `machine`'s active version, read on `db` when first asked."""
-    return StateIndex(lambda: _table(db, machine))
+    """The `StateIndex` of `machine`'s active version, read on `db` when first asked. A state it has no row for is
+    declared with no role, the label as its key and label, so a version that declares it later takes it over."""
+    return StateIndex(lambda: _table(db, machine), lambda label: declare(db, machine, [label]))

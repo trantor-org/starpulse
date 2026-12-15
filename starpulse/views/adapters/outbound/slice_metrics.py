@@ -18,9 +18,9 @@ from starpulse.event_log import lane_events, readers
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
-from starpulse.flow_metrics.model.cells import is_umbrella
-from starpulse.flow_metrics.model.spend import Weight
+from starpulse.metrics.adapters.outbound.history import HistoryStore
+from starpulse.metrics.model.cells import is_umbrella
+from starpulse.metrics.model.spend import Weight
 from starpulse.views.adapters.outbound import slice_outliers
 
 __all__ = ["SliceMetrics"]
