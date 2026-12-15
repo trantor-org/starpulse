@@ -247,7 +247,7 @@ export const TIERS: [string, string][] = [["", "derived"], ["regression", "regre
 /** The values the Details selects offer for the kind, size and mode fields (doc-3051 D4). */
 export const FIELD_VALUES: { [F in "kind" | "size" | "mode" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
   model: ["standard", "deep"], effort: ["low", "medium", "high", "xhigh", "max"],
-  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off"], size: [1, 2, 3, 5, 8], mode: ["attended", "unattended"],
+  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"], size: [1, 2, 3, 5, 8], mode: ["attended", "unattended"],
 };
 /** The label rule as the Add label control states it before anything is typed (doc-993 D11). */
 export const LABEL_RULE = "kebab-case · 3 words · 24 chars · no dates or ids";
