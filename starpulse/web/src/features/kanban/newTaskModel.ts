@@ -63,6 +63,9 @@ export function refusedField(reason: string | null): keyof NewTaskDraft | null {
   return (named && REFUSABLE[named[1]]) || null;
 }
 
+/** The draft names at least one nonblank acceptance criterion, which the board requires of every task. */
+export const hasCriterion = (draft: NewTaskDraft) => draft.acceptanceCriteria.some((v) => v.trim());
+
 /** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
   const body: Record<string, unknown> = { description: descriptionBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };

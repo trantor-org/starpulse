@@ -43,6 +43,8 @@ reach 0 · data 0 · undo 0 · detect 0. A scratch board.
 ## Stop Conditions
 
 - The board refuses the seed: report the reason"""
+#: The one criterion a seed holds when it names none: a create takes at least one.
+DEFAULT_CRITERIA = ("The seeded task is open.",)
 
 #: The config a board with no `starpulse.toml` of its own is served from: the default machine, the board at `board/`.
 DEFAULT_CONFIG = '[board]\npath = "board"\n'
@@ -54,7 +56,7 @@ class EphemeralBoardError(RuntimeError):
 
 @dataclass(frozen=True)
 class TaskSeed:
-    """One task to open: its title and, optionally, its description, criteria and labels.
+    """One task to open: its title and, optionally, its description, criteria (one default) and labels.
 
     `description` is the Markdown a create takes (`DEFAULT_DESCRIPTION` when none). `fields` is any other field of the
     `POST /api/tasks` body (`{"status": "ready"}`).
@@ -62,7 +64,7 @@ class TaskSeed:
 
     title: str
     description: str | None = None
-    criteria: tuple[str, ...] = ()
+    criteria: tuple[str, ...] = DEFAULT_CRITERIA
     labels: tuple[str, ...] = ()
     fields: Mapping[str, Any] = field(default_factory=dict)
 

@@ -82,10 +82,13 @@ describe("the New task form", () => {
     expect(html).toContain("the board is read-only");
   });
 
-  it("will not create without a title, nor anything while a create runs", () => {
-    expect(draw({ draft: { ...EMPTY_DRAFT, title: "  " } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
-    expect(draw({ draft: { ...EMPTY_DRAFT, title: "x" }, busy: true })).toMatch(/<button[^>]*disabled=""[^>]*>Creating/);
-    expect(draw({ draft: { ...EMPTY_DRAFT, title: "x" } })).not.toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+  it("will not create without a title or a criterion, nor anything while a create runs", () => {
+    const named = { ...EMPTY_DRAFT, title: "x", acceptanceCriteria: ["Names every lane"] };
+    expect(draw({ draft: { ...named, title: "  " } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+    expect(draw({ draft: { ...named, acceptanceCriteria: [] } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+    expect(draw({ draft: { ...named, acceptanceCriteria: ["  "] } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+    expect(draw({ draft: named, busy: true })).toMatch(/<button[^>]*disabled=""[^>]*>Creating/);
+    expect(draw({ draft: named })).not.toMatch(/<button[^>]*disabled=""[^>]*>Create/);
   });
 });
 

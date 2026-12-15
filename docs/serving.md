@@ -6,7 +6,7 @@ Open <http://localhost:8766>. The first serve creates `.starpulse/board/` in the
 names one): a `config.yml`
 holding the project name (that directory's name, the team its tasks are in), the lanes (To Do, In Progress, Done) and an empty `tasks/` directory, one Markdown file per task. The
 Kanban view starts with no tasks: **New task**, at the top right beside the task count, opens a form for its title, description, priority, impact, urgency, labels,
-milestone, assignee, dependencies and acceptance criteria and adds it to the first column. The `starpulse` verbs, `task create`
+milestone, assignee, dependencies and acceptance criteria (at least one, or **Create** stays off) and adds it to the first column. The `starpulse` verbs, `task create`
 among them, are written for an agent to run ([the Agent CLI](cli.md)) and work the same typed by hand; the page and the verbs write the
 same board. While a board that can create tasks (the native one) has none, the Star Map says so under the breadcrumb, naming the `board_create` tool
 and **New task** as the two ways to add one. StarPulse keeps its event log and history in
