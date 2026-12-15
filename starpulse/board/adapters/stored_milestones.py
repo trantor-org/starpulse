@@ -40,26 +40,35 @@ def _description(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
-def _specs(db: Connection, milestone: str) -> list[str]:
-    """The ids of the docs the milestone with UUID `milestone` owns, its specs, by number."""
-    held = db.execute(select(documents.c.key).where(documents.c.milestone_id == milestone)).scalars()
-    return sorted(dict.fromkeys(held), key=lambda doc: int(doc.removeprefix("doc-") or 0))
-
-
-def _record(db: Connection, row: Any) -> dict[str, Any]:
+def _record(row: Any, specs: Collection[str]) -> dict[str, Any]:
     """The row's fields and the docs it owns as its specs, an ADR link stored as a doc's file path before links were ids
     read as its id."""
-    fields = {"id": row.key, "uuid": row.id, "specs": _specs(db, row.id)} | {
+    held = sorted(dict.fromkeys(specs), key=lambda doc: int(doc.removeprefix("doc-") or 0))  # a doc's number
+    fields = {"id": row.key, "uuid": row.id, "specs": held} | {
         field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS
     }
     # a row is never renamed: it carries no keys a rename left
     return {**fields, "aliases": [], "description": _description(fields), "archived": bool(row.archived)}
 
 
+def _records(db: Connection, *where: Any) -> list[dict[str, Any]]:
+    """The milestones `where` keeps, each with its specs, read on one statement: a row per milestone, its doc keys one
+    JSON array."""
+    owned = (
+        select(func.json_group_array(documents.c.key))
+        .where(documents.c.milestone_id == milestones.c.id)
+        .scalar_subquery()
+        .label("spec_keys")
+    )
+    return [_record(row, json.loads(row.spec_keys)) for row in db.execute(select(milestones, owned).where(*where))]
+
+
+def _named(milestone: str) -> Any:
+    return or_(milestones.c.key == milestone, milestones.c.id == milestone)
+
+
 def _row(db: Connection, milestone: str) -> Any:
-    return db.execute(
-        select(milestones).where(or_(milestones.c.key == milestone, milestones.c.id == milestone))
-    ).first()
+    return db.execute(select(milestones).where(_named(milestone))).first()
 
 
 def _number(milestone: str) -> int:
@@ -84,9 +93,7 @@ def lister(engine: Engines) -> Callable[[], list[Mapping[str, Any]]]:
         if (bound := engine()) is None:
             return []
         with bound.connect() as db:
-            held = [
-                _record(db, row) for row in db.execute(select(milestones).where(milestones.c.archived.is_(False))).all()
-            ]
+            held = _records(db, milestones.c.archived.is_(False))
         return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed
@@ -99,7 +106,8 @@ def reader(engine: Engines) -> Callable[[str], Mapping[str, Any] | None]:
         if (bound := engine()) is None:
             return None
         with bound.connect() as db:
-            return None if (row := _row(db, milestone)) is None else _record(db, row)
+            found = _records(db, _named(milestone))
+        return found[0] if found else None
 
     return read
 
@@ -215,7 +223,7 @@ def restorer(engine: Engines, restore_doc: Callable[..., Written]) -> Callable[[
         if not _write(bound, row, {"archived": False}):
             return _moved(milestone)
         with bound.connect() as db:
-            specs = _specs(db, row.id)
+            specs = _records(db, milestones.c.id == row.id)[0]["specs"]
         for spec in specs:
             restore_doc(spec)
         return Written(True, f"Restored milestone {milestone}")
