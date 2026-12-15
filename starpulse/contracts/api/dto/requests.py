@@ -14,7 +14,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.adapters import MAX_CITES, REF_PATTERN
 from starpulse.contracts.api._base import _Request
-from starpulse.contracts.api.dto import legacy_brief
+from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
@@ -94,8 +94,8 @@ class TaskPatchRequest(_Writer):
 
     A field changed since `base` is refused 409. The task actor makes lane moves:
 
-    - `dependencies`, `needsAttention` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
-      it: tasks (`TASK-N#K`: one criterion), what only the operator can do, or events;
+    - `dependencies`, `ask` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
+      it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
       not Done: 409; cited by an open pull request: into Ready;
     - `archived: false` alone unarchives;
@@ -130,6 +130,11 @@ class TaskPatchRequest(_Writer):
         description="The lane the task actor is asked to move the task to, as the operator's relayed answer asks: it "
         "goes with a `comment` that is the answer, and with no `changes.status`.",
     )
+
+    @field_validator("changes", mode="before")
+    @classmethod
+    def _legacy_ask(cls, changes: Any) -> Any:
+        return legacy_ask.typed(changes) if isinstance(changes, dict) and legacy_ask.accepting() else changes
 
     @model_validator(mode="after")
     def _one_write(self) -> TaskPatchRequest:

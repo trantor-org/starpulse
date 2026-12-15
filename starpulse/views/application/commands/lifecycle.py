@@ -3,9 +3,7 @@
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from typing import TYPE_CHECKING, Any, cast
-
-from pydantic import ValidationError
+from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import criteria
 from starpulse.board.model.ask_rules import refusal as ask_refusal
@@ -21,7 +19,6 @@ from starpulse.contracts.api.dto.errors import (
     CriterionChecked,
     CriterionWaitLane,
     InvalidAsk,
-    InvalidBody,
     MissingReason,
     NeedsEventSubjects,
     NeedsTaskIds,
@@ -39,8 +36,7 @@ from starpulse.contracts.api.dto.errors import (
     WaitsOnOpen,
 )
 from starpulse.contracts.api.dto.results import Parked
-from starpulse.contracts.operator_ask import ASK, OperatorAsk, render
-from starpulse.contracts.operator_ask import from_text as ask_fields
+from starpulse.contracts.operator_ask import OperatorAsk, render
 from starpulse.contracts.task_events import StartCriterion
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -250,7 +246,7 @@ def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]
     """Whether `current` holds an unanswered question that only the `blocker` tasks `value` names stand in the way of:
     each one fixes a board fault, so the question outlives the wait."""
     stored = current.get("ask")
-    if not stored or criteria.answer_of(current.get("startCriteria") or [], render(stored)):
+    if not stored or criteria.answer_of(current.get("startCriteria") or [], stored):
         return False
     return all("blocker" in (feed.task(name) or {}).get("labels", ()) for name in value)
 
@@ -258,20 +254,14 @@ def _awaits_board_fix(feed: BoardFeed, current: dict[str, Any], value: list[str]
 def _without_reason(current: dict[str, Any]) -> dict[str, Any]:
     """The edit that empties the stored ask the actor wrote, so a request that leaves the task in that lane for the
     actor to move does not leave a reason the board's question rule reads and refuses."""
-    return {"needsAttention": "", "ask": None} if str(current.get("needsAttention") or "").strip() else {}
+    return {"ask": None} if current.get("ask") else {}
 
 
-def _wait_on_operator(reason: Any) -> tuple[str, OperatorAsk]:
-    """The question that asks the task actor to put the task in front of the operator, and the four-field ask `reason` is;
-    one outside the ask's shape is refused naming the field it lacks."""
-    if not _nonblank(reason):
+def _wait_on_operator(ask: OperatorAsk | None) -> str:
+    """The paragraph that asks the task actor to put the task in front of the operator, which displays `ask`."""
+    if not ask:
         raise MissingReason().refused()
-    try:
-        ask = ASK.validate_python(ask_fields(reason))
-    except ValidationError as error:
-        raise InvalidBody.of(error, "operator", schema=ASK.json_schema()).refused() from error
-    text = render(ask)
-    return text, ask
+    return render(ask)
 
 
 def _ask_key(ask: OperatorAsk) -> tuple[str, tuple[str, ...]]:
@@ -293,7 +283,7 @@ def _refused_ask(ask: OperatorAsk, current: dict[str, Any]) -> None:
     stored = current.get("ask")
     if not stored or _ask_key(stored) != _ask_key(ask):
         return
-    if answered := criteria.answer_of(current.get("startCriteria") or [], render(stored)):
+    if answered := criteria.answer_of(current.get("startCriteria") or [], stored):
         raise AskRepeated(evidence=answered["evidence"]).refused()
 
 
@@ -368,9 +358,8 @@ def park_task(
     if column is None:
         raise NoParkLane(task=task, reason=reason).refused()
     requested, parked = state in (roles.working, roles.attention, roles.review), state == roles.attention
-    ask: OperatorAsk | None = None
     if reason == "operator":
-        asked, ask = _wait_on_operator(value)
+        asked = _wait_on_operator(value)
     else:
         asked = comment if reason == "untilTask" or not requested else comment or "its start criteria"
     # a task already parked in Needs attention takes the bare question: a request left standing would park it again once
@@ -390,7 +379,7 @@ def park_task(
             | _waiting_on_task(current, keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value))
         ),
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
-        "operator": lambda current: _operators_ask(current, cast(OperatorAsk, ask)),
+        "operator": lambda current: _operators_ask(current, value),
     }
     moves = state == roles.ready
     return _lifecycle_edit(

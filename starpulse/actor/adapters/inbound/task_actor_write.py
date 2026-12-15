@@ -15,6 +15,7 @@ from starpulse.machine_engine.model.runner import field_matches
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.contracts.operator_ask import OperatorAsk
 
 #: The incident type of a refused exit from Needs attention, keyed by the task.
 EXIT_INCIDENT = "lane_exit"
@@ -65,13 +66,14 @@ class WriteMixin:
         again: Callable[[], None] | None = None,
         raise_locked: bool = False,
         lifts_ask: bool = False,
+        ask: OperatorAsk | None = None,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
         (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`)."""
         # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
         if not lifts_ask and self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
             return False
-        changes = {"status": target, **stale}
+        changes = {"status": target, **stale} | ({"ask": ask} if ask else {})
         judged_on = self._judged_on(name)  # read before another writer can save
         refusal = self._judged(name, changes, comment)
         held = name in self._refused_moves  # a move the board refused waited on its repair, not on the merge webhook

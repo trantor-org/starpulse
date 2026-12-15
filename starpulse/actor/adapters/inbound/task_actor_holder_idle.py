@@ -27,7 +27,6 @@ from starpulse.machine_engine.model.phase import phase_machine
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.event_log.event_log import EventLog
-lazy from starpulse.contracts import operator_ask
 lazy from starpulse.sessions.identity import same_session
 
 _REFUSAL_CHARS = 300
@@ -289,9 +288,8 @@ class HolderIdleMixin:
         return True
 
     def _keep_start_ask(self: TaskActor, name: str, reason: str) -> None:
-        """Keep the ask of a start that failed, as the board stores it, so a later ask that replaces it is told apart."""
-        asked = operator_ask.parse(reason) or operator_ask.fallback_ask(reason)
-        self._memory.keep(name, start_ask=operator_ask.render(asked))
+        """Keep the paragraph the board shows for a failed start's ask, so a later ask that replaces it is told apart."""
+        self._memory.keep(name, start_ask=reason)
         self._start_asked.add(name)
 
     def touch_failed_starts(self: TaskActor) -> None:

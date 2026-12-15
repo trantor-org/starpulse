@@ -45,12 +45,12 @@ class SkillBadRequest(SkillRefusal, BadRequest):
 
 
 class MissingReason(BadRequest):
-    """A park on the operator with no reason."""
+    """A park on the operator with no ask."""
 
     code: Literal["missing_reason"] = "missing_reason"
 
     def _message(self) -> str:
-        return "operator needs the reason, in text, that only the operator can clear"
+        return "operator needs the ask, which only the operator can answer"
 
 
 class NoHarness(BadRequest):

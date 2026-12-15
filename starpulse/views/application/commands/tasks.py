@@ -59,7 +59,6 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.operator_ask import render
 from starpulse.contracts.task_events import FrozenRequest
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
@@ -142,7 +141,7 @@ _REPLAYS = Replays()
 _BATCHES = Replays()
 
 #: The change that, named alone with no base, adds a wait to the task, by the park reason it is.
-_WAITS = {"dependencies": "untilTask", "needsAttention": "operator", "startCriteria": "until"}
+_WAITS = {"dependencies": "untilTask", "ask": "operator", "startCriteria": "until"}
 
 #: The edit change that adds a line to the task's notes rather than setting a record field.
 _APPEND_NOTES = "appendNotes"
@@ -224,7 +223,7 @@ def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mappin
     """The refusal of an answer that names an ask the task no longer stores: it must not meet the ask that replaced it."""
     stored = [
         *criteria.asks(current.get("startCriteria") or []),
-        *([render(current["ask"])] if current.get("ask") else []),
+        *([current["ask"]] if current.get("ask") else []),
     ]
     if (named := (answer or {}).get("ask")) and named not in stored:
         return StaleEdit(answered=task, stale=["ask"], current={"ask": stored}).refused()

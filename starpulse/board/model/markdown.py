@@ -1,8 +1,10 @@
 """A Task as markdown: a rendering of its record, which is never state."""
 
-import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # annotation only: a native board loads no pydantic model
+    from starpulse.contracts.operator_ask import OperatorAsk
 
 Record = Mapping[str, Any]
 
@@ -59,17 +61,14 @@ REOPEN_CLEARED = "Reopen cleared:"
 #: The opener of the comment a close to Done with a reason writes, its reason after it and a
 #: `REQUESTED_BY` line naming the writer: a board's Done guard may admit a close only beside it.
 CLOSE_REASON = "Closed with a reason:"
-_BLOCKER = re.compile(r"Blocker:\s*\w")
-_OPTIONS = re.compile(r"Options:\s*\w")
 
 
-def attention_reason(fact: str, blocker: str, options: Sequence[str], ask: str) -> str:
-    """The Needs attention reason a card is answered from: what `fact` holds, `blocker`, the operator's `options`, then `ask`."""
-    return f"{fact.rstrip('. ')}. Blocker: {blocker.rstrip('. ')}. Options: {'; '.join(options)}. {ask}"
-
-
-def names_blocker_and_options(reason: str) -> bool:
-    """Whether `reason` names its blocker, then the operator's options, and ends in the ask."""
-    text = reason.strip()
-    blocker = _BLOCKER.search(text)
-    return text.endswith("?") and blocker is not None and _OPTIONS.search(text, blocker.end()) is not None
+def attention_ask(fact: str, blocker: str, options: Sequence[str], question: str) -> OperatorAsk:
+    """The ask of a park the board makes itself: what `fact` holds, `blocker`, the operator's `options` and the
+    `question`, each on one line."""
+    return {
+        "happened": " ".join(fact.split()),
+        "blocker": " ".join(blocker.split()),
+        "options": list(options),
+        "question": question,
+    }

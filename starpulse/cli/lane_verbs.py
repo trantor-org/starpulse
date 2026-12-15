@@ -6,7 +6,6 @@ tool writes, so none loads `board_edit`'s schema of every task field. A session 
 for the task it holds.
 """
 
-import re
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal, Self, get_type_hints
 
@@ -16,19 +15,18 @@ from pydantic_core import PydanticCustomError
 
 from starpulse.cli import agent_wire
 from starpulse.cli.lane_api import ApiTool
-from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk, render
+from starpulse.contracts.operator_ask import AnswerChoice, OperatorAsk
 from starpulse.contracts.tool_arguments import Text, schema_of
 
 __all__ = ["verb_tools"]
 
 _PATH = "/api/tasks/{task}"
-_CHOICE = re.compile(r"\A\W*(archive|redeliver|wait)\b", re.IGNORECASE)
 _TASK = "the task's key (`PROJ-45`)"
 _ASKED = {
     "happened": "what happened, on one line",
     "blocker": "what stops the work",
     "options": "the operator's choices, the recommendation first; none holds `;`",
-    "question": "the question, ending in `?`",
+    "question": "the one question only the operator can answer",
 }
 
 
@@ -69,10 +67,9 @@ class _Answer(_Verb):
         description="where the operator wrote the words: a message id or turn, on one line with no parentheses"
     )
     words: Text = Field(description="the operator's own words, on one line; never an agent's")
-    choice: AnswerChoice | SkipJsonSchema[None] = Field(
-        None,
-        description="the action the words name (default: the words' first word, else other); "
-        "other is pushback to restate and turn into a criterion, never a pick of the recommended option",
+    choice: AnswerChoice = Field(
+        description="the action the operator chose, as you read their words; other for none of the three, which is "
+        "pushback to restate and turn into a criterion, never a pick of the recommended option"
     )
 
 
@@ -108,22 +105,20 @@ def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
 
 
 def _ask(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
-    """The ask as the paragraph the board parses back into its four stored fields."""
     ask: OperatorAsk = {
         "happened": arguments["happened"],
         "blocker": arguments["blocker"],
         "options": arguments["options"],
         "question": arguments["question"],
     }
-    return {"changes": {"needsAttention": render(ask)}}
+    return {"changes": {"ask": ask}}
 
 
 def _answer(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     words = " ".join(arguments["words"].split())
     citation = arguments["citation"]
-    choice = arguments.get("choice") or (named[1].lower() if (named := _CHOICE.match(words)) else "other")
     return {
-        "changes": {"answer": {"citation": citation, "words": words, "choice": choice}},
+        "changes": {"answer": {"citation": citation, "words": words, "choice": arguments["choice"]}},
         "comment": f"Operator answer ({citation}): {words}",
     }
 

@@ -1315,8 +1315,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   elsewhere or needed no merge)
   or a final summary is recorded, so a finished task has nothing to ask. An `Operator answer` after the last ask outranks
   the summary: at the task's session settle the newest one is the statement too, since a session that ended its turn on
-  the answer redelivered nothing. An answer that chooses to archive, redeliver or wait (its words open with that choice,
-  or name it `Chosen:`) is not that statement. A checked task with none of these is a rejected change and keeps the
+  the answer redelivered nothing. An answer whose recorded choice is archive,
+  redeliver or wait is not that statement. A checked task with none of these is a rejected change and keeps the
   `pr_closed_unmerged` ask. A state that waits on it may declare an event that closes the task.
 - `pr_merged_unfinished`: `pr_merged` holds and the actor finds work the merge leaves (the Modified Files left unmerged, or a pushed branch
   the forge reports, see `branches`), so a task whose planned pull request in another repo never opened does not close. The edit's
@@ -1343,7 +1343,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   `[release] settle = "pin-bump"`, every dependency's pin bump has merged (the rule in Release).
 - `deps_done_with_pr`: `deps_done` holds and `pr_ready` holds (the task cites a ready or merged pull request). A state lists it before `deps_done` to
   return a task that has a delivery to another lane than the one a task without one returns to.
-- `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, its `## Needs attention` section asks nothing, and a dependency reached `Done` after the task entered the lane. A state that
+- `deps_done_unasked`: `deps_done` holds, the task has at least one dependency, it stores no ask, and a dependency reached `Done` after the task entered the lane. A state that
   holds the operator's questions maps it to a resume, so a task parked there on a blocker since Done is not stranded.
 - `deps_unresolved`: a dependency is not Done.
 - While a turn is open the actor holds every move it derives into the attention lane, the operator's own apart, and derives the task again when a settle or the session's end closes the turn. A turn a blocking Stop hook never lets end holds nothing: its task parks. A task in the attention lane with an unanswered question stays there while its holder works: only the operator's answer or move takes it out. The one exception is the ask of a start that failed: once the holder is at work it needs no answer, so the actor clears it and moves the task to In Progress.
@@ -1358,7 +1358,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   `expect_by` its Start Criteria declare (an ISO date or timestamp; one with no zone is UTC).
   A task gated only on dependencies is exempt while every open dependency is in the working or review lane. A state
   lists it last, so a gate that holds wins, and maps it to a move into the attention lane; the actor sets the task's
-  `## Needs attention` section to the age, the SLE and the gate, then `Blocker:`, `Options:` and the question the operator answers. The gate names the open
+  ask to the age, the SLE and the gate, the blocker, the options and the question the operator answers. The gate names the open
   dependencies and Start Criteria, else the pin; a task nothing gates is not parked, as `deps_done`
   releases it. A lane that waits on it also gets
   a deadline thread: each derivation arms the task's deadline, and the thread derives the task again when it falls, so

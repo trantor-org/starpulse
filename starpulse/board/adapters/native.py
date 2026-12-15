@@ -80,6 +80,7 @@ lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
+    from starpulse.contracts.operator_ask import OperatorAsk
     from starpulse.event_log.event_log import EventLog
     from starpulse.machine_engine.model.workflow_names import Qualify
 
@@ -781,9 +782,11 @@ def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> st
 
 
 def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`changes` with the Start Criteria they store: their own and the `operator_answer` one of the ask they carry."""
-    ask = changes.get("ask")
-    ask = ask if isinstance(ask, Mapping) and ask.get("question") else None
+    """`changes` with what they store beside their own fields: an `ask`'s paragraph as the `## Needs attention` section,
+    and the Start Criteria, their own and the ask's `operator_answer` one."""
+    if "ask" in changes:
+        changes = dict[str, Any](changes, needsAttention=_asked(changes["ask"]))
+    ask: OperatorAsk | None = changes.get("ask") or None
     if not ask and "startCriteria" not in changes:
         return changes
     held = frontmatter.get("start_criteria") or []
@@ -917,10 +920,10 @@ def _asked(ask: Any) -> str:
     return render(ask) if ask else ""
 
 
-def _parsed(reason: str) -> Mapping[str, Any]:
-    from starpulse.contracts.operator_ask import fallback_ask, parse  # noqa: PLC0415 -- loading a native board loads no pydantic
+def _unasked(reason: str) -> Mapping[str, Any]:
+    from starpulse.contracts.operator_ask import unasked  # noqa: PLC0415 -- loading a native board loads no pydantic
 
-    return parse(reason) or fallback_ask(reason)
+    return unasked(reason)
 
 
 def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
@@ -1079,8 +1082,8 @@ def _editor(
     list appended in order, each blank one skipped; `appendNotes` is one more, text added to the end of the notes. An
     empty priority, milestone, profile or type and an empty references, documentation or modified-files list removes its
     key, a status is spelled as its lane is, a checklist item without a number is new, and `link` reads a doc id in the
-    documentation list as its file. A move to the `attention` lane with comment text also writes that text as the task's
-    `## Needs attention` section, the reason the lane's guard reads. `answer` is no field: the operator's answer meets
+    documentation list as its file. A move to the `attention` lane with comment text and no `ask` stores an ask holding
+    that text. The `## Needs attention` section, the reason the lane's guard reads, is the stored ask's paragraph. `answer` is no field: the operator's answer meets
     the stored question's `operator_answer` criterion. `planReason` is no field either: a plan rewritten on a task
     outside the `unstarted` lanes needs one, and the History records it. A completed task edited into a lane other than `done`
     leaves the archive.
@@ -1094,8 +1097,8 @@ def _editor(
         texts = [comment] if isinstance(comment, str) else comment
         status = str(changes.get("status") or "")
         reason = "\n".join(text.strip() for text in texts if text.strip())
-        if attention and reason and key_of(status) == attention:
-            changes = {**changes, "needsAttention": reason, "ask": _parsed(reason)}
+        if attention and reason and key_of(status) == attention and "ask" not in changes:
+            changes = {**changes, "ask": _unasked(reason)}
 
         plan_reason = str(changes.get("planReason") or "").strip()
         answer = changes.get("answer")

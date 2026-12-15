@@ -73,7 +73,6 @@ class _Fields(TypedDict, total=False):
     plan: str
     notes: str
     finalSummary: str
-    needsAttention: str
     assignee: str
     kind: Kind | None
     size: Size | None

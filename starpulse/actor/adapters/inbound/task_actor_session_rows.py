@@ -95,7 +95,7 @@ class SessionRowsMixin:
             or derivation.question(agent) != asked
         ):
             return
-        cleared: dict[str, Any] = {"needsAttention": "", "ask": None}
+        cleared: dict[str, Any] = {"ask": None}
         comment = "The start that failed no longer matters: its holder is at work."
         if agent["state"] == working:
             written = self._apply(name, cleared, comment)
