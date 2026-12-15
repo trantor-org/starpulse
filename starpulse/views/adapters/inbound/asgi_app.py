@@ -39,7 +39,7 @@ from starpulse.contracts import forwarded
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.contracts.stopping import STOPPING
-from starpulse.harness_telemetry.model.harnesses import Harnesses
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, client, operation_key
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute

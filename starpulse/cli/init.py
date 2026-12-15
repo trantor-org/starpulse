@@ -23,7 +23,7 @@ import starpulse.event_log.migrate as migrations
 from starpulse.event_log.event_log import store_engine
 from starpulse.event_log.location import DEFAULT_FILE, database_url
 from starpulse.github.model.github_config import GitHub
-from starpulse.harness_telemetry.model.claude_code_config import OTLP_PORT
+from starpulse.harness.model.claude_code_config import OTLP_PORT
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
 

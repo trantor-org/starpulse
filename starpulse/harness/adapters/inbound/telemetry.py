@@ -23,26 +23,26 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE, Signal, main_thread_source
-from starpulse.harness_telemetry.adapters.inbound.otlp import (
+from starpulse.harness.adapters.inbound.otlp import (
     BRANCH,
     _attributes,
     _epoch,
     _records,
 )
-from starpulse.harness_telemetry.model.activity import (
+from starpulse.harness.model.activity import (
     SHELLS,
     activities,
     elide_heredocs,
     paths,
 )
-from starpulse.harness_telemetry.model.intent_classification import intent_label
+from starpulse.harness.model.intent_classification import intent_label
 
 if TYPE_CHECKING:  # annotation only: the ledger opens the database stack
     from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
 lazy from sqlalchemy.exc import SQLAlchemyError
 
 lazy from starpulse.event_log.stream import Unavailable
-lazy from starpulse.harness_telemetry.adapters.outbound import step_seconds
+lazy from starpulse.harness.adapters.outbound import step_seconds
 
 __all__ = ["CLAUDE_CODE", "Signal", "TelemetryLog", "redactor", "signals", "telemetry_log"]
 

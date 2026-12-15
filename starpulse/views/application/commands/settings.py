@@ -20,8 +20,8 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.settings import UiPreferences
-from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
-from starpulse.harness_telemetry.model.harnesses import HarnessError, parse_harnesses
+from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.harness.model.harnesses import HarnessError, parse_harnesses
 from starpulse.views.application.commands.guard import checked, may_write, source_refusal
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure

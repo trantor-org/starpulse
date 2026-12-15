@@ -268,7 +268,7 @@ def default_starters(
     def flow_aggregates(own: threading.Event) -> Callable[[], None]:
         # the api worker serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
         from starpulse.board.adapters import flow_aggregates as flows
-        from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+        from starpulse.harness.model.harness import SESSION_MACHINES
         from starpulse.metrics.model.liveness import work_machines
         from starpulse.runtime import buckets
 

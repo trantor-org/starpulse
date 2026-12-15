@@ -29,7 +29,7 @@ lazy from starpulse.event_log.event_log import read_only_engine
 lazy from starpulse.event_log.location import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE, LiveTask, check_mapping, state_mapping
-lazy from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
+lazy from starpulse.harness.model.claude_code_config import ClaudeCode
 lazy from starpulse.machine_engine.adapters import mermaid_import
 lazy from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
 lazy from starpulse.machine_engine.model.machine_definition import MachineDefinitionError

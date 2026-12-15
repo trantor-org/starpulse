@@ -15,7 +15,7 @@ from typing import Any
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.harness_telemetry.model.harness import HARNESS
+from starpulse.harness.model.harness import HARNESS
 from starpulse.scheduler.adapters.loop import GATE_HISTORY_SERVED, Loop
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.capacity_limits import NAMES, CapacityLimitSetting

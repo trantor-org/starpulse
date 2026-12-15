@@ -37,7 +37,7 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.contracts.harness import Harness
-from starpulse.harness_telemetry.model.harnesses import Harnesses
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.application.commands.guard import (
     RELEASED_ASSIGNEE,
     Who,

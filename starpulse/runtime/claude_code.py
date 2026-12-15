@@ -8,9 +8,9 @@ from pathlib import Path
 from starpulse.event_log.opening import open_event_log
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.adapters.inbound.claude_code import configured
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
-from starpulse.harness_telemetry.model.claude_code_config import OTLP_PORT, ClaudeCode
+from starpulse.harness.adapters.inbound.claude_code import configured
+from starpulse.harness.adapters.outbound import step_seconds
+from starpulse.harness.model.claude_code_config import OTLP_PORT, ClaudeCode
 from starpulse.intake import core, otel
 from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.runtime import buckets

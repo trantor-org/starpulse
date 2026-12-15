@@ -30,8 +30,8 @@ from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
-from starpulse.harness_telemetry.adapters.inbound import claude_code
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
+from starpulse.harness.adapters.inbound import claude_code
+from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
 from starpulse.intake.port import Halted
 from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter

@@ -112,7 +112,7 @@ layers = [
     # producers
     "starpulse.pulls | starpulse.scheduler | starpulse.bridge",
     "starpulse.sessions",
-    "starpulse.runs | starpulse.harness_telemetry",
+    "starpulse.runs | starpulse.harness",
     # derived
     "starpulse.metrics",
     "starpulse.board",
@@ -133,7 +133,7 @@ type = "forbidden"
 source_modules = [
     "starpulse.cli",
     "starpulse.actor", "starpulse.pulls", "starpulse.scheduler",
-    "starpulse.board", "starpulse.runs", "starpulse.harness_telemetry",
+    "starpulse.board", "starpulse.runs", "starpulse.harness",
     "starpulse.metrics",
     "starpulse.event_log",
     "starpulse.machine_engine", "starpulse.github",
@@ -169,7 +169,7 @@ type = "layers"
 # One rule for every context's inner layers; a layer a context lacks is skipped (the parentheses). Commands and queries
 # are independent of each other.
 containers = [
-    "starpulse.board", "starpulse.runs", "starpulse.views", "starpulse.github", "starpulse.harness_telemetry",
+    "starpulse.board", "starpulse.runs", "starpulse.views", "starpulse.github", "starpulse.harness",
     "starpulse.pulls", "starpulse.metrics", "starpulse.machine_engine", "starpulse.scheduler", "starpulse.sessions",
     "starpulse.actor",
 ]

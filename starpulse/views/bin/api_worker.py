@@ -44,8 +44,8 @@ from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_
 from starpulse.event_log.outbox_metrics import depth as outbox_depth
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
-from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
+from starpulse.harness.adapters.outbound import step_seconds
+from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
 from starpulse.intake.catalog import CATALOG
 from starpulse.intake.configured import Adapters
 from starpulse.machine_engine.model.transitions import Table
