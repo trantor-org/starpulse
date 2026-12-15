@@ -43,7 +43,9 @@ def view_model(
         head = {"view": key, "template": template, "position": at}
         return to_json({**head, "model": jobs_model(feed.run_list())}, by_alias=True)
     selection = selection_of(TaskListRequest(), feed, now)
-    listed, _ = feed.summaries(selection, _EVERY, worked, skip={"finishedDependencies"})  # SQL reads it per row
+    listed, _ = feed.summaries(
+        selection, _EVERY, worked, skip={"finishedDependencies", "criteria"}
+    )  # SQL reads each per row
     machines = drawn(feed.machines)
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
     if query == "clusters":

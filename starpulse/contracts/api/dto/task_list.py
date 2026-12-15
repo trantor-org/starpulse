@@ -4,7 +4,7 @@ each change its event stream sends."""
 from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.task import Awaiting, Frozen
+from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
 from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill, Worked
 from starpulse.contracts.task_rows import Checks, Mergeable, PullState
 
@@ -70,6 +70,7 @@ class TaskFields(_Api):
 class TaskSummary(TaskFields):
     """A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history."""
 
+    criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     rel: TaskSummaryRel
 
 
