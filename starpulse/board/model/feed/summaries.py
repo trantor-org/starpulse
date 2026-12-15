@@ -28,12 +28,13 @@ def _fields(names: str, **nested: Shape) -> Shape:
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
-    "sessionActivity awaiting frozen skill startCriteria pauseReason worked rel",
+    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel",
     dependencies=_fields("kind task criterion question", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
     sessionActivity=_fields("state last_turn_at"),
     awaiting=_fields("event pr"),
+    criteria=_fields("text checked"),
 )
 #: Those SQL writes: the rest only the feed holds, in `SummaryMethods._held_fields`.
 _WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | {"finishedDependencies", "rel"})
