@@ -277,7 +277,7 @@ async def _follow(
     if isinstance(variables, list):
         errors += variables
     if errors:
-        return answer(request, encode("graphql", {"errors": [error.formatted for error in errors]}), 400)
+        return answer(request, encode("graphql", {"errors": [error.formatted for error in _coded(errors)]}), 400)
     selected = _root_field(document, operation)
     name = selected.name.value
     args = get_argument_values(SCHEMA.subscription_type.fields[name], selected, variables)  # type: ignore[union-attr,arg-type]
@@ -353,7 +353,15 @@ def _checked(text: str, stored: bool = False) -> tuple[DocumentNode, list[GraphQ
     """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms. A
     stored view's text is not validated: `api_worker` refused it at its start if the schema rejects it."""
     document = parse(text)
-    return document, [] if stored else validate(SCHEMA, document)
+    return document, [] if stored else _coded(validate(SCHEMA, document))
+
+
+def _coded[E: GraphQLError](errors: list[E]) -> list[E]:
+    """`errors` with each one the query itself earned, not a resolver, carrying the code `GRAPHQL_VALIDATION_FAILED`."""
+    for error in errors:
+        if error.original_error is None and "code" not in (error.extensions or {}):
+            error.extensions = {**(error.extensions or {}), "code": "GRAPHQL_VALIDATION_FAILED"}
+    return errors
 
 
 def read_views(views: Mapping[str, str]) -> None:
@@ -413,7 +421,7 @@ async def _execute(
     elif payload.get("operationName") is not None and not isinstance(payload["operationName"], str):
         failed = [GraphQLError(f'"{payload["operationName"]}" is not a valid operation name.')]
     if failed or document is None:
-        return False, {"errors": [error.formatted for error in failed]}
+        return False, {"errors": [error.formatted for error in _coded(failed)]}
     result = execute(
         SCHEMA,
         document,
@@ -424,7 +432,7 @@ async def _execute(
         middleware=[_middleware],
     )
     result = await result if isawaitable(result) else result
-    for error in result.errors or ():
+    for error in _coded(result.errors or []):
         _log.error("%s", error, exc_info=error.original_error)
     return result.data is not None, result.formatted
 

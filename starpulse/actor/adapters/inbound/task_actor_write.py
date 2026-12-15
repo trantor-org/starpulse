@@ -1,26 +1,21 @@
-"""The one lane write, what follows a landed move, and what a refused or locked one does."""
+"""The one lane write: judge, apply, then the effects the row declares; a refused or locked move is told or retried."""
 
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger
-from starpulse.actor.model.derivation import FAULT, FAULT_NEXT
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.seam import COMMENT_CAP, HELD, TaskEditor, Written, moved_by
-from starpulse.event_log import events as machine_events
 from starpulse.event_log import incident_requests
 from starpulse.event_log.incident_scope import token
-from starpulse.event_log.stream import Unavailable
 from starpulse.machine_engine.model.runner import field_matches
-from starpulse.pulls.model import actor_faults
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-MILESTONE = "milestone"
 #: The incident type of a refused exit from Needs attention, keyed by the task.
 EXIT_INCIDENT = "lane_exit"
 #: How many of a hold's reasons its comment lists; the rest are counted.
@@ -57,20 +52,22 @@ class WriteMixin:
         merged: float | None = None,
         timed: bool = False,
         received: float | None = None,
+        effects: Collection[str] = (),
         start: bool = False,
         event: str = "",
         answer: str = "",
         session: str = "",
         dispatch: tuple[str, bool, float] | None = None,
         parked: str = "",
-        wake: bool = True,
         again: Callable[[], None] | None = None,
         raise_locked: bool = False,
     ) -> bool:
+        """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
+        (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`)."""
         if self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
             return False
         changes = {"status": target, **stale}
-        judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
+        judged_on = self._judged_on(name)  # read before another writer can save
         refusal = self._judged(name, changes, comment)
         held = name in self._refused_moves  # a move the board refused waited on its repair, not on the merge webhook
         begun = self._clock()
@@ -84,9 +81,8 @@ class WriteMixin:
             self.metrics.merge_board_write.observe(self._clock() - begun)
         if written.ok:
             self._refused_moves.discard(name)
-            if target == self._review:
-                self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
-                logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
+            self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
+            logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
             self._landed(self._clock() - observed)
             if (
                 merged is not None and timed
@@ -95,49 +91,19 @@ class WriteMixin:
                 if received is not None and not held and self._receipt_timed.get(name) != received:
                     self._receipt_timed[name] = received
                     self.metrics.receipt_done.observe(max(0.0, self._wall() - received))
-            roles = self._feed.roles
-            if source == roles.waiting and (heard_at := self._heard_at.pop(name, None)) is not None:
-                lag = max(0.0, self._wall() - heard_at)
-                self.metrics.park_release.observe(lag)
-                logger.info("task actor: %s released to %s %.1f s after its event", name, target, lag)
-            visit = object()  # told apart from a later release of the task by its failure hook
-            if source == roles.waiting and target == roles.working:
-                self._released_visit[name] = visit
-            if source == roles.waiting and target in (roles.ready, roles.review, roles.working):
-                if target == roles.working and self._log is not None:  # held busy until the hook runs, or a restart's
-                    self._memory.keep(name, release_due=True)  # until answered; `_resume_dropped` reads it
-                self._notice(  # the hook is handed the lane it was released to, so it need not read a loaded board
-                    self._release if target == roles.working else lambda task: self._released(task, target),
-                    name,
-                    "was released but its holder was not told",
-                    on_failure=(lambda: self._attend_unstarted(name, visit)) if target == roles.working else None,
-                )
-            if dispatch is not None:  # a session was dispatched to the task: it holds it, and its answer wakes it
-                self._session_sent[name, "session_pinned"] = (dispatch[0], "hold", dispatch[2])
-                self._hold(name, dispatch[0])
-                self._queue(name, lambda: self._park_claimed(name))
-                if dispatch[1]:
-                    self._wake_answered(name)
-            elif start and self._launch is not None:  # the operator moved an unheld task in
-                self._queue(name, lambda: self._send_launch(name))
-            elif answer:
-                self._queue(name, lambda: self._follow_answer(name, answer))
-            elif (
-                wake and target == roles.working and source != roles.waiting
-            ):  # a Waiting holder hibernated: it needs a start
-                self._notice(
-                    self._returned,
-                    name,
-                    "was sent back but its holder was not told",
-                    on_failure=lambda: self._lose(name, unreachable=True),
-                )
-            if target == roles.done:
-                self._close_milestone(name)
+            self._carry_out(
+                effects,
+                name,
+                target,
+                heard_at=self._heard_at.pop(name, None),
+                start=start,
+                answer=answer,
+                dispatch=dispatch,
+            )
             return True
         logger.warning("task actor: %s was not moved to %s: %s", name, target, written.output)
         if dispatch is not None:
             self._unpinned[name] = _unpinned_why(written)
-        moved = False
         if raise_locked and written.transient:  # the moment stays unacked, and its retry judges the move again
             raise shared.Raced(written.output)
         if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
@@ -152,25 +118,33 @@ class WriteMixin:
             self._unmoved(name, f"{parked}: not parked: {written.output}")
             self._refused_by(written)
             return False
-        if target == self._feed.roles.ready:
-            self._hold_for_repair(name, written.output)
-        elif target == self._feed.roles.done:
-            self._hold_done(name, written.output)
-        elif target == self._review and source in (self._feed.roles.working, self._feed.roles.attention):
-            self._hold_review(name, written.output)
-        elif target == self._review and source == self._feed.roles.ready and written.lint:
-            moved = self._park_merged(name, source, target, written.output)
-        elif not written.lint and target != self._moves.get((source, self._fault_event(source))):
-            faulted = self._feed.task(name, lean=True)
-            moved = faulted is not None and self._fault(faulted, f"move {source} to {target}", written.output)
+        moved = self._refuse(name, source, target, written)
         self._refused_by(written)
         return moved
 
+    def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> bool:
+        """A move refused by a rule of the board (`lint`: a rule or guard names what is missing) tells the task's holder
+        when one is alive, else moves the task to Needs attention with the refusal; any other refusal is a failed action,
+        which goes to Needs attention too. The fault's own move is left: a refusal there has nowhere further to go. Say
+        whether the task moved."""
+        if target == self._moves.get((source, self._fault_event(source))):
+            return False
+        if written.lint and self._tell_refusal(name, target, written.output):
+            return False
+        agent = self._feed.task(name, lean=True)
+        if agent is None:
+            return False
+        opened = "; ".join(f"#{number} {text}" for number, text in open_criteria(agent.get("criteria", ())))
+        named = (
+            f" (open: {opened})" if opened and written.lint else ""
+        )  # no session reads the refusal: name what is left
+        return self._fault(agent, f"move {source} to {target}", f"{written.output}{named}")
+
     def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
-        """Whether the Board machine's guard on the edge from Needs attention refuses the move: its `ask_unanswered` fact
-        holds while the parked question's `operator_answer` criterion is unmet. A refused exit is a bug of its caller, so it is
-        logged as an error naming the caller and raised as an incident, and the task keeps its lane."""
-        if source != self._feed.roles.attention or target == source:
+        """Whether a guard of the Board machine on the edge refuses the move: its `ask_unanswered` fact holds while the
+        parked question's `operator_answer` criterion is unmet. A refused exit is a bug of its caller, so it is logged as
+        an error naming the caller and raised as an incident, and the task keeps its lane."""
+        if target == source:
             return False
         edge = (event or self._event_into(source, target, "") or "").partition(":")[0]
         guard = self._guards.get((source, edge))
@@ -209,119 +183,6 @@ class WriteMixin:
                 },
             )
         return True
-
-    def _park_merged(self: TaskActor, name: str, source: str, target: str, refusal: str) -> bool:
-        """Move a Ready task whose pull request merged to Needs attention when the board refuses its Review move, naming
-        the open criteria: no session holds it to wake, and the scheduler skips a merged Ready task, so it would sit."""
-        agent = self._feed.task(name, lean=True)
-        if agent is None:
-            return False
-        opened = "; ".join(f"#{number} {text}" for number, text in open_criteria(agent.get("criteria", ())))
-        return self._write_fault(
-            agent, f"move {source} to {target}: {refusal}" + (f" (open: {opened})" if opened else "")
-        )
-
-    def _close_milestone(self: TaskActor, name: str) -> None:
-        """Publish `MILESTONE_CLOSED` when the move of `name` to Done left its milestone
-        no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open."""
-        roles = self._feed.roles
-        agent = self._feed.task(name, lean=True)
-        if agent is None or not (milestone := str(agent.get("milestone") or "")):
-            return
-        wanted = milestone.casefold()
-        for other in self._feed.open_tasks(("milestone",)):
-            if other["id"] != name and other["milestone"].casefold() == wanted and other["state"] != roles.done:
-                return
-        if self._log is not None:
-            machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
-
-    def _is_closed(self: TaskActor, target: str) -> bool:
-        roles = self._feed.roles
-        return roles.roles.get(target) == "final" and target != roles.done
-
-    def _no_move(self: TaskActor, lane: str, event: str, target: str | None) -> str:
-        return (
-            f"{lane} has no move for {event}" if target is None else f"{event} moves {lane} to {target}, a closed lane"
-        )
-
-    def _fault(self: TaskActor, agent: dict[str, Any], step: str, error: object) -> bool:
-        """Move the task, naming the failed `step` and `error`, to Needs attention through its fault event, and say whether it
-        moved now; with no such move the machine allows, the failure is published (`_unmoved`) and the task keeps its lane.
-        A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
-        only. A bus gone under a stopping actor is the stop's, not the task's: the next start derives it."""
-        name, lane = agent["id"], agent["state"]
-        if isinstance(error, Unavailable) and self._halted is not None and self._halted.is_set():
-            logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
-            return False
-        fault = f"{step}: {error}"
-        if self._faults.get(name) == (lane, fault):
-            return False
-        self._faults[name] = (lane, fault)
-        self._unreserve(name)
-        logger.error("task actor: fault on %s at %s: %s", name, step, error)
-        return self._write_fault(agent, fault)
-
-    def _fault_event(self: TaskActor, lane: str) -> str | None:
-        """The event that moves a task of `lane` to Needs attention for a fault: `ACTOR_FAULT` when the machine names it
-        for `lane`, else the first event the machine draws from `lane` into its attention state, whatever it calls it."""
-        return self._event_into(lane, self._feed.roles.attention, "ACTOR_FAULT")
-
-    def _event_into(self: TaskActor, lane: str | None, target: str | None, named: str) -> str | None:
-        """The event that moves a task of `lane` to `target`: `named` when the machine names it for `lane`, else the
-        first one it draws, whatever it calls it."""
-        if (lane, named) in self._moves:
-            return named
-        return next(
-            (
-                event
-                for (source, event), to in self._moves.items()
-                if source == lane and to == target and ":" not in event
-            ),
-            None,
-        )
-
-    def _unmoved(self: TaskActor, name: str, reason: str) -> None:
-        """Publish the failure of `name` on the `task-actor` machine when no move to Needs attention carries it: the
-        Recent feed draws it (`ACTOR_FAULT_UNMOVED`), and the task keeps its lane."""
-        if self._log is not None:
-            machine_events.publish(
-                actor_faults.MACHINE,
-                machine_events.ACTOR_FAULT_UNMOVED,
-                actor=ACTOR,
-                task=name,
-                data={"reason": reason},
-                log=self._log,
-            )
-
-    def _write_fault(self: TaskActor, agent: dict[str, Any], fault: str) -> bool:
-        """Move the task to Needs attention through its fault event with `fault` as its reason, and say whether it moved;
-        a machine with no such move leaves the task and publishes the failure. A task already there keeps its lane and its
-        stored ask, and gets the reason as a comment."""
-        name, lane = agent["id"], agent["state"]
-        event = self._fault_event(lane)
-        if event is None:
-            self._unmoved(name, fault)
-            return False
-        reason = f"{FAULT} {fault}"
-        dependencies = tuple(agent.get("dependencies", ()))
-        if dependencies:  # a fault drops the wait: the reason names them
-            reason += f" (was waiting on {', '.join(dependencies)})"
-        target = self._moves[(lane, event)]
-        changes: dict[str, Any] = {}
-        if target != lane:
-            changes["status"] = target
-            if dependencies:
-                changes["dependencies"] = []
-        with moved_by(event):
-            written = self._apply(name, changes, f"{reason}\n{FAULT_NEXT}")
-        if not written.ok:
-            logger.warning("task actor: the fault of %s was not written: %s", name, written.output)
-            self._refused_by(written)
-            self._unmoved(name, f"{fault}: not written: {written.output}")
-            return False
-        if target != lane:
-            self._faults.pop(name, None)
-        return target != lane
 
     def _apply(
         self: TaskActor,

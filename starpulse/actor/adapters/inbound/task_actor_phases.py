@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, logger
 from starpulse.actor.model import derivation
+from starpulse.actor.model.effects import effects_of
 from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only
@@ -67,6 +68,7 @@ class PhasesMixin:
                         f"{phase['state']} phase exited on {event}",
                         self._clock(),
                         phase["state"],
+                        effects=effects_of(self._feed.roles, phase["state"], "", target),
                         event=event,
                     )
                     exited = self._memory.of(task).get("exited") or {}  # a transient refusal cleared the marker

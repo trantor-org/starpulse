@@ -1421,7 +1421,7 @@ Needs attention, with no restart in between and its session kept; the reason nam
 starts gets one `resume` restart, once Sessions has room for it, before its task moves to Needs attention. A holder with no live session is resumed instead of nudged; a resume the
 session-start service refuses moves the task to Needs attention at once. A holder that settled while the task actor was down is treated as settling when the actor has indexed its tasks,
 unless a later harness event for the task shows it started again.
-A move from the working lane to Review that the board refuses (an open review thread, a conflict, an unchecked criterion) publishes the `in-progress` machine event `REVIEW_REFUSED` once (reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on the NATS bridge), until the task's facts change, so the holder is told why a ready pull request did not reach Review. A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
+A move the board refuses by a rule or guard (an open review thread, a conflict, an unchecked criterion) tells the task's holder when its session is alive and moves the task to Needs attention with the refusal when none is (the row's other effects run only after a move lands). A refused move to Review publishes the `in-progress` machine event `REVIEW_REFUSED` once (reason and, with an own pull request, its `head` in its data, so `task.<id>.review_refused` on the NATS bridge), until the task's facts change, so the holder is told why a ready pull request did not reach Review. A move from Review back to the working lane runs the board's `returned` command the same way, so a board can wake the session that delivered a pull request that turned draft or conflicting. A move to an archived lane runs the board's `archived` command once the same way, so a board can close the pull requests the archived task leaves open. A move to Done runs the board's `closed` command once the same way, so a board can file what follows the close, such as a
 check that waits on time after the merge. A command that exits nonzero is logged; the move stands.
 
 A task the board itself strands, rather than one waiting on an operator's choice, goes to Needs attention with the failure as its reason, and the actor files no task and carries on with the others. The stranding cases are a start the scheduler could not make, a session that no
@@ -1434,13 +1434,13 @@ A write the board refuses is logged and counted, and is not retried until the ta
 written; a restart alone retries no refused move. A refused Board phase exit is not marked sent, so the next start sends
 it again. Checking the last
 Definition of Done item of a task (`definition_of_done` in its record) is such a change, so a Done move a guard refused
-for an unchecked item is tried again. A refused move to Done is also commented on the task as
+for an unchecked item is tried again. A refused move to Done with a live holder is also commented on the task as
 `Held from Done: <reason>` and publishes `DONE_REFUSED` once per reason (`task.<id>.done_refused`, reason in its data): a retry whose
-`Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A release to Ready
-that a declared guard refuses is a defect in the task record: the task stays in its lane with a
-comment naming the refusal, no operator question is minted, and the actor retries once the task's description, profile,
-labels or dependencies change. A step that raises (a fact read, a comment read), a move with no route or into a closed
-lane, and a write the board refuses for any other reason (a guard's `lint` refusal and a locked database are not faults)
+`Held from Done` comment the task already holds writes and wakes nothing. The first wake keeps the task from sitting in its lane unread. A refused move into any other lane
+is commented `Move refused: <reason>` and woken on `REVIEW_REFUSED` the same way. A task with no live holder whose move a rule or guard refuses
+(a release to Ready that a declared guard refuses, a Review move a merged Ready task is kept out of) goes to Needs attention with the refusal,
+through the same `ACTOR_FAULT` event as the faults below. A step that raises (a fact read, a comment read), a move with no route or into a closed
+lane, and a write the board refuses for any other reason (a locked database is not a fault, and a rule's refusal is told to a live holder first)
 park the task in Needs attention through the `ACTOR_FAULT` event, legal from every open lane and written only by
 `starpulse/task-actor`. The reason opens `Task actor fault: <step>: <error>` and the log line at ERROR names the task, step and error;
 the line under it tells the operator to fix the cause and move the task back to In Progress.
