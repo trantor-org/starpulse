@@ -50,7 +50,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects import sqlite
-from sqlalchemy.engine import Connection, make_url
+from sqlalchemy.engine import Connection, ExceptionContext, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
@@ -681,6 +681,7 @@ class EventLog:
 
 _OUTBOX_INFO = "outbox"
 _UNSTAMPED_INFO = "outbox.unstamped"
+_COMMITTING_INFO = "outbox.committing"
 _CLAIM_INFO = "outbox.claim"
 _SAVEPOINTS_INFO = "outbox.savepoints"
 #: The moment a statement runs, read by SQLite as it steps and spelled as a stored time (milliseconds, padded to
@@ -735,6 +736,7 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     event.listen(engine, "connect", _sqlite_pragmas)
     event.listen(engine, "commit", _stamp_commit)
     event.listen(engine, "rollback", _forget_unstamped)
+    event.listen(engine, "handle_error", _forget_refused_commit)
     event.listen(engine, "savepoint", _mark_savepoint)
     event.listen(engine, "rollback_savepoint", _rewind_savepoint)
     log_holders_on_lock(engine)
@@ -746,6 +748,16 @@ def _forget_unstamped(db: Connection) -> None:
     read's, must not write."""
     if gone := db.info.pop(_UNSTAMPED_INFO, None):
         db.info[_OUTBOX_INFO] = [row for row in db.info.get(_OUTBOX_INFO, ()) if row.event_id not in gone]
+
+
+def _forget_refused_commit(context: ExceptionContext) -> None:
+    """A COMMIT the driver refuses (a deferred foreign key, a full disk) rolls its transaction back with no rollback
+    event, so the rows it stamped are not published when the connection returns to the pool. An error of a statement
+    names it; one of a commit does not."""
+    if context.statement is None and context.connection is not None:
+        info = context.connection.info
+        if gone := info.pop(_COMMITTING_INFO, None):
+            info[_OUTBOX_INFO] = [row for row in info.get(_OUTBOX_INFO, ()) if row.event_id not in gone]
 
 
 def _mark_savepoint(db: Connection, _name: None) -> None:
@@ -765,7 +777,9 @@ def _rewind_savepoint(db: Connection, name: str, _context: object) -> None:
 def _stamp_commit(db: Connection) -> None:
     """Set the `at` of the outbox rows this transaction inserted to now, the last moment before they commit, so an
     event's publish latency and age never count its writer's transaction."""
-    if ids := db.info.pop(_UNSTAMPED_INFO, None):
+    ids = db.info.pop(_UNSTAMPED_INFO, None)
+    db.info[_COMMITTING_INFO] = ids  # the rows this COMMIT takes, which `_forget_refused_commit` drops if it fails
+    if ids:
         stamp = update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=_NOW)
         at = dict(db.execute(stamp.returning(event_outbox.c.event_id, epoch(event_outbox.c.at))).all())
         db.info[_OUTBOX_INFO] = [row._replace(at=at.get(row.event_id, row.at)) for row in db.info[_OUTBOX_INFO]]
