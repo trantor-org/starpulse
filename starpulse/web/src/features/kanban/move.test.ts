@@ -388,20 +388,17 @@ describe("a drop judged by the board's standing guards", () => {
 });
 
 describe("the standing read", () => {
-  const reply = (body: unknown, ok = true) => vi.fn(async () => ({ ok, json: async () => body }) as unknown as Response);
+  const reply = (body: unknown, ok = true) => vi.fn(async (_url: string) => ({ ok, json: async () => body }) as unknown as Response);
 
-  it("asks the task's moves over /graphql and keys each by its column, its actors by name", async () => {
+  it("reads the task's moves from its Detail and keys each by its column, its actors by name", async () => {
     const moves = [{ to: "review", writers: ["agent"], ...GUARD, warnings: [], actors: [{ actor: "agent", ...OK, warnings: [] }] }];
-    const fetcher = reply({ data: { task: { moves } } });
+    const fetcher = reply({ moves });
     const { to: _to, actors: _actors, ...rest } = moves[0];
     expect(await fetchStanding("TASK-1", fetcher)).toEqual({ review: { ...rest, actors: { agent: { ...OK, warnings: [] } } } });
-    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("/graphql");
-    expect(JSON.parse(init.body as string).variables).toEqual({ id: "TASK-1" });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/tasks/TASK-1"]);
   });
 
-  it("is null when the read fails or the query errs", async () => {
+  it("is null when the read fails", async () => {
     expect(await fetchStanding("TASK-1", reply({}, false))).toBeNull();
-    expect(await fetchStanding("TASK-1", reply({ data: { task: null }, errors: [{ message: "x" }] }))).toBeNull();
   });
 });

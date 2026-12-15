@@ -22,7 +22,7 @@ CONSUMER = "events"
 #: The events the consumer holds a row for: those that report a pull request fact or a workflow run, and the `status` a
 #: head's rollup reads. Any other has nothing to post, so it gets no row and no write.
 HANDLED = ("pull_request", "check_run", "check_suite", "status", "workflow_run")
-#: Failed attempts a delivery gets before it is dead (or, for a pull request still unlinked, skipped as `no-task`).
+#: Failed attempts a delivery gets before it is dead.
 BUDGET = 10
 #: The longest wait, in seconds, between two attempts.
 CAP = 300

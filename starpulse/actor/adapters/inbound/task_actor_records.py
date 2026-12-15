@@ -79,9 +79,6 @@ class RecordsMixin:
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
                 return
-            if name in self._branches_unheld:
-                self._branches_unheld.discard(name)
-                self._link_branches()  # the record lands the link, which derives the task
             regated = self._watch(name, agent)
             repaired = name in self._lint_held and self._lint_held[name] != _lint_record(agent)
             if repaired:

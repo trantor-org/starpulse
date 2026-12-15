@@ -3,14 +3,14 @@
 import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, SearchClear,
+  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, PRE_DRAW_REST_MS, READ_AHEAD_MS, DetailCache, SearchClear,
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
-  codeParts, dropAsks, fetchMachineRows, fetchRecord, fetchRevisions, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
-  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
-  showAll, stackStep, startLane, startable, targets, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
+  codeParts, dropAsks, fetchDetail, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
+  linkedTask, loadPrefs, machineRows, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
+  showAll, stackStep, standingOf, startLane, startable, targets, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
   withRecordPulls, withoutFilters, workedTotal,
   type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
-  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskRecord,
+  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskDetail, type TaskRecord,
 } from "../../host/kanban";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
@@ -362,60 +362,52 @@ const reloadOnto = (id: string) => {
   location.reload();
 };
 
-function Modal({ task: streamed, guarded, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
-  task: KanbanTask; guarded: (id: string) => Promise<KanbanTask["moves"] | null>; tasks: KanbanTask[]; records: RecordCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
+function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
+  task: KanbanTask; tasks: KanbanTask[]; records: DetailCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
   close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; constellation: () => void;
   move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
 }) {
-  // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read when the task opens
-  const [judged, setJudged] = useState<{ id: string; lane: string; moves: KanbanTask["moves"] } | null>(null);
-  useEffect(() => {
-    let current = true;
-    void guarded(streamed.id).then((moves) => current && setJudged(moves && { id: streamed.id, lane: streamed.lane, moves }));
-    return () => { current = false; };
-  }, [guarded, streamed.id, streamed.lane]);
-  const task = judged && judged.id === streamed.id && judged.lane === streamed.lane ? judgedBy(streamed, judged.moves) : streamed;
-  // the snapshot's entry lacks the plan, notes and checks: a record read while the pointer rested on the card draws at once;
-  // otherwise it is read when the task opens, and the entry draws meanwhile
-  const [held] = useState(() => records.fresh(task.id));
-  const [record, setRecord] = useState<TaskRecord | null>(() => (held ?? records.last(task.id))?.got ?? null);
+  // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: one read of the task's Detail
+  // fills every section. One read while the pointer rested on the card draws at once; otherwise the entry draws until the Detail lands
+  const [held] = useState(() => records.fresh(streamed.id));
+  const [read, setRead] = useState<{ detail: TaskDetail; lane: string } | null>(() => {
+    const got = (held ?? records.last(streamed.id))?.got;
+    return got ? { detail: got, lane: streamed.lane } : null;
+  });
+  const [record, setRecord] = useState<TaskRecord | null>(() => read?.detail.record ?? null);
   // a read that fails is shown, with a retry, rather than leaving the modal busy for good
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [revisions, setRevisions] = useState(0);
   const [saves, setSaves] = useState(0);
   // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
   const outdated = useSyncExternalStore(pageBuild.subscribe, () => pageBuild.outdated());
+  const usedHeld = useRef(false);
+  const recordRead = useRef<number | null>(null);
   useEffect(() => {
     let current = true;
-    // the read ahead is awaited even once it has landed, since it may have landed after this render initialized `record`;
+    // the read ahead is awaited even once it has landed, since it may have landed after this render initialized `read`;
     // one that failed is read once more rather than shown
-    void (!attempt && held ? held.read.then((r) => r ?? fetchRecord(task.id)) : fetchRecord(task.id)).then((r) => {
-      if (!current) return;
-      setRecord(r);
-      setFailed(!r);
+    const ahead = held && !usedHeld.current ? held.read.then((d) => d ?? fetchDetail(streamed.id)) : fetchDetail(streamed.id);
+    usedHeld.current = true;
+    void ahead.then((d) => {
+      // the first read of a record, or a retry's, replaces it; a read after a save or a move leaves the base an edit diffs against
+      const adopt = recordRead.current !== attempt;
+      if (!current || (!d && !adopt)) return;
+      if (d) setRead({ detail: d, lane: streamed.lane });
+      if (d && adopt) { recordRead.current = attempt; setRecord(d.record); }
+      setFailed(!d);
     });
     return () => { current = false; };
-  }, [held, task.id, attempt]);
-  // the revision count is read beside the record, not after it, and again once a save may have rewritten the plan
-  useEffect(() => {
-    let current = true;
-    void fetchRevisions(task.id).then((n) => current && setRevisions(n));
-    return () => { current = false; };
-  }, [task.id, saves]);
-  // the Kanban's stream holds only the harness and ci rows, so an opened task reads all of its own once
-  const [rows, setRows] = useState<KanbanTask["machines"]>([]);
-  useEffect(() => {
-    let current = true;
-    void fetchMachineRows(task.id).then((r) => current && setRows(r));
-    return () => { current = false; };
-  }, [task.id]);
+  }, [held, streamed.id, streamed.lane, attempt, saves]);
+  // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts the Detail read
+  const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.detail)) : streamed;
+  const detail = read?.detail ?? null;
   const full = useMemo(() => {
-    const withRows = { ...task, machines: mergeRows(rows, task.machines) };
+    const withRows = { ...task, machines: detail ? mergeRows(machineRows(detail), task.machines) : task.machines };
     return record ? withRecordPulls(withRows, record, roles) : withRows;
-  }, [task, rows, record, roles]);
+  }, [task, detail, record, roles]);
   return (
-      <TaskView task={full} tasks={tasks} record={record} revisions={revisions} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
+      <TaskView task={full} tasks={tasks} record={record} detail={detail} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
         milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
         refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
         startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
@@ -592,7 +584,7 @@ class OpenTask {
  * pointer rests on is drawn hidden and inert, so its click only shows it. That draw is a transition: a click landing first
  * draws the modal itself, as it would with nothing ahead.
  */
-function ModalHost({ store, cards, roles, draw }: { store: OpenTask; cards: KanbanTask[]; roles: Roles; draw: (task: KanbanTask) => ReactNode }) {
+function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; cards: KanbanTask[]; roles: Roles; records: DetailCache; draw: (task: KanbanTask) => ReactNode }) {
   const id = useSyncExternalStore(store.subscribe, store.get);
   const [ahead, setAhead] = useState(store.ahead);
   useEffect(() => store.subscribe(() => startTransition(() => setAhead(store.ahead()))), [store]);
@@ -603,13 +595,15 @@ function ModalHost({ store, cards, roles, draw }: { store: OpenTask; cards: Kanb
   useEffect(() => {
     if (missing === null) return;
     let current = true;
-    void fetchRecord(missing).then((record) => {
+    // read through the cache, so the modal it opens finds this Detail held and asks for no other
+    void records.read(missing).then((detail) => {
       if (!current) return;
+      const record = detail?.record ?? null;
       const task = record && offBoardTask(missing, record, roles);
       setOffBoard({ id: missing, task, active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived" });
     });
     return () => { current = false; };
-  }, [missing, roles]);
+  }, [missing, roles, records]);
   if (missing === null && offBoard) setOffBoard(null);
   const settled = offBoard && offBoard.id === missing ? offBoard : null;
   // a snapshot that leaves the open task out holds its last draw until its record answers, and past it while the record is still active, so a live update never unmounts the dialog
@@ -635,7 +629,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; constellation: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
   spot?: string | null; note?: (why: string | null) => void; opening?: { id: string } | null;
   /** The records the boot read ahead, which this keeps rather than starting its own. */
-  records?: RecordCache;
+  records?: DetailCache;
 }) {
   // the view stays mounted behind the one showing: its navigator slots, dialogs, keys and clock rest until it shows again
   const active = useViewActive();
@@ -647,7 +641,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   // The modal needs the snapshot's card, so that render is the one the snapshot lands in: the board waits there, not at the mount.
   const [direct] = useState(() => openTask.get() !== null);
   const drawBoard = useDeferredValue(!direct || hud.tree !== null, !direct);
-  const [records] = useState(() => adopted ?? new RecordCache());
+  const [records] = useState(() => adopted ?? new DetailCache());
   // the card the pointer rests on, and the timer that draws its modal hidden once it has rested; the record read on hover
   // fills that modal when it lands, so a slow server delays the record, never the drawing
   const resting = useRef<{ id: string | null; timer?: ReturnType<typeof setTimeout> }>({ id: null });
@@ -843,8 +837,10 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     const box = e.currentTarget.getBoundingClientRect();
     const p: Press = { task: t, kinds: targets(t, lanes), x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, w: box.width, lifted: false };
     press.current = p;
-    // the streamed card leaves the guards unjudged: the drag offers the verdicts read when it was pressed, once they arrive
-    void moves.guarded(t.id).then((fresh) => {
+    // the streamed card leaves the guards unjudged: the drag offers the verdicts of the task's Detail once they arrive, from the read the press
+    // began (or the hover before it) when it lands, else from the guards' own read, so one press asks the server for the task once
+    const ahead = records.fresh(t.id);
+    void (ahead ? ahead.read.then((detail) => (detail ? standingOf(detail) : moves.guarded(t.id))) : moves.guarded(t.id)).then((fresh) => {
       if (!fresh || press.current !== p) return;
       p.task = judgedBy(t, fresh);
       p.kinds = targets(p.task, lanes);
@@ -929,7 +925,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   // the same function until something the modal draws changes: the board renders again as its cover ends the card's hover, and that must not draw the modal
   const drawModal = useCallback((task: KanbanTask) => {
     const taskStack = stackWith(task.id);
-    return <Modal key={task.id} task={task} guarded={moves.guarded} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
+    return <Modal key={task.id} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
     milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
     hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
     move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
@@ -1062,7 +1058,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
           start={() => answer("1")} manual={() => answer("2")} cancel={() => answer("Escape")} />
       )}
       {active && (
-        <ModalHost store={openTask} cards={cards} roles={roles} draw={drawModal} />
+        <ModalHost store={openTask} cards={cards} roles={roles} records={records} draw={drawModal} />
       )}
       {active && archiveTask && (
         <ArchiveDialog key={archiveDialogKey(archiveTask.id)} task={archiveTask} roles={hud.roles} lane={hud.names[archiveTask.lane] ?? archiveTask.lane} close={() => setArchiving(null)}

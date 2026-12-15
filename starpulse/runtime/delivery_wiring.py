@@ -7,9 +7,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, moves_of
+from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskActor, guards_of, moves_of
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
-from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref, deliver_by_branch, hold_by_link
+from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
 from starpulse.board.model.seam import (
     Board,
@@ -358,9 +358,6 @@ def start_delivery(
                 ReadModel(log.engine),
                 lambda holder: session_ref(harness.name, harness.local_id(holder)),
             )(task, session),
-            link=lambda task, url: deliver_by_branch(
-                TaskLinks(log.engine), ReadModel(log.engine), _change_text, feed.relinked
-            )(task, url),
             cite=cite_by_ref(TaskLinks(log.engine), feed.relinked),
             answer_link=lambda ask: answer_link(
                 ask,
@@ -403,6 +400,7 @@ def start_delivery(
             live=live,
             main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,
+            guards=guards_of(feed.machines["board"]),
             mergeable=lambda repo, number: pull_mergeable(repo, number, _MERGEABLE_TIMEOUT),
             head=GitHubReader(
                 connect(
@@ -517,8 +515,3 @@ def start_delivery(
         if not (feed.roles.waiting and feed.roles.ready):
             raise ValueError("[release] needs a board that edits tasks and draws waiting and ready lanes")
     return actor, projected
-
-
-def _change_text(url: str) -> str:
-    ref = GitHubAdapter().change_ref(url)
-    return f"change:{ref.adapter}:{ref.id}"

@@ -45,6 +45,7 @@ def describe(machine: Any, rests: Sequence[str] = ()) -> dict:
         "transitions": [
             {"source": t.source.id, "target": t.target.id, "event": str(t.event)}
             | ({"cite": dict(cite)} if (cite := cited.get((t.source.id, str(t.event), t.target.id))) else {})
+            | ({"guard": {"if": t.when, "unless": t.unless}} if t.when or t.unless else {})
             for s in machine.states
             for t in s.transitions
         ],
@@ -65,4 +66,3 @@ def writers(machine: Any) -> dict[str, list[dict]]:
 def is_workflow(actor: str) -> bool:
     """A writer's actor is a workflow when it is named `<instance>/<workflow>`, not a bare `agent` or `operator`."""
     return "/" in actor
-

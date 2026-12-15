@@ -88,29 +88,29 @@ describe("the page's boot", () => {
     expect(location.search).toBe("?demo&view=jobs");
   });
 
-  it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
+  it("reads the Detail of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ data: { task: { record: { id: "TASK-9" } } } })); }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ record: { id: "TASK-9" } })); }));
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
     expect(feeds.calls).toHaveLength(1);
-    expect(asked).toEqual(["/api/admin", "/graphql"]);
+    expect(asked).toEqual(["/api/admin", "/api/tasks/TASK-9"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
-  it("adopts the record read the page's head started, instead of asking for it again", async () => {
+  it("adopts the Detail read the page's head started, instead of asking for it again", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
-    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ data: { task: { record: { title: "early" } } } }))) });
+    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ record: { title: "early" } }))) });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
-    expect(await held.records.fresh("TASK-9")!.read).toEqual({ title: "early" });
+    expect(await held.records.fresh("TASK-9")!.read).toEqual({ record: { title: "early" } });
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/admin"]);
   });
 

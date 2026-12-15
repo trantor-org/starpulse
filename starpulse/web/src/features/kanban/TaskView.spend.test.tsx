@@ -5,10 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { forgetSpend } from "./spend";
 import sheet from "../../style.css?raw";
-import { props } from "../../tests/taskViewFixtures";
+import { detailOf, props, record } from "../../tests/taskViewFixtures";
 
 const row = { task: "TASK-1", phase: "implement", steps: 3, compactions: 2, models: ["claude-sonnet-5-5"], wte: 900, task_wte: 900, norm_wte: null, above_norm: false, no_norm_reason: "under 5 peers in kind × size" };
-const answered = (spend: unknown[]) => ({ ok: true, json: async () => ({ data: { task: { spend, spendSplits: [] } } }) }) as Response;
 
 /** The Spend section's boxes, without their text: every line has one fixed height, so equal boxes are an equal height. */
 const boxes = (host: Element) => {
@@ -20,16 +19,14 @@ afterEach(() => { forgetSpend(); vi.unstubAllGlobals(); document.body.innerHTML 
 
 describe("the task view's Spend rail", () => {
   it.each([["one phase", [row]], ["no spend", []]])("holds its loaded height while the read is pending: %s", async (_, spend) => {
-    let answer!: (response: Response) => void;
-    const read = new Promise<Response>((resolve) => { answer = resolve; });
-    vi.stubGlobal("fetch", vi.fn(() => read));
     const host = document.body.appendChild(document.createElement("div"));
     const root = createRoot(host);
-    await act(async () => { root.render(<TaskView {...props({ task: { ...props().task, id: "TASK-1" } })} />); });
+    const own = { ...props().task, id: "TASK-1" };
+    await act(async () => { root.render(<TaskView {...props({ task: own })} />); });
     const pending = boxes(host);
     expect(host.querySelector(".spend.skel .ghost")).not.toBeNull();
 
-    await act(async () => { answer(answered(spend)); await new Promise((r) => setTimeout(r)); });
+    await act(async () => { root.render(<TaskView {...props({ task: own, detail: detailOf(record, { spend: spend as never }) })} />); });
 
     expect(host.querySelector(".spend.skel")).toBeNull();
     expect(pending.filter((c) => c === "spend-row")).toHaveLength(5);

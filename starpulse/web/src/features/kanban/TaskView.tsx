@@ -11,12 +11,11 @@ import { DocReader, DocRows, useDocs } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
-import { SpendRail } from "./spend";
+import { SpendRail, spendOf } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
-import { taskQuery } from "../../api/taskQuery";
 import {
   FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, INCIDENT_LABEL, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
-  type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskField, type TaskRecord,
+  type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
 export interface TaskViewProps {
@@ -32,8 +31,8 @@ export interface TaskViewProps {
   startNote: ReactNode;
   /** Why the full record is missing, once its read failed: the modal is no longer busy waiting for it. */
   readNote?: ReactNode;
-  /** How many times the plan was rewritten after work began, as the History counts them: the plan heading links to them in Activity. */
-  revisions?: number;
+  /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity), spend and incident. */
+  detail?: TaskDetail | null;
   /** The Waiting stack the task sits in, listed in its own row. */
   stack?: ReactNode;
   names?: Record<string, string>;
@@ -204,18 +203,9 @@ function FixName({ name }: { name: string }) {
   return <>{name.slice(0, at)}<wbr /><span className="nw">{name.slice(at)} ↗</span></>;
 }
 
-/** The incident the task owns, read when its dialog opens: what it holds and every task it parked, uncapped. */
-function IncidentSection({ task, tasks, names, roles, open }: { task: string; tasks: KanbanTask[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
-  const [read, setRead] = useState<{ task: string; incident: Incident } | null>(null);
-  useEffect(() => {
-    let current = true;
-    void taskQuery<{ incident: Incident | null }>(task, "incident { source openedAt finders kinds areas failingPull fixPulls parked { key } }")
-      .catch(() => null)
-      .then((found) => { if (current && found?.incident) setRead({ task, incident: found.incident }); });
-    return () => { current = false; };
-  }, [task]);
-  if (read?.task !== task) return null;
-  const { source, openedAt, finders, kinds, areas, failingPull, fixPulls, parked } = read.incident;
+/** The incident the task owns, from its Detail: what it holds and every task it parked, uncapped. */
+function IncidentSection({ incident, tasks, names, roles, open }: { incident: Incident; tasks: KanbanTask[]; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
+  const { source, openedAt, finders, kinds, areas, failingPull, fixPulls, parked } = incident;
   const row = depRow(new Map(tasks.map((t) => [t.id, t])));
   const scope = [kinds.join(", ") || "every kind", areas.join(", ") || "every area", ...(failingPull ? ["failing pull requests only"] : [])].join(" · ");
   const field = (name: string, value: ReactNode) => <tr><td>{name}</td><td>{value}</td></tr>;
@@ -566,8 +556,9 @@ export function TaskView(p: TaskViewProps) {
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.
   const loading = (name: string) => p.readNote ? null : <section className="sec skel" aria-label={name}><div className="sh"><span className="t">{name}</span></div><div className="bar" /><div className="bar short" /></section>;
   // The plan heading's count of rewrites after work began, which scrolls to Activity where the reasons are.
-  const revised = !!p.revisions && (
-    <a className="rev" href="#activity" onClick={(e) => { e.preventDefault(); document.getElementById("activity")?.scrollIntoView({ block: "start" }); }}>{"revised " + p.revisions + "×"}</a>
+  const revisions = p.detail?.planRevisions;
+  const revised = !!revisions && (
+    <a className="rev" href="#activity" onClick={(e) => { e.preventDefault(); document.getElementById("activity")?.scrollIntoView({ block: "start" }); }}>{"revised " + revisions + "×"}</a>
   );
   const prose = (section: "plan" | "notes", name: string) => {
     const shown = section === "notes" ? taskBody(draft).notes : draft.plan;
@@ -597,8 +588,8 @@ export function TaskView(p: TaskViewProps) {
       <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
-      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} open={p.open} /></RailSection>
-      {p.task.labels.includes(INCIDENT_LABEL) && <IncidentSection task={p.task.id} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
+      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={spendOf(p.detail, !!p.readNote)} open={p.open} /></RailSection>
+      {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.incident && <IncidentSection incident={p.detail.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
       {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
         <div className="deps">
           {deps.parkedBy.map((park) => <Fragment key={park.id}>

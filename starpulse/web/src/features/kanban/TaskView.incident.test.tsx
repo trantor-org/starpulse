@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyTaskRecord, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
-import { card, props, record, task } from "../../tests/taskViewFixtures";
+import { card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
 
 const SOURCE = "incident.ci.wedged";
 const PARK = { kind: "incident" as const, source: SOURCE };
@@ -13,13 +13,11 @@ const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is r
 
 afterEach(() => vi.unstubAllGlobals());
 
-/** The dialog once every read it starts has answered, with `reads` answering each task's query. */
+/** The dialog once every read it starts has answered, with `reads` answering each other task's Detail by its record. */
 async function mounted(over: Partial<Parameters<typeof TaskView>[0]>, reads: Record<string, object>): Promise<HTMLElement> {
-  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: { body?: string }) => {
-    const { query, variables } = JSON.parse(init?.body ?? "{}");
-    const answer = reads[variables?.id];
-    const field = /\{ (record|incident) /.exec(`${query} `)?.[1];
-    return { ok: Boolean(answer && field), json: async () => ({ data: { task: field ? { [field]: (answer as Record<string, unknown>)[field] ?? null } : null } }) };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const answer = reads[url.split("/").pop()!];
+    return { ok: Boolean(answer), json: async () => detailOf(answer ?? {}) };
   }));
   const host = document.createElement("div"), root = createRoot(host);
   await act(async () => {
@@ -60,7 +58,7 @@ describe("a parked task's dialog after its incident's owner is Done", () => {
   });
 
   it("reads an archived owner from its record", async () => {
-    const host = await mounted({ task: parked, tasks: [parked] }, { "TASK-7": { record: { ...record, title: "Unwedge CI", status: "Done", labels: ["incident"] } } });
+    const host = await mounted({ task: parked, tasks: [parked] }, { "TASK-7": { ...record, title: "Unwedge CI", status: "Done", labels: ["incident"] } });
 
     expect(section(host, "Dependencies")!.querySelector("button.dep")!.textContent).toBe("TASK-7⚡ Unwedge CIDone");
   });
@@ -71,12 +69,12 @@ describe("an incident owner's dialog", () => {
   const parked = Array.from({ length: 8 }, (_, i) => card(`TASK-${101 + i}`, "waiting", { dependencies: ["TASK-7"], labels: i === 0 ? ["incident"] : [] }));
   const incident = {
     source: SOURCE, openedAt: 500, finders: ["claude:0a1b2c3d-0000", "codex:9f8e"], kinds: ["execute"], areas: ["ci"], failingPull: true,
-    fixPulls: ["https://github.com/o/r/pull/31"], parked: [...parked, card("TASK-200", "done")].map((t) => ({ key: t.id })),
+    fixPulls: ["https://github.com/o/r/pull/31"], parked: [...parked, card("TASK-200", "done")].map((t) => ({ id: t.id, key: t.id })),
   };
 
   it("lists the incident and every task it parked, nested incident owners marked", async () => {
-    const reads = { "TASK-7": { incident, record }, "TASK-200": { record: { ...record, title: "Long done", status: "Done", labels: [] } } };
-    const host = await mounted({ task: owner, tasks: [owner, ...parked] }, reads);
+    const reads = { "TASK-200": { ...record, title: "Long done", status: "Done", labels: [] } };
+    const host = await mounted({ task: owner, tasks: [owner, ...parked], detail: detailOf(record, { incident }) }, reads);
 
     const found = section(host, "Incident")!;
     for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "execute", "ci", "failing pull requests only"]) expect(found.textContent).toContain(text);
@@ -87,7 +85,7 @@ describe("an incident owner's dialog", () => {
   });
 
   it("draws no Incident section on a task that owns none", async () => {
-    const host = await mounted({ task: { ...owner, labels: [] } }, { "TASK-7": { incident } });
+    const host = await mounted({ task: { ...owner, labels: [] }, detail: detailOf(record, { incident }) }, {});
 
     expect(section(host, "Incident")).toBeUndefined();
   });

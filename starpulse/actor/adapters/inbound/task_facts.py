@@ -264,9 +264,6 @@ class ActorFacts:
     def nudged_at(self, name: str) -> float | None:
         return self._actor._memory.of(name).get("nudged")
 
-    def branch_pull(self, name: str) -> bool:
-        return self._actor._branch_pull(name)
-
     def fault_seen(self, agent: dict[str, Any]) -> str:
         return self._actor._fault_seen(agent["id"], agent)
 

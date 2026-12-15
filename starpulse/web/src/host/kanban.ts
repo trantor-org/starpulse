@@ -22,12 +22,12 @@ export {
 } from "../features/kanban/kanbanModel";
 export { linkedTask, loadPrefs, savePrefs, withoutFilters } from "../features/kanban/kanbanPrefs";
 export { MilestoneOutline } from "../features/kanban/MilestoneOutline";
-export { codeParts, judgedBy, targets, warnsOf, type MoveStore, type Refusal, type Target } from "../features/kanban/move";
+export { codeParts, judgedBy, standingOf, targets, warnsOf, type MoveStore, type Refusal, type Target } from "../features/kanban/move";
 export { NewTaskAction } from "../features/kanban/NewTask";
 export { sessionNickname } from "../features/kanban/nickname";
 export { canDrag, dropAsks, modelsOf, runsOn, startLane, startable, type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore } from "../features/kanban/start";
 export { TaskView } from "../features/kanban/TaskView";
-export { PRE_DRAW_REST_MS, READ_AHEAD_MS, RecordCache, fetchMachineRows, fetchRecord, fetchRevisions, mergeRows, type TaskRecord } from "../features/kanban/taskViewModel";
+export { PRE_DRAW_REST_MS, READ_AHEAD_MS, DetailCache, fetchDetail, fetchRecord, machineRows, mergeRows, type TaskDetail, type TaskRecord } from "../features/kanban/taskViewModel";
 export { WarnConfirm } from "../features/kanban/WarnConfirm";
 export { ChoiceMenu } from "../shared/ChoiceMenu";
 export { ago } from "../shared/clock";

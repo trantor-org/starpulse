@@ -37,13 +37,10 @@ _KEPT = 512
 
 @dataclass(frozen=True)
 class Plan:
-    """The `events` to post for a delivery; `settle` records that the rollups among them were posted. `unlinked` is a
-    check or pull request delivery whose open pull requests link no task yet, which a read-model refold leaves until it
-    ends."""
+    """The `events` to post for a delivery; `settle` records that the rollups among them were posted."""
 
     events: list[dict[str, Any]]
     settle: Callable[[], None]
-    unlinked: bool = False
 
 
 def _put(cache: dict[Any, Any], key: Any, value: Any) -> None:
@@ -210,7 +207,6 @@ class HeadChecks:
         )
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
-        unlinked = bool(heads or (report is not None and report.pulls))
         bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
         required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
         named = {head.number: self._head_required(repository, head.ref) for head in heads}
@@ -220,7 +216,6 @@ class HeadChecks:
             task = links.task_for(repository, head.number)
             if task is None:
                 continue
-            unlinked = False
             required = required_by[head.base] | named[head.number]
             replaced = (
                 head.draft or self._pushed.get((repository, head.number), sha) != sha
@@ -269,7 +264,7 @@ class HeadChecks:
             if refailed and report is not None:
                 data |= {"check": report.name, "at": report.at or None}  # the wake line reads alike without them
             events.append(_event(f"ROLLUP_{state.upper()}", task, (repository, head.number, sha, state, key), data))
-        return Plan(events, lambda: self._last.update(rolled), unlinked)
+        return Plan(events, lambda: self._last.update(rolled))
 
     @staticmethod
     def _rollup(required: frozenset[str], seen: dict[str, str]) -> tuple[str, list[str]]:

@@ -27,7 +27,6 @@ ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
 #: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
 DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
-DELIVERS_LINK_ASK = "Re-run deliver from its worktree to link the pull request, then resume it. Which?"
 DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
 DONE_HELD = "Held from Done:"
 #: The opening of the comment the actor writes as it pins a dispatched session.
@@ -192,7 +191,6 @@ class TaskFacts(Protocol):
     def refusal(self, name: str) -> str: ...
     def asking(self, name: str) -> bool: ...
     def nudged_at(self, name: str) -> float | None: ...
-    def branch_pull(self, name: str) -> bool: ...
     def fault_seen(self, agent: Agent) -> str: ...
     def journal(self, name: str, text: str, warning: bool = False) -> None: ...
     def start_failure(self, name: str) -> StartFailure | None: ...
@@ -1102,9 +1100,9 @@ def dispatch_of(facts: TaskFacts, agent: Agent) -> Dispatch | None:
     if state == roles.attention and not rebound:
         key = answer_key(agent)
         answered = key is not None and not facts.same(session, answer_session(agent))
-        if holder and key is None:
+        if key is None and (holder or criteria.unanswered(agent.get("start_criteria") or [])):
             facts.journal(name, f"{name} stays parked on its unanswered ask, dispatched again to {session}")
-            return Dispatch(session, "hold", False, seen.at)  # an unanswered ask stays parked
+            return Dispatch(session, "hold" if holder else "pin", False, seen.at)  # an unanswered ask stays parked
     moving = state != roles.working and not rebound
     if holder and not moving:
         return Dispatch(session, "hold", False, seen.at)  # a holder from before the link store: the dispatch adopts it
@@ -1359,14 +1357,6 @@ def settled_idle_spent(facts: TaskFacts, agent: Agent) -> Held:
             stalled(facts, name, "no criterion checked or struck through, phase event or new head followed"),
             "has open criteria",
             f"Open: {listing}. Which will you resolve, strike through or rescope?",
-        )
-    elif not facts.own_prs(agent) and facts.branch_pull(name):
-        failure = StartFailure(
-            f"{stalled(facts, name, 'no phase event or new head followed')}; its branch has a pull request no delivers"
-            " link names, so none is its own",
-            "was nudged with no progress",
-            DELIVERS_LINK_ASK,
-            ("resume it to re-run deliver", "link the pull request by hand"),
         )
     else:
         failure = StartFailure(

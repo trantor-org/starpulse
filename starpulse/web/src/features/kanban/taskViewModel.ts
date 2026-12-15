@@ -2,8 +2,8 @@
 import type { CreateRequest, DependencyMark } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { pageBuild } from "../../api/pageBuild";
-import { taskQuery } from "../../api/taskQuery";
+import type { Incident, SpendPhase, SpendSplit } from "../../api";
+import type { Judged } from "./move";
 import type { KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
 
@@ -283,49 +283,37 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/**
- * The task's record from the task query, or null when the board cannot read it or the request failed. index.html's early read asks the
- * same. A 404 is the route itself gone, which only a newer build retires, so it marks the page's build outdated.
- */
-export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskRecord | null> {
-  const seen: typeof apiFetch = async (url, init) => {
-    const response = await fetcher(url, init);
-    if (response.status === 404) pageBuild.mark();
-    return response;
-  };
+/** A task's rows on a machine but the board, as its Detail answers them: `active` is when the machine last moved it. */
+export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source"> & { active: number | null };
+
+/** The members of a task's Detail the modal draws, as `GET /api/tasks/{id}` answers them. */
+export interface TaskDetail {
+  record: TaskRecord;
+  planRevisions: number;
+  moves: Judged[];
+  machineTasks: MachineRow[];
+  spend: SpendPhase[] | null;
+  spendSplits: SpendSplit[];
+  incident: Incident | null;
+}
+
+/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null when the board cannot read it, holds no such task or the request failed or was aborted. index.html's early read asks the same. */
+export async function fetchDetail(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<TaskDetail | null> {
   try {
-    return (await taskQuery<{ record: TaskRecord }>(id, "record", seen))?.record ?? null;
+    const response = await fetcher(`/api/tasks/${encodeURIComponent(id)}`, { signal });
+    return response.ok ? await response.json() : null;
   } catch {
     return null;
   }
 }
 
-const REVISIONS = "query Revisions($id: ID!) { task(id: $id) { planRevisions } }";
-
-/** How many times the task's plan was rewritten after work began, as the task's `planRevisions` counts them; none when the read fails. */
-export async function fetchRevisions(id: string, fetcher: typeof apiFetch = apiFetch): Promise<number> {
-  try {
-    const response = await fetcher("/graphql", { method: "POST", body: JSON.stringify({ query: REVISIONS, variables: { id } }) });
-    const body: { data?: { task?: { planRevisions?: number } | null } | null } | null = response.ok ? await response.json().catch(() => null) : null;
-    return body?.data?.task?.planRevisions ?? 0;
-  } catch {
-    return 0;
-  }
+/** The task's stored record, or null as `fetchDetail` is. */
+export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskRecord | null> {
+  return (await fetchDetail(id, fetcher))?.record ?? null;
 }
 
-const MACHINE_ROWS = "query MachineRows($id: ID!) { task(id: $id) { machineTasks { machine state model steps active trail { state event at id } } } }";
-type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source"> & { active: number | null };
-
-/** The task's rows on every machine but the board, as `task(id) { machineTasks }` reads them for a view whose stream holds only some; none when the read fails. */
-export async function fetchMachineRows(id: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["machines"]> {
-  try {
-    const response = await fetcher("/graphql", { method: "POST", body: JSON.stringify({ query: MACHINE_ROWS, variables: { id } }) });
-    const body: { data?: { task?: { machineTasks?: MachineRow[] } | null } | null } | null = response.ok ? await response.json().catch(() => null) : null;
-    return (body?.data?.task?.machineTasks ?? []).map(({ active, ...row }) => ({ ...row, at: active ?? 0 }));
-  } catch {
-    return [];
-  }
-}
+/** The Detail's machine rows as the Kanban's machine rows hold them. */
+export const machineRows = (detail: TaskDetail): KanbanTask["machines"] => detail.machineTasks.map(({ active, ...row }) => ({ ...row, at: active ?? 0 }));
 
 /**
  * The rows `read` for a task over those the view's stream `held`: one a machine, the read one unless the held one has moved since,
@@ -408,33 +396,39 @@ export const READ_AHEAD_MS = 10_000;
 /** Milliseconds the pointer rests on a card before its modal is drawn hidden, so a pointer passing over cards draws none. */
 export const PRE_DRAW_REST_MS = 80;
 
-/** A record read ahead: when it was asked for, the read, and its result once that has landed. */
-export interface HeldRecord { at: number; read: Promise<TaskRecord | null>; got?: TaskRecord | null }
+/** A Detail read ahead: when it was asked for, the read, and its result once that has landed. */
+export interface HeldDetail { at: number; read: Promise<TaskDetail | null>; got?: TaskDetail | null }
 
 /**
  * Records read while the pointer rests on a card, so the click draws the whole record at once instead of the snapshot's
  * entry and a request later. A read is held for `READ_AHEAD_MS`, as fresh as a modal opened when the hover began.
  */
-export class RecordCache {
-  private held = new Map<string, HeldRecord>();
+export class DetailCache {
+  private held = new Map<string, HeldDetail>();
   constructor(private fetcher: typeof apiFetch = apiFetch, private clock: () => number = Date.now) {}
 
   /** Read `id`'s record ahead with `fetcher`, unless a fresh read of it is already held. */
   readAhead(id: string, fetcher: typeof apiFetch = this.fetcher): void {
     if (this.fresh(id)) return;
-    const held: HeldRecord = { at: this.clock(), read: fetchRecord(id, fetcher) };
+    const held: HeldDetail = { at: this.clock(), read: fetchDetail(id, fetcher) };
     void held.read.then((record) => { held.got = record; });
     this.held.set(id, held);
   }
 
+  /** The fresh read held for `id`, or a new one: what a view that has no card for the task waits on, so the modal it opens finds that read held. */
+  read(id: string): Promise<TaskDetail | null> {
+    this.readAhead(id);
+    return this.held.get(id)!.read;
+  }
+
   /** The fresh read held for `id`, if any. */
-  fresh(id: string): HeldRecord | undefined {
+  fresh(id: string): HeldDetail | undefined {
     const held = this.held.get(id);
     return held && this.clock() - held.at < READ_AHEAD_MS ? held : undefined;
   }
 
   /** The read held for `id` however old, to seed a modal that reads the record again anyway. */
-  last(id: string): HeldRecord | undefined {
+  last(id: string): HeldDetail | undefined {
     return this.held.get(id);
   }
 

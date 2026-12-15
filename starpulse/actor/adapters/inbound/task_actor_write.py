@@ -1,21 +1,28 @@
 """The one lane write, what follows a landed move, and what a refused or locked one does."""
 
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger
 from starpulse.actor.model.derivation import FAULT, FAULT_NEXT
+from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.seam import COMMENT_CAP, HELD, TaskEditor, Written, moved_by
 from starpulse.event_log import events as machine_events
+from starpulse.event_log import incident_requests
+from starpulse.event_log.incident_scope import token
 from starpulse.event_log.stream import Unavailable
+from starpulse.machine_engine.model.runner import field_matches
 from starpulse.pulls.model import actor_faults
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
 MILESTONE = "milestone"
+#: The incident type of a refused exit from Needs attention, keyed by the task.
+EXIT_INCIDENT = "lane_exit"
 #: How many of a hold's reasons its comment lists; the rest are counted.
 HOLD_REASONS_LISTED = 3
 
@@ -29,7 +36,11 @@ def _hold_comment(prefix: str, reasons: Sequence[str]) -> str:
 
 
 class WriteMixin:
-    def _init_write(self, edit: TaskEditor, judge: TaskEditor) -> None:
+    def _init_write(
+        self, edit: TaskEditor, judge: TaskEditor, guards: Mapping[tuple[str, str], Mapping[str, Any]]
+    ) -> None:
+        #: The Board machine's guard of each edge `(lane, event)` that declares one, as `{"if": when, "unless": when}`.
+        self._guards = guards
         self._edit = edit
         self._judge = judge
         #: The webhook receipt each task's move was last timed from: a task reopened onto the same merge is not timed again.
@@ -56,6 +67,8 @@ class WriteMixin:
         again: Callable[[], None] | None = None,
         raise_locked: bool = False,
     ) -> bool:
+        if self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
+            return False
         changes = {"status": target, **stale}
         judged_on = self._judged_on(name) if target == self._review else ""  # read before another writer can save
         refusal = self._judged(name, changes, comment)
@@ -151,6 +164,50 @@ class WriteMixin:
             moved = faulted is not None and self._fault(faulted, f"move {source} to {target}", written.output)
         self._refused_by(written)
         return moved
+
+    def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
+        """Whether the Board machine's guard on the edge from Needs attention refuses the move: its `ask_unanswered` fact
+        holds while the parked question's `operator_answer` criterion is unmet. A refused exit is a bug of its caller, so it is
+        logged as an error naming the caller and raised as an incident, and the task keeps its lane."""
+        if source != self._feed.roles.attention or target == source:
+            return False
+        edge = (event or self._event_into(source, target, "") or "").partition(":")[0]
+        guard = self._guards.get((source, edge))
+        if not guard:
+            return False
+        agent = self._feed.task(name, lean=True)
+        facts = {"ask_unanswered": agent is not None and criteria.unanswered(agent.get("start_criteria") or [])}
+        # only this fact's `unless` clause is judged here: an `if` on `reviewable` is the board rules' own
+        barred = {key: match for key, match in (guard["unless"] or {}).items() if key in facts}
+        if not barred or not field_matches(barred, facts):
+            return False
+        frame = sys._getframe(2)  # the caller of `_write`
+        caller = f"{frame.f_code.co_filename.rpartition('/')[2]}:{frame.f_lineno} {frame.f_code.co_name}"
+        logger.error(
+            "task actor: %s was refused its %s exit to %s, its parked question is unanswered (writer %s, session %s, caller %s)",
+            name,
+            edge,
+            target,
+            ACTOR,
+            session or "none",
+            caller,
+        )
+        self._refused_moves.add(name)
+        if self._state is not None:
+            key = token(name)
+            incident_requests.request(
+                self._state,
+                f"incident.{EXIT_INCIDENT}.{key}",
+                {
+                    "type": EXIT_INCIDENT,
+                    "key": key,
+                    "owner": "",
+                    "finder": ACTOR,
+                    "failingPull": True,
+                    "kinds": ["execute"],
+                },
+            )
+        return True
 
     def _park_merged(self: TaskActor, name: str, source: str, target: str, refusal: str) -> bool:
         """Move a Ready task whose pull request merged to Needs attention when the board refuses its Review move, naming

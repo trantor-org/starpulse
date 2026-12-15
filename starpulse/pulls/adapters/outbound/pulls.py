@@ -308,14 +308,12 @@ class PullStore:
         state: str | None = None,
         body_contains: str | None = None,
         detailed: bool = False,
-        held_only: bool = False,
         bodies: bool = True,
     ) -> list[dict[str, Any]]:
         """The records matching every given filter, by repository then number; `body_contains` is a body substring.
 
         `detailed` adds each record's `detail`, which is not served: None for a record saved before it was kept.
-        `bodies=False` leaves out each record's `body`, and the database never selects it, though `body_contains` still filters on it.
-        `held_only` leaves out the records only the database holds, so the read runs no SQL."""
+        `bodies=False` leaves out each record's `body`, and the database never selects it, though `body_contains` still filters on it."""
         needle = body_contains.lower() if body_contains else None  # SQLite's LIKE ignores ASCII case
         with self._lock:
             if repo is not None and number is not None:  # a point lookup by key, never a walk of every held record
@@ -331,7 +329,7 @@ class PullStore:
             and state in (None, record["state"])
             and (needle is None or needle in record["body"].lower())
         ]
-        if not held_only and state != "OPEN" and (repo is None or number is None or (repo, number) not in held):
+        if state != "OPEN" and (repo is None or number is None or (repo, number) not in held):
             found += self._stored(held, repo, number, state, needle, detailed, bodies)
         return [
             {

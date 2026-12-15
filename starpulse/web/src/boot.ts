@@ -8,7 +8,7 @@ import { readSettings } from "./features/admin/adminSettings";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { linkedTask } from "./features/kanban/kanbanPrefs";
-import { RecordCache } from "./features/kanban/taskViewModel";
+import { DetailCache } from "./features/kanban/taskViewModel";
 import { boardFeed, type BoardFeed } from "./render/boardFeed";
 import { HudStore } from "./render/hud";
 import { loadHudViews } from "./render/hudViews";
@@ -25,7 +25,7 @@ export interface Booted {
   board: BoardKeepStore;
   theme: ThemeStore;
   /** The records read ahead, among them the one the address names, which the boot asks for before anything else. */
-  records: RecordCache;
+  records: DetailCache;
   /** The Star Map's renderer; null until the Star Map is first selected, or on a page that opened on another view. */
   renderer: Renderer | null;
   /** The Board's data while there is no renderer: it hands the stream over when the renderer is built. */
@@ -59,9 +59,9 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     board.adopt(held);
     theme.adopt(held);
   });
-  // a task the address names has its record read already, by index.html's head; failing that it is read now, not when its modal mounts
+  // a task the address names has its Detail read already, by index.html's head; failing that it is read now, not when its modal mounts
   // behind the snapshot and the page's other fetches
-  const records = new RecordCache(), linked = linkedTask(location.search);
+  const records = new DetailCache(), linked = linkedTask(location.search);
   const w = globalThis as { __earlyRecord?: { id: string; read: Promise<Response> } };
   const early = w.__earlyRecord;
   delete w.__earlyRecord;

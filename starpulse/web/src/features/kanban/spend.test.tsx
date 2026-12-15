@@ -10,11 +10,15 @@ const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   compactions: 0, models: ["claude-sonnet-5-5"], kind: "execute", size: 3,
   task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, overcounted: false, ...over,
 });
-const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend, spendSplits: [] } } }) }) as unknown as Response);
+const answer = (spend: SpendPhase[]) => vi.fn(async () => ({ ok: true, json: async () => ({ spend, spendSplits: [] }) }) as unknown as Response);
 
-const asked = (fetcher: ReturnType<typeof answer>) => fetcher.mock.calls.map(([url, init]: unknown[]) => {
-  expect(url).toBe("/graphql");
-  return JSON.parse((init as RequestInit).body as string).variables.id;
+/** The tasks a fetcher was asked for, by the Detail URL each call read. */
+const asked = (fetcher: { mock: { calls: unknown[][] } }) => fetcher.mock.calls.map(([url]) => String(url).replace("/api/tasks/", ""));
+/** A fetcher answering each task's Detail: its `spend` and the `splits` that involve it, or a refusal for a task in `down`. */
+const detailsOf = (own: Record<string, SpendPhase[]>, splits: object[], down: () => string[] = () => []) => vi.fn(async (url: string) => {
+  const id = url.replace("/api/tasks/", "");
+  if (down().includes(id)) return { ok: false } as Response;
+  return { ok: true, json: async () => ({ spend: own[id] ?? [], spendSplits: splits.filter((s) => Object.values(s).includes(id)) }) } as unknown as Response;
 });
 
 const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
@@ -69,18 +73,19 @@ describe("spend", () => {
     expect((await fetchSpend("TASK-1", retry, 6_000))?.spend).toHaveLength(1);
   });
 
-  it("bounds a read that never settles, then reads again and replaces 'Spend unavailable' with the rows", async () => {
+  it("bounds a split-out task's read that never settles, then reads again and fills in its total", async () => {
     vi.useFakeTimers();
     try {
-      const hung = vi.fn(() => new Promise<Response>(() => {}));
-      vi.stubGlobal("fetch", hung);
-      expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("Reading spend");
+      const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }];
+      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+      await draw(<SpendRail task="TASK-1" spend={{ spend: [phase({})], spendSplits }} open={() => {}} />);
+      const bar = () => document.querySelector('.spend-row[data-phase="split"]')?.textContent;
+      expect(bar()).toBeUndefined();
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-      expect(document.body.textContent).toContain("Spend unavailable");
-      vi.stubGlobal("fetch", answer([phase({})]));
+      expect(bar()).toContain("spend unavailable");
+      vi.stubGlobal("fetch", detailsOf({ "TASK-2": [phase({ task: "TASK-2", task_wte: 4200 })] }, spendSplits));
       await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-      expect(document.body.textContent).toContain("WTE");
-      expect(document.body.textContent).not.toContain("Spend unavailable");
+      expect(bar()).toBe("Split out4.2K1 task, billed on its own");
     } finally {
       vi.useRealTimers();
     }
@@ -91,29 +96,27 @@ describe("spend", () => {
     ["the task split out of it", "TASK-2", "Billed before the split to", "TASK-1as member M1", "TASK-1"],
   ])("links a split-out member's spend from %s to the other task", async (_, task, label, row, other) => {
     const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }];
-    const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: { spend: [], spendSplits } } }) }) as unknown as Response);
+    const fetcher = detailsOf({}, spendSplits);
     vi.stubGlobal("fetch", fetcher);
     const open = vi.fn();
 
-    const text = await draw(<SpendRail task={task} open={open} />);
+    const text = await draw(<SpendRail task={task} spend={{ spend: [], spendSplits }} open={open} />);
     await act(async () => { document.querySelector<HTMLButtonElement>("button.dep")!.click(); });
 
     expect(text).toContain("No spend in the last 7 days");
     expect(text).toContain(`${label}${row}`);
     expect(open.mock.calls).toEqual([[other]]);
-    expect(JSON.stringify(fetcher.mock.calls)).toContain("spendSplits { umbrella member task }");
+    // only an umbrella reads the tasks split out of it: its own Detail already came with the rail
+    expect(asked(fetcher)).toEqual(task === "TASK-1" ? ["TASK-2"] : []);
   });
 
   it("draws the umbrella a bar summing its split-out tasks' own spend and lists each task with its spend", async () => {
     const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }, { umbrella: "TASK-1", member: "M2", task: "TASK-3" }];
     const own: Record<string, SpendPhase[]> = { "TASK-1": [phase({})], "TASK-2": [phase({ task: "TASK-2", task_wte: 4200, overcounted: true })], "TASK-3": [] };
-    vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
-      const id: string = JSON.parse(init.body as string).variables.id;
-      return { ok: true, json: async () => ({ data: { task: { spend: own[id], spendSplits: spendSplits.filter((s) => s.umbrella === id || s.task === id) } } }) } as unknown as Response;
-    }));
+    vi.stubGlobal("fetch", detailsOf(own, spendSplits));
     const open = vi.fn();
 
-    await draw(<SpendRail task="TASK-1" open={open} />);
+    await draw(<SpendRail task="TASK-1" spend={{ spend: own["TASK-1"], spendSplits }} open={open} />);
     const bar = document.querySelector('.spend-row[data-phase="split"]');
     const rows = [...document.querySelectorAll<HTMLButtonElement>("button.dep")];
     await act(async () => { rows[0].click(); });
@@ -129,12 +132,8 @@ describe("spend", () => {
     try {
       const spendSplits = [{ umbrella: "TASK-1", member: "M1", task: "TASK-2" }];
       let down = true;
-      vi.stubGlobal("fetch", vi.fn(async (_: string, init: RequestInit) => {
-        const id: string = JSON.parse(init.body as string).variables.id;
-        if (id === "TASK-2" && down) return { ok: false } as Response;
-        return { ok: true, json: async () => ({ data: { task: { spend: [phase({ task: id, task_wte: 4200 })], spendSplits } } }) } as unknown as Response;
-      }));
-      await draw(<SpendRail task="TASK-1" open={() => {}} />);
+      vi.stubGlobal("fetch", detailsOf({ "TASK-2": [phase({ task: "TASK-2", task_wte: 4200 })] }, spendSplits, () => (down ? ["TASK-2"] : [])));
+      await draw(<SpendRail task="TASK-1" spend={{ spend: [phase({})], spendSplits }} open={() => {}} />);
       const bar = () => document.querySelector('.spend-row[data-phase="split"]')?.textContent;
       expect(bar()).toContain("spend unavailable");
 
@@ -148,9 +147,11 @@ describe("spend", () => {
   });
 
   it("draws no split bar on a task with nothing split out of it", async () => {
-    vi.stubGlobal("fetch", answer([phase({})]));
-    await draw(<SpendRail task="TASK-1" open={() => {}} />);
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    await draw(<SpendRail task="TASK-1" spend={{ spend: [phase({})], spendSplits: [] }} open={() => {}} />);
     expect(document.querySelector('.spend-row[data-phase="split"]')).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("flags a task far above its norm and names each phase with its steps, compactions and models", async () => {
@@ -183,10 +184,8 @@ describe("spend", () => {
     const near = await draw(<SpendRows rows={[phase({ norm_wte: 2000 })]} />);
     expect(near).not.toContain("× norm");
     expect(near).toContain("norm 2.0K");
-    vi.stubGlobal("fetch", answer([phase({ task: "TASK-9" })]));
-    expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("No spend in the last 7 days");
-    forgetSpend();
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false }) as Response));
-    expect(await draw(<SpendRail task="TASK-1" open={() => {}} />)).toContain("Spend unavailable");
+    expect(await draw(<SpendRail task="TASK-1" spend={{ spend: [phase({ task: "TASK-9" })], spendSplits: [] }} open={() => {}} />)).toContain("No spend in the last 7 days");
+    expect(await draw(<SpendRail task="TASK-1" spend={null} open={() => {}} />)).toContain("Spend unavailable");
+    expect(await draw(<SpendRail task="TASK-1" spend={undefined} open={() => {}} />)).toContain("Reading spend");
   });
 });

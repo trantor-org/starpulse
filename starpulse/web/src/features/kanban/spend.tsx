@@ -1,16 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { apiFetch } from "../../api/apiFetch";
-import { taskQuery } from "../../api/taskQuery";
+import { fetchDetail, type TaskDetail } from "./taskViewModel";
 import type { SpendPhase, SpendSplit } from "../../api";
 
 /** How long the page keeps a task's spend answer: the report folds a week of model requests, so the drawer asks once a minute at most per task. */
 const TTL_MS = 60_000;
 /** A failed read is asked again after this, so a blip does not read as a minute of nothing. */
 const FAILED_TTL_MS = 5_000;
-
-/** Every field of a `SpendPhase` the rail draws or totals. */
-const SPEND_FIELDS =
-  "task phase kind size steps input output cache_read cache_write wte compactions models task_wte norm_wte above_norm phase_norm_wte norm_profile no_norm_reason phase_above_norm overcounted";
 
 /** A task's spend phases and the split-out members it was, or became, a party to. */
 export interface TaskSpend { spend: SpendPhase[]; spendSplits: SpendSplit[] }
@@ -20,7 +16,7 @@ const cached = new Map<string, { at: number; ttl: number; answer: Promise<TaskSp
 /** A read the server has not answered by then is abandoned: a stalled server would otherwise leave the rail on its skeleton for good. */
 const READ_TIMEOUT_MS = 15_000;
 
-/** One task's phases over the last week and its split-out members; `null` when the read is refused, unanswered after `READ_TIMEOUT_MS` (the request is aborted) or answers something else, kept for a few seconds only. */
+/** One other task's phases over the last week and its split-out members, from its Detail; `null` when the read is refused, unanswered after `READ_TIMEOUT_MS` (the request is aborted) or answers something else, kept for a few seconds only. */
 export function fetchSpend(task: string, fetcher: typeof apiFetch = apiFetch, now: number = Date.now()): Promise<TaskSpend | null> {
   const kept = cached.get(task);
   if (kept && now - kept.at < kept.ttl) return kept.answer;
@@ -29,8 +25,8 @@ export function fetchSpend(task: string, fetcher: typeof apiFetch = apiFetch, no
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<null>((resolve) => { timer = setTimeout(() => { abort.abort(); resolve(null); }, READ_TIMEOUT_MS); });
     try {
-      const found = await Promise.race([taskQuery<TaskSpend>(task, `spend { ${SPEND_FIELDS} } spendSplits { umbrella member task }`, fetcher, abort.signal), timedOut]);
-      return Array.isArray(found?.spend) && Array.isArray(found.spendSplits) ? found : null;
+      const found = await Promise.race([fetchDetail(task, fetcher, abort.signal), timedOut]);
+      return Array.isArray(found?.spend) && Array.isArray(found.spendSplits) ? { spend: found.spend, spendSplits: found.spendSplits } : null;
     } catch {
       return null;
     } finally {
@@ -126,30 +122,38 @@ function SplitRows({ task, splits, split, high, open }: { task: string; splits: 
   </div>;
 }
 
-/** The task's spend and split-out members, and each split-out task's own spend total, read once per minute per task; until the read answers a skeleton of the phase rows' loaded height (the split rows, which few tasks have, appear below them), "Spend unavailable" when it fails; a failed read, its own or a split-out task's, is read again after `FAILED_TTL_MS` until it answers. */
-export function SpendRail({ task, open }: { task: string; open: (id: string) => void }) {
-  const [read, setRead] = useState<(TaskSpend & { split: SplitSpend; high: string[] }) | null | "unavailable">(null);
+/** What the Spend section draws for a modal's Detail: undefined until it lands, null once its read failed or it holds no spend. */
+export const spendOf = (detail: Pick<TaskDetail, "spend" | "spendSplits"> | null | undefined, failed: boolean): TaskSpend | null | undefined =>
+  detail ? detail.spend && { spend: detail.spend, spendSplits: detail.spendSplits } : failed ? null : undefined;
+
+/**
+ * The Spend section of the task's Detail: `spend` is its phases and split-out members, undefined until the Detail lands (a skeleton of the phase rows' loaded height,
+ * the split rows, which few tasks have, appearing below them) and null when it holds none ("Spend unavailable"). Each split-out task's own total is read once per minute
+ * per task from that task's Detail; a failed read is read again after `FAILED_TTL_MS` until it answers.
+ */
+export function SpendRail({ task, spend, open }: { task: string; spend: TaskSpend | null | undefined; open: (id: string) => void }) {
+  const [members, setMembers] = useState<{ split: SplitSpend; high: string[] } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const out = spend?.spendSplits.filter((s) => s.umbrella === task).map((s) => s.task).join() ?? "";
   useEffect(() => {
+    if (!out) return;
     let live = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    void fetchSpend(task).then(async (found) => {
-      const out = found?.spendSplits.filter((s) => s.umbrella === task).map((s) => s.task) ?? [];
-      const totals = await Promise.all(out.map(async (id) => {
-        const theirs = await fetchSpend(id);
-        const first = theirs && phasesOf(theirs.spend, id)[0];
-        return [id, theirs && (first?.task_wte ?? 0), first?.overcounted] as const;
-      }));
+    void Promise.all(out.split(",").map(async (id) => {
+      const theirs = await fetchSpend(id);
+      const first = theirs && phasesOf(theirs.spend, id)[0];
+      return [id, theirs && (first?.task_wte ?? 0), first?.overcounted] as const;
+    })).then((totals) => {
       if (!live) return;
-      setRead(found ? { ...found, split: Object.fromEntries(totals.map(([id, total]) => [id, total])), high: totals.filter(([, , over]) => over).map(([id]) => id) } : "unavailable");
-      if (found === null || totals.some(([, total]) => total === null)) retry = setTimeout(() => setAttempt((n) => n + 1), FAILED_TTL_MS);
+      setMembers({ split: Object.fromEntries(totals.map(([id, total]) => [id, total])), high: totals.filter(([, , over]) => over).map(([id]) => id) });
+      if (totals.some(([, total]) => total === null)) retry = setTimeout(() => setAttempt((n) => n + 1), FAILED_TTL_MS);
     });
     return () => { live = false; clearTimeout(retry); };
-  }, [task, attempt]);
-  if (read === null) return <SpendFrame pending head={<span className="none" role="status">Reading spend…</span>} />;
-  if (read === "unavailable") return <SpendFrame head={<span className="none" role="status">Spend unavailable</span>} />;
+  }, [out, attempt]);
+  if (spend === undefined) return <SpendFrame pending head={<span className="none" role="status">Reading spend…</span>} />;
+  if (spend === null) return <SpendFrame head={<span className="none" role="status">Spend unavailable</span>} />;
   return <>
-    <SpendRows rows={phasesOf(read.spend, task)} split={read.split} />
-    <SplitRows task={task} splits={read.spendSplits} split={read.split} high={read.high} open={open} />
+    <SpendRows rows={phasesOf(spend.spend, task)} split={members?.split} />
+    <SplitRows task={task} splits={spend.spendSplits} split={members?.split ?? {}} high={members?.high ?? []} open={open} />
   </>;
 }

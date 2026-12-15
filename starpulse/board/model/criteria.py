@@ -128,6 +128,11 @@ def answered(entries: _Entries) -> bool:
     return any(each["kind"] == OPERATOR_ANSWER and each.get("met") for each in entries)
 
 
+def unanswered(entries: _Entries) -> bool:
+    """Whether an `operator_answer` criterion is still unmet: the parked question has no recorded answer."""
+    return any(_unmet_answer(each) for each in entries)
+
+
 def _unmet_answer(entry: dict[str, Any]) -> bool:
     return entry["kind"] == OPERATOR_ANSWER and not entry.get("met")
 

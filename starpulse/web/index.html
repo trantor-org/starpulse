@@ -41,13 +41,10 @@
       window.__earlyRead.jobs.catch(function () {});
     }
   }
-  // A task the address names: its record is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
+  // A task the address names: its Detail is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over.
   var task = new URLSearchParams(window.location.search).get("task");
-  if (task) window.__earlyRecord = { id: task, read: fetch("/graphql", {
-    method: "POST", headers: headers,
-    body: JSON.stringify({ query: "query($id: ID!) { task(id: $id) { record } }", variables: { id: task } }),
-  }) };
+  if (task) window.__earlyRecord = { id: task, read: fetch("/api/tasks/" + encodeURIComponent(task), { headers: { "X-StarPulse-Client": "web" } }) };
 })();
 </script>
 <!-- Only the faces the Board's first canvas draw measures: Inter 500 and JetBrains load after starpulse:board-drawn. -->

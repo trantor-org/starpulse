@@ -1,6 +1,7 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
 import logging
+import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -17,6 +18,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.github.adapters.outbound.rest import GitHubError
 from starpulse.pulls.adapters.outbound.github import GitHubAdapter
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held
+lazy from starpulse.pulls.adapters.inbound.pull_deliveries import read_in
 lazy from starpulse.sessions.identity import same_session
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
@@ -68,15 +70,18 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadPull) -> None:
-    """Raises `LinkRefused` for a pull request that is missing or merged: the store (webhook deliveries) answers, and
-    GitHub is read once only for one the store lacks, since `deliver` links a pull request before its webhook lands."""
+def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadPull) -> dict[str, Any] | None:
+    """The GitHub read of the pull request, None when the store holds it; raises `LinkRefused` for one that is missing or
+    merged. The store (webhook deliveries of a linked pull request) answers, and GitHub is read once only for one the
+    store lacks, as every pull request is before a task links it."""
     repo, _, number = named.id.rpartition(":")
+    pull = None
     if records := pulls.find(repo=repo, number=int(number), bodies=False):
         merged = records[0]["state"] == "MERGED"
     else:
         try:
-            merged = bool(read_pull(repo, int(number)).get("merged"))
+            pull = read_pull(repo, int(number))
+            merged = bool(pull.get("merged"))
         except GitHubError as error:
             if error.status != 404:
                 raise LinkRefused(
@@ -89,6 +94,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadP
         raise LinkRefused(
             "pull-merged", {"error": f"{ref} is already merged: only an unmerged pull request is linked", "ref": ref}
         )
+    return pull
 
 
 def _head_branch(named: ChangeRef, pulls: PullStore, read_pull: ReadPull) -> str:
@@ -204,7 +210,7 @@ def write_link(
     try:
         with EDIT_LOCK:
             _require_holder(feed, handle, request.session, request.harness)
-            _require_open(named, ref, pulls, read_pull)
+            read = _require_open(named, ref, pulls, read_pull)
             try:
                 link, written = links.put(uuid, request.role, ref, who)
             except DeliveredElsewhere as other:
@@ -221,6 +227,9 @@ def write_link(
         }
         raise LinkRefused("delivered-elsewhere", body) from None
     if written:
+        if read is not None:  # the deliveries before the link were dropped, so this read is the pull request's state
+            repo, _, number = named.id.rpartition(":")
+            read_in(pulls, repo, read | {"number": int(number)}, time.time())
         feed.relinked(handle)
     return _link(link, handle, forges)
 
