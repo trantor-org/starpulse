@@ -97,7 +97,7 @@ class Guard:
         was = dict(earlier.front.get("frozen") or {}) if earlier else {}
         task = str(frontmatter.get("id") or "")
         if dict(frontmatter.get("frozen") or {}) != was and actor != TASK_ACTOR:
-            return f"{task}: only the task actor writes `frozen`; record `backlog-task freeze` or `unfreeze` and it carries it out."
+            return f"{task}: only the task actor writes `frozen`; record `board_freeze` and it carries it out."
         if was and earlier and keyed(earlier.front.get("status")) != keyed(frontmatter.get("status")):
             return f"{task} is frozen by {was.get('by', '')}: {was.get('reason', '')}. Request an unfreeze first."
         return None

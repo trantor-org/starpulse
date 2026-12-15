@@ -390,7 +390,7 @@ class DeriveMixin:
         elif freezing and who != OPERATOR and not self._port.started(name):
             text = (
                 f"Freeze refused: {name} was never started, and a freeze is not an intake hold. Put a suggestion in the "
-                "digest, or park a design question in Needs attention (`backlog-task park --question`)."
+                "digest, or park a design question in Needs attention (`board_ask`)."
             )
         elif freezing:
             at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M")
