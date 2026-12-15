@@ -157,6 +157,13 @@ def facts(db: Connection, ids: Collection[str], *names: str) -> dict[str, dict[s
     return {task: dict(zip(names, values, strict=True)) for task, *values in found}
 
 
+def filed(db: Connection, milestone: str, created_by: str) -> bool:
+    """Whether a task `created_by` names is in the milestone keyed `milestone`, archived or not."""
+    held = select(tasks.c.id).join(milestones, tasks.c.milestone_id == milestones.c.id)
+    found = held.where(milestones.c.key == milestone, tasks.c.created_by == created_by).limit(1)
+    return db.execute(found).first() is not None
+
+
 def swap_version(db: Connection, uuid: str, expected: int, version: int) -> bool:
     """Move the row stored under `uuid` from version `expected` to `version`; false when it holds another version."""
     return db.exec_driver_sql(_SWAP, {"version": version, "uuid": uuid, "expected": expected}).rowcount == 1

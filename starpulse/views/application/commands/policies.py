@@ -7,6 +7,7 @@ from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKL
 from starpulse.board.model import rules
 from starpulse.board.model.bindings import guards_of, policy_of
 from starpulse.contracts.api.dto.errors import (
+    BindingFilesOnTask,
     BindingNeedsCondition,
     BindingNeedsTask,
     BindingRuleUnloadable,
@@ -21,6 +22,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.policy_definition import (
     Binding,
+    CreateTaskAction,
     Policy,
     PolicyDocument,
     PolicyPage,
@@ -113,12 +115,15 @@ def _resolved(bindings: list[Binding], known: Documents, machines: MachineStore 
 
 
 def _taskless(bindings: list[Binding]) -> None:
-    """422 for the first binding on a machine whose moves name no task that has a condition or an action needing one."""
+    """422 for the first binding on a machine whose moves name no task that has a condition or an action needing one,
+    or a `create_task` on a hook point that names a task."""
     for binding in bindings:
         hook = binding.hook
         if not isinstance(hook, TransitionHook) or hook.machine not in TASKLESS:
+            if isinstance(binding.action, CreateTaskAction):
+                raise BindingFilesOnTask(binding=binding.name).refused()
             continue
-        if binding.condition is not None or not isinstance(binding.action, RunCommandAction):
+        if binding.condition is not None or not isinstance(binding.action, RunCommandAction | CreateTaskAction):
             raise BindingNeedsTask(binding=binding.name, machine=hook.machine).refused()
 
 

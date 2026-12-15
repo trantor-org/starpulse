@@ -481,7 +481,9 @@ PUT /api/policies/{name}
                    and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
                    machine, event or state the server lacks (the message names the binding and the key), a body named
                    apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
-                   `condition`, or one whose pattern or parameters it cannot read. A `task_change` field is not checked.
+                   `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
+                   condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
+                   point. A `task_change` field is not checked.
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/policies/{name}

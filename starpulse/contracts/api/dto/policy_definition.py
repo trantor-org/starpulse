@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, model_validator
 
 from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.classification import Kind, Size, TaskType
+from starpulse.contracts.task_events import StartCriteria
 
 Text = Annotated[str, Field(min_length=1)]
 
@@ -171,6 +173,21 @@ class RunCommandAction(_Request):
     command: list[str] = Field(min_length=1)
 
 
+class CreateTaskAction(_Request):
+    """File a task into the moment's milestone, on a moment with no task: `{milestone}` and `{milestone_title}` in its
+    title, description and Start Criteria subjects read as the milestone's key and title. With Start Criteria it parks
+    in Waiting; `task_kind` is the task's `kind`."""
+
+    kind: Literal["create_task"]
+    title: Text
+    type: TaskType | None = None
+    task_kind: Kind | None = None
+    size: Size | None = None
+    labels: list[Text] = Field(default_factory=list)
+    description: str = ""
+    start_criteria: StartCriteria = Field(default_factory=list)
+
+
 Action = Annotated[
     SendMessageAction
     | StartSessionAction
@@ -183,7 +200,8 @@ Action = Annotated[
     | PostPullRequestStatusAction
     | ClosePullRequestsAction
     | MergePullRequestsAction
-    | RunCommandAction,
+    | RunCommandAction
+    | CreateTaskAction,
     Field(discriminator="kind"),
 ]
 
