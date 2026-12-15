@@ -61,6 +61,10 @@ the owner task once, parks the tasks with a failing pull request on it, and rele
 already owns the cause, which `board_search` for `<check name> <error terms>` finds. A flaky check the branch did not touch
 may go back through delivery once first; a second failure of it opens the incident.
 
+Read the join's result, never assume it parked: `board_task` of PROJ-45 must show the task in Waiting on the owner. A
+result of `requested` or `not published`, or a task still in Needs attention or In Progress, means it did not park: call
+`board_park` with `until:` the owner task the incident names (re-run `board_incident` with `owner:` if it names none).
+
 Done when the task waits on the owner, or a redelivery turned the check green.
 
 ## 6. Leave the move to review to the task actor
