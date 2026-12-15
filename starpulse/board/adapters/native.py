@@ -2,7 +2,7 @@
 
 The files use the front matter Backlog.md's tasks use, and `starpulse.board.adapters.native_scan` reads them: the lanes are the
 `statuses` of `config.yml` and a task is a file under `tasks/`. This adapter adds the writer that edits the files, and
-creates the board, empty, when its directory is absent. It is the default `[board]` adapter.
+creates the board, empty, when its directory is absent. `NativeBoard` is the only board StarPulse has.
 """
 
 import copy
@@ -54,24 +54,13 @@ from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import DEPENDENCY_REMOVED
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.board.model.seam import (
+from starpulse.board.model.writes import (
     COMMENT_CAP,
     FLAGGED,
     HELD,
     MERGE_EVIDENCE,
     OPERATOR,
     TASK_ACTOR,
-    Board,
-    MoveWriter,
-    TaskArchiver,
-    TaskCommenter,
-    TaskCompleter,
-    TaskCreator,
-    TaskEditor,
-    TaskReader,
-    TaskReopener,
-    TaskRestorer,
-    TaskRetirer,
     Written,
     lane_request,
 )
@@ -92,6 +81,7 @@ lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
     from starpulse.event_log.event_log import EventLog
+    from starpulse.machine_engine.model.workflow_names import Qualify
 
 logger = logging.getLogger(__name__)
 
@@ -1081,9 +1071,9 @@ def _editor(
     unstarted: frozenset[str] = frozenset(),
     audit: bool = False,
     review: str | None = None,
-) -> TaskEditor:
+) -> Callable[..., Written]:
     """A board writer that applies every change to a task in one History append, or refuses the whole edit. With `audit` it
-    writes nothing and answers, for the task actor, what the board's rules say of the edit (`Board.judge`).
+    writes nothing and answers, for the task actor, what the board's rules say of the edit (`NativeBoard.judge`).
 
     `changes` holds the new value of each field `read` names except `comments`, which `comment` appends to: one text, or a
     list appended in order, each blank one skipped; `appendNotes` is one more, text added to the end of the notes. An
@@ -1175,7 +1165,7 @@ def _editor(
     return edit
 
 
-def _commenter(shelf: _Shelf, history: TaskHistory) -> TaskCommenter:
+def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str], Written | None]:
     """A board writer that adds one comment to a task's row, reading none of the task. None, for the edit to judge and
     write, when the comment is more than text to store: one over the cap, a record the edit dedupes, an actor the task's
     file form cannot name, or a task the board may not write."""
@@ -1224,7 +1214,7 @@ def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[
     return edit
 
 
-def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> TaskArchiver:
+def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
     An archived task never reaches Done, so each open task that depends on it has that dependency removed first, with
@@ -1267,7 +1257,7 @@ class _Store:
         self.engine: Engine | None = None
 
 
-def _retirer(shelf: _Shelf, roles: StateRoles) -> TaskRetirer:
+def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
     """A board writer that settles a finished task: a Done task is archived, keeping Done, and an archived one is left as it is.
 
     An open task is refused. The task's rows stay where they are, so a retire moves no text."""
@@ -1284,7 +1274,7 @@ def _retirer(shelf: _Shelf, roles: StateRoles) -> TaskRetirer:
     return retire
 
 
-def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> TaskRestorer:
+def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Callable[..., Written]:
     """A board writer that returns an archived task to the board, in the State it was archived in.
 
     When the active definition lacks that State, the task lands in the State its `migrations` entry names, and a State
@@ -1333,7 +1323,7 @@ def _moved(written: Written, lane: str) -> Written:
     return written._replace(lane=lane, at=time.time()) if written.ok else written
 
 
-def _writer(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> MoveWriter:
+def _writer(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> Callable[[str, str, str], Written]:
     """A board writer that sets a task's status. A lane's status is the board's own spelling of it.
     A move to `archived` is an archive, so `restore` finds it; a move out of Done returns a completed task to the board.
     """
@@ -1358,7 +1348,7 @@ class _Unheld(Exception):
     """The task file no longer holds the State a write judged."""
 
 
-def _reopener(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> TaskReopener:
+def _reopener(shelf: _Shelf, roles: StateRoles, guard: Guard = Guard()) -> Callable[..., Written]:
     """A board writer that returns a Done task to the working State, or to Ready when `ready`, in one write, `reason`
     as the comment the Board machine's REOPEN requires, and a completed task off the archive; a task that is not
     Done is refused untouched."""
@@ -1388,7 +1378,7 @@ def _keeps(kept: re.Pattern[str], frontmatter: dict) -> bool:
     return any(kept.fullmatch(label) for label in _strings(frontmatter.get("labels")))
 
 
-def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Guard = Guard()) -> TaskCompleter:
+def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Guard = Guard()) -> Callable[..., Written]:
     """A board writer that archives a Done task's History, where the reader and the projection still find it.
 
     The move enters the `completed` lane where the board has one; a board without it keeps the task in Done. A task
@@ -1487,7 +1477,7 @@ def _creator(
     guard: Guard = Guard(),
     link: _Linker = _unlinked,
     cohort_milestone: bool = False,
-) -> TaskCreator:
+) -> Callable[..., Written]:
     """A board writer that makes a task, its History, with the next id, in one write.
 
     It starts in the first lane; any detail beyond the ones the page fills (a `status`, `type`, `references`,
@@ -1538,60 +1528,74 @@ def task_keys(settings: Mapping[str, Any], base: Path) -> TaskKeys:
     return native_keys(read_config(base / str(settings.get("path", DEFAULT_PATH))).prefix)
 
 
-def board(settings: Mapping[str, Any], base: Path) -> Board:
+class NativeBoard:
     """The native board at `settings["path"]` (default `.starpulse/board`), created empty when absent, as the project named for `base`'s directory, kept current by a directory watch.
 
     Moves, profile changes, creates, edits and archives write the task files and append to the task's History, and once a log is attached `read` returns a task's record from that History, never from its file. Any lane reaches any other unless `machine` names a
     machine file, whose transitions and `writers` then decide which moves are offered, and to whom.
     """
-    if hooks := sorted(settings.keys() & _HOOK_KEYS):
-        raise ValueError(
-            f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
+
+    keys: TaskKeys | None
+    """The board's task key scheme, named by the `task_prefix` its `config.yml` sets; None places any key."""
+    waits: Mapping[str, Mapping[str, str]]
+    """The facts the Board machine's states wait on, `{lane: {fact kind: event}}`; empty when the machine declares none."""
+    roles: StateRoles
+    """The Board machine's states by the role each plays; a board with no machine file has the roles its statuses imply."""
+    source: str
+    """What the page says the Board is read from until the board is ready."""
+
+    def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
+        if hooks := sorted(settings.keys() & _HOOK_KEYS):
+            raise ValueError(
+                f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
+            )
+        if unknown := sorted(settings.keys() - _SETTINGS):
+            raise ValueError(f"board: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_SETTINGS))}")
+        rows = settings.get("policy_rows")
+        if rows is not None and not isinstance(rows, Policy):
+            raise ValueError(
+                "board: `policy_rows` is the stored policy StarPulse hands the board; a config does not set it"
+            )
+        root = base / str(settings.get("path", DEFAULT_PATH))
+        _create(root, base.resolve().name)
+        docs_index = index_of(root)
+        link = _doc_linker()
+        restore_doc = native_docs.restorer(root, docs_index)
+        migrations: Mapping[str, str] = {}
+        states: Mapping[str, Mapping[str, Any]] = {}
+        if "machine" in settings:
+            document = read_document(base / str(settings["machine"]))
+            migrations = document.get("migrations", {})
+            states = document.get("states", {})
+        store = _Store()
+        view = TaskView()
+        matrix = settings.get("default_profiles", {})
+
+        started = _loaded(rows)
+        governing = rules.Governing(lambda: started)
+        guard = Guard(
+            governing,
+            _state_from(view),
+            pull_of=_pull_of(store),
+            linked=_linked(store),
+            types=get_args(TaskType),
+            effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
+            warn_actors=_warn_actors(settings),
+            dependencies_of=view.dependencies_of,
+            matrix=matrix,
         )
-    if unknown := sorted(settings.keys() - _SETTINGS):
-        raise ValueError(f"board: unknown key(s) {', '.join(unknown)}; known: {', '.join(sorted(_SETTINGS))}")
-    rows = settings.get("policy_rows")
-    if rows is not None and not isinstance(rows, Policy):
-        raise ValueError(
-            "board: `policy_rows` is the stored policy StarPulse hands the board; a config does not set it"
-        )
-    root = base / str(settings.get("path", DEFAULT_PATH))
-    _create(root, base.resolve().name)
-    docs_index = index_of(root)
-    link = _doc_linker()
-    restore_doc = native_docs.restorer(root, docs_index)
-    migrations: Mapping[str, str] = {}
-    states: Mapping[str, Mapping[str, Any]] = {}
-    if "machine" in settings:
-        document = read_document(base / str(settings["machine"]))
-        migrations = document.get("migrations", {})
-        states = document.get("states", {})
-    store = _Store()
-    view = TaskView()
-    matrix = settings.get("default_profiles", {})
 
-    def load(held: Policy | None) -> tuple[rules.Rule, ...]:
-        return rules.load(guards_of(held) if held is not None else [])
-
-    started = load(rows)
-    governing = rules.Governing(lambda: started)
-    guard = Guard(
-        governing,
-        _state_from(view),
-        pull_of=_pull_of(store),
-        linked=_linked(store),
-        types=get_args(TaskType),
-        effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
-        warn_actors=_warn_actors(settings),
-        dependencies_of=view.dependencies_of,
-        matrix=matrix,
-    )
-
-    def surfaces(config: BacklogConfig, roles: StateRoles) -> dict[str, Any]:
+        project = project_board(root, settings, base, _statuses(states))
+        config, roles = project.config, project.roles
         spelled = _Spelled(roles, config.statuses)
-        ready = spelled.get(roles.ready or "", "")
         shelf = _Shelf(root, view, spelled, roles.done, roles.final)
-        gate = replace(guard, waiting=roles.waiting, ready=ready, holders=shelf.holders, key_of=roles.key_of)
+        gate = replace(
+            guard,
+            waiting=roles.waiting,
+            ready=spelled.get(roles.ready or "", ""),
+            holders=shelf.holders,
+            key_of=roles.key_of,
+        )
 
         def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
             def edit(frontmatter: dict, body: str) -> str:
@@ -1601,147 +1605,300 @@ def board(settings: Mapping[str, Any], base: Path) -> Board:
 
             return _update(shelf, task, edit, gate, actor)
 
+        history = TaskHistory(roles.key_of)
+        complete = history.recorded(_completer(shelf, roles, settings.get("complete_keep_labels"), gate))
+        reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
+
+        def completing(write: Callable[[str, str, str], Written]) -> Callable[[str, str, str], Written]:
+            def land(task: str, status: str, actor: str) -> Written:
+                written = write(task, status, actor)
+                if written.ok and settings.get("complete_done") and roles.has("done", roles.key_of(status)):
+                    complete(task)
+                return written
+
+            return land
+
+        def completing_edit(edit: Callable[..., Written]) -> Callable[..., Written]:
+            def land(task: str, changes: Mapping[str, Any], *rest: Any, **named: Any) -> Written:
+                written = edit(task, changes, *rest, **named)
+                if (
+                    written.ok
+                    and settings.get("complete_done")
+                    and roles.has("done", roles.key_of(changes.get("status")))
+                ):
+                    complete(task)
+                return written
+
+            return land
+
+        def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
+            def land(task: str, *rest: Any, **named: Any) -> Written:
+                written = write(task, *rest, **named)
+                row = view.place(task) if written.ok else None
+                if row and not row["archived"] and not roles.has("done", row["state_key"]):
+                    reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
+                return written
+
+            return land
+
+        edit_recorded = reopening(
+            completing_edit(
+                history.recorded(
+                    _editor(shelf, gate, link, roles.attention, _unstarted(roles), review=roles.review),
+                    unstarted=_unstarted(roles),
+                )
+            )
+        )
+
+        def remember(memories: Mapping[str, Mapping[str, Any]]) -> dict[str, Written]:
+            left = history.remembered(memories, TASK_ACTOR)
+            return {
+                name: edit_recorded(name, {"actorMemory": memory}, "", actor=TASK_ACTOR)
+                if name in left
+                else Written(True, name)
+                for name, memory in memories.items()
+            }
+
         def stored() -> Engine | None:
             return store.engine
 
-        return {
-            "writer": _writer(shelf, roles, gate),
-            "assign": assign,
-            "create": _creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))),
-            "prime": lambda: _next_id(view, config.prefix),
-            "read": _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting),
-            "read_archived": _served(view, docs_index, spelled, roles.done, archived=True),
-            "one_row": view.one_row,
-            "reading": _reading(view, docs_index),
-            "comment": lambda history: _commenter(shelf, history),
-            "edit": _editor(shelf, gate, link, roles.attention, _unstarted(roles), review=roles.review),
-            "judge": _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review),
-            "archive": _archiver(shelf, gate),
-            "restore": _restorer(shelf, migrations, gate),
-            "retire": _retirer(shelf, roles),
-            "complete": _completer(shelf, roles, settings.get("complete_keep_labels"), gate),
-            "reopen": _reopener(shelf, roles, gate),
-            "read_doc": native_docs.reader(root, docs_index),
-            "docs": native_docs.lister(root, docs_index),
-            "create_doc": native_docs.creator(root, docs_index),
-            "edit_doc": native_docs.editor(root, docs_index),
-            "archive_doc": native_docs.archiver(root, docs_index),
-            "restore_doc": restore_doc,
-            "move_doc": native_docs.mover(root, docs_index),
-            "milestones": stored_milestones.lister(stored),
-            "read_milestone": stored_milestones.reader(stored),
-            "create_milestone": stored_milestones.creator(stored),
-            "edit_milestone": stored_milestones.editor(stored),
-            "archive_milestone": stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names)),
-            "restore_milestone": stored_milestones.restorer(stored, restore_doc),
-        }
+        self.keys, self.waits, self.roles, self.source = project.keys, project.waits, roles, project.source
+        self._settings, self._store, self._view, self._doc_index, self._history = (
+            settings,
+            store,
+            view,
+            docs_index,
+            history,
+        )
+        self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
+        self._machines, self._cues = project.machines, project.cues
+        self._prime = lambda: _next_id(view, config.prefix)
+        self._standing = _standing(replace(guard, key_of=roles.key_of), view)
+        self._reading = _reading(view, docs_index)
+        self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
+        self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
+        self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
+        self._assign = history.recorded(assign)
+        self._create = history.recorded(_creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))))
+        self._edit = edit_recorded
+        self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
+        self._comment = _commenter(shelf, history)
+        self._remember = remember
+        self._archive = history.recorded(_archiver(shelf, gate))
+        self._restore = history.recorded(_restorer(shelf, migrations, gate))
+        self._reopen = reopening(history.recorded(_reopener(shelf, roles, gate)))
+        self._retire = history.recorded(_retirer(shelf, roles))
+        self._milestones = stored_milestones.lister(stored)
+        self._read_milestone = stored_milestones.reader(stored)
+        self._create_milestone = stored_milestones.creator(stored)
+        self._edit_milestone = stored_milestones.editor(stored)
+        self._archive_milestone = stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names))
+        self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
+        self._read_doc = native_docs.reader(root, docs_index)
+        self._docs = native_docs.lister(root, docs_index)
+        self._create_doc = native_docs.creator(root, docs_index)
+        self._edit_doc = native_docs.editor(root, docs_index)
+        self._archive_doc = native_docs.archiver(root, docs_index)
+        self._restore_doc = restore_doc
+        self._move_doc = native_docs.mover(root, docs_index)
 
-    made = project_board(
-        root,
-        settings,
-        base,
-        surfaces,
-        _statuses(states),
-    )
+    def machines(self, qualify: Qualify, workflows: Collection[str]) -> dict[str, dict]:
+        """Every machine the page draws, the Board's as `board`, naming workflows as `qualify` does; `workflows` are
+        the `<instance>/<workflow>` names the config lists, so a writer naming another is refused."""
+        return self._machines(qualify, workflows)
 
-    history = TaskHistory(made.roles.key_of)
-    prime = vars(made).pop("prime")  # no part of the Board
+    def cues(self, qualify: Qualify) -> Sequence[dict]:
+        """The workflow cues the page draws, each `{dag, ...}` with its workflow named as `qualify` does."""
+        return self._cues(qualify)
 
-    def attach(
-        log: EventLog,
-        *,
-        drawn: Mapping[str, dict] | None = None,
-    ) -> None:
-        store.engine = log.engine  # the pull requests and links live in the view's history store
-        docs_index.engine = log.engine
-        history.attach(log.engine, drawn=drawn)
-        governing.held = policy_store.current(log, started, load)  # a policy write governs with no reload
-        if isinstance(watched := made.waits, Watches):  # a board with no machine file watches nothing
+    def attach(self, log: EventLog, *, drawn: Mapping[str, dict] | None = None) -> None:
+        """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log:
+        given the machines the page draws, a write saves its task's row, card fields and search entry in its own transaction."""
+        self._store.engine = log.engine  # the pull requests and links live in the view's history store
+        self._doc_index.engine = log.engine
+        self._history.attach(log.engine, drawn=drawn)
+        self._governing.held = policy_store.current(
+            log, self._started, _loaded
+        )  # a policy write governs with no reload
+        if isinstance(watched := self.waits, Watches):  # a board with no machine file watches nothing
             watched.read = policy_store.current(
                 log, dict(watched), lambda held: waits_of(held) if held is not None else {}
             )
-        view.attach(log.engine)
-        prime()  # the first id read searches every task id: no create waits on it
-        if settings.get("complete_done"):
-            for done_task in view.finished(made.roles.done):
-                complete(done_task)  # a Done task left on the board before a move completed it on landing
+        self._view.attach(log.engine)
+        self._prime()  # the first id read searches every task id: no create waits on it
+        if self._settings.get("complete_done"):
+            for done_task in self._view.finished(self.roles.done):
+                self._complete(done_task)  # a Done task left on the board before a move completed it on landing
 
-    def start(feed: BoardFeed, group: str, log: EventLog) -> None:
-        attach(log, drawn=feed.machines)
-        for task, aliases in view.listed():
+    def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:
+        """Begin placing the Board's tasks on the feed; `group` is a name unique to this running view, and `log` the event log of its database."""
+        self.attach(log, drawn=feed.machines)
+        for task, aliases in self._view.listed():
             for alias in aliases:
                 feed.alias(alias, task)
 
-    complete = history.recorded(made.complete)
+    def writer(self, task: str, status: str, actor: str) -> Written:
+        """Set a task's status for `actor` when the page moves it, and say what it did."""
+        return self._writer(task, status, actor)
 
-    def completing(write: MoveWriter) -> MoveWriter:
-        def land(task: str, status: str, actor: str) -> Written:
-            written = write(task, status, actor)
-            if written.ok and settings.get("complete_done") and made.roles.has("done", made.roles.key_of(status)):
-                complete(task)
-            return written
+    def assign(self, task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
+        """Set a task's `model` and `effort` for `actor`, as the page does when starting a task's session."""
+        return self._assign(task, model, effort, actor=actor)
 
-        return land
+    def read(self, task: str, /) -> Mapping[str, Any] | None:
+        """A task's full record keyed by its editable fields, or None when the board has no such task."""
+        return self._read(task)
 
-    def completing_edit(edit: TaskEditor) -> TaskEditor:
-        def land(task: str, changes: Mapping[str, Any], *rest: Any, **named: Any) -> Written:
-            written = edit(task, changes, *rest, **named)
-            if (
-                written.ok
-                and settings.get("complete_done")
-                and made.roles.has("done", made.roles.key_of(changes.get("status")))
-            ):
-                complete(task)
-            return written
+    def read_archived(self, task: str, /) -> Mapping[str, Any] | None:
+        """An archived task's full record, which `read` never finds."""
+        return self._read_archived(task)
 
-        return land
+    def edit(
+        self,
+        task: str,
+        changes: Mapping[str, Any],
+        comment: str | Sequence[str],
+        /,
+        actor: str = OPERATOR,
+        over: str = "",
+    ) -> Written:
+        """Apply every change to a task in one write, with a comment or a list of them. With `over`, the `version` an
+        audit judged, the write lands only on that record: a task changed since is no refusal (`transient`), judged again."""
+        return self._edit(task, changes, comment, actor=actor, over=over)
 
-    reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
+    def judge(
+        self,
+        task: str,
+        changes: Mapping[str, Any],
+        comment: str | Sequence[str],
+        /,
+        actor: str = OPERATOR,
+        over: str = "",
+    ) -> Written:
+        """What the board's rules say of an edit by the task actor, which they never refuse: the refusal, or ok, and
+        nothing is written. The actor reads it as a fact before it writes a move."""
+        return self._judge(task, changes, comment, actor=actor, over=over)
 
-    def reopening(write: Callable[..., Written]) -> Callable[..., Written]:
-        def land(task: str, *rest: Any, **named: Any) -> Written:
-            written = write(task, *rest, **named)
-            row = view.place(task) if written.ok else None
-            if row and not row["archived"] and not made.roles.has("done", row["state_key"]):
-                reopen_milestone(str(row["milestone"] or ""))  # an open task's milestone is never archived
-            return written
+    def comment(self, task: str, text: str, actor: str) -> Written | None:
+        """Add a plain comment beside an edit, or None where the edit must write it."""
+        return self._comment(task, text, actor)
 
-        return land
+    def remember(self, memories: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Written]:
+        """Keep each named task's whole `actorMemory` in one transaction, and answer each task's `Written`."""
+        return self._remember(memories)
 
-    edit_recorded = reopening(completing_edit(history.recorded(made.edit, unstarted=_unstarted(made.roles))))
+    def archive(self, task: str, reason: str, /, actor: str = OPERATOR) -> Written:
+        """Archive a task from any column, with the reason when there is one."""
+        return self._archive(task, reason, actor=actor)
 
-    def remember(memories: Mapping[str, Mapping[str, Any]]) -> dict[str, Written]:
-        left = history.remembered(memories, TASK_ACTOR)
-        return {
-            name: edit_recorded(name, {"actorMemory": memory}, "", actor=TASK_ACTOR)
-            if name in left
-            else Written(True, name)
-            for name, memory in memories.items()
-        }
+    def restore(self, task: str, /) -> Written:
+        """Return an archived task's file to the board's tasks, unchanged. A task with no archived file, or whose number
+        is already open or completed, is refused."""
+        return self._restore(task)
 
-    recorded = {
-        "writer": reopening(completing(history.recorded(made.writer, moves=True))),
-        "assign": history.recorded(made.assign),
-        "edit": edit_recorded,
-        "comment": made.comment(history),
-        "remember": remember,
-        "archive": history.recorded(made.archive),
-        "restore": history.recorded(made.restore),
-        "reopen": reopening(history.recorded(made.reopen)),
-        "complete": complete,
-        "retire": history.recorded(made.retire),
-        "create": history.recorded(made.create),
-    }
+    def standing(self, task: str, lanes: Collection[str]) -> Mapping[str, Mapping[str, Any] | None]:
+        """The update to the move of a task to each of the lanes that the board's rules make for the task as it stands: a
+        refusal, and the verdict of each actor a rule exempts (`Move.actors`); None for a lane no rule refuses. The task is
+        read once for all its lanes."""
+        return self._standing(task, lanes)
 
-    parts: dict[str, Any] = {
-        **vars(made),
-        "start": start,
-        "attach": attach,
-        "standing": _standing(replace(guard, key_of=made.roles.key_of), view),
-        "readable": guard.readable,
-        **recorded,
-    }
-    return Board(**parts)
+    def readable(self, front: Mapping[str, Any], body: str) -> str:
+        """What the board's `readable` rules find broken in the description of a task, or "" when it reads well."""
+        return self._guard.readable(front, body)
+
+    def complete(self, task: str, /) -> Written:
+        """Move a Done task out of the lanes into the board's completed tasks; one that is not Done, is already completed
+        or has no file is refused. A completed task is still read and edited."""
+        return self._complete(task)
+
+    def reopen(self, task: str, reason: str, /, actor: str = TASK_ACTOR, ready: bool = False) -> Written:
+        """Return a Done task, completed or not, to the working State with `reason` as its comment, as `actor`. A task that
+        is not Done is refused."""
+        return self._reopen(task, reason, actor=actor, ready=ready)
+
+    def retire(self, task: str, /) -> Written:
+        """Settle a finished task: a Done task is archived, keeping Done, and an archived one stays archived; an open or
+        unknown task is refused."""
+        return self._retire(task)
+
+    def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
+        """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled
+        (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
+        `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. `cohort` says the task is
+        one of a batch of two or more. A successful `Written.output` is the new task's id."""
+        return self._create(title, details, actor=actor, cohort=cohort)
+
+    def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
+        """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's
+        `read` and `edit` of the task answer from it until the edit writes, and a write gives the feed the row to judge by."""
+        return self._view.one_row(task)
+
+    def reading(self, tasks: Collection[str]) -> AbstractContextManager[Any]:
+        """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all."""
+        return self._reading(tasks)
+
+    def milestones(self) -> list[Mapping[str, Any]]:
+        """Every open milestone as `{id, title, outcome, specs, adrs, retro, description}`, oldest id first."""
+        return self._milestones()
+
+    def read_milestone(self, milestone: str) -> Mapping[str, Any] | None:
+        """One milestone's record, or None when the board has no open milestone with that id."""
+        return self._read_milestone(milestone)
+
+    def create_milestone(self, title: str, details: Mapping[str, Any]) -> Written:
+        """Open a milestone with this title and details (`outcome`, `retro` as text, `specs`, `adrs` as lists, each optional); a
+        successful `Written.output` is the new milestone's id."""
+        return self._create_milestone(title, details)
+
+    def edit_milestone(self, milestone: str, changes: Mapping[str, Any]) -> Written:
+        """Replace the `title`, `outcome`, `specs`, `adrs` or `retro` a milestone is given, keeping the rest."""
+        return self._edit_milestone(milestone, changes)
+
+    def archive_milestone(self, milestone: str) -> Written:
+        """Archive a milestone."""
+        return self._archive_milestone(milestone)
+
+    def restore_milestone(self, milestone: str) -> Written:
+        """Return an archived milestone's file, unchanged, to the open milestones; one with no archived file, or whose id or
+        file is already open, is refused."""
+        return self._restore_milestone(milestone)
+
+    def read_doc(self, doc: str) -> Mapping[str, Any] | None:
+        """One doc's record with its `body`, or None when the board has no open doc with that id."""
+        return self._read_doc(doc)
+
+    def docs(self, kind: str, offset: int, limit: int) -> tuple[list[Mapping[str, Any]], int]:
+        """The page from `offset`, at most `limit` long, of the records of the docs whose `type` is `kind`, an open one
+        before an archived one, each without its `body`, and how many docs have that type."""
+        return self._docs(kind, offset, limit)
+
+    def create_doc(self, title: str, details: Mapping[str, Any]) -> Written:
+        """File a doc with this title and details (`type`: `specification`, `guide`, `readme`, `postmortem` or `other`, the
+        default; `folder` under the board's `docs/`; `body`, each optional); a successful `Written.output` is the new doc's id."""
+        return self._create_doc(title, details)
+
+    def edit_doc(self, doc: str, changes: Mapping[str, Any]) -> Written:
+        """Replace the `title`, `type` or `body` a doc is given, keeping the rest."""
+        return self._edit_doc(doc, changes)
+
+    def archive_doc(self, doc: str) -> Written:
+        """Archive a doc."""
+        return self._archive_doc(doc)
+
+    def restore_doc(self, doc: str, folder: str = "", /) -> Written:
+        """Return an archived doc's file, unchanged, to the board's docs under `folder` (a path of plain names under
+        `docs/`, `docs/` itself when blank); a doc with no archived file, one whose id is already open, or whose
+        destination file exists is refused."""
+        return self._restore_doc(doc, folder)
+
+    def move_doc(self, doc: str, folder: str, /) -> Written:
+        """Move an open doc's file to `folder` (a path of plain names under `docs/`, `docs/` itself when blank), keeping
+        its name. A doc that is archived, or whose destination file exists, is refused."""
+        return self._move_doc(doc, folder)
+
+
+def _loaded(held: Policy | None) -> tuple[rules.Rule, ...]:
+    return rules.load(guards_of(held) if held is not None else [])
 
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
@@ -1815,7 +1972,7 @@ def _served(
     *,
     archived: bool,
     waiting: str | None = None,
-) -> TaskReader:
+) -> Callable[[str], dict[str, Any] | None]:
     """A board reader of a task's History record, its `documentation` the docs it owns then its links that name none; the archived reader answers any task, the live one an unarchived task or
     an archived Done one, which the board keeps readable.
     A Done or archived task has nothing left to start, and a task outside Waiting no event wait."""

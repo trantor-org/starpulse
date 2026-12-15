@@ -8,7 +8,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.seam import COMMENT_CAP, HELD, TaskEditor, Written, moved_by
+from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, moved_by
 from starpulse.event_log import incident_requests
 from starpulse.event_log.incident_scope import token
 from starpulse.machine_engine.model.runner import field_matches
@@ -32,7 +32,10 @@ def _hold_comment(prefix: str, reasons: Sequence[str]) -> str:
 
 class WriteMixin:
     def _init_write(
-        self, edit: TaskEditor, judge: TaskEditor, guards: Mapping[tuple[str, str], Mapping[str, Any]]
+        self,
+        edit: Callable[..., Written],
+        judge: Callable[..., Written],
+        guards: Mapping[tuple[str, str], Mapping[str, Any]],
     ) -> None:
         #: The Board machine's guard of each edge `(lane, event)` that declares one, as `{"if": when, "unless": when}`.
         self._guards = guards

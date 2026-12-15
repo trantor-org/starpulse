@@ -365,10 +365,9 @@ def project_board(
     root: Path,
     settings: Mapping[str, Any],
     base: Path,
-    writers: Callable[[BacklogConfig, StateRoles], Mapping[str, Any]],
     statuses: tuple[str, ...] = (),
 ) -> SimpleNamespace:
-    """The parts of the Board of the Markdown project in `root`, with the writers `writers` builds.
+    """The parts of the Board of the Markdown project in `root`: its `config`, machines, keys, cues, waits, roles and source.
 
     Any lane reaches any other unless `settings["machine"]` names a machine file (relative to `base`), whose transitions
     and `writers` then decide which moves are offered and to whom. `statuses` are the lanes the policy holds, which
@@ -402,5 +401,5 @@ def project_board(
         waits=compiled.waits if compiled else {},
         roles=roles,
         source=str(root),
-        **writers(config, roles),
+        config=config,
     )

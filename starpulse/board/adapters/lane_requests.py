@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from starpulse.board.model.seam import LaneRequest
+from starpulse.board.model.writes import LaneRequest
 
 if TYPE_CHECKING:  # annotation only: the engine opens the database stack, which the server loads late
     from sqlalchemy import Engine

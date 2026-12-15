@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _REAP, _STARTED, _unpinned_why, logger
 from starpulse.actor.model import derivation
-from starpulse.board.model.seam import Written
+from starpulse.board.model.writes import Written
 from starpulse.event_log.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only

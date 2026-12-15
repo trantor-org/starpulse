@@ -5,7 +5,6 @@ import threading
 import time
 from typing import Any
 
-
 FULL_COLLECTION_EVERY = 50_000
 """Middle-generation collections between full-heap ones: about a day at the live worker's 30 a minute."""
 
@@ -51,4 +50,3 @@ class GcPauses:
 
 
 PAUSES = GcPauses()
-

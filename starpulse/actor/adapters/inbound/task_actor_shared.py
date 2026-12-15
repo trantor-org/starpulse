@@ -8,7 +8,7 @@ from typing import Any
 
 from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED
-from starpulse.board.model.seam import Written
+from starpulse.board.model.writes import Written
 from starpulse.harness_telemetry.model.harness import WOKE
 
 #: The wiring module's name: log records and their queries keep it wherever a concern lives.

@@ -4,15 +4,16 @@ import json
 import threading
 import time
 import urllib.request
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any
 
 from starpulse.board.adapters.display_settings import DisplaySettings
+from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Board, Written
+from starpulse.board.model.writes import Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
@@ -40,58 +41,57 @@ def _refused(*_: Any, **__: Any) -> Written:
     return Written(False, "this board holds no tasks", unavailable=True)
 
 
-def _absent(*_: Any) -> None:
-    return None
+#: What each board part of a `NullBoard` answers: the writes refuse, the reads find nothing, the rest is empty.
+_NULL = {
+    **dict.fromkeys(
+        ("writer", "assign", "edit", "judge", "archive", "restore", "complete", "reopen", "retire"), _refused
+    ),
+    **dict.fromkeys(
+        ("create", "create_milestone", "edit_milestone", "archive_milestone", "restore_milestone"), _refused
+    ),
+    **dict.fromkeys(("create_doc", "edit_doc", "archive_doc", "restore_doc", "move_doc"), _refused),
+    **dict.fromkeys(("read", "read_archived", "read_milestone", "read_doc", "comment"), _nothing),
+    "machines": lambda qualify, workflows: {},
+    "cues": lambda qualify: (),
+    "standing": lambda *_: {},
+    "remember": lambda memories: {name: _refused() for name in memories},
+    "milestones": lambda: [],
+    "docs": lambda *_: ([], 0),
+}
 
 
-def refusing(**fields: Any) -> Board:
-    """A Board that holds no tasks: every write refuses and every read finds nothing; `fields` replace its parts."""
-    parts: dict[str, Any] = {
-        "machines": lambda qualify, workflows: {},
-        "start": _nothing,
-        "keys": None,
-        "cues": lambda _qualify: (),
-        "waits": {},
-        "roles": StateRoles.of_statuses(DEFAULT_STATUSES),
-        "writer": _refused,
-        "assign": _refused,
-        "source": "the events instances forward",
-        "read": _absent,
-        "read_archived": _absent,
-        "edit": _refused,
-        "judge": _refused,
-        "archive": _refused,
-        "restore": _refused,
-        "standing": lambda *_: {},
-        "readable": lambda *_: "",
-        "complete": _refused,
-        "reopen": _refused,
-        "retire": _refused,
-        "create": _refused,
-        "milestones": lambda: [],
-        "read_milestone": _absent,
-        "create_milestone": _refused,
-        "edit_milestone": _refused,
-        "archive_milestone": _refused,
-        "restore_milestone": _refused,
-        "read_doc": _absent,
-        "docs": lambda *_: ([], 0),
-        "create_doc": _refused,
-        "edit_doc": _refused,
-        "archive_doc": _refused,
-        "restore_doc": _refused,
-        "move_doc": _refused,
-        "attach": _nothing,
-        **fields,
-    }
-    return Board(**parts)
+class NullBoard(NativeBoard):
+    """A board that holds no tasks, for a test that serves a feed alone: every write refuses and every read finds
+    nothing; `fields` replace its parts. It starts no project, so it skips `NativeBoard`'s own init."""
+
+    def __init__(self, **fields: Any) -> None:
+        self.keys, self.waits, self.source = None, {}, "the events instances forward"
+        self.roles = StateRoles.of_statuses(DEFAULT_STATUSES)
+        for name, answer in _NULL.items():
+            setattr(self, f"_{name}", answer)
+        vars(self).update(fields)
+
+    def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:
+        pass
+
+    def attach(self, log: EventLog, *, drawn: Mapping[str, dict] | None = None) -> None:
+        pass
+
+    def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
+        return nullcontext()
+
+    def reading(self, tasks: Collection[str]) -> AbstractContextManager[Any]:
+        return nullcontext()
+
+    def readable(self, front: Mapping[str, Any], body: str) -> str:
+        return ""
 
 
 @contextmanager
 def serve(
     tmp_path: Path,
     feed: BoardFeed | None = None,
-    board: Board | None = None,
+    board: NativeBoard | None = None,
     *,
     history: HistoryStore | None = None,
     clock: Callable[[], float] = time.time,
@@ -115,7 +115,7 @@ def serve(
     for store in () if migrated else (settings, kept):
         maintain(store)
     log = EventLog(settings)
-    board = board or refusing()
+    board = board or NullBoard()
     stop = StopEvent()
     snapshots = server = None
     try:
@@ -182,7 +182,7 @@ def next_event(resp: HTTPResponse) -> tuple[str, dict]:
     raise AssertionError("the stream ended")
 
 
-def assembled(config: Config, base: Path) -> tuple[Board, BoardFeed]:
+def assembled(config: Config, base: Path) -> tuple[NativeBoard, BoardFeed]:
     """The board the config's `[board]` adapter builds and the feed that draws it, as `starpulse serve` assembles them.
 
     `base` is the directory the config's relative paths are read from.

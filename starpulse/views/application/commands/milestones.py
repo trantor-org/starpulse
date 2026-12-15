@@ -1,10 +1,9 @@
 """The board's milestones: list, read, create, patch, archive and batch."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import write_steps
-from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.errors import (
     AlreadyOpen,
     ArchivedNeedsRestore,
@@ -28,8 +27,11 @@ from starpulse.contracts.api.dto.results import Accepted, MilestonesBatched
 from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked_query, current_base, taken
 from starpulse.views.application.commands.identity import accepted, served
 
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
-def milestones_list(asked: Mapping[str, list[str]], board: Board) -> Milestones:
+
+def milestones_list(asked: Mapping[str, list[str]], board: NativeBoard) -> Milestones:
     """The page of the open milestones the board keeps and how many are open. Named `ids` keep instead those
     milestones in that order, an archived one included, and skip one the board has none of."""
     kept = checked_query(MilestoneListRequest, asked)
@@ -41,12 +43,12 @@ def milestones_list(asked: Mapping[str, list[str]], board: Board) -> Milestones:
     return Milestones.model_validate({"items": items, "total": len(found)})
 
 
-def milestone_record(board: Board, milestone: str) -> MilestoneRecord:
+def milestone_record(board: NativeBoard, milestone: str) -> MilestoneRecord:
     """The record of one milestone, an archived milestone's included; 404 for one the board has none of."""
     return MilestoneRecord.model_validate(served(_filed_as(board, milestone)))
 
 
-def create_milestone(request: MilestoneCreateRequest, board: Board) -> Accepted:
+def create_milestone(request: MilestoneCreateRequest, board: NativeBoard) -> Accepted:
     """Open the milestone `request` names through the board's `create_milestone`. Only the title is required."""
     if not request.title.strip():
         raise TitleMissing().refused()
@@ -57,7 +59,7 @@ def create_milestone(request: MilestoneCreateRequest, board: Board) -> Accepted:
     return Accepted.model_validate(accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""}))
 
 
-def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Board) -> Accepted:
+def patch_milestone(request: MilestonePatchRequest, milestone: str, board: NativeBoard) -> Accepted:
     """Write the fields `request` names into a milestone, if each still reads as its base.
 
     A stale base, or a write to an archived milestone that does not restore it, is 409. `archived: false` returns an
@@ -86,7 +88,7 @@ def patch_milestone(request: MilestonePatchRequest, milestone: str, board: Board
     return Accepted.model_validate(accepted(current))
 
 
-def delete_milestone(milestone: str, board: Board) -> Accepted:
+def delete_milestone(milestone: str, board: NativeBoard) -> Accepted:
     """Archive the open milestone `milestone` through the board's `archive_milestone`."""
     with PATCH_LOCK:
         write_steps.step("lock")
@@ -98,7 +100,7 @@ def delete_milestone(milestone: str, board: Board) -> Accepted:
     return Accepted.model_validate(accepted(current))
 
 
-def batch_milestones(request: MilestoneBatchRequest, board: Board) -> MilestonesBatched:
+def batch_milestones(request: MilestoneBatchRequest, board: NativeBoard) -> MilestonesBatched:
     """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply."""
 
     def applied(op: CreateMilestoneOp | PatchMilestoneOp | ArchiveMilestoneOp) -> Accepted:
@@ -113,7 +115,7 @@ def batch_milestones(request: MilestoneBatchRequest, board: Board) -> Milestones
     return MilestonesBatched(results=batched(request.ops, applied))
 
 
-def _filed_as(board: Board, milestone: str) -> Mapping[str, Any]:
+def _filed_as(board: NativeBoard, milestone: str) -> Mapping[str, Any]:
     if (record := board.read_milestone(milestone)) is None:
         raise NotARecord(noun="milestone", ref=milestone).refused()
     return record

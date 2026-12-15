@@ -2,14 +2,15 @@
 
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from starpulse.board import Board
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
 logger = logging.getLogger(__name__)
 
 
-def owner_creator(board: Board, actor: str) -> Callable[[str, str], str | None]:
+def owner_creator(board: NativeBoard, actor: str) -> Callable[[str, str], str | None]:
     """The writer that files the owner of the incident `source` under `title` and answers its id, or None when the board
     refuses: the owner reads as the description template has it, on model `standard` at effort `high`, labelled `incident`."""
 

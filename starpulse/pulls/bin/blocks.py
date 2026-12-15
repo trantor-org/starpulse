@@ -14,7 +14,6 @@ class PullsConfig(Protocol):
     database_url: str | None
     github: object | None
     claude_code: object | None
-    board_type: str
     board: Mapping[str, object]
     task_actor: bool
     board_repo: str | None
@@ -33,7 +32,7 @@ class PullsConfig(Protocol):
 
 def pulls_fixed_blocks(config: PullsConfig) -> tuple:
     """What of `config` the worker's board and history database were built from at start; a change needs a restart."""
-    return (config.database_url, config.board_type, config.board, config.github)
+    return (config.database_url, config.board, config.github)
 
 
 def pulls_delivery_blocks(config: PullsConfig) -> tuple:

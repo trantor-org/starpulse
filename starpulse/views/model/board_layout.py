@@ -148,7 +148,7 @@ class _Fit:
     scale: float
 
 
-class Board:
+class BoardLayout:
     """A Board machine's states, tiers and lifecycles, ready to lay out at any zoom and to route its paths."""
 
     def __init__(
@@ -457,7 +457,7 @@ class Board:
         return paths
 
 
-def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None) -> Board:
+def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None) -> BoardLayout:
     board = machines["board"]
     submachines = board.get("submachines") or ()
     subs: dict[str, list[str]] = {}
@@ -474,7 +474,7 @@ def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] 
         inner = {link["machine"] for link in submachines} | children
         subs[submachines[0]["state"]].extend(n for n in machines if n not in ("board", "runs") and n not in inner)
     states = [s for s in board["states"] if not lanes or s["id"] in lanes or s.get("initial") or s.get("final")]
-    return Board(states, board["transitions"], board.get("mainLine") or (), board.get("tiers") or (), subs)
+    return BoardLayout(states, board["transitions"], board.get("mainLine") or (), board.get("tiers") or (), subs)
 
 
 _held: dict[str, list[dict[str, Any]]] = {}
@@ -507,4 +507,4 @@ def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | 
     return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
-__all__ = ["Board", "board_layout", "pick_rows"]
+__all__ = ["BoardLayout", "board_layout", "pick_rows"]

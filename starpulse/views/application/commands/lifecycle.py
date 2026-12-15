@@ -1,7 +1,7 @@
 """Park a task for a typed reason as a request the task actor carries out."""
 
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
@@ -10,12 +10,7 @@ from pydantic import ValidationError
 from starpulse.board.model import criteria
 from starpulse.board.model.ask_rules import refusal as ask_refusal
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import (
-    LaneRequest,
-    TaskEditor,
-    TaskReader,
-    requesting,
-)
+from starpulse.board.model.writes import LaneRequest, Written, requesting
 from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import (
@@ -71,8 +66,8 @@ def _lifecycle_edit(
     column: str,
     who: Who,
     comment: str,
-    read: TaskReader,
-    edit: TaskEditor,
+    read: Callable[[str], Mapping[str, Any] | None],
+    edit: Callable[..., Written],
     plan: Callable[[dict[str, Any]], dict[str, Any]],
     *,
     moves: bool = True,
@@ -181,7 +176,12 @@ def blocks_refusal(feed: BoardFeed, blocks: list[str], dependencies: list[str]) 
 
 
 def block_tasks(
-    feed: BoardFeed, task: str, blocks: list[str], who: Who, read: TaskReader, edit: TaskEditor
+    feed: BoardFeed,
+    task: str,
+    blocks: list[str],
+    who: Who,
+    read: Callable[[str], Mapping[str, Any] | None],
+    edit: Callable[..., Written],
 ) -> dict[str, str]:
     """Add `task` to the dependencies of each task `blocks` names, after the ones it has: the error of each write the
     board refused, by task.
@@ -329,8 +329,8 @@ def park_task(
     comment: str,
     who: Who,
     feed: BoardFeed,
-    read: TaskReader,
-    edit: TaskEditor,
+    read: Callable[[str], Mapping[str, Any] | None],
+    edit: Callable[..., Written],
     *,
     afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
 ) -> Parked:

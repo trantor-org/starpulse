@@ -12,7 +12,7 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import FACTS
 from starpulse.actor.model.effects import REQUEST_START, effects_of
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
-from starpulse.board.model.seam import FLAGGED, OPERATOR, settling
+from starpulse.board.model.writes import FLAGGED, OPERATOR, settling
 from starpulse.event_log import start_requests
 
 if TYPE_CHECKING:  # annotation only

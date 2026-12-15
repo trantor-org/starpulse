@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
@@ -12,23 +12,7 @@ from starpulse.board.model import criteria, readable, write_steps
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
-from starpulse.board.model.seam import (
-    AGENT,
-    OPERATOR,
-    TASK_ACTOR,
-    Board,
-    LaneRequest,
-    TaskArchiver,
-    TaskCompleter,
-    TaskCreator,
-    TaskEditor,
-    TaskReader,
-    TaskReopener,
-    TaskRestorer,
-    TaskRetirer,
-    Written,
-    requesting,
-)
+from starpulse.board.model.writes import AGENT, OPERATOR, TASK_ACTOR, LaneRequest, Written, requesting
 from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
     EmptyPatch,
@@ -109,13 +93,21 @@ from starpulse.views.application.commands.moves import (
 )
 from starpulse.views.application.commands.replays import Replays
 
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
+
 logger = logging.getLogger(__name__)
 
 
 _REF = "ref:"  # a dependency naming a sibling in the same batch create by its `ref`
 
 
-def task_record(feed: BoardFeed, read: TaskReader, task: str, read_archived: TaskReader) -> dict[str, Any]:
+def task_record(
+    feed: BoardFeed,
+    read: Callable[[str], Mapping[str, Any] | None],
+    task: str,
+    read_archived: Callable[[str], Mapping[str, Any] | None],
+) -> dict[str, Any]:
     """The full record of `task` from the board's reader.
 
     The record is keyed by the task's editable fields, which the snapshot's small entry does not carry; the page
@@ -270,7 +262,12 @@ def _request_move(
 
 
 def _edited_as(
-    request: LaneRequest | None, edit: TaskEditor, task: str, todo: Mapping[str, Any], comment: str, actor: str
+    request: LaneRequest | None,
+    edit: Callable[..., Written],
+    task: str,
+    todo: Mapping[str, Any],
+    comment: str,
+    actor: str,
 ) -> Written:
     """`edit`, recording `request` as a typed event beside the comment when the edit makes one."""
     if request is None:
@@ -295,7 +292,7 @@ def _edited(
     request: TaskPatchRequest,
     task: str,
     feed: BoardFeed,
-    board: Board,
+    board: NativeBoard,
     *,
     started: Callable[[str], bool],
     entrypoint: Entrypoint | None = None,
@@ -373,14 +370,14 @@ def _edited(
     return _edit_reply(task, todo, written)
 
 
-def _archived(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> Archived:
+def _archived(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: NativeBoard) -> Archived:
     """`_archive_one` once per `request_key`: an archive sent again under it writes nothing more."""
     reason, who = request.reason or "", who_of(request)
     return _REPLAYS.run(request.request_key, lambda: _archive_one(feed, board.archive, board.edit, task, reason, who))
 
 
 def _archive_one(
-    feed: BoardFeed, archive: TaskArchiver, edit: TaskEditor, task: str, reason: str, who: Who
+    feed: BoardFeed, archive: Callable[..., Written], edit: Callable[..., Written], task: str, reason: str, who: Who
 ) -> Archived:
     """Archive one `task` for `delete_task`."""
     if (agent := held_task(feed, task, lean=True)) is None:
@@ -403,7 +400,7 @@ def _archive_one(
     return Archived(task=task, requested=requested)
 
 
-def _completed(task: str, feed: BoardFeed, complete: TaskCompleter) -> Completed:
+def _completed(task: str, feed: BoardFeed, complete: Callable[..., Written]) -> Completed:
     if held_task(feed, task) is None:
         raise not_held(feed, task)
     taken(complete(task))
@@ -415,7 +412,9 @@ def _unconfirmed(frozen: Mapping[str, Any], live: Live | None) -> bool:
     return bool(session := freezer_session(frozen)) and live is not None and not live(session)
 
 
-def _landed_requested(task: str, landed: LandedRequest, who: Who, feed: BoardFeed, edit: TaskEditor) -> Edited:
+def _landed_requested(
+    task: str, landed: LandedRequest, who: Who, feed: BoardFeed, edit: Callable[..., Written]
+) -> Edited:
     """Record a request that the task actor close `task` as landed by the pull request `landed` names: the holder's call,
     since a holder moves itself to Done never. The actor alone judges the pull request and closes, or answers with a comment."""
     if (agent := held_task(feed, task)) is None:
@@ -434,7 +433,7 @@ def _freeze_requested(
     freeze: FrozenRequest | None,
     who: Who,
     feed: BoardFeed,
-    edit: TaskEditor,
+    edit: Callable[..., Written],
     started: Callable[[str], bool],
     live: Live | None,
 ) -> FreezeRequested:
@@ -459,7 +458,7 @@ def _freeze_requested(
     return FreezeRequested(task=task, request="freeze" if freezing else "unfreeze")
 
 
-def _restored(task: str, who: Who, feed: BoardFeed, restore: TaskRestorer) -> Restored:
+def _restored(task: str, who: Who, feed: BoardFeed, restore: Callable[..., Written]) -> Restored:
     taken(record_written(feed, task, who, lambda: restore(task)))
     return Restored(task=task)
 
@@ -469,7 +468,7 @@ def _reopened(
     reason: str,
     who: Who,
     feed: BoardFeed,
-    reopen: TaskReopener,
+    reopen: Callable[..., Written],
     landed: Callable[[str], bool],
     opened: Callable[[str], bool],
 ) -> Reopened:
@@ -480,7 +479,7 @@ def _reopened(
     return Reopened(task=task)
 
 
-def _retired(task: str, retire: TaskRetirer) -> Retired:
+def _retired(task: str, retire: Callable[..., Written]) -> Retired:
     taken(retire(task))
     return Retired(task=task)
 
@@ -507,9 +506,9 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
 class _Into(NamedTuple):
     """What a create files into, and what its `claim` is held to and published through."""
 
-    create: TaskCreator
+    create: Callable[..., Written]
     feed: BoardFeed | None
-    board: Board | None
+    board: NativeBoard | None
     dispatch: Dispatcher | None
     entrypoint: Entrypoint | None
     live: Live | None
@@ -609,9 +608,9 @@ def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into,
 
 
 def _board_keys(
-    create: TaskCreator,
+    create: Callable[..., Written],
     feed: BoardFeed | None = None,
-    board: Board | None = None,
+    board: NativeBoard | None = None,
     **_: Any,
 ) -> dict[str, Any]:
     return {"keys": getattr(board, "keys", None)}
@@ -620,9 +619,9 @@ def _board_keys(
 @with_request(CreateRequest, "Creating a task", context=_board_keys)
 def create_task(
     request: CreateRequest,
-    create: TaskCreator,
+    create: Callable[..., Written],
     feed: BoardFeed | None = None,
-    board: Board | None = None,
+    board: NativeBoard | None = None,
     *,
     dispatch: Dispatcher | None = None,
     entrypoint: Entrypoint | None = None,
@@ -651,7 +650,7 @@ class Onto(NamedTuple):
     """What a patch or an archive writes to, and what it is judged against."""
 
     feed: BoardFeed
-    board: Board
+    board: NativeBoard
     landed: Callable[[str], bool]
     started: Callable[[str], bool]
     opened: Callable[[str], bool]
@@ -763,7 +762,7 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
 def write_tasks(
     request: TaskBatchRequest,
     onto: Onto,
-    create: TaskCreator,
+    create: Callable[..., Written],
 ) -> TasksBatched:
     """Run each op of `request.ops` as its own route does: one result per op, in order, that route's body or
     the `error` that refused it. One refusal leaves the others written.
@@ -787,6 +786,6 @@ def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 
 
 @with_request(TaskDeleteRequest, "Archiving a task")
-def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: Board) -> Archived:
+def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: NativeBoard) -> Archived:
     """Archive `task` as `DELETE /api/tasks/{id}` says."""
     return _archived(request, task, feed, board)

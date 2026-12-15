@@ -6,11 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import criteria
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import (
-    AGENT,
-    OPERATOR,
-    AssigneeWriter,
-)
+from starpulse.board.model.writes import AGENT, OPERATOR, Written
 from starpulse.contracts.adapters import Move, StartFailedError
 from starpulse.contracts.api.dto.errors import (
     AlreadyHeld,
@@ -240,7 +236,7 @@ def start_task(
     request: TaskStartRequest,
     task: str,
     feed: BoardFeed,
-    assign: AssigneeWriter,
+    assign: Callable[..., Written],
     start_session: Callable[..., str] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,

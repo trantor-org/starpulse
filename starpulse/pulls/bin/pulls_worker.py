@@ -12,12 +12,11 @@ import os
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import Board
 from starpulse.event_log import changes, events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
@@ -38,6 +37,9 @@ from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.model.config import Producer
+
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +73,7 @@ class Delivery:
     def __init__(
         self,
         config: PullsConfig,
-        board: Board,
+        board: NativeBoard,
         feed: BoardFeed,
         log: EventLog,
         pulls: PullStore,
@@ -160,7 +162,7 @@ def start(
     stop: StopEvent,
     *,
     load: Callable[[Path | None], PullsConfig],
-    worker_board: Callable[..., tuple[Board, BoardFeed]],
+    worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     go: threading.Event | None = None,
@@ -224,7 +226,7 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], PullsConfig],
-    worker_board: Callable[..., tuple[Board, BoardFeed]],
+    worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],

@@ -15,17 +15,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 
 from starpulse.board.adapters import item_uuid, native_docs
-from starpulse.board.model.seam import (
-    RETRO_MARKER,
-    DocRestorer,
-    MilestoneArchiver,
-    MilestoneCreator,
-    MilestoneEditor,
-    MilestoneLister,
-    MilestoneReader,
-    MilestoneRestorer,
-    Written,
-)
+from starpulse.board.model.writes import RETRO_MARKER, Written
 from starpulse.contracts.doc_links import upcast
 from starpulse.event_log.tables import documents, milestones
 
@@ -87,7 +77,7 @@ def _value(field: str, value: Any) -> Any:
     return value.strip()
 
 
-def lister(engine: Engines) -> MilestoneLister:
+def lister(engine: Engines) -> Callable[[], list[Mapping[str, Any]]]:
     """A board reader of every open milestone by ascending number."""
 
     def listed() -> list[Mapping]:
@@ -102,7 +92,7 @@ def lister(engine: Engines) -> MilestoneLister:
     return listed
 
 
-def reader(engine: Engines) -> MilestoneReader:
+def reader(engine: Engines) -> Callable[[str], Mapping[str, Any] | None]:
     """A board reader of one milestone's record, an archived one's included, or None."""
 
     def read(milestone: str, /) -> Mapping | None:
@@ -114,7 +104,7 @@ def reader(engine: Engines) -> MilestoneReader:
     return read
 
 
-def creator(engine: Engines) -> MilestoneCreator:
+def creator(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
     """A board writer that stores a new milestone under the next id past every stored one."""
     lock = threading.Lock()  # two adds must not both take the same next id
 
@@ -158,7 +148,7 @@ def creator(engine: Engines) -> MilestoneCreator:
     return create
 
 
-def editor(engine: Engines) -> MilestoneEditor:
+def editor(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
     """A board writer that applies every change to a stored milestone in one write, or refuses the whole edit."""
 
     def edit(milestone: str, changes: Mapping[str, Any], /) -> Written:
@@ -181,7 +171,7 @@ def editor(engine: Engines) -> MilestoneEditor:
     return edit
 
 
-def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> MilestoneArchiver:
+def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | None]) -> Callable[[str], Written]:
     """A board writer that archives a stored milestone once every task in it is done.
 
     `holding` answers the open tasks filed under a milestone's id or title, or None while no task can be read: a
@@ -209,7 +199,7 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
     return archive
 
 
-def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
+def restorer(engine: Engines, restore_doc: Callable[..., Written]) -> Callable[[str], Written]:
     """A board writer that returns an archived stored milestone to the open ones.
 
     Each spec the milestone names comes back with it, a spec already open left as it is.
@@ -233,7 +223,7 @@ def restorer(engine: Engines, restore_doc: DocRestorer) -> MilestoneRestorer:
     return restore
 
 
-def reopener(engine: Engines, restore_doc: DocRestorer) -> Callable[[str], None]:
+def reopener(engine: Engines, restore_doc: Callable[..., Written]) -> Callable[[str], None]:
     """Restores the archived milestone named by id or title in any case, unless an open one has that name: a task in it
     is open again, and a milestone reads archived only while every task in it is done."""
     restore = restorer(engine, restore_doc)

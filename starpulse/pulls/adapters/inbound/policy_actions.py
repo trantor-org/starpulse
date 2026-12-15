@@ -21,7 +21,7 @@ from sqlalchemy import select
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import TASK_ACTOR, TaskEditor, Written, chain_depth, chained
+from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
 from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
@@ -70,7 +70,7 @@ class PolicyActions:
         self,
         log: EventLog,
         feed: BoardFeed,
-        edit: TaskEditor | None,
+        edit: Callable[..., Written] | None,
         *,
         machines: Mapping[str, Mapping[str, Any]],
         pulls: PullStore | None = None,

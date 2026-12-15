@@ -17,13 +17,13 @@ from pathlib import Path
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.adapters.display_settings import DisplaySettings, board_keeps
+from starpulse.board.adapters.native import NativeBoard
 from starpulse.board.application.queries.machine_tasks import MachineDeltas
 from starpulse.board.application.queries.verdicts import Verdicts
 from starpulse.board.bin.blocks import BoardConfig, board_built_blocks
 from starpulse.board.model.board_feed import BoardFeed, LaneRecorder
 from starpulse.board.model.board_feed import follow as follow_stream
 from starpulse.board.model.feed.held import HeldSnapshot
-from starpulse.board.model.seam import Board
 from starpulse.event_log import verdict_events
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
@@ -71,11 +71,11 @@ def start(
     stop: StopEvent,
     *,
     load: Callable[[Path | None], BoardConfig],
-    assemble: Callable[..., tuple[Board, BoardFeed]],
+    assemble: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
     follow: Callable[[BoardFeed, StopEvent, EventLog], object],
     followers: Followers,
-    ready: Callable[[Board, BoardFeed], None] | None = None,
+    ready: Callable[[NativeBoard, BoardFeed], None] | None = None,
     snapshots: Changes | None = None,
     go: threading.Event | None = None,
 ) -> Callable[[], None]:
@@ -126,7 +126,7 @@ def main(
     *,
     discover: Callable[[Path | None], Path | None],
     load: Callable[[Path | None], BoardConfig],
-    assemble: Callable[..., tuple[Board, BoardFeed]],
+    assemble: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[BoardConfig, Path, Mapping[str, dict]], WriterStore],
     follow: Callable[..., threading.Thread],
     followers: Callable[[argparse.ArgumentParser, BoardConfig], Followers],

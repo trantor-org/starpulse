@@ -15,7 +15,7 @@ import weakref
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from tempfile import mkdtemp
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.sqlite import insert
@@ -23,7 +23,6 @@ from sqlalchemy.exc import IntegrityError
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
-from starpulse.board.model.seam import Board
 from starpulse.contracts import routing
 from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, from_labels, settled
@@ -44,6 +43,9 @@ from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_m
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.assembly import assemble, declared
 from starpulse.runtime.config import Config
+
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
 __all__ = ["Placed", "assembled"]
 
@@ -316,7 +318,7 @@ def _discard(log: EventLog, directory: Path | None) -> None:
 
 def assembled(
     config: Config, base: Path, keeps: Callable[[], Sequence[Keep]] | None = None
-) -> tuple[Board, BoardFeed, Placed]:
+) -> tuple[NativeBoard, BoardFeed, Placed]:
     """The board the config's `[board]` adapter builds and the feed that draws it from a temporary read model, as
     `starpulse serve` assembles them, with `keeps` for how long each view keeps a Done card."""
     board, machines, *_ = declared(config, base)

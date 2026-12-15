@@ -60,7 +60,7 @@ internal and can change in any release.
   unknown fact kind and an event that is not a transition out of the declaring state, naming the state and event, and
   exposes the declared map as `Compiled.waits` (`{state id: {fact kind: event}}`; a child flow's states carry their
   `<state>_<child state>` id). Declaring `waits` fires nothing by itself: the board hands the Board machine's map
-to the server as `Board.waits`, and the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
+to the server as `NativeBoard.waits`, and the task actor (`[board.actor]`, [Task actor](serving.md#task-actor)) fires the event
 when the fact holds; the actor reads the work a merged task still has (its Modified Files, and the forge's pushed branches under `[board.actor] branches`), which holds `pr_merged_unfinished`. The actor's series on `GET /metrics` are
 `starpulse_task_actor_refusals_total`, `starpulse_task_actor_latency_seconds`, `starpulse_task_actor_projection_seconds`,
 `starpulse_task_actor_handoff_seconds`, `starpulse_task_merge_move_seconds`, `starpulse_task_park_release_seconds`, `starpulse_task_receipt_done_seconds`, `starpulse_task_actor_pin_held`,
@@ -92,7 +92,7 @@ waiting for room) and `starpulse_autopilot_held_start_since_timestamp_seconds{ta
 The modules an adapter may import. A context package exports exactly the names in its `__all__`; a `runtime` module
 is public for the names listed here:
 
-- `starpulse.board`: the board the server calls directly (`Board`, `Written`, the writer, task, milestone and doc protocols, and the `NativeScan` scan), the feed the board places tasks on (`BoardFeed`, `BoardStore`, `Followed`, `Resumable`) and `CommitKeys`.
+- `starpulse.board`: the board the server calls directly (`NativeBoard`, whose methods are the writes and reads of tasks, milestones and docs, `Written`, and the `NativeScan` scan), the feed the board places tasks on (`BoardFeed`, `BoardStore`, `Followed`, `Resumable`) and `CommitKeys`.
 - `starpulse.contracts`: the board (a `BoardTask` carries `acceptance_criteria` with `acceptance_checked`, `pause_reason` and `notes` beside its `description`), machine-event, CloudEvent (`CloudEvent`, the ingest's and `starpulse event emit`'s model), run-event (`RunEvent`), lane-event (`LaneEvent`), verdict-event (`VerdictEvent`), bridge-message (`BridgeMessage`, the body of every message the NATS bridge publishes), runs (`Dag`, `RecentRun`) records, their JSON Schemas, `EVENT_STREAMS` (the record of each event log stream), `RunsSink`, and `NO_PROGRESS`, `SPENT_NUDGE` and `SPENT_RESUME` of `operator_ask`, the blocker openings of the task actor's no-progress asks, for a board rule that lets a wait replace one.
 - The `Task` model in `starpulse/contracts/task.py`, internal to StarPulse and no adapter import, defines once every field a task's requests, Events, read-model rows and responses carry. `ALIASES` maps each name a surface gives a field other than its canonical one (a body's camel-case `finalSummary` is `final_summary`), and `tests/unit/contracts/test_task_model.py` fails when a surface names a field `Task` lacks or types one differently.
 - `starpulse.event_log`: the database event log, whose entries readers consume from the events stream; [Build a consumer](consumers.md) shows a reader that keeps its place in its own consumer.
@@ -168,6 +168,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 A package test pins this list and each module's names, so adding or removing one is a reviewed change.
 
 Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
+
+Release note: the board seam is gone and `native` is StarPulse's only board. `starpulse.board` no longer exports `Board`, `DEFAULT_TYPE` or the writer, reader, task, milestone and doc protocols (`MoveWriter`, `TaskEditor`, `DocCreator` and the rest); a consumer types against `NativeBoard`, whose methods keep each callable's name and signature. `starpulse.board.adapters.native.board(settings, base)` is `NativeBoard(settings, base)`, the seam module is now `starpulse.board.model.writes` and holds only `Written`, `LaneRequest` and the write constants, and `Config.board_type` is deleted. The adapter kit's `refusing` is `NullBoard`, a board that holds no tasks. The admin record's `Board` schema in the OpenAPI document is now `BoardKeeps`, its fields unchanged. An adapter or consumer that implemented or built a `Board` must change it; no board type other than the native one has been supported since the `[board] type` key was deprecated.
 
 Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
 
