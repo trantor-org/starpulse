@@ -116,7 +116,7 @@ _STAYS = (
     "ORDER BY event.occurred_at, event.seq) AS left_at "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
-    f"WHERE event.state_id IS NOT NULL AND event.machine_id = coalesce({_MACHINE}, event.machine_id)) "
+    f"WHERE event.state_id IS NOT NULL AND (:machine IS NULL OR event.machine_id = {_MACHINE})) "
     f"SELECT json_group_array(json_array(asked, machine, state, quote({epoch_sql('entered_at')}), "
     f"quote(({micros_sql('left_at')} - {micros_sql('entered_at')}) / 1000000.0), quote({epoch_sql('left_at')})) "
     "ORDER BY entered_at, machine) FROM held "
