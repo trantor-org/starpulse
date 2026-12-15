@@ -11,7 +11,7 @@ const data = (runHours: JobsModel["runHours"] = []): DagData => jobsData({ now: 
 
 let host: HTMLDivElement, root: Root;
 const draw = (d: DagData | null) => act(async () => root.render(<DagPressure data={d} />));
-const card = (title: string) => [...host.querySelectorAll<HTMLElement>("section.card")].find((s) => s.querySelector("h3")!.textContent === title)!;
+const titled = (title: string) => [...host.querySelectorAll<HTMLElement>("section.card")].find((s) => s.querySelector("h3")!.textContent === title)!;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,7 +34,7 @@ describe("the navigator's run pressure cards", () => {
   it("lists the DAGs by run-hours, most first, the longest filling its bar", async () => {
     await draw(data([{ name: "runs/b", hours: 8 }, { name: "runs/a", hours: 2 }]));
 
-    const rows = [...card("Run-hours").querySelectorAll<HTMLElement>(".q")];
+    const rows = [...titled("Run-hours").querySelectorAll<HTMLElement>(".q")];
     expect(rows.map((r) => r.querySelector(".r")!.textContent)).toEqual(["b8h", "a2h"]);
     expect(rows.map((r) => r.querySelector<HTMLElement>(".m i")!.style.width)).toEqual(["100%", "25%"]);
   });
@@ -43,6 +43,6 @@ describe("the navigator's run pressure cards", () => {
     await draw(null);
 
     expect(host.querySelectorAll("section.card")).toHaveLength(1);
-    expect(card("Run-hours").textContent).toContain("no runs");
+    expect(titled("Run-hours").textContent).toContain("no runs");
   });
 });

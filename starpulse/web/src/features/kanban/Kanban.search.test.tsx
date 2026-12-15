@@ -1,18 +1,16 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
+import { mount } from "../../tests/mount";
 
-const card = (id: string, title: string, assignee: string, labels: string[] = []): KanbanTask => ({
-  id, title, lane: "ready", milestone: "", labels, assignee, dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
-});
-const cards = [card("TASK-1", "plain", "@agent-a"), card("TASK-2", "needle", "@agent-a", ["backup"]), card("TASK-3", "plain", "@agent-b")];
+const cards = [card("TASK-1", "ready", { title: "plain", assignee: "@agent-a" }), card("TASK-2", "ready", { title: "needle", assignee: "@agent-a", labels: ["backup"] }), card("TASK-3", "ready", { title: "plain", assignee: "@agent-b" })];
 const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 
 let host: HTMLDivElement, slot: HTMLDivElement, root: Root;
@@ -26,24 +24,20 @@ const clear = () => slot.querySelector<HTMLButtonElement>('button[aria-label="Cl
 const shown = () => ["TASK-1", "TASK-2", "TASK-3"].filter((id) => host.textContent?.includes(id));
 
 /** The Kanban over the navigator's search slot, which App draws beside it. */
-const mount = () => {
+const draw = () => {
   const moves = new MoveStore(async () => ({ ok: true }) as never);
   act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={slot} outlineSlot={null} onQuery={(q) => queries.push(q)} />));
 };
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/?assignee=%40agent-a");
   queries = [];
   slot = document.body.appendChild(document.createElement("div"));
-  host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
-  mount();
+  ({ host, root } = mount(null));
+  draw();
 });
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
   slot.remove();
 });
 
@@ -78,10 +72,10 @@ describe("the Kanban search's clear button", () => {
 describe("the Kanban search in the navigator's slot", () => {
   it("draws in the slot, not the toolbar, which keeps Assignee, Milestone, clear and Hidden", () => {
     act(() => root.unmount());
-    root = createRoot(host);
+    ({ root } = mount(null, host));
     history.replaceState(null, "", "/");
     localStorage.setItem("fv.kanban.prefs", JSON.stringify({ query: "", assignee: "@agent-a", milestone: null, folded: [], hiddenMilestones: [], hiddenTasks: ["TASK-3"] }));
-    mount();
+    draw();
 
     expect(slot.querySelector("#kbq")).not.toBeNull();
     expect(host.querySelector("#kbq")).toBeNull();

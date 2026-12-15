@@ -6,7 +6,8 @@ import { Card } from "../../templates/kanban/Kanban";
 import { SECTIONS_KEY } from "./Markdown";
 import { TaskView } from "./TaskView";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
+import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
+import { card } from "../../tests/cards";
 
 const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => renderToStaticMarkup(<TaskView {...props(over)} />);
 const sectionOf = (html: string, name: string) => new RegExp(`<details[^>]*data-section="${name}"[^>]*>`).exec(html)?.[0] ?? "";

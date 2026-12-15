@@ -5,15 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { Kanban } from "../../templates/kanban/Kanban";
-import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
 
-const card = (i: number): KanbanTask => ({
-  id: `TASK-${i}`, title: `title ${i}`, lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 100 - i, created: null, workableSince: null, machines: [],
-});
-const cards = Array.from({ length: 40 }, (_, i) => card(i));
+const cards = Array.from({ length: 40 }, (_, i) => card(`TASK-${i}`, "ready", { milestone: "m-1", entered: 100 - i }));
 const hud = { cards, names: {}, roles: LIFECYCLE_ROLES, settled: [] } as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;

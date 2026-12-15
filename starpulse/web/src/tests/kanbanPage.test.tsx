@@ -20,13 +20,13 @@ const summary = (state: string, checks: string, entered: number) => ({
   sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, rel: { pull_requests: [{ ...pull, checks }] },
 });
 /** The same Task as a View model Card: the drawn fields, an empty one left out. */
-const card = (of: object) => Object.fromEntries(Object.entries(of).filter(([, value]) => value !== null && value !== "" && !(Array.isArray(value) && !value.length)));
+const stripped = (of: object) => Object.fromEntries(Object.entries(of).filter(([, value]) => value !== null && value !== "" && !(Array.isArray(value) && !value.length)));
 const state = (id: string) => ({ id, name: id, initial: id === "ready", final: false, role: null, priority: 0 });
 const MODEL = {
   view: "kanban", template: "kanban", shaper: "group-by-state", position: 7,
   model: {
     taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, machines: [{ name: "board", states: LIFECYCLE_ROLES.lanes!.map(state), transitions: [], submachines: [], launches: {}, writers: {} }],
-    columns: LIFECYCLE_ROLES.lanes!.map((id) => ({ state: id, label: id, count: id === "ready" ? 1 : 0, stacks: id === "ready" ? [{ milestone: "m-1", cards: [card(summary("ready", "pending", 200))] }] : [] })),
+    columns: LIFECYCLE_ROLES.lanes!.map((id) => ({ state: id, label: id, count: id === "ready" ? 1 : 0, stacks: id === "ready" ? [{ milestone: "m-1", cards: [stripped(summary("ready", "pending", 200))] }] : [] })),
     off: [], settled: [], milestoneDone: [], archivedToday: 0, rows: [],
   },
 };

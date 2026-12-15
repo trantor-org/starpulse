@@ -107,6 +107,24 @@ def revision(engine: Engine) -> tuple[Any, ...]:
         return tuple(db.exec_driver_sql(REVISION).all())
 
 
+def kept(log: EventLog) -> Callable[[], tuple[Any, ...]]:
+    """`revision(log.engine)`, read again only after a commit moved it: the commit watch reads `REVISION` once per commit
+    for every reader of it, so a caller that asks for each task it judges pays no statement. A store in memory has no watch
+    and reads each time."""
+    if log.file is None:
+        return lambda: revision(log.engine)
+    lock, held = threading.Lock(), []
+
+    def read() -> tuple[Any, ...]:
+        with lock:
+            moved = log.signal_version(REVISION)  # before the read, so a commit during it reads again next time
+            if not held or held[0] != moved:
+                held[:] = [moved, revision(log.engine)]
+            return held[1]
+
+    return read
+
+
 def follow_written(log: EventLog, written: Callable[[], None], stop: StopEvent) -> threading.Thread:
     """Call `written` once now and after each write or archive of a policy by any process, on a thread until `stop`."""
     thread = threading.Thread(

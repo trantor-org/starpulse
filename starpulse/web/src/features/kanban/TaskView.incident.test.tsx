@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyTaskRecord, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
-import { card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
+import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
+import { card } from "../../tests/cards";
 
 const SOURCE = "incident.ci.wedged";
 const PARK = { kind: "incident" as const, source: SOURCE };

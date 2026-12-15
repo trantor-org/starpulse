@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Card } from "../../templates/kanban/Kanban";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { card } from "./rolesFixtures";
+import { card } from "../../tests/cards";
 
 const PARK = { id: "TASK-9", source: "incident.ci.wedged" };
 const draw = (parks: (typeof PARK)[] | undefined, compact = false) => renderToStaticMarkup(

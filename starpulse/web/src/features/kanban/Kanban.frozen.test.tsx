@@ -9,13 +9,11 @@ import { Kanban } from "../../templates/kanban/Kanban";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
 
 const frozen = { at: "2026-11-25T20:00:00Z", by: "operator", reason: "PR 10702 merged mid-rework" };
-const card = (id: string, extra: Partial<KanbanTask> = {}): KanbanTask => ({
-  id, title: `title ${id}`, lane: "ready", milestone: "m-1", labels: [], assignee: "", dependencies: [], openDeps: 0,
-  prs: [], pauseReason: "", live: null, released: false, moves: { review: { allowed: true } }, entered: 100, created: null,
-  workableSince: null, machines: [], ...extra,
-});
+
+const reviewable = (id: string, extra: Partial<KanbanTask> = {}) => card(id, "ready", { milestone: "m-1", entered: 100, moves: { review: { allowed: true } }, ...extra });
 
 let host: HTMLDivElement, root: Root, post: ReturnType<typeof vi.fn>;
 const show = (cards: KanbanTask[]) => {
@@ -46,7 +44,7 @@ afterEach(() => {
 
 describe("a frozen Kanban card", () => {
   it("carries the frozen class and a snowflake naming who froze it and why", () => {
-    show([card("T-1", { frozen }), card("T-2")]);
+    show([reviewable("T-1", { frozen }), reviewable("T-2")]);
 
     expect(at("T-1").classList.contains("frozen")).toBe(true);
     const glyph = at("T-1").querySelector<HTMLElement>(".ice");
@@ -69,11 +67,11 @@ describe("a frozen Kanban card", () => {
       await act(async () => {});
     };
 
-    show([card("T-1", { frozen })]);
+    show([reviewable("T-1", { frozen })]);
     await drag("T-1");
     expect(post).not.toHaveBeenCalled();
 
-    show([card("T-1")]);
+    show([reviewable("T-1")]);
     await drag("T-1");
     expect(post).toHaveBeenCalledWith("T-1", "review", "ready");
   });

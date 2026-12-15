@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminPage } from "./AdminPage";
 import { AdminStore } from "./features/admin/adminPrefs";
@@ -8,19 +8,16 @@ import { BoardKeepStore } from "./features/admin/boardKeep";
 import { applyTheme } from "./features/admin/theme/apply";
 import { BUILTIN, SLATE, build } from "./features/admin/theme/scheme";
 import { ThemeStore } from "./features/admin/theme/themeStore";
+import { mount } from "./tests/mount";
 
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-  host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
+  ({ host, root } = mount(null));
 });
 afterEach(() => {
-  act(() => root.unmount());
-  host.remove();
   vi.unstubAllGlobals();
 });
 
@@ -102,7 +99,7 @@ describe("the Admin view", () => {
     expect(tile("StarPulse").getAttribute("aria-pressed")).toBe("false");
 
     act(() => root.unmount());
-    root = createRoot(host);
+    ({ root } = mount(null, host));
     const reloaded = theme();
     await mountAdmin(reloaded);
     reloaded.adopt(await (await fetch("/api/admin")).json());
@@ -125,13 +122,13 @@ describe("the Admin view", () => {
 
 describe("the Board card", () => {
   const board = (fetcher: typeof fetch) => new BoardKeepStore(fetcher);
-  const mount = async (store: BoardKeepStore) => act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} />));
+  const mountBoard = async (store: BoardKeepStore) => act(async () => root.render(<AdminPage store={new AdminStore()} theme={new ThemeStore()} board={store} />));
   const row = (name: string) => [...host.querySelectorAll<HTMLElement>("#board .row")].find((r) => r.querySelector(".lb")?.textContent === name)!;
 
   it("draws a row for each view with Until midnight, For and Not kept, and the hours field enabled only for For", async () => {
     const store = board(vi.fn() as never);
     store.adopt({ board: { starmap: { keep: "midnight", hours: 6 }, kanban: { keep: "hours", hours: 24 } } });
-    await mount(store);
+    await mountBoard(store);
 
     expect(host.querySelector("#board h2")?.textContent).toBe("Board how long a Done card stays · shared by every device");
     expect([...row("Star Map").querySelectorAll(".seg button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Until midnight", "true"], ["For", "false"], ["Not kept", "false"]]);
@@ -143,7 +140,7 @@ describe("the Board card", () => {
 
   it("tells a refused hours value in the box, keeps it in the field and says Not saved.", async () => {
     const store = board(vi.fn(async () => new Response(JSON.stringify({ error: "invalid request: board.kanban.hours: Input should be greater than or equal to 1" }), { status: 422 })) as never);
-    await mount(store);
+    await mountBoard(store);
     const input = row("Kanban").querySelector("input")!;
     await act(async () => {
       store.edit("kanban", "0");

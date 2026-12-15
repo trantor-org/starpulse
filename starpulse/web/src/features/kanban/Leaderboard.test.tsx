@@ -3,15 +3,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import type { KanbanTask } from "./kanbanModel";
 import { Leaderboard } from "./Leaderboard";
+import { card } from "../../tests/cards";
 
 const NOW = 1_000_000;
-const card = (id: string, lane: string, workableSince: number | null): KanbanTask => ({
-  id, title: `title of ${id}`, lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince, machines: [],
-});
 const cards = [
-  card("TASK-1", "in_progress", NOW - 2 * 86400), card("TASK-2", "waiting", NOW - 3 * 3600), card("TASK-3", "waiting", null), card("TASK-4", "ready", NOW - 600),
+  card("TASK-1", "in_progress", { workableSince: NOW - 2 * 86400 }), card("TASK-2", "waiting", { workableSince: NOW - 3 * 3600 }), card("TASK-3", "waiting", { workableSince: null }), card("TASK-4", "ready", { workableSince: NOW - 600 }),
 ];
 
 let host: HTMLDivElement, root: Root;
@@ -45,7 +42,7 @@ describe("the Star Map navigator's Leaderboard", () => {
   });
 
   it("draws nothing when no task is workable", () => {
-    draw([card("TASK-1", "ready", null)]);
+    draw([card("TASK-1", "ready", { workableSince: null })]);
     expect(host.innerHTML).toBe("");
   });
 

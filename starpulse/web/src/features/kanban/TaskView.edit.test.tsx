@@ -1,23 +1,14 @@
 // @vitest-environment jsdom
 import { act, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import { props, stubWrites } from "../../tests/taskViewFixtures";
+import { mount } from "../../tests/mount";
 
 describe("editing one section at a time", () => {
-  const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
-  const mount = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => {
-    const host = document.body.appendChild(document.createElement("div"));
-    const root = createRoot(host);
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    act(() => root.render(<TaskView {...props(over)} />));
-    mounted.push({ root, host });
-    return host;
-  };
+  const taskView = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => mount(<TaskView {...props(over)} />).host;
   afterEach(() => {
-    for (const { root, host } of mounted.splice(0)) { act(() => root.unmount()); host.remove(); }
     vi.unstubAllGlobals();
   });
   const stubWriter = () => {
@@ -42,14 +33,14 @@ describe("editing one section at a time", () => {
   const pen = (host: HTMLElement, name: string) => q<HTMLButtonElement>(host, `button.pen[aria-label="Edit ${name}"]`);
 
   it("puts a ✎ Edit beside each section heading, the title and Details", () => {
-    const host = mount();
+    const host = taskView();
 
     for (const name of ["description", "acceptance criteria", "implementation plan", "notes", "title", "details"]) expect(pen(host, name), name).toBeTruthy();
     expect(q(host, ".tvhead .editbtn")).toBeNull();
   });
 
   it("opens that section's editor in place with its own bar while the rest stays readable", () => {
-    const host = mount();
+    const host = taskView();
 
     click(pen(host, "description"));
 
@@ -65,7 +56,7 @@ describe("editing one section at a time", () => {
   });
 
   it("replaces the open editor, and drops its draft, when a second ✎ is pressed", () => {
-    const host = mount();
+    const host = taskView();
 
     click(pen(host, "description"));
     type(q(host, '.sec.on textarea[aria-label="Description"]'), "a draft nobody saved");
@@ -78,7 +69,7 @@ describe("editing one section at a time", () => {
   });
 
   it("shows the description draft as Markdown on Preview and returns it on Write", () => {
-    const host = mount();
+    const host = taskView();
 
     click(pen(host, "description"));
     type(q(host, '.sec.on textarea[aria-label="Description"]'), "## Heading\n\nbody text");
@@ -91,7 +82,7 @@ describe("editing one section at a time", () => {
   });
 
   it("adds and removes a checklist row in the editor, and Cancel restores the list", () => {
-    const host = mount();
+    const host = taskView();
 
     click(pen(host, "acceptance criteria"));
     const rows = () => host.querySelectorAll(".sec.on .item textarea");
@@ -111,7 +102,7 @@ describe("editing one section at a time", () => {
   it("saves only the open section on Ctrl+Enter, toasts it and reports it saved", async () => {
     const fetcher = stubWriter();
     const onSaved = vi.fn();
-    const host = mount({ onSaved });
+    const host = taskView({ onSaved });
 
     click(pen(host, "description"));
     type(q(host, '.sec.on textarea[aria-label="Description"]'), "a better description");
@@ -128,7 +119,7 @@ describe("editing one section at a time", () => {
 
   it("plan: rewriting an existing plan asks why and sends the reason with the plan; any other section asks nothing", async () => {
     const fetcher = stubWriter();
-    const host = mount();
+    const host = taskView();
 
     click(pen(host, "description"));
     expect(q(host, 'input[aria-label="Reason for revising the plan"]')).toBeNull();
@@ -146,7 +137,7 @@ describe("editing one section at a time", () => {
 
   it("edits the title and Details with their own bars, Details as kind, size, area, mode, tier, model, effort and milestone selects", async () => {
     const fetcher = stubWriter();
-    const host = mount({ milestones: ["m-89", "m-90"] });
+    const host = taskView({ milestones: ["m-89", "m-90"] });
 
     click(pen(host, "title"));
     expect(q(host, '.tvhead textarea[aria-label="Title"]')?.hasAttribute("readonly")).toBe(false);
@@ -164,7 +155,7 @@ describe("editing one section at a time", () => {
 
   it("draws the derived tier in the slot priority had, and the Select offers only the regression override, saved like the other Details selects", async () => {
     const fetcher = stubWriter();
-    const host = mount({ record: { ...props().record!, tier: "bug" } });
+    const host = taskView({ record: { ...props().record!, tier: "bug" } });
     const rows = [...host.querySelectorAll(".tvrail .props tr")].map((tr) => tr.children[0].textContent);
 
     expect(rows).not.toContain("priority");
@@ -199,7 +190,7 @@ describe("editing one section at a time", () => {
     };
 
     it("draws the model and effort, not the session, before its record loads", () => {
-      const host = mount({ task: claimed, record: null });
+      const host = taskView({ task: claimed, record: null });
 
       expect(q(host, ".tvrail .props")?.textContent).toContain("modeldeep");
       expect(q(host, ".tvrail .props")?.textContent).toContain("effortlow");
@@ -207,7 +198,7 @@ describe("editing one section at a time", () => {
     });
 
     it("opens Details on the model and effort, each offering its own values", () => {
-      const host = mount({ task: claimed, record: record() });
+      const host = taskView({ task: claimed, record: record() });
 
       click(pen(host, "details"));
 
@@ -218,7 +209,7 @@ describe("editing one section at a time", () => {
 
     it("saves the model and effort and nothing of the assignee", async () => {
       const fetcher = stubWriter();
-      const host = mount({ task: claimed, record: record() });
+      const host = taskView({ task: claimed, record: record() });
 
       click(pen(host, "details"));
       choose(host, "Model", "standard");
@@ -232,7 +223,7 @@ describe("editing one section at a time", () => {
   const labelled = { ...props().record!, labels: ["area-starpulse", "follow-up", "needs-review"], kind: "execute" as const, size: 5 as const, mode: "attended" as const, type: "story" };
 
   it("details: a row per field, area from its label, and no area label among the chips", () => {
-    const host = mount({ record: labelled });
+    const host = taskView({ record: labelled });
 
     expect(inRail(host)).toEqual([
       ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["mode", "attended"], ["tier", "bug"],
@@ -243,7 +234,7 @@ describe("editing one section at a time", () => {
 
   it("details: editing a field saves that field, beside the labels", async () => {
     const fetcher = stubWriter();
-    const host = mount({ record: labelled });
+    const host = taskView({ record: labelled });
 
     click(pen(host, "details"));
     const size = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Size"]')!;
@@ -257,7 +248,7 @@ describe("editing one section at a time", () => {
 
   it("details: the label rule shows as the label is typed, and an invalid one is neither added nor saved", async () => {
     const fetcher = stubWriter();
-    const host = mount({ record: labelled });
+    const host = taskView({ record: labelled });
 
     click(pen(host, "details"));
     expect(q(host, ".rule")?.textContent).toBe("kebab-case · 3 words · 24 chars · no dates or ids");
@@ -270,7 +261,7 @@ describe("editing one section at a time", () => {
   it("label refused: the board's refusal text draws under Add label, not in the banner", async () => {
     const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ error: "label \"audit\" is not on the board's list", skill: "" }), { status: 409 }));
     stubWrites(fetcher);
-    const host = mount({ record: labelled });
+    const host = taskView({ record: labelled });
 
     click(pen(host, "details"));
     typeLabel(host, "audit");
@@ -284,7 +275,7 @@ describe("editing one section at a time", () => {
   });
 
   it("label refused: Enter adds a valid label as a chip and clears the input", () => {
-    const host = mount({ record: labelled });
+    const host = taskView({ record: labelled });
 
     click(pen(host, "details"));
     const input = typeLabel(host, "audit");
@@ -296,7 +287,7 @@ describe("editing one section at a time", () => {
 
   it("cancels the open editor on Escape, and a second Escape closes the modal", async () => {
     const close = vi.fn();
-    const host = mount({ close });
+    const host = taskView({ close });
 
     click(pen(host, "notes"));
     await key("Escape");
@@ -319,10 +310,7 @@ describe("editing one section at a time", () => {
     const redrawFirst = () => redraw();
     addEventListener("keydown", redrawFirst);
     try {
-      const host = document.body.appendChild(document.createElement("div"));
-      const root = createRoot(host);
-      act(() => root.render(<Host />));
-      mounted.push({ root, host });
+      mount(<Host />);
 
       await key("Escape");
 
@@ -334,7 +322,7 @@ describe("editing one section at a time", () => {
 
   it("opens an evidence field under a newly checked criterion and writes it on Ctrl+Enter, or nothing on Escape", async () => {
     const fetcher = stubWriter();
-    const host = mount();
+    const host = taskView();
 
     act(() => q<HTMLInputElement>(host, 'input[aria-label="Acceptance criteria #2 done"]')!.click());
     expect(fetcher).not.toHaveBeenCalled();

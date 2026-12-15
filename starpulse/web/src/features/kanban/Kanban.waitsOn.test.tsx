@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { card } from "./rolesFixtures";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
+import { card } from "../../tests/cards";
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {

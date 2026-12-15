@@ -10,6 +10,7 @@ import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
 import { PRE_DRAW_REST_MS, DetailCache, type TaskRecord } from "./taskViewModel";
+import { card } from "../../tests/cards";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -23,9 +24,6 @@ vi.mock("./TaskView", async (actual) => {
   return { ...view, TaskView: vi.fn(view.TaskView) };
 });
 
-const card = (id: string): KanbanTask => ({
-  id, title: `title ${id}`, lane: "ready", milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [], pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [],
-});
 const hud = { cards: [card("TASK-1"), card("TASK-2"), card("TASK-3")], names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
 const record: TaskRecord = {
   title: "title TASK-1", priority: "High", labels: [], milestone: "", dependencies: [], description: "the full record's description", plan: "1. Write the test", notes: "the full record's notes",

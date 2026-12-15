@@ -12,8 +12,9 @@ import type { Pull } from "../../api";
 import { TaskView } from "./TaskView";
 import { sessionNickname } from "./nickname";
 import { forgetSpend } from "./spend";
-import { board, card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
+import { board, detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { closesOnKey, copyToClipboard, menuKey, onScrim, type StartCriterion } from "./taskViewModel";
+import { card } from "../../tests/cards";
 
 const styles = readFileSync(new NodeURL("../../style.css", import.meta.url), "utf8");
 
@@ -445,18 +446,18 @@ describe("the Start Criteria section", () => {
 
   it("draws an event subject once, breaking only after . _ or /", () => {
     const subject = "starpulse.trantor.alert.StarPulse_Request_p95_Slow.resolved";
-    const card = sectionOf(withCriteria([criterion({ id: subject, kind: "event", expr: subject, status: "pending" })]), "Start Criteria");
+    const block = sectionOf(withCriteria([criterion({ id: subject, kind: "event", expr: subject, status: "pending" })]), "Start Criteria");
 
-    expect(card.split(subject).length - 1).toBe(1);
-    expect(card).not.toContain('class="cid"');
-    expect(card).toContain(`title="${subject}"`);
-    expect(card).toContain("starpulse.<wbr/>trantor.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved");
+    expect(block.split(subject).length - 1).toBe(1);
+    expect(block).not.toContain('class="cid"');
+    expect(block).toContain(`title="${subject}"`);
+    expect(block).toContain("starpulse.<wbr/>trantor.<wbr/>alert.<wbr/>StarPulse_<wbr/>Request_<wbr/>p95_<wbr/>Slow.<wbr/>resolved");
   });
 
   it("shows a distinct id on its own line with the full id as a tooltip", () => {
-    const card = sectionOf(withCriteria([criterion({ id: "soak-24h", kind: "prom", expr: "time()" })]), "Start Criteria");
+    const block = sectionOf(withCriteria([criterion({ id: "soak-24h", kind: "prom", expr: "time()" })]), "Start Criteria");
 
-    expect(card).toContain('<code class="cid" title="soak-24h">soak-24h</code>');
+    expect(block).toContain('<code class="cid" title="soak-24h">soak-24h</code>');
   });
 
   it("reads a time() criterion as when it opens, in Arizona time", () => {
@@ -467,21 +468,21 @@ describe("the Start Criteria section", () => {
   });
 
   it("draws a criterion that was not evaluated with no mark and a muted note", () => {
-    const card = sectionOf(withCriteria([criteria[3]]), "Start Criteria");
+    const block = sectionOf(withCriteria([criteria[3]]), "Start Criteria");
 
-    expect(card).toContain("not evaluated");
-    expect(card).not.toMatch(/[✓○]/);
-    expect(card).toContain('class="c pending"');
-    expect(card).toContain("at least 1");
+    expect(block).toContain("not evaluated");
+    expect(block).not.toMatch(/[✓○]/);
+    expect(block).toContain('class="c pending"');
+    expect(block).toContain("at least 1");
   });
 
   it("draws an evaluator error as its message, with no mark", () => {
-    const card = sectionOf(withCriteria([criteria[4]]), "Start Criteria");
+    const block = sectionOf(withCriteria([criteria[4]]), "Start Criteria");
 
-    expect(card).toContain('class="c error"');
-    expect(card).toContain("criteria: exit 2: prometheus is down");
-    expect(card).not.toMatch(/[✓○]/);
-    expect(card).not.toContain("last ");
+    expect(block).toContain('class="c error"');
+    expect(block).toContain("criteria: exit 2: prometheus is down");
+    expect(block).not.toMatch(/[✓○]/);
+    expect(block).not.toContain("last ");
   });
 
   it("sits in the right rail after Status and Session and is absent when the task has no criteria", () => {
