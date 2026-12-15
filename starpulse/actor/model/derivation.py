@@ -681,11 +681,20 @@ def pr_draft(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return open_pulls(facts, agent, "Pull request is a draft", lambda record: record["isDraft"])
 
 
+def _conflicts(record: dict[str, Any]) -> bool:
+    return record["mergeable"] == "CONFLICTING"
+
+
 def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The open pull requests that conflict with their base, else None."""
-    return open_pulls(
-        facts, agent, "Pull request conflicts with its base", lambda record: record["mergeable"] == "CONFLICTING"
-    )
+    return open_pulls(facts, agent, "Pull request conflicts with its base", _conflicts)
+
+
+def rebase_target(facts: TaskFacts, agent: Agent) -> str:
+    """The remote branch each conflicting open pull request of the task needs rebased on: its own base, not always main."""
+    records = (facts.record(url) for url in facts.own_prs(agent))
+    bases = sorted({r["baseRefName"] for r in records if r is not None and r["state"] == "OPEN" and _conflicts(r)})
+    return " and ".join(f"origin/{base}" for base in bases)
 
 
 def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
@@ -1143,7 +1152,11 @@ def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
 def park_ask(facts: TaskFacts, agent: Agent, failure: StartFailure) -> OperatorAsk:
     """The ask of a task parked for `failure`, which names a conflicting pull request first."""
     conflicting = pr_conflicting(facts, agent)
-    why = f"{failure.reason}. {conflicting[1]} Rebase it on origin/main first" if conflicting else failure.reason
+    why = (
+        f"{failure.reason}. {conflicting[1]} Rebase it on {rebase_target(facts, agent)} first"
+        if conflicting
+        else failure.reason
+    )
     return attention_ask(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
 
 

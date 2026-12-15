@@ -234,7 +234,7 @@ class HolderIdleMixin:
         if refusal:
             step = _refusal_step(refusal)
         elif conflicting := derivation.pr_conflicting(self._port, agent):
-            step = f"{conflicting[1]} Rebase it on origin/main and push (review-fix)"
+            step = f"{conflicting[1]} Rebase it on {derivation.rebase_target(self._port, agent)} and push (review-fix)"
         else:
             step = self._phase_step(name)
         if opened := open_criteria(agent.get("criteria", ())):

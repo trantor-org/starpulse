@@ -26,13 +26,21 @@ def _serialized(value: Any) -> Any:
     return iso(value) if isinstance(value, datetime | int | float) else value
 
 
+def _parsed(value: str) -> datetime:
+    """The datetime of ISO 8601 text: one with no UTC offset is refused, not read as the server's local time."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.utcoffset() is None:
+        raise ValueError("a time needs its UTC offset, as in 2026-12-09T17:35:00Z")
+    return parsed
+
+
 _DateTime = NewType("_DateTime", datetime)
 DateTime = strawberry.scalar(
     _DateTime,
     name="DateTime",
     description="A point in time as ISO 8601 text with its offset, in UTC (`2026-12-09T17:35:00.123456Z`).",
     serialize=_serialized,
-    parse_value=datetime.fromisoformat,
+    parse_value=_parsed,
 )
 
 JobStatus = strawberry.enum(
