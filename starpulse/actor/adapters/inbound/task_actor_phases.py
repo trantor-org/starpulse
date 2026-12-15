@@ -164,7 +164,7 @@ class PhasesMixin:
         return None
 
     def _sequence(self: TaskActor, agent: Mapping[str, Any]) -> Sequence[str]:
-        """The phases of `agent`: the row its `kind` field names (`decide`, `one-off`), else its type's row, else
+        """The phases of `agent`: the row its `kind` field names (`decide`, `one-off`, `docs`), else its type's row, else
         `default`; the same lookup as `temporal_runner.sequences.phases`, which this package cannot import."""
         return (
             self._sequences.get(agent.get("kind") or "")
