@@ -91,7 +91,7 @@ class TaskLinks:
                 .where(task_links.c.task_id == task, task_links.c.role == role)
                 .order_by(task_links.c.at)
             )
-        return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at) for r in rows]
+        return [StoredLink(r.task_id, r.role, r.ref, r.requested_by, r.at.timestamp()) for r in rows]
 
     def delivering(self, ref: str) -> str | None:
         """The UUID of the one task that delivers `ref`, or None."""
@@ -116,7 +116,11 @@ def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:
     found = db.execute(
         select(task_links).where(task_links.c.task_id == task, task_links.c.role == role, task_links.c.ref == ref)
     ).one_or_none()
-    return None if found is None else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at)
+    return (
+        None
+        if found is None
+        else StoredLink(found.task_id, found.role, found.ref, found.requested_by, found.at.timestamp())
+    )
 
 
 def cite_by_ref(links: TaskLinks, relinked: Callable[[str], None]) -> Callable[[str, str, Sequence[str]], None]:

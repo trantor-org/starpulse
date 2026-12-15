@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
+from starpulse.contracts.stamps import utc
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
 from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions
@@ -248,7 +249,7 @@ class MachineRegistry:
     def _record(db: Connection, machine: str, digest: str, document: Mapping[str, Any], held: str | None) -> None:
         """Make `digest` active in place of `held`, the version the caller read: a write that finds another active raises
         `StaleBase`. It writes before the caller's checks, so a SQLite store holds its write lock for what they read."""
-        now = time.time()
+        now = utc(time.time())
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:
             added = insert(machine_versions).values(

@@ -12,15 +12,14 @@ from types import MappingProxyType
 from typing import Any
 
 from pydantic_core import to_json
-from sqlalchemy import JSON, Boolean, ColumnElement, Float
+from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
-from starpulse.event_log.readmodel.machine_fold import STEP_FIELDS
 from starpulse.event_log.readmodel.queries import CARD, SUMMARY, dependency_keys
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
-from starpulse.event_log.tables import pull_requests, task_links
+from starpulse.event_log.tables import UtcDateTime, epoch_sql, iso_epoch_sql, iso_sql, pull_requests, stored, task_links
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
 Shape = tuple[tuple[str, str, "Shape | None"], ...]
@@ -96,7 +95,7 @@ def ready(only: bool = False) -> str:
 #: The stream position of the newest change, one seek on the `seq` index; null when no Task has one.
 POSITION = f"SELECT max({_column('seq')}) FROM {_T}"
 #: Every link of the Task with the bound UUID, of any role, oldest first.
-LINKS = f'SELECT "role", "ref", "requested_by", "at" FROM "{task_links.name}" WHERE "task_id" = ? ORDER BY "at", "ref"'
+LINKS = f'SELECT "role", "ref", "requested_by", {epoch_sql('"at"')} AS "at" FROM "{task_links.name}" WHERE "task_id" = ? ORDER BY "at", "ref"'
 
 
 def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
@@ -128,15 +127,15 @@ _MACHINE_ROW = {
     "model": "''",
     "state": '"state"',
     "steps": '"steps"',
-    "active": _float('"active_at"'),
+    "active": iso_sql('"active_at"'),
 }
-#: The selection the stored trail already is.
-_STORED_TRAIL = tuple((field, field, None) for field in STEP_FIELDS)
 
 
 def _trail(shape: Shape, newest: int | None) -> str:
     # `->` keeps the stored text, so a float keeps its digits.
-    step = _keyed(shape, lambda name: f"step.value -> {_q(name)}")
+    step = _keyed(
+        shape, lambda name: iso_epoch_sql("(step.value ->> '$.at')") if name == "at" else f"step.value -> {_q(name)}"
+    )
     kept = "" if newest is None else f' WHERE step.key >= json_array_length("trail") - {int(newest)}'
     return f'json((SELECT json_group_array({step} ORDER BY step.key) FROM json_each("trail") AS step{kept}))'
 
@@ -144,14 +143,8 @@ def _trail(shape: Shape, newest: int | None) -> str:
 def machine_rows(shape: Shape, newest: int | None) -> str:
     """The aggregate that joins machine rows by commas in task order, each the JSON object of `shape` with its trail cut
     to the `newest` steps."""
-    # A last, uncut trail in the stored selection goes in as its stored text: `json()` parses every step of every row.
-    *rest, (last_key, _, last_sub) = shape
-    stored = bool(rest) and last_sub == _STORED_TRAIL and newest is None
-    body = rest if stored else shape
-    pairs = (f"{_q(key)}, {_trail(sub, newest) if sub else _MACHINE_ROW[name]}" for key, name, sub in body)
+    pairs = (f"{_q(key)}, {_trail(sub, newest) if sub else _MACHINE_ROW[name]}" for key, name, sub in shape)
     written = f"json_object({', '.join(pairs)})"
-    if stored:  # no other value is an object, so the one closing brace rtrim takes is the row's own
-        written = f"""rtrim({written}, '}}') || {_q(f',"{last_key}":')} || "trail" || '}}'"""
     return f"group_concat({written}, ',' ORDER BY \"task\")"
 
 
@@ -263,8 +256,8 @@ _PLAIN: dict[str, str] = {
     "size": _column("size"),
     "mode": _column("mode"),
     "workable": f"json(CASE WHEN ({_UNBLOCKED}) THEN 'true' ELSE 'false' END)",
-    "created": _float(_column("created_at")),
-    "entered": _float(_column("entered_at")),
+    "created": iso_sql(_column("created_at")),
+    "entered": iso_sql(_column("entered_at")),
     "description": f"coalesce({_column('description')}, '')",
     "previousLane": _key_of(_column("previous_id")),
     "phase": _column("phase"),
@@ -278,7 +271,7 @@ _PLAIN: dict[str, str] = {
         f"json(CASE WHEN ({_at(_column('actor_memory'), '$.resume_held', text=True)}) THEN 'true' ELSE 'false' END)"
     ),
     "replyOwed": f"json({_at(_column('actor_memory'), '$.reply_owed')})",
-    "updatedAt": _float(_column("updated_at")),
+    "updatedAt": iso_sql(_column("updated_at")),
 }
 #: The SQL of each object card field as JSON, from the selection of it.
 _OBJECTS: dict[str, Callable[[Shape], str]] = {
@@ -429,7 +422,7 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         params["states"] = to_json(list(selection.states)).decode()
     if selection.finished is not None:
         where.append(f"{_column('state_id')} = {_DONE} AND {_column('entered_at')} >= :finished")
-        params["finished"] = selection.finished
+        params["finished"] = stored(selection.finished)
     if selection.label is not None:
         where.append(f"EXISTS (SELECT 1 FROM json_each({_column('labels')}) WHERE value = :label)")
         params["label"] = selection.label
@@ -476,12 +469,12 @@ def page(shape: Shape, selection: Selection, after: tuple[float, str] | None) ->
         if selection.newest_first:
             at = _column("updated_at")
             past = f"{at} <= :after_at AND ({at} < :after_at OR {past})"  # the first term is the index's seek
-            params["after_at"] = after[0]
+            params["after_at"] = stored(after[0])
         where.append(past)
         params["after"] = after[1]
     card, columns = _card_row(shape, True, {**_SUMMARY_JSON, "dependencies": _summary_dependencies(shape)})
     keys = f"SELECT {_column('id')} FROM {_T} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT :limit"
-    row = f"json_array({', '.join(columns)}, {_float(_column('updated_at'))})"  # whole: the order and the cursor
+    row = f"json_array({', '.join(columns)}, {_float(epoch_sql(_column('updated_at')))})"  # whole: the order and the cursor
     return (
         f"SELECT group_concat({card}, char(30)), json_group_array({row}) FROM {_T} WHERE {_column('id')} IN ({keys})",
         params,
@@ -517,7 +510,7 @@ def _json_value(column: ColumnElement[Any]) -> str:
         return f"json({cell})"
     if isinstance(column.type, Boolean):
         return f"json(CASE WHEN {cell} THEN 'true' ELSE 'false' END)"
-    return _float(cell) if isinstance(column.type, Float) else cell
+    return _float(epoch_sql(cell)) if isinstance(column.type, UtcDateTime) else cell
 
 
 def listed(
@@ -568,7 +561,7 @@ def archived(
         where.append(_in_ids(ids, params))
     if since is not None:
         where.append(f"{_column('updated_at')} >= :since")
-        params["since"] = since
+        params["since"] = stored(since)
     if label is not None:
         # the prefilter `queries.archived_count` explains
         where.append(f"(instr({_column('labels')}, :quoted) > 0 OR instr({_column('labels')}, '\\') > 0)")
@@ -577,7 +570,7 @@ def archived(
         params["label"] = label
     if before is not None:
         where.append(f"{_column('updated_at')} < :before")
-        params["before"] = before
+        params["before"] = stored(before)
     order = f"{_column('updated_at')} DESC"
     if limit is None:
         order += f", {_column('id')}"

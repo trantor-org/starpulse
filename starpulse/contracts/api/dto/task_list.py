@@ -1,7 +1,7 @@
 """The bodies of `GET /api/tasks`: a page of Tasks in the fixed Summary shape, or with `limit=0` only their count, and
 each change its event stream sends."""
 
-from pydantic import Field, JsonValue
+from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen
@@ -54,9 +54,9 @@ class TaskFields(_Api):
     labels: list[str]
     dependencies: list[Dependency]
     finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
-    created: float
-    entered: float = Field(..., description="When the Task entered its lane, epoch seconds.")
-    updatedAt: float
+    created: AwareDatetime
+    entered: AwareDatetime = Field(..., description="When the Task entered its lane.")
+    updatedAt: AwareDatetime
     workable: bool
     waitingForRoom: bool | None
     sessionActivity: GraphSessionActivity | None
@@ -91,7 +91,7 @@ class TaskEvent(_Api):
     event: str
     from_: str = Field(..., alias="from")
     to: str
-    at: float
+    at: AwareDatetime
     id: str | None = None
 
 

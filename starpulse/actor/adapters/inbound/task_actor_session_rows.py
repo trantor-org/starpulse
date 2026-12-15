@@ -58,9 +58,8 @@ class SessionRowsMixin:
             ):
                 self._stop_ends.add(name)  # the session an end kept busy stopped: the end is its turn's, as a settle is
                 self._queue(name, lambda: self._end_closed(name))
-            if event in WOKE and name not in self._awake:
+            if event in WOKE and self._memory.has(name, "slot_wanted"):
                 self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
-            (self._awake.add if event in WOKE else self._awake.discard)(name)
             if event != DISPATCHED:  # a session sent to the task says nothing of the one at work
                 (self._at_work.add if event in _AT_WORK else self._at_work.discard)(name)
             if event in _AT_WORK:
@@ -217,7 +216,7 @@ class SessionRowsMixin:
         parked = settled and read is not None and read["state"] == self._feed.roles.attention
         if parked and (awaited := self._awaits(read, lenses=False)):
             self._memory.keep(name, awaited=awaited)
-        settled = settled and name not in self._awake and (read is None or not self._awaits(read))
+        settled = settled and not self._woke(name) and (read is None or not self._awaits(read))
         self._settling = name if settled else ""
         try:
             self.touch([TaskTouched(name, trigger, reason)])

@@ -5,7 +5,7 @@ A table's columns, their nullability and each closed set of values are checked a
 (<values>)` CHECK its table declares, built from the model's own values.
 """
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
 
@@ -34,14 +34,14 @@ class MachineVersionRow(_Row):
     hash: str
     machine: str
     document: dict[str, JsonValue]
-    created_at: float
+    created_at: AwareDatetime
 
 
 class MachineActiveRow(_Row):
     id: str
     machine: str
     machine_version_id: str
-    activated_at: float
+    activated_at: AwareDatetime
 
 
 class MachineRow(_Row):
@@ -64,7 +64,7 @@ class MachineEventRow(_Row):
     machine: str
     event: str
     actor: str | None
-    occurred_at: float
+    occurred_at: AwareDatetime
     sha: str | None
     task_id: str | None
     state: str | None
@@ -78,7 +78,7 @@ class MachineTaskRow(_Row):
     steps: int
     trail: str
     step_data: list[JsonValue] | None
-    active_at: float
+    active_at: AwareDatetime
     task_id: str
 
 
@@ -93,7 +93,7 @@ class PolicyVersionRow(_Row):
     policy_id: str
     hash: str
     document: dict[str, JsonValue]
-    created_at: float
+    created_at: AwareDatetime
 
 
 class PolicyStateRow(_Row):
@@ -110,6 +110,6 @@ class EventOutboxRow(_Row):
     stream: str
     event_id: str
     fields: dict[str, JsonValue]
-    at: float | None
+    at: AwareDatetime | None
     placed: bool | None
     claimed_by: str | None

@@ -8,7 +8,17 @@ import re
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    model_validator,
+)
 
 from starpulse.contracts.harness import Harness
 
@@ -89,7 +99,7 @@ class SchedulerSettings(_Row):
     which admit nothing."""
 
     enabled: StrictBool = False
-    enabled_at: float | None = Field(default=None, description="When `enabled` last changed, in epoch seconds.")
+    enabled_at: AwareDatetime | None = Field(default=None, description="When `enabled` last changed.")
     full_accounts: StrictBool = False
     harness: Harness = Harness.CLAUDE_CODE
     session_cap_claude_code: Annotated[StrictInt, Field(gt=0)] | None = None

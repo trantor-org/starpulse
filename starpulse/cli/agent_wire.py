@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.stamps import epochs
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
@@ -133,7 +134,7 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
     """One read's status, JSON body and `Retry-After` header (empty when absent)."""
     try:
         with _open_get(urllib.request.Request(f"{base}{path}", headers=auth(base)), timeout) as resp:
-            return resp.status, json.load(resp), ""
+            return resp.status, epochs(json.load(resp)), ""
     except urllib.error.HTTPError as exc:
         wait = exc.headers.get("Retry-After", "") if exc.headers else ""
         try:
@@ -429,4 +430,4 @@ def _json_or_empty(resp: Any) -> dict[str, Any]:
         document = json.load(resp)
     except ValueError:
         return {}
-    return document if isinstance(document, dict) else {}
+    return epochs(document) if isinstance(document, dict) else {}

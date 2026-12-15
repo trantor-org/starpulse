@@ -8,15 +8,32 @@ returns (`default_resolver`), as graphql-core's default resolver does, so no typ
 import enum
 import keyword
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from types import UnionType
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, Literal, NewType, Union, get_args, get_origin
 
 import strawberry
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from strawberry.scalars import JSON
 
 from starpulse.contracts.adapters import RunStatus
 from starpulse.contracts.api.dto.task_graph import ID, TYPE_NAMES, Dependency
+from starpulse.contracts.stamps import iso
+
+
+def _serialized(value: Any) -> Any:
+    """A time as ISO 8601 text with its offset: a datetime, or the epoch seconds a card of the feed holds one as."""
+    return iso(value) if isinstance(value, datetime | int | float) else value
+
+
+_DateTime = NewType("_DateTime", datetime)
+DateTime = strawberry.scalar(
+    _DateTime,
+    name="DateTime",
+    description="A point in time as ISO 8601 text with its offset, in UTC (`2026-12-09T17:35:00.123456Z`).",
+    serialize=_serialized,
+    parse_value=datetime.fromisoformat,
+)
 
 JobStatus = strawberry.enum(
     enum.Enum("JobStatus", {status: status for status in get_args(RunStatus)}),
@@ -63,6 +80,8 @@ class Types:
         origin = get_origin(tp)
         if tp is ID:
             return strawberry.ID
+        if tp is AwareDatetime:
+            return DateTime
         if tp is Any or tp is dict or origin is dict:
             return JSON
         if origin is Literal:

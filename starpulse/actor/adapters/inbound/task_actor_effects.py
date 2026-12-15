@@ -158,7 +158,7 @@ class EffectsMixin:
 
     def _release_unheard(self: TaskActor, name: str) -> None:
         with self._lock:
-            if name in self._awake:  # a session at work answers the release, though it took no new prompt
+            if self._woke(name):  # a session at work answers the release, though it took no new prompt
                 self._memory.keep(name, release_due=None)
                 return
         self._lose(name)

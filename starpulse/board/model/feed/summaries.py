@@ -2,6 +2,7 @@
 it alone holds."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json
@@ -71,7 +72,7 @@ class SummaryMethods(ViewMethods):
         following = None
         if len(rows) > limit:
             rows = rows[:limit]
-            following = (from_json(rows[-1].card)["updatedAt"], rows[-1].id)
+            following = (datetime.fromisoformat(from_json(rows[-1].card)["updatedAt"]).timestamp(), rows[-1].id)
         working = [row.id for row in rows if row.lane == self._roles.working]
         stays = worked(working, self._roles.working) if working else {}
         # each row's object less its `}`, then the held fields' object less its `{`

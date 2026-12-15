@@ -312,15 +312,12 @@ class TaskActor(
         self._clock = clock
         #: Epoch seconds, which a task's `entered` and `expect_by` are in; `clock` is monotonic and has no date.
         self._wall = wall
-        #: The holders last seen at work by the raw tail, not the read model, whose fold can lag a settle the tail reads;
-        #: only the index, before the tail is read, seeds it from the harness row (`_mid_turn`).
-        self._awake: set[str] = set()
         #: The tasks whose session last reported work of its own (`_AT_WORK`), so a failed start parks none of them.
         self._at_work: set[str] = set()
         #: The tasks holding the ask of a failed start (`start_ask`), so only their sessions' events read the board for it.
         self._start_asked: set[str] = set()
         #: The tasks whose holder is mid-turn: at work since its last settle or end. A reply exported mid-turn stops the
-        #: session without ending its turn, so unlike `_awake` a stop changes nothing here.
+        #: session without ending its turn, so unlike `_woke` a stop changes nothing here.
         self._turns_open: set[str] = set()
         self._admitted: set[str] = set()  # released tasks the room guard admitted, whose move `_release` follows
         #: The tasks whose holder settled while the board could not read the task, which no memory can be kept on: the

@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, SerializeAsAny
+from pydantic import AwareDatetime, Field, SerializeAsAny
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.errors import (
@@ -124,7 +124,7 @@ class MachinesBatched(_Api):
 class Started(_Api):
     task: str
     url: str
-    at: float
+    at: AwareDatetime
 
 
 class Restarted(_Api):
@@ -136,7 +136,9 @@ class Restarted(_Api):
 
 class Accepted(_Api):
     accepted: bool
-    id: str | None = Field(None, description="The UUID of the item a doc or milestone write took; the key until one is stamped.")
+    id: str | None = Field(
+        None, description="The UUID of the item a doc or milestone write took; the key until one is stamped."
+    )
     key: str | None = Field(None, description="The key that item is filed under.")
     deprecated: str | None = None
 

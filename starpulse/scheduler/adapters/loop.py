@@ -262,10 +262,12 @@ class Loop:
         task sent back with no live session is Ready work (`_candidate`) or waits for its start, not a held one."""
         live = self._live()
         waiting = self._waiting()
+        ended = self._feed.ended_in(HARNESS.name, self._working)
         return {
             agent["id"]
             for agent in self._feed.scheduled_tasks()
             if agent["state"] == self._working
+            and agent["id"] not in ended
             and agent["id"] not in self._running
             and (agent["id"] in live or REGRESSION not in agent["labels"] and agent["id"] not in waiting)
         }

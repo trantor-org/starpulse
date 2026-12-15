@@ -32,7 +32,9 @@ def restate_phase(
     keys = {row.uuid: row.id for row in found}
     for row in db.execute(select(mt.machine, mt.task_id, mt.state, mt.active_at).where(mt.task_id.in_(keys))):
         if row.machine in agents:
-            agents[row.machine].append({"task": keys[row.task_id], "state": row.state, "active": row.active_at})
+            agents[row.machine].append(
+                {"task": keys[row.task_id], "state": row.state, "active": row.active_at.timestamp()}
+            )
     snapshot = {
         "flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]
     }

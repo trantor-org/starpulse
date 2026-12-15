@@ -10,6 +10,7 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
+from starpulse.harness_telemetry.model.harness import HARNESS
 from starpulse.scheduler.model.admission import places
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler
@@ -37,7 +38,8 @@ def session_capacity(
         return {**policy.effective_limits(), "sessions": policy.session_limit(harness.get())}
 
     def holders() -> set[str]:
-        return slot_holders(feed.scheduled_tasks(), feed.roles.working, scheduler.inflight(), harness.get())
+        ended = feed.ended_in(HARNESS.name, feed.roles.working)
+        return slot_holders(feed.scheduled_tasks(), feed.roles.working, scheduler.inflight(), harness.get(), ended)
 
     def room() -> bool:
         return harness.get() != Harness.CLAUDE_CODE or full_accounts.get() or accounts()

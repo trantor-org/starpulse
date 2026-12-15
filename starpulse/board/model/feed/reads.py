@@ -388,6 +388,11 @@ class ReadMethods:
             return self._read_model.machine_tasks(flow, since)
         return self._machine_index.window(flow, since)
 
+    def ended_in(self, flow: str, lane: str | None) -> set[str]:
+        """The tasks in `lane` whose session record, `flow`'s machine, places them `ended`: no process runs for each."""
+        held = [task["id"] for task in self.scheduled_tasks() if task["state"] == lane]
+        return {key for key, agent in self._read_model.machine_agents(flow, held).items() if agent["state"] == "ended"}
+
     def machine_task_ids(self, flow: str) -> list[str]:
         """The ids of the tasks `machine_tasks` holds for `flow`, read without their records."""
         return self._read_model.machine_task_ids(flow)

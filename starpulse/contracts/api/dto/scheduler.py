@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.harness import Harness
@@ -29,7 +29,7 @@ class SchedulerBlock(_Api):
 class SchedulerGateRow(_Api):
     """One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`."""
 
-    at: float = Field(description="When the row was kept, in epoch seconds.")
+    at: AwareDatetime = Field(description="When the row was kept.")
     dimensions: list[SchedulerDimension]
     blockedBy: list[SchedulerBlock]
 
@@ -40,7 +40,7 @@ class SchedulerSession(_Api):
     task: str
     title: str
     model: str = Field(description="The class of model the task's session runs on, empty when it names none.")
-    started: float = Field(description="When the loop started the session, in epoch seconds.")
+    started: AwareDatetime = Field(description="When the loop started the session.")
     url: str = Field(description="The session's address, as `start` answered it.")
 
 
@@ -63,7 +63,7 @@ class SchedulerPause(_Api):
     """A harness whose admission is paused until `until` after a usage or credit limit."""
 
     harness: Harness
-    until: float = Field(description="When admission for this harness may resume, in epoch seconds.")
+    until: AwareDatetime = Field(description="When admission for this harness may resume.")
     reason: str
 
 
@@ -141,7 +141,7 @@ class SchedulerStatus(_Api):
     capacityLimits: SchedulerCapacityLimits | None = Field(
         default=None, description="Absent before the scheduler worker has reported them."
     )
-    sampledAt: float | None
+    sampledAt: AwareDatetime | None
     dimensions: list[SchedulerDimension]
     inFlight: list[SchedulerSession] = Field(
         default_factory=list,

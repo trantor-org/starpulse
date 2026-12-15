@@ -6,13 +6,15 @@ the tables they share are declared here, where neither module has to import the 
 
 import uuid
 from collections.abc import Iterable
-from typing import get_args
+from datetime import UTC, datetime
+from typing import Any, get_args
 
 from sqlalchemy import (
     JSON,
     Boolean,
     CheckConstraint,
     Column,
+    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -21,11 +23,15 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    TypeDecorator,
     UniqueConstraint,
+    cast,
+    func,
     text,
 )
 
 from starpulse.contracts.doc_types import DocType
+from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import Checks, Effort, Harness, LinkRole, Mergeable, PullState, RunStatus
 
 metadata = MetaData()
@@ -37,6 +43,89 @@ _OPENS_ON = ("constellation", "kanban")
 _DENSITY = ("comfortable", "compact")
 _CLOCK = ("24", "12")
 _KEEP = ("midnight", "hours", "off")
+
+#: How the database holds a time: UTC text, a fixed width, so the text sorts as the time does.
+STORED_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
+
+
+def stored(at: datetime | float) -> str:
+    """`at`, a datetime or epoch seconds, as the text a `UtcDateTime` column holds, for a statement that binds it
+    without the column's type."""
+    return (_clamped(at) if isinstance(at, int | float) else at.astimezone(UTC)).strftime(STORED_FORMAT)
+
+
+def from_stored(text: str | None) -> datetime | None:
+    """The aware time a `UtcDateTime` column holds, for a read that bypasses the column's type."""
+    return None if text is None else datetime.fromisoformat(text).replace(tzinfo=UTC)
+
+
+def micros_sql(column: str) -> str:
+    """SQL for the whole microseconds since the epoch of the stored time `column` names: times compare and add exactly."""
+    return f"(unixepoch({column}) * 1000000 + CAST(substr({column}, 21) AS INTEGER))"
+
+
+def epoch_sql(column: str) -> str:
+    """SQL for the epoch seconds of the stored time `column` names, null for a null: whole microseconds over a million,
+    which is what `datetime.timestamp` computes, so a read in SQL and one in Python give the same float."""
+    return f"({micros_sql(column)} / 1000000.0)"
+
+
+def iso_sql(column: str) -> str:
+    """SQL for the stored time `column` names as a JSON string of its ISO 8601 text with its `Z` (`stamps.iso` writes the
+    same text: no fraction when it is zero), a JSON null for a null."""
+    clock = f"substr({column}, 1, 10) || 'T' || CASE WHEN substr({column}, 21) = '000000' THEN substr({column}, 12, 8) ELSE substr({column}, 12) END"
+    return f"json(CASE WHEN {column} IS NULL THEN 'null' ELSE json_quote({clock} || 'Z') END)"
+
+
+def iso_epoch_sql(seconds: str) -> str:
+    """SQL for the epoch seconds `seconds` names as a JSON string of the ISO 8601 text `stamps.iso` writes: a time that
+    a JSON document holds as a number, not a column's text. The fraction is rounded to the microsecond as Python does."""
+    whole = f"CAST({seconds} AS INTEGER)"
+    micros = f"CAST(round(({seconds} - {whole}) * 1000000) AS INTEGER)"
+    clock = (
+        f"strftime('%Y-%m-%dT%H:%M:%S', {whole} + ({micros} = 1000000), 'unixepoch')"
+        f" || CASE WHEN {micros} IN (0, 1000000) THEN '' ELSE printf('.%06d', {micros}) END || 'Z'"
+    )
+    return f"json(CASE WHEN {seconds} IS NULL THEN 'null' ELSE json_quote({clock}) END)"
+
+
+def epoch(column: Any) -> Any:
+    """`epoch_sql` of a `UtcDateTime` column, as a statement part."""
+    return (func.unixepoch(column) * 1000000 + cast(func.substr(column, 21), Integer)) / 1000000.0
+
+
+#: The earliest and latest times the stored text spells with four digits of year, so it sorts as the time does.
+_EARLIEST, _LATEST = datetime(1000, 1, 1, tzinfo=UTC), datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC)
+
+
+def _clamped(at: float) -> datetime:
+    """`at` epoch seconds as a time, an infinity or a stand-in for one (a bound that nothing passes) at the nearest limit."""
+    try:
+        return min(max(utc(at), _EARLIEST), _LATEST)
+    except OverflowError, OSError, ValueError:
+        return _LATEST if at > 0 else _EARLIEST
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """A point in time: an aware `datetime` in Python, UTC text with microseconds (`YYYY-MM-DD HH:MM:SS.ffffff`) in the
+    database. A statement may bind epoch seconds, which a clock and a stream's entry give, and a read returns a datetime;
+    a naive `datetime` is refused, since its zone is a guess."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | float | None, dialect: Any) -> datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, int | float):
+            value = _clamped(value)
+        if value.tzinfo is None:
+            raise ValueError(f"a naive datetime has no zone: {value!r}")
+        return value.astimezone(UTC).replace(tzinfo=None)
+
+    def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
+        return None if value is None else value.replace(tzinfo=UTC)
+
 
 #: Where the database records the revision it is at.
 VERSION_TABLE = "alembic_version"
@@ -69,7 +158,7 @@ event_outbox = Table(
     Column("stream", String, nullable=False),
     Column("event_id", String, nullable=False, unique=True),
     Column("fields", JSON, nullable=False),
-    Column("at", Float, nullable=True),  # when the event was appended; a row an earlier release wrote has none
+    Column("at", UtcDateTime, nullable=True),  # when the event was appended; a row an earlier release wrote has none
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
     Column("claimed_by", String, nullable=True),  # the relay publishing the row, which the drain leaves it to
 )
@@ -82,7 +171,7 @@ scheduler_settings = Table(
     metadata,
     Column("id", Integer, primary_key=True),
     Column("enabled", Boolean, nullable=False, server_default=text("0")),
-    Column("enabled_at", Float),
+    Column("enabled_at", UtcDateTime),
     Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
     Column("harness", String, nullable=False, server_default=text("'claude-code'")),
     Column("session_cap_claude_code", Integer),
@@ -152,7 +241,7 @@ adapter_config = Table(
     Column("name", String, primary_key=True),
     Column("enabled", Boolean, nullable=False),
     Column("settings", JSON, nullable=False),
-    Column("updated_at", Float, nullable=False),
+    Column("updated_at", UtcDateTime, nullable=False),
 )
 
 #: What a worker keeps for others to read: its projection, status, beat and metrics, one row per name. `version` rises
@@ -165,7 +254,7 @@ worker_state = Table(
     Column("name", String, nullable=False, unique=True),
     Column("state", JSON, nullable=False),
     Column("version", Integer, nullable=False),
-    Column("updated_at", Float, nullable=False),
+    Column("updated_at", UtcDateTime, nullable=False),
 )
 
 #: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
@@ -192,7 +281,7 @@ pull_requests = Table(
     Column("updated_at", String, nullable=False),
     Column("merged_at", String),
     Column("merge_sha", String),
-    Column("fetched_at", Float, nullable=False),
+    Column("fetched_at", UtcDateTime, nullable=False),
     Column("detail", JSON, nullable=True),
     Column("head_ref", String),
     Column("unresolved", JSON),
@@ -240,7 +329,7 @@ machine_events = Table(
     Column("machine", String, nullable=False),
     Column("event", String, nullable=False),
     Column("actor", String),
-    Column("occurred_at", Float, nullable=False),
+    Column("occurred_at", UtcDateTime, nullable=False),
     Column("sha", String),
     Column("task_id", String),
     #: The state the event left the task in and the hash of the machine version active when it was recorded; null in a
@@ -279,7 +368,7 @@ milestones = Table(
     Column("archived", Boolean, nullable=False, server_default=text("0")),
     #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
     Column("version", Integer, nullable=False, server_default="0"),
-    Column("at", Float, nullable=False),
+    Column("at", UtcDateTime, nullable=False),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
@@ -293,7 +382,7 @@ task_links = Table(
     Column("role", String, nullable=False),
     Column("ref", String, nullable=False),
     Column("requested_by", String, nullable=False),
-    Column("at", Float, nullable=False),
+    Column("at", UtcDateTime, nullable=False),
     Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="SET NULL"), nullable=True),
     one_of("task_links", "role", get_args(LinkRole)),
     UniqueConstraint("task_id", "role", "ref"),
@@ -360,11 +449,11 @@ session_tasks = Table(
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
     Column("task_id", String, nullable=False),
-    Column("at", Float),  # the dispatch event's time; NULL for a binding written before it was kept
+    Column("at", UtcDateTime),  # the dispatch event's time; NULL for a binding written before it was kept
     Column("dispatch_name", String),
     Column("replaces", String),
     Column("rebind", Boolean),
-    Column("dispatched_at", Float),
+    Column("dispatched_at", UtcDateTime),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),

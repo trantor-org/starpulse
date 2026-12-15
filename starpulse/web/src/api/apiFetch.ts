@@ -1,3 +1,5 @@
+import { epochResponse } from "./instants";
+
 /** Names the page to the server, so its latency metric's `caller` label splits the page from the CLI and other readers. */
 const CLIENT_HEADER = "X-StarPulse-Client";
 
@@ -13,4 +15,4 @@ const named = (init?: RequestInit): RequestInit => {
 export const PAGE_ACTOR = "operator";
 
 /** `fetch` for the page's /api requests, answered by starpulse.runtime.server (the public demo's recording on a replay page). */
-export const apiFetch = (url: string, init?: RequestInit): Promise<Response> => fetch(url, named(init));
+export const apiFetch = (url: string, init?: RequestInit): Promise<Response> => fetch(url, named(init)).then(epochResponse);

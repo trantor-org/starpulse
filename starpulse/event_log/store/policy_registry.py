@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.dialects import sqlite
 
+from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log import changes
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
@@ -58,7 +59,7 @@ class PolicyRegistry:
         with self._engine.begin() as db:
             # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
             held = db.execute(upsert.returning(policies.c.id)).scalar_one()
-            write = {"policy_id": held, "hash": digest, "document": dict(document), "created_at": time.time()}
+            write = {"policy_id": held, "hash": digest, "document": dict(document), "created_at": utc(time.time())}
             db.execute(insert(policy_versions).values(write))
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
             if states:

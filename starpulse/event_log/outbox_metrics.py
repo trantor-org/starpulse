@@ -15,7 +15,7 @@ from starpulse.event_log.tables import event_outbox
 def depth(log: EventLog) -> str:
     with log.engine.connect() as db:
         rows, oldest = db.execute(select(func.count(), func.min(event_outbox.c.at))).one()
-    age = time.time() - oldest if oldest is not None else 0.0
+    age = time.time() - oldest.timestamp() if oldest is not None else 0.0
     return (
         "# HELP starpulse_event_outbox_rows Events committed and not yet acked by the stream\n"
         "# TYPE starpulse_event_outbox_rows gauge\n"

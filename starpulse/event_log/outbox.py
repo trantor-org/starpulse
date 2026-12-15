@@ -77,7 +77,9 @@ def drain(log: EventLog, stream: Stream) -> None:
 
 
 def _message(row: Row) -> tuple[str, bytes, str]:
-    body = json.dumps({"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at})
+    body = json.dumps(
+        {"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": row.at and row.at.timestamp()}
+    )
     return subject_of(row.stream), body.encode(), row.event_id
 
 
@@ -85,7 +87,7 @@ def _time(row: Row, stored: bool) -> None:
     # A copy the stream already held is not timed, even after a publish whose ack was lost; a row an earlier release
     # wrote has no time
     if stored and row.at is not None:
-        LATENCY.labels(pool_role()).observe(max(time.time() - row.at, 0.0))
+        LATENCY.labels(pool_role()).observe(max(time.time() - row.at.timestamp(), 0.0))
 
 
 def follow(log: EventLog, stream: Stream, stop: StopEvent) -> None:

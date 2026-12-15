@@ -13,6 +13,8 @@ from typing import Any
 
 from sqlalchemy import JSON, Boolean, Table
 
+from starpulse.event_log.tables import UtcDateTime, from_stored
+
 
 def columns(table: Table, *without: str) -> str:
     """`table`'s columns quoted for a SELECT list under their column keys, in table order, less those in `without`."""
@@ -28,15 +30,19 @@ def loads(value: Any) -> Any:
 @cache
 def _decoders(table: Table) -> dict[str, Callable[[Any], Any]]:
     return {
-        column.key: loads if isinstance(column.type, JSON) else bool
+        column.key: loads
+        if isinstance(column.type, JSON)
+        else from_stored
+        if isinstance(column.type, UtcDateTime)
+        else bool
         for column in table.c
-        if isinstance(column.type, JSON | Boolean)
+        if isinstance(column.type, JSON | Boolean | UtcDateTime)
     }
 
 
 def decode(table: Table, row: Mapping[str, Any]) -> dict[str, Any]:
     """`row` as the SQLAlchemy statement over `table` returns it: the JSON text of a JSON column loaded, the integer of a
-    Boolean one a bool, and a null left null."""
+    Boolean one a bool, the text of a `UtcDateTime` one an aware datetime, and a null left null."""
     decoders = _decoders(table)
     # The driver builds the column names anew for each statement run: interned, the rows a reader keeps share one copy.
     return {

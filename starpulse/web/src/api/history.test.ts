@@ -101,7 +101,7 @@ describe("the history cache", () => {
     expect(history.replay("PROJ-7")).toBe("loading");
     await settle();
 
-    expect(sent(f)).toMatchObject([{ url: "/graphql", variables: { id: "PROJ-7", since: 1000 - 86400 } }]);
+    expect(sent(f)).toMatchObject([{ url: "/graphql", variables: { id: "PROJ-7", since: "1969-12-31T00:16:40.000Z" } }]);
     expect(history.replay("PROJ-7")).toEqual(events);
   });
 });

@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from starpulse.contracts.adapters import Move
 from starpulse.contracts.api._base import _Api
@@ -76,9 +76,9 @@ class HeldSkill(_Api):
 class ClaimRelease(_Api):
     """The claim a Board task's claim-TTL sweep, or its idle holder's release, ended: when, and the session, last renewal and TTL."""
 
-    at: float = Field(description="When the release was recorded, epoch seconds.")
+    at: AwareDatetime = Field(description="When the release was recorded.")
     session: str
-    last_renewal: float = Field(description="The session's last renewal before the release, epoch seconds.")
+    last_renewal: AwareDatetime = Field(description="The session's last renewal before the release.")
     ttl: float = Field(description="The claim TTL, in seconds, the session missed.")
     idle: bool = Field(
         default=False, description="The task actor ended this claim because its holder sat idle, not the TTL sweep."
@@ -231,19 +231,19 @@ class RawTask(_Api):
         default=None,
         description="The verdict on each Board column the task may move to, by state id; a snapshot keeps it for an active task only.",
     )
-    entered: float | None = Field(
+    entered: AwareDatetime | None = Field(
         default=None,
-        description="When a Board task entered its lane, epoch seconds; absent when the server holds no time for it.",
+        description="When a Board task entered its lane; absent when the server holds no time for it.",
     )
-    created: float | None = Field(
-        default=None, description="When a Board task was created, in epoch seconds; null or absent when unknown."
+    created: AwareDatetime | None = Field(
+        default=None, description="When a Board task was created; null or absent when unknown."
     )
-    updated_at: float | None = Field(
+    updated_at: AwareDatetime | None = Field(
         default=None,
-        description="When an open Board task was last written in any way, epoch seconds; absent on a Done task's card.",
+        description="When an open Board task was last written in any way; absent on a Done task's card.",
     )
     workable: bool | None = Field(default=None, description="Whether a Board task can be worked now.")
-    workable_since: float | None = Field(
+    workable_since: AwareDatetime | None = Field(
         default=None,
-        description="When a workable Board task entered its lane, epoch seconds: it has been workable since then.",
+        description="When a workable Board task entered its lane: it has been workable since then.",
     )

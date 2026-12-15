@@ -119,8 +119,8 @@ type Cite {
 
 """Who created a task, and when."""
 type Creation {
-  """Seconds since the epoch."""
-  at: Float!
+  """When it happened."""
+  at: DateTime!
 
   """The session `created_by` names, else the actor that made the task."""
   by: String!
@@ -131,6 +131,11 @@ type Criterion {
   text: String!
   checked: Boolean!
 }
+
+"""
+A point in time as ISO 8601 text with its offset, in UTC (`2026-12-09T17:35:00.123456Z`).
+"""
+scalar DateTime
 
 """One thing a task waits on."""
 type Dependency {
@@ -191,8 +196,8 @@ type Health {
   """
   restarting: Boolean!
 
-  """The server's clock, in epoch seconds, when this event was made."""
-  at: Float!
+  """The server's clock when this event was made."""
+  at: DateTime!
 }
 
 type HealthComponent {
@@ -214,10 +219,8 @@ type Incident {
   """The incident's source, such as `incident.ci.wedged`."""
   source: String!
 
-  """
-  Seconds since the epoch it opened; null on a record kept before the time was.
-  """
-  openedAt: Float
+  """When it opened; null on a record kept before the time was."""
+  openedAt: DateTime
 
   """The sessions that opened or joined it."""
   finders: [String!]!
@@ -561,8 +564,8 @@ type JobStep {
 
 """One lane change of a task."""
 type LaneStep {
-  """Seconds since the epoch."""
-  at: Float!
+  """When it happened."""
+  at: DateTime!
 
   """The lane it left, null for the task's first."""
   from: String
@@ -620,7 +623,7 @@ type Machine {
 One machine event of a task, with the states it moved the task between.
 """
 type MachineEvent {
-  at: Float!
+  at: DateTime!
   machine: String!
   event: String!
   from: String!
@@ -659,7 +662,7 @@ type MachineState {
 One event of a task on a lifecycle machine, with the state it left the task in.
 """
 type MachineStep {
-  at: Float!
+  at: DateTime!
   event: String!
   state: String!
 }
@@ -677,7 +680,7 @@ type MachineTask {
   task: String
   state: String!
   steps: Int!
-  active: Float!
+  active: DateTime!
   trail: [TrailStep!]!
 }
 
@@ -744,8 +747,8 @@ type PullRequest {
   """GitHub's last update of it, an ISO time."""
   updatedAt: String
 
-  """Seconds since the epoch the store last read it."""
-  fetchedAt: Float!
+  """When the store last read it."""
+  fetchedAt: DateTime!
 
   """The paths it changes, null for a record saved before they were kept."""
   files: [String!]
@@ -866,8 +869,8 @@ type SchedulerChange {
   capacityLimits: SchedulerCapacityLimits
   fullAccounts: Boolean!
 
-  """Seconds since the epoch of the last sample, null before the first."""
-  sampledAt: Float
+  """When the loop last sampled, null before the first."""
+  sampledAt: DateTime
   dimensions: [SchedulerDimension!]!
   inFlight: [SchedulerSession!]
   next: SchedulerNext
@@ -891,8 +894,8 @@ type SchedulerDimension {
 One kept row of the gate history: every dimension's reading and every gate that held admission back at `at`.
 """
 type SchedulerGateRow {
-  """When the row was kept, in epoch seconds."""
-  at: Float!
+  """When the row was kept."""
+  at: DateTime!
   dimensions: [SchedulerDimension!]!
   blockedBy: [SchedulerBlock!]!
 }
@@ -937,8 +940,8 @@ A harness whose admission is paused until `until` after a usage or credit limit.
 type SchedulerPause {
   harness: String!
 
-  """When admission for this harness may resume, in epoch seconds."""
-  until: Float!
+  """When admission for this harness may resume."""
+  until: DateTime!
   reason: String!
 }
 
@@ -972,8 +975,8 @@ type SchedulerSession {
   """
   model: String!
 
-  """When the loop started the session, in epoch seconds."""
-  started: Float!
+  """When the loop started the session."""
+  started: DateTime!
 
   """The session's address, as `start` answered it."""
   url: String!
@@ -1009,8 +1012,8 @@ One finished task of the last day, as the stored board body's `settled` map hold
 type SettledTask {
   id: ID!
   state: String!
-  at: Float
-  created: Float
+  at: DateTime
+  created: DateTime
   title: String!
   model: String!
   effort: String!
@@ -1146,8 +1149,8 @@ type Stay {
   machine: String!
   state: String!
 
-  """Seconds since the epoch the task entered the state."""
-  enteredAt: Float!
+  """When the task entered the state."""
+  enteredAt: DateTime!
 
   """How long the task held the state."""
   seconds: Float!
@@ -1302,13 +1305,11 @@ type Task {
   incident: Incident
   workable: Boolean!
 
-  """Seconds since the epoch the task was made."""
-  created: Float!
+  """When the task was made."""
+  created: DateTime!
 
-  """
-  Seconds since the epoch the task entered its state: an archived task's last one.
-  """
-  entered: Float!
+  """When the task entered its state: an archived task's last one."""
+  entered: DateTime!
   description: String!
 
   """The pull requests the task cites, as the PR store holds them."""
@@ -1358,7 +1359,7 @@ type Task {
   """
   The task's events on every machine since the epoch second `since`, oldest first.
   """
-  events(since: Float!): [MachineEvent!]!
+  events(since: DateTime!): [MachineEvent!]!
 
   """
   Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.
@@ -1417,8 +1418,8 @@ type Task {
   """
   replyOwed: String
 
-  """Seconds since the epoch of the task's last write of any kind."""
-  updatedAt: Float!
+  """When the task was last written in any way."""
+  updatedAt: DateTime!
 
   """
   The events a Waiting task waits on, or an operator answer; empty for none.
@@ -1561,8 +1562,8 @@ type TaskLink {
   """Who asked for the link."""
   requestedBy: String!
 
-  """Seconds since the epoch the link was written."""
-  at: Float!
+  """When the link was written."""
+  at: DateTime!
 }
 
 """Where a task stands now on one machine."""
@@ -1570,8 +1571,8 @@ type TaskMachineState {
   machine: String!
   state: String!
 
-  """Seconds since the epoch the task entered `state`."""
-  since: Float!
+  """When the task entered `state`."""
+  since: DateTime!
 }
 
 """
@@ -1620,8 +1621,8 @@ type TaskSession {
   harness: String!
   session: String!
 
-  """When the session was first pinned to the task, epoch seconds."""
-  pinned_at: Float!
+  """When the session was first pinned to the task."""
+  pinned_at: DateTime!
 }
 
 """
@@ -1649,7 +1650,7 @@ One step of a machine task's trail: the state it entered, the event that moved i
 type TrailStep {
   state: String!
   event: String!
-  at: Float!
+  at: DateTime!
   id: String
 }
 

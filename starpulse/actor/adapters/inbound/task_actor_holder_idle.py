@@ -102,7 +102,7 @@ class HolderIdleMixin:
         if not self._confirmed(name):
             return False
         now = self._feed.task(name, lean=True)
-        return bool(now) and now["state"] == lane and name not in self._awake
+        return bool(now) and now["state"] == lane and not self._woke(name)
 
     def _nudge_idle(self: TaskActor, name: str, key: tuple[Any, ...], opened: bool, wait_ended: bool) -> bool:
         """Nudge the idle holder of `name` once at progress `key`, its message naming the open criteria or its next step; False
@@ -172,7 +172,7 @@ class HolderIdleMixin:
             return False
         with self._lock:
             # a deferred settle (busy, admission, an ended wait) run after the session woke again: its next settle comes
-            return name not in self._awake
+            return not self._woke(name)
 
     def _holder_wake(self: TaskActor, name: str, verdict: str) -> None:
         """The actor's own `idle`: `confirm` raises while a delivery or lens of the task runs (a background command is
@@ -216,10 +216,15 @@ class HolderIdleMixin:
             raise ValueError("the log refused the wake")
 
     def _next_step(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
-        """What a holder is woken with: the recorded Review refusal, else its open phase and state, then each open
-        criterion by number and text."""
+        """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else
+        its open phase and state, then each open criterion by number and text."""
         refusal = self._refused.get(name)
-        step = _refusal_step(refusal) if refusal else self._phase_step(name)
+        if refusal:
+            step = _refusal_step(refusal)
+        elif conflicting := derivation.pr_conflicting(self._port, agent):
+            step = f"{conflicting[1]} Rebase it on origin/main and push (review-fix)"
+        else:
+            step = self._phase_step(name)
         if opened := open_criteria(agent.get("criteria", ())):
             step += "; open criteria: " + "; ".join(f"#{n} {text[:_CRITERION_CHARS]}" for n, text in opened)
         return step

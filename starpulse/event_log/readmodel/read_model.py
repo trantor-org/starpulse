@@ -3,6 +3,7 @@
 import sqlite3
 from collections.abc import Collection, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
+from datetime import datetime
 from typing import Any, cast
 
 from pydantic_core import from_json, to_json
@@ -26,10 +27,11 @@ from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, t
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
+from starpulse.event_log.tables import epoch, epoch_sql, stored
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
-    "SELECT key AS id, id AS uuid, state, updated_at, archived_at, "
+    f"SELECT key AS id, id AS uuid, state, {epoch_sql('updated_at')} AS updated_at, {epoch_sql('archived_at')} AS archived_at, "
     f"{rows.ARCHIVED_SQL} AS archived, "
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
 )
@@ -131,7 +133,7 @@ class ReadModel:
         whether it is `ready` when `workable`, and its `criteria` when asked; with `only`, just those of that id set."""
         sql, bound = hot_sql.listed(columns, workable, criteria, only)
         with self._reading() as db:
-            params = {**bound, "since": since, **hot_sql.done_params(done)}
+            params = {**bound, "since": stored(since), **hot_sql.done_params(done)}
             return from_json(db.exec_driver_sql(sql, params).scalar_one())
 
     def cards(
@@ -148,7 +150,7 @@ class ReadModel:
         parts the feed draws the rest of its fields from; with `only`, just those of that id set."""
         named = {} if only is None else {"only": to_json(list(only)).decode()}
         with self._reading() as db:
-            params = {**named, "since": since, "attention": attention, **hot_sql.done_params(done)}
+            params = {**named, "since": stored(since), "attention": attention, **hot_sql.done_params(done)}
             texts, held = db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).one()
         found = sorted(
             zip(from_json(held), texts.split("\x1e") if texts else [], strict=True), key=lambda row: row[0][0]
@@ -172,7 +174,13 @@ class ReadModel:
         its parts."""
         sql, bound = hot_sql.page(shape, selection, after)
         with self._selecting(selection) as db:
-            params = {**bound, "since": since, "attention": attention, "limit": limit, **hot_sql.done_params(done)}
+            params = {
+                **bound,
+                "since": stored(since),
+                "attention": attention,
+                "limit": limit,
+                **hot_sql.done_params(done),
+            }
             texts, held = db.exec_driver_sql(sql, params).one()
         if not texts:
             return []
@@ -186,7 +194,7 @@ class ReadModel:
         """How many Tasks `selection` keeps."""
         sql, bound = hot_sql.count(selection)
         with self._selecting(selection) as db:
-            return db.exec_driver_sql(sql, {**bound, "since": since, **hot_sql.done_params(done)}).scalar_one()
+            return db.exec_driver_sql(sql, {**bound, "since": stored(since), **hot_sql.done_params(done)}).scalar_one()
 
     @contextmanager
     def _selecting(self, selection: hot_sql.Selection) -> Generator[Connection]:
@@ -361,7 +369,7 @@ class ReadModel:
         found = queries.settled_done(done, since, only).subquery()
         values = {column.name: column for column in found.c} | {
             "labels": func.json(found.c.labels),
-            "updated_at": func.json(func.printf("%!.17g", found.c.updated_at)),  # 17 digits: the float whole
+            "updated_at": func.json(func.printf("%!.17g", epoch(found.c.updated_at))),
         }
         entry = func.json_object(*(part for named in values.items() for part in named))
         with self._reading() as db:  # one row (`hot_sql.cards`)
@@ -407,9 +415,10 @@ class ReadModel:
     def newest_activity(self, machine: str, before: float) -> float | None:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
         with self._reading() as db:
-            return db.execute(
+            newest = db.execute(
                 select(func.max(_mt.active_at)).where(_mt.machine == machine, _mt.active_at < before)
             ).scalar()
+        return None if newest is None else newest.timestamp()
 
     def machine_agents(self, machine: str, tasks: Collection[str]) -> dict[str, dict[str, Any]]:
         """The agent `machine` holds for each of `tasks` (keys) it places, by key: a batch of tasks to one read per
@@ -520,7 +529,10 @@ class ReadModel:
 
     def _summaries(self, statement: Select[Any]) -> list[dict[str, Any]]:
         with self._reading() as db:
-            return [dict(item) for item in db.execute(statement).mappings()]
+            return [
+                {name: value.timestamp() if isinstance(value, datetime) else value for name, value in item.items()}
+                for item in db.execute(statement).mappings()
+            ]
 
     def _ids(self, statement: Select[Any]) -> list[str]:
         with self._reading() as db:

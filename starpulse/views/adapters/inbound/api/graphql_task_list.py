@@ -400,8 +400,8 @@ async def _settled_data(parent: dict, info: strawberry.Info) -> dict:
 async def _settled(parent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
     rows = [{"id": task_id, **entry} for task_id, entry in recent_settled(await _settled_data(parent, info)).items()]
     if (shape := _list_selection(info)) is not None:  # the entries' JSON is written whole, not field by field
-        entries = [{key: row[name] for key, name, _ in shape} for row in rows]
-        return _splice(info, to_json(entries).decode(), len(rows))
+        kind = info._raw_info.schema.type_map["SettledTask"]
+        return _splice(info, to_json([_project(kind, row, shape) for row in rows]).decode(), len(rows))
     return rows
 
 

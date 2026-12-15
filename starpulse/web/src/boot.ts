@@ -2,6 +2,7 @@
 // asides, the crumb, the tip and the panel), so this starts the renderer against them from the entry chunk; the React page, a chunk
 // of its own, mounts after that frame and adopts what is held here. A page that opens on another view builds no renderer: a feed holds
 // the Board's data for it, and the renderer is built when the Star Map is first selected.
+import { epochResponse } from "./api/instants";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { BoardKeepStore } from "./features/admin/boardKeep";
 import { readSettings } from "./features/admin/adminSettings";
@@ -65,7 +66,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const w = globalThis as { __earlyRecord?: { id: string; read: Promise<Response> } };
   const early = w.__earlyRecord;
   delete w.__earlyRecord;
-  if (linked) records.readAhead(linked, early?.id === linked ? () => early.read : undefined);
+  if (linked) records.readAhead(linked, early?.id === linked ? () => early.read.then(epochResponse) : undefined);
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);
   if (renamed !== null) history.replaceState(null, "", `${location.pathname}${renamed}${location.hash}`);

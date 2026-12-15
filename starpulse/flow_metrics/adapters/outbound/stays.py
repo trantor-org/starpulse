@@ -17,7 +17,8 @@ from typing import Any
 from sqlalchemy import Connection, Engine
 
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import machine_events, task_spend
+from starpulse.event_log.tables import epoch_sql, machine_events, micros_sql, task_spend
+from starpulse.event_log.tables import stored as stored_time
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
 __all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
@@ -60,7 +61,7 @@ def _row(
     weight: float,
 ) -> dict[str, Any]:
     counts = {"steps": steps, "compactions": compactions, "wte": weight} | {name: tokens[name] for name in CLASSES}
-    return {"id": str(uuid.uuid7()), "task": task, "at": at, "model": model, "effort": effort} | counts
+    return {"id": str(uuid.uuid7()), "task": task, "at": stored_time(at), "model": model, "effort": effort} | counts
 
 
 #: Each task asked for with two events earlier than `:before` that hold spend.
@@ -76,7 +77,7 @@ def overcounted(engine: Engine, tasks: Iterable[str], before: float) -> set[str]
     """Those of `tasks` with two events earlier than `before`, when a call was stored once per machine, that hold spend,
     read in one statement. A call stored after it lands on at most one of them, the task's newest then, so one event
     alone proves nothing."""
-    params = {"tasks": json.dumps(list(dict.fromkeys(tasks))), "before": before}
+    params = {"tasks": json.dumps(list(dict.fromkeys(tasks))), "before": stored_time(before)}
     with engine.connect() as db:
         return {task for (task,) in db.exec_driver_sql(_OVERCOUNTED, params)}
 
@@ -110,13 +111,14 @@ _STAYS = (
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     "WHERE event.state IS NOT NULL AND event.machine = coalesce(:machine, event.machine)) "
-    "SELECT json_group_array(json_array(asked, machine, state, quote(entered_at), quote(left_at)) "
+    f"SELECT json_group_array(json_array(asked, machine, state, quote({epoch_sql('entered_at')}), "
+    f"quote(({micros_sql('left_at')} - {micros_sql('entered_at')}) / 1000000.0), quote({epoch_sql('left_at')})) "
     "ORDER BY entered_at, machine) FROM held "
     "WHERE (left_at IS NOT NULL OR :live)"
 )
 #: Each spend row of the tasks asked for, with the time of its event.
 _POINTS = (
-    "SELECT json_group_array(json_array(asked.value, quote(event.occurred_at), "
+    f"SELECT json_group_array(json_array(asked.value, quote({epoch_sql('event.occurred_at')}), "
     f"{', '.join(f'spent.{name}' for name in _POINT[:-1])}, quote(spent.wte)) ORDER BY event.occurred_at) "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
@@ -134,7 +136,8 @@ _IN_STATE = (
     "WHERE event.state IS NOT NULL AND event.machine = :machine), "
     "moved AS (SELECT asked, state, at, lead(at) OVER (PARTITION BY asked, task_id ORDER BY at, seq) AS left_at "
     "FROM seen WHERE state IS NOT held) "
-    "SELECT asked, total(left_at - at), count(left_at) FROM moved WHERE state = :state GROUP BY asked"
+    f"SELECT asked, total({micros_sql('left_at')} - {micros_sql('at')}) / 1000000.0, count(left_at) "
+    "FROM moved WHERE state = :state GROUP BY asked"
 )
 
 
@@ -176,11 +179,11 @@ def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: b
             for task, at, *point in json.loads(db.exec_driver_sql(_POINTS, params).scalar_one()):
                 points[task].append((float(at), *point))
     times = {task: [point[0] for point in held] for task, held in points.items()}
-    for task, machine_name, state, entered, left in stays:
+    for task, machine_name, state, entered, span, left in stays:
         entered_at, left_at = float(entered), None if left == "NULL" else float(left)
         held, at = points.get(task, []), times.get(task, [])
         inside = held[bisect_left(at, entered_at) : len(held) if left_at is None else bisect_left(at, left_at)]
-        seconds = None if left_at is None else left_at - entered_at
+        seconds = None if left_at is None else float(span)
         found[task].append((machine_name, state, entered_at, seconds, _pairs(inside) if inside else []))
     return found
 

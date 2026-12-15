@@ -8,6 +8,7 @@ starpulse/static/
 # routes, then the types from it.
 starpulse/schemas/openapi.json*
 starpulse/web/src/api/types.gen.ts*
+starpulse/web/src/api/times.gen.ts*
 *.sqlite
 *.egg-info/
 .tmp/
