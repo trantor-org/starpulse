@@ -641,6 +641,7 @@ class Reads:
     def __init__(self) -> None:
         self._kept: dict[Hashable, Future[Any]] = {}
         self._finding = threading.Lock()
+        self.cut_off = threading.Event()  # a session was served the stopgap tools since the board was last read
 
     def once[T](self, key: Hashable, read: Callable[[], T], *, keep: bool = True) -> T:
         with self._finding:
@@ -672,13 +673,16 @@ def session_tools(
     service: Mapping[str, str] = os.environ,
     served: Callable[[str], None] = lambda fingerprint: None,
     reads: Reads | None = None,
+    recovered: Callable[[str], None] = lambda fingerprint: None,
     *,
     document: Callable[[], Mapping[str, Any]],
 ) -> LaneTools:
     """The tools of `caller`'s session against the service at `base`: the lane of the task it holds, and none of a lane's
     exits when it holds none. The board that cannot be read serves `board_incident` alone, which publishes straight to NATS.
     `served` is told the fingerprint of every tool the service can serve (any caller's, whatever its lane) once the board's
-    API document is read, so a change to it is a change a session started before must restart to see. `reads` holds what
+    API document is read, so a change to it is a change a session started before must restart to see. `recovered` is told
+    that fingerprint once, at the first read of a board after a caller was served the stopgap, which a session that
+    listed it holds until it is told the tools changed. `reads` holds what
     the server's other sessions already read, the task prefix, that document and the tools built from it; the lane and the
     checkout are the caller's own, read for it alone."""
     reads = reads or Reads()
@@ -690,6 +694,7 @@ def session_tools(
     try:
         prefix = reads.once("prefix", lambda: agent_wire.read_json(server, "/api/board")["taskPrefix"])
     except agent_wire.CliError:
+        reads.cut_off.set()
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
         return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local, unread=True)
     if task is not None and not (keys := native_keys(prefix)).matches(task):
@@ -703,6 +708,10 @@ def session_tools(
         api = document()
         served(served_fingerprint(api, board))
         return api
+
+    if reads.cut_off.is_set():
+        recovered(served_fingerprint(reads.once("document", read_document), board))
+        reads.cut_off.clear()  # only once told: a failed read leaves the next caller to tell
 
     def lane_api(lane: str | None) -> list[ApiTool]:
         api = reads.once("document", read_document)
@@ -726,13 +735,16 @@ def session_tools(
 
 
 def mcp_app(
-    document: Callable[[], Mapping[str, Any]], served: Callable[[str], None] = lambda fingerprint: None
+    document: Callable[[], Mapping[str, Any]],
+    served: Callable[[str], None] = lambda fingerprint: None,
+    recovered: Callable[[str], None] = lambda fingerprint: None,
 ) -> StarletteWithLifespan:
     """The ASGI app of the shared server, answering at `/mcp`: stateless, so each request stands alone and a restart of
     the service leaves a session nothing to reconnect. `document` is the OpenAPI document of the app it is mounted on,
-    which its API tools are built from; `served` is told the fingerprint of the tools it serves."""
+    which its API tools are built from; `served` is told the fingerprint of the tools it serves, `recovered` again when a
+    board that could not be read can be."""
     reads = Reads()
-    make = partial(session_tools, served=served, reads=reads, document=document)
+    make = partial(session_tools, served=served, reads=reads, recovered=recovered, document=document)
     return shared_server(lambda caller, base: make(base, caller)).http_app(
         path="/mcp", stateless_http=True, host_origin_protection=False
     )

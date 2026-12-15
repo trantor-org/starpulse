@@ -344,14 +344,16 @@ def serve_page(
     locked = os.open(static, os.O_RDONLY)
     fcntl.flock(locked, fcntl.LOCK_SH)
     served = served_tools.noted(state)
+    listen_port = config.bridge.mcp_listen_port
 
     def document() -> dict[str, Any]:
         """The served OpenAPI document, which the agent sessions' tools are built from."""
         return json.loads(app.fastapi.rendered().body)
 
-    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(document, served))
+    recovered = partial(served_tools.retell, listen_port) if listen_port else lambda current: None
+    app = page_app(feed, snapshots, static, store, board, services, mcp=mcp_app(document, served, recovered))
     gone = host.predecessor_gone(os.environ)  # consumed either way, so no command step inherits it
-    if listen_port := config.bridge.mcp_listen_port:
+    if listen_port:
         base_url = f"http://127.0.0.1:{port}"
         threading.Thread(
             target=_tell_listen_child,
