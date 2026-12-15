@@ -133,6 +133,11 @@ def _filled(index: Path, services: Services) -> str:
     return index.read_text(encoding="utf-8").replace(_BOOT, f"<script>window.__boot={written}</script>", 1)
 
 
+def streams_gauge(open_streams: int) -> str:
+    name = "starpulse_streams_open"
+    return f"# HELP {name} The event streams open now.\n# TYPE {name} gauge\n{name} {open_streams}\n"
+
+
 def build_gauge(static: Path) -> str:
     """`starpulse_page_build_info{build}` for the id the `build` event names `static`'s build; none without a build."""
     if (build := page_build(static)) is None:
@@ -168,6 +173,11 @@ def _light(scope: Scope) -> bool:
         or path.startswith("/intake/")
         or (path.startswith("/api/") and method in ("POST", "PUT", "PATCH", "DELETE"))
     )
+
+
+def _is_stream(message: MutableMapping[str, Any]) -> bool:
+    """Whether the `http.response.start` `message` opens an event stream, which lasts as long as its client stays."""
+    return (b"content-type", b"text/event-stream") in message.get("headers", ())
 
 
 def _kind(scope: Scope) -> str:
@@ -323,6 +333,7 @@ class _Traced:
                 if message["type"] == "http.response.start":
                     marks["computed"] = time.time_ns()
                     span.set_attribute("http.response.status_code", message["status"])
+                    span.set_attribute("starpulse.stream", _is_stream(message))
                     if message["status"] >= 500:
                         span.set_status(StatusCode.ERROR)
                 await send(message)
@@ -355,7 +366,7 @@ class _Observed:
         async def answering(message: MutableMapping[str, Any]) -> None:
             nonlocal streaming
             if message["type"] == "http.response.start":
-                streaming = (b"content-type", b"text/event-stream") in message.get("headers", ())
+                streaming = _is_stream(message)
             await send(message)
 
         try:
@@ -681,6 +692,7 @@ def page_app(
     agent sessions' MCP endpoint, at `/mcp`."""
     services = replace(services, harnesses=services.harnesses or Harnesses((), {}))
 
+    app: PageApp  # bound below: the gauge reads it when /metrics is scraped
     api = Api(
         feed,
         history,
@@ -689,9 +701,9 @@ def page_app(
         services,
         clock=clock,
         build=lambda: page_build(static),
-        page_gauge=lambda: build_gauge(static),
+        page_gauge=lambda: build_gauge(static) + streams_gauge(app.open_streams),
     )
-    return PageApp(
+    app = PageApp(
         api_routes(api),
         [*metrics.routes, *graphql.routes, *intake.routes],
         static,
@@ -699,3 +711,4 @@ def page_app(
         api,
         mcp,
     )
+    return app
