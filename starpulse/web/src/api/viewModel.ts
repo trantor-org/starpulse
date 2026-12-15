@@ -30,7 +30,7 @@ export function readOfModel({ position, model }: ViewModel): Read {
   const cards = ("stars" in model ? model.stars : [...model.columns.flatMap((c) => c.stacks.flatMap((s) => s.cards)), ...model.off]) as Card[];
   return {
     tasks: { position, items: cards.map(taskOfCard), settled: model.settled, milestoneDone: model.milestoneDone, archivedToday: model.archivedToday, machineTasks: model.rows },
-    board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: "layout" in model ? model.layout : [] },
+    board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: "layout" in model ? model.layout : [], review: "review" in model ? model.review : null },
     columns: "columns" in model ? model.columns : [],
   } as Read;
 }

@@ -15,6 +15,7 @@ from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
+from starpulse.views.model.review_level import review_level
 from starpulse.views.model.view_queries import group_by_state, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the view query that Template names.
@@ -63,7 +64,8 @@ def view_model(
     model = {"taskPrefix": prefix, "roles": roles, "machines": machines, **_done(feed, now)}
     if query == "layout":
         # every machine's rows, each trail whole, and every card as a star: the page reads a task's place from them
-        model |= {"layout": board_layout(feed.machines, roles.get("lanes")), "stars": cards}
+        review = review_level(machines[0], feed.roles.review, feed.roles.working)
+        model |= {"layout": board_layout(feed.machines, roles.get("lanes")), "review": review, "stars": cards}
         rows = _rows(feed, None, None)
     else:
         columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])

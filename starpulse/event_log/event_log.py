@@ -434,21 +434,26 @@ class EventLog:
             self.relay(rows)
 
     @contextmanager
-    def holding(self) -> Iterator[None]:
-        """Within the block, answer `scheduler_settings` on this thread from one read, so a caller of many small reads
-        takes one connection instead of one each: under load each connection and statement waits its turn for the GIL. A
-        failed read holds nothing, so each read goes to the store and fails as it would have; a write in the block is not
-        seen by its reads."""
-        before = getattr(self._held, "reads", None)
+    def holding(self, *, preferences: bool = False) -> Iterator[None]:
+        """Within the block, answer `scheduler_settings` (and with `preferences`, `ui_preferences`) on this thread from
+        one read, so a caller of many small reads takes one connection instead of one each: under load each connection
+        and statement waits its turn for the GIL. A failed read holds nothing, so each read goes to the store and fails
+        as it would have; a write in the block is not seen by its reads. A block inside one that holds what it asks
+        reads nothing more."""
+        before = (getattr(self._held, "reads", None), getattr(self._held, "preferences", None))
+        if before[0] is not None and (before[1] is not None or not preferences):
+            yield
+            return
         try:
             with self.engine.connect() as db:
                 self._held.reads = _scheduler_row(db)
+                self._held.preferences = _preferences_row(db) if preferences else None
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
         try:
             yield
         finally:
-            self._held.reads = before
+            self._held.reads, self._held.preferences = before
 
     def scheduler_settings(self) -> SchedulerSettings:
         """What an operator set on the scheduler, the defaults while none is. Raises on a database error, so a caller
@@ -471,13 +476,10 @@ class EventLog:
 
     def ui_preferences(self) -> UiPreferences:
         """How every device draws the page, the defaults while none is chosen. Raises on a database error."""
+        if (held := getattr(self._held, "preferences", None)) is not None:
+            return held
         with self.engine.connect() as db:
-            row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
-        return (
-            UiPreferences()
-            if row is None
-            else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
-        )
+            return _preferences_row(db)
 
     def put_ui_preferences(self, preferences: UiPreferences) -> None:
         """Keep `preferences` whole. Raises on a database error."""
@@ -697,6 +699,11 @@ _INSERT_EVENT = (
     .on_conflict_do_nothing()
     .returning(event_outbox.c.seq)
 )
+
+
+def _preferences_row(db: Connection) -> UiPreferences:
+    row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
+    return UiPreferences() if row is None else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
 
 
 def _scheduler_row(db: Connection) -> SchedulerSettings:

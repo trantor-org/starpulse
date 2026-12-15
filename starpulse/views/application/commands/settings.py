@@ -85,16 +85,17 @@ def _pauses(runtime: Runtime | Remote) -> dict[str, str]:
 
 
 def _state(runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
-    prefs, theme, board = _kept(store)
-    return Admin.model_validate(
-        {
-            **runtime.settings(),
-            "pauses": _pauses(runtime),
-            "theme": theme.model_dump(),
-            "prefs": prefs.model_dump(),
-            "board": board.model_dump(),
-        }
-    )
+    with store.holding():
+        prefs, theme, board = _kept(store)
+        return Admin.model_validate(
+            {
+                **runtime.settings(),
+                "pauses": _pauses(runtime),
+                "theme": theme.model_dump(),
+                "prefs": prefs.model_dump(),
+                "board": board.model_dump(),
+            }
+        )
 
 
 def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:

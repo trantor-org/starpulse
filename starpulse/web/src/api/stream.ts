@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -62,7 +62,7 @@ type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" 
 export type GqlRow = GqlMachineTask & { machine: string };
 export interface Read {
   tasks: { position: number; items: GqlTask[]; settled: GqlSettled[]; milestoneDone: { milestone: string; done: number }[]; archivedToday: number; machineTasks?: GqlRow[] };
-  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[] };
+  board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[]; review?: ReviewLevel | null };
   /** The Kanban's columns as the server grouped and ordered them; the Star Map's read has none. */
   columns?: ViewColumn[];
 }
@@ -115,6 +115,7 @@ export interface Held {
   roles: Roles;
   machines: GraphMachine[];
   layout: BoardLevel[];
+  review: ReviewLevel | null;
   /** The Jobs View model as the server built it; null until the jobs are read. */
   jobs: JobsModel | null;
   dags: Dag[];
@@ -131,7 +132,7 @@ export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
+    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
     jobsRead: false, columns: read.columns ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
@@ -194,6 +195,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     graphs: [...flows.map((f) => f.name), "runs"],
     roles: held.roles,
     layout: held.layout,
+    review: held.review,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     jobsRead: held.jobsRead, reading, now, columns: held.columns,

@@ -13,7 +13,7 @@ import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, RAMP } from "./palette";
-import type { BoardPlace, Dag, DagStep, RawTask, Transition, Writer } from "../api";
+import type { BoardPlace, Dag, DagStep, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
 export { BOARD_COLOR, RAMP } from "./palette";
@@ -126,6 +126,8 @@ export interface Sun extends Host {
   /** On a starting or terminal state, the day's arrivals there; absent on any other. */
   today?: number;
   color: string;
+  /** The Review level's name and count lines, as the server set them. */
+  text?: SunLine[];
 }
 export interface MState extends Pt {
   id: string;
@@ -205,7 +207,9 @@ export interface BEdge extends Transition, Partial<Curve> {
   /** A stay in one state: never drawn, only kept to name its writers' criteria. */
   loop?: boolean;
   busy?: boolean;
-  lab?: { name: string; x: number; y: number };
+  lab?: { name: string; x: number; y: number; align?: "left" | "right" };
+  /** On the Review level: where the server docked the path on the sun and which side of the sky it runs to, in sky units. */
+  reach?: { dock: Pt; y: number; side: number; bend: number; into: boolean };
 }
 export interface Hop extends Curve {
   from: string;
@@ -715,7 +719,29 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
   // State level: the state's primary lifecycle machine sits at the centre with the machines its tasks open (skills) around it, joined by
   // paths as the Board joins its states; a state with no machines is a small sun. Each task orbits the machine it is working in, else the
   // primary. The Board transitions into and out of the state run as paths off the left and right edges.
+  // The Review level: the server's sun and lines, its tasks still round the sun (a Review task only waits on its pull request).
+  function buildReview(rv: ReviewLevel) {
+    scene.h = rv.height;
+    scene.w = Math.max(rv.width, Math.round((scene.h * W) / H));
+    scene.sid = rv.state;
+    const ox = (scene.w - rv.width) / 2, n = stateCount(S, rv.state), pt = (p: Pt): Pt => ({ x: p.x + ox, y: p.y });
+    const sun: Sun = { id: rv.state, name: stateName(rv.state), final: false, x: rv.sun.x + ox, y: rv.sun.y, r: rv.sun.r, R: 0, n, color: BOARD_COLOR[rv.state] ?? MUTED, text: rv.sun.lines.map((l) => (l.sub ? { ...l, text: String(n) } : l)) };
+    scene.sun = sun;
+    scene.pivot = sun;
+    sun.R = attach(board.agents.filter((a) => a.state === rv.state && !stale(S, a)), sun, sun.r + 12, 9, 9, false, 0);
+    sun.rim = sun.R + 8;
+    // the fit frames the sky at the scale the design draws it, 1:1 on the canvas it was drawn for
+    const cx = scene.w / 2, cy = scene.h / 2, hw = (rv.width / 2) * 0.94, hh = (rv.height / 2) * 0.94;
+    scene.box = [cx - hw, cy - hh, cx + hw, cy + hh];
+    const paths = rv.lines.map((l): BEdge => ({
+      source: l.into ? l.state : rv.state, target: l.into ? rv.state : l.state, event: l.events.join(" · "), events: l.events, writers: [],
+      lab: { name: l.label, x: 0, y: 0, align: l.side < 0 ? "left" : "right" }, reach: { dock: pt(l.dock), y: l.y, side: l.side, bend: l.bend, into: l.into },
+    }));
+    scene.entries = paths.filter((p) => p.reach!.into);
+    scene.exits = paths.filter((p) => !p.reach!.into);
+  }
   function buildState(sid: string) {
+    if (S.review?.state === sid) return buildReview(S.review);
     const subs = (SUBS[sid] || []).filter((f) => S.flows[f]), bevOf = (id: string) => EVENTS.filter((e) => e.machine === "board" && e.task === id);
     // a task in the state or passing through it is drawn once, and on a terminal state a day's arrival there only when it is neither; a starting
     // state draws none
@@ -928,6 +954,14 @@ function place(p: Planet, x: number, y: number) {
  * out on the right, ranked the same at both ends so no two cross.
  */
 export function edgePaths(scene: Scene, fit: { k: number; x: number }, W: number, stateName: (id: string) => string) {
+  // the Review level's paths run from the sun the server docked them on to the visible edge, where their names sit
+  const paths = [...scene.entries, ...scene.exits].filter((l) => l.reach);
+  for (const l of paths) {
+    const { dock, y, side, into, bend } = l.reach!, F = 1 / fit.k, edge = side < 0 ? (0 - fit.x) * F : (W - fit.x) * F - 10 * F, end = { x: edge, y };
+    Object.assign(l, into ? curveOf(end, dock, bend) : curveOf(dock, end, bend));
+    l.lab = { ...l.lab!, x: edge + (side < 0 ? 12 : -6) * F, y: y - 8 * F };
+  }
+  if (paths.length) return;
   const pivot = scene.pivot!, left = -fit.x / fit.k - 60, right = (W - fit.x) / fit.k + 60, gap = 120, F = 1 / fit.k;
   for (const [list, side] of [[scene.entries, -1], [scene.exits, 1]] as const)
     list.forEach((l, i) => {

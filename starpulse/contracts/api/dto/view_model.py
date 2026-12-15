@@ -7,14 +7,22 @@ whole model again. The Clusters View model holds the open tasks that link to one
 
 from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 
 from starpulse.contracts.adapters import Pool, Rerun, RunStatus
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import DagBody, Domain
 from starpulse.contracts.api.dto.snapshot import Roles
-from starpulse.contracts.api.dto.task_graph import BoardLevel, GraphMachine, MachineTask, MilestoneCount, SettledTask
+from starpulse.contracts.api.dto.task_graph import (
+    BoardLevel,
+    BoardPoint,
+    BoardSunLine,
+    GraphMachine,
+    MachineTask,
+    MilestoneCount,
+    SettledTask,
+)
 
 
 class MilestoneStack(_Api):
@@ -44,8 +52,41 @@ class KanbanModel(_Model):
     off: list[JsonValue]
 
 
+class ReviewSun(_Api):
+    x: float
+    y: float
+    r: float = Field(..., description="The sun's radius, in sky units.")
+    lines: list[BoardSunLine] = Field(..., description="The name, then the count, whose text is the page's.")
+
+
+class ReviewLine(_Api):
+    """One way a task enters Review or leaves it, drawn from its dock on the sun to the edge of the canvas at height `y`."""
+
+    state: str = Field(..., description="The Board state at the line's other end.")
+    label: str
+    events: list[str] = Field(..., description="The Board events the line carries.")
+    into: bool = Field(..., description="True for the way in, false for a way out.")
+    side: Literal[-1, 1] = Field(..., description="The side of the sky it reaches: -1 left, 1 right.")
+    dock: BoardPoint
+    y: float = Field(..., description="The height, in sky units, where it meets the edge of the canvas.")
+    bend: float = Field(..., description="The curve's bend, as a share of the line's length, to the left of its way.")
+
+
+class ReviewLevel(_Api):
+    """The Review level on a reference sky: its sun, and its lines, the way in first, then the ways out in the order they draw. A Review task is a still dot round the sun, listed by the page from its tasks."""
+
+    state: str = Field(..., description="The Review state's id.")
+    width: float
+    height: float
+    sun: ReviewSun
+    lines: list[ReviewLine]
+
+
 class ConstellationModel(_Model):
     layout: list[BoardLevel]
+    review: ReviewLevel | None = Field(
+        default=None, description="The Review level: none where the board has no Review state."
+    )
     stars: list[JsonValue]
 
 
