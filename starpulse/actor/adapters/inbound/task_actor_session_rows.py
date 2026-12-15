@@ -158,7 +158,9 @@ class SessionRowsMixin:
             if holder == session or self._session_gone(session) or holder and self._port.alive(name) is not False:
                 return
             logger.info("task actor: %s holds no running session, so %s, which started for it, takes it", name, session)
-            self._pin(name, session, "pin")
+            self._pin(
+                name, session, "pin", again=lambda: self._adopt_started(name, session)
+            )  # a held-up write is retried
 
     @staticmethod
     def _start_bound() -> float:

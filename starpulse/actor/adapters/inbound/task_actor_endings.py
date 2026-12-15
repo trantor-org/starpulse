@@ -3,6 +3,7 @@
 import threading
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
@@ -131,15 +132,15 @@ class EndingsMixin:
         with self._lock:
             self._ended = {task: when for task, when in self._ended.items() if task in keep} | {name: at}
 
-    def _pin(self: TaskActor, name: str, session: str, kind: str) -> bool:
+    def _pin(self: TaskActor, name: str, session: str, kind: str, again: Callable[[], None] | None = None) -> bool:
         """Pin `session` as the holder of `name`, which keeps its lane (`kind` `hold` adopts the holder it has); False when
-        the board's lock held the write up."""
+        the board's lock held the write up, which then runs `again` after its backoff."""
         with self._lock:
             if kind != "rebind":
                 self._deadlines.arm(_STARTED + name, self._wall() + shared._START_BOUND_S)
             if kind != "hold":
                 comment = f"{derivation.DISPATCHED_NOTE} {session} holds it."
-                written = self._apply(name, {"assignee": session}, comment, session=session)
+                written = self._apply(name, {"assignee": session}, comment, again=again, session=session)
                 if not written.ok:
                     logger.warning(
                         "task actor: a dispatch of %s to %s was not pinned: %s", session, name, written.output
@@ -161,7 +162,8 @@ class EndingsMixin:
         bound loses the lease (`_restart_unstarted`)."""
 
         with self._lock:
-            holder = str((self._read(name) or {}).get("assignee") or "")
+            row = self._read(name) or {}
+            holder = str(row.get("assignee") or "")
             if not same_session(holder, session):
                 return
             if self._memory.has(name, "restarting"):  # the restart's end, sent again
@@ -170,7 +172,9 @@ class EndingsMixin:
             if agent is not None and (checkpoint := self._restart_checkpoint(name, agent)):
                 self._restart_began(name, session, checkpoint)
                 return
-            if agent is not None and agent["state"] == self._port.roles.waiting:
+            if (
+                self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
+            ):  # the record, which the feed may trail
                 written = Written(True, name)  # a hibernated session sleeps: its task still names it
             else:
                 written = self._apply(

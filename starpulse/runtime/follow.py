@@ -89,17 +89,22 @@ async def follow(
         max_ack_pending=batch * concurrency,
     )
     client: Any = None
+    beat_s = ack_wait_s / BEATS
 
     async def bind() -> Any:
-        nonlocal client
+        nonlocal client, beat_s
         # nats-py restores a lost connection itself, and closes for good on an error such as a refused credential.
         if client is None or client.is_closed:
             client = await _connected(url, stop)
         if client is None:
             return None
-        return await client.jetstream().pull_subscribe(
+        subscription = await client.jetstream().pull_subscribe(
             f"{prefix}{subject}", durable=durable, stream=stream, config=consumer
         )
+        # a durable that exists keeps the deadline it was made with, whatever `ack_wait_s` now says: beat inside that one
+        kept = (await subscription.consumer_info()).config.ack_wait
+        beat_s = min(ack_wait_s, kept or ack_wait_s) / BEATS
+        return subscription
 
     free, handling = asyncio.Semaphore(concurrency), set()
 
@@ -110,14 +115,17 @@ async def follow(
                 entries.append(_entry(message, prefix))
             except (ValueError, KeyError, TypeError) as exc:
                 logger.error("%s: entry dropped: %s: %s", durable, type(exc).__name__, exc)
-                await message.term()
+                try:
+                    await message.term()
+                except (NatsError, OSError) as lost:  # left unacked: the server delivers it again after `ack_wait`
+                    logger.warning("%s: entry not terminated: %s: %s", durable, type(lost).__name__, lost)
             else:
                 messages.append(message)
         if not messages:
             free.release()
             return
         try:
-            outcome = await _beating(messages, handler(entries), ack_wait_s / BEATS)
+            outcome = await _beating(messages, handler(entries), beat_s)
         except Exception:
             logger.exception("%s: %d entries not handled; delivered again in %ss", durable, len(messages), retry_s)
             outcome = Outcome.RETRY
@@ -140,6 +148,9 @@ async def follow(
     async def pull(subscription: Any) -> None:
         while not stop.is_set():
             await free.acquire()
+            if stop.is_set():  # the stop came while every permit was held
+                free.release()
+                return
             try:
                 subscription = subscription or await bind()
                 if subscription is None:
@@ -208,6 +219,8 @@ async def _connected(url: str, stop: asyncio.Event) -> Any:
     try:
         await asyncio.wait({connecting, stopping}, return_when=asyncio.FIRST_COMPLETED)
     except BaseException:
+        if connecting.done() and not connecting.cancelled() and connecting.exception() is None:
+            await connecting.result().close()  # connected as the cancel came: no caller holds it yet
         connecting.cancel()
         raise
     finally:
