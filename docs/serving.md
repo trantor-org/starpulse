@@ -975,9 +975,11 @@ to be one span. Nothing is exported until the standard OpenTelemetry environment
 file has no tracing setting.
 
 A span is named `<method> <route>` (`GET /api/docs/{id}`) and runs from the request's arrival to the last byte sent.
-Its attributes are `http.request.method`, `http.route`, `http.response.status_code`, `starpulse.workers_busy` and
-`starpulse.streams_open` (the request workers in use, the request itself included, and the streams open when it
-arrived).
+Its attributes are `http.request.method`, `http.route`, `http.response.status_code`, `starpulse.stream`,
+`starpulse.workers_busy` and `starpulse.streams_open`. `starpulse.stream` is true for a request that answers as an event
+stream, and Tempo's span metrics carry it as a dimension, so the Latency dashboard and the p95 alert leave streams out of
+the request figures; `workers_busy` and `streams_open` are the request workers in use, the request itself included, and
+the streams open when it arrived.
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 and a `sql` for each statement the request ran, with the statement's first 500

@@ -99,7 +99,7 @@ class PolicyRegistry:
 
     def missing(self, document: Mapping[str, Any], enabled: set[str] | None = None) -> list[str]:
         """The adapters `document` requires that are not enabled, which leave the policy skipped."""
-        required = document.get("requires", [])
+        required = document.get("requires") or []  # an explicit null names none
         held = self.enabled_adapters() if required and enabled is None else enabled
         return [name for name in required if name not in (held or set())]
 
