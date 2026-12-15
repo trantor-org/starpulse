@@ -317,7 +317,7 @@ class SessionRowsMixin:
         delivery = self._feed.delivery_phase
         placed = self._feed.machine_task(delivery, name) if delivery else None
         if placed and (left := _run_left(placed, self._wall())):
-            self._retry_after(left, self._end_run, name)
+            self._owe(name, "run end", lambda: self._end_run(name), left)
 
     def _end_run(self: TaskActor, name: str) -> None:
         with self._lock:

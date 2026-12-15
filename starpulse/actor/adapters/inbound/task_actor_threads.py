@@ -6,9 +6,7 @@ import time
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any
 
-from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 
 #: Most notifier threads running board hooks at once: a released hook waits up to a minute on a session start, so a
@@ -156,29 +154,9 @@ class Pressure:
 
 
 class Retries:
-    """The retries of what a locked or unanswering board refused: the tries of each task's locked write, the retry each
-    task owes, and the one-shot timers they arm, which a stop cancels so none outlives the actor to run on a closed store."""
+    """What the actor owes again, each run by the deadline that falls on its key: the resume or restart each task's
+    `retry:` deadline runs, and the calls (a lane and the call) its `owed:` deadlines run."""
 
-    def __init__(self, halted: Callable[[], bool]) -> None:
-        #: The tries of each task's write the board refused as locked, whose next try waits off the lock.
-        self.lock_tries: dict[str, int] = {}
-        #: The resume or restart each task's `retry:` deadline runs again.
+    def __init__(self) -> None:
         self.owed: dict[str, Callable[[], None]] = {}
-        self.timers: set[threading.Timer] = set()
-        self._lock = threading.Lock()
-        self._halted = halted
-
-    def after(self, delay: float, fn: Callable[..., None], *args: Any) -> None:
-        """Run `fn(*args)` once in `delay` seconds, unless the actor's stop is set first."""
-        with self._lock:
-            if self._halted():
-                return
-            self.timers = {timer for timer in self.timers if not timer.finished.is_set()}
-            if timer := shared._later(delay, fn, *args):
-                self.timers.add(timer)
-
-    def cancel(self) -> None:
-        with self._lock:
-            for timer in self.timers:
-                timer.cancel()
-            self.timers.clear()
+        self.later: dict[str, tuple[str, Callable[[], None]]] = {}

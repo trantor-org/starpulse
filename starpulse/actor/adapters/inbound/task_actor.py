@@ -268,7 +268,7 @@ class TaskActor(
         self._endings = Ends()
         self._memories = memories
         self._memory = TaskMemory(
-            read, lambda name, memory: self._edit_retrying(name, {"actorMemory": memory}, ""), remember
+            read, lambda name, memory: self._edit_or_owe(name, {"actorMemory": memory}, ""), remember
         )
         self._unfinished = unfinished
         #: The parent's declared `(name, path)` submodules: with them and `board_repo`, a task citing pull requests has its
@@ -318,7 +318,7 @@ class TaskActor(
             hand_in=self._hand_in,
             arm=self._deadlines.arm,
             cancel=self._deadlines.cancel,
-            later=self._retry_after,
+            later=self._read_later,
             derive_main=self._derive_main_readers,
             read_failed=lambda read: self.metrics.read_errors.labels(read).inc(),
             await_missed=lambda wait: self.metrics.await_misses.labels(wait).inc(),
@@ -347,7 +347,7 @@ class TaskActor(
         #: Set after each turn of the actor loop, for the writer of its metrics and views.
         self.turned = threading.Event()
         self._hooks = Hooks(lambda: self._wall(), self.turned)
-        self._retries = Retries(lambda: self._halted.is_set())
+        self._retries = Retries()
         self._pressure = Pressure()
         #: The start each task needed and could not have, until its row parks the task: the park waits on a board that may be locked.
         self._start_failures: dict[str, StartFailure] = {}
@@ -370,7 +370,6 @@ class TaskActor(
     def start(self, stop: StopEvent) -> threading.Thread:
         """Follow the feed, and the moments a policy binds to, on daemon threads until `stop` is set."""
         self._halted = stop
-        stop.listen(self._retries.cancel)
         thread = threading.Thread(target=self._run, args=(stop,), name="task-actor", daemon=True)
         thread.start()
         if self._policy is not None and self._log is not None:

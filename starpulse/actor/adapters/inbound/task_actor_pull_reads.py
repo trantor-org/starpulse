@@ -102,6 +102,10 @@ class PullReadsMixin:
     def _record(self: TaskActor, url: str) -> dict[str, Any] | None:
         return self.reads.record(url)
 
+    def _read_later(self: TaskActor, delay: float, fn: Callable[..., None], *args: Any) -> None:
+        """Run `fn(*args)`, a retry of the pull request read `args` name (its `url` and `why`), once `delay` seconds pass."""
+        self._owe(args[0], args[1], lambda: fn(*args), delay)
+
     def _hand_in(self: TaskActor, url: str, why: str, settle: Callable[[], bool | None] = lambda: None) -> None:
         """Run `settle` and derive the tasks citing `url` once a read made off the lock has its answer, unless `settle`
         says the answer changed nothing."""

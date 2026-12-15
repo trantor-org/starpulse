@@ -8,7 +8,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger, note_unsettled
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, moved_by
+from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, locked, moved_by
 from starpulse.event_log import incident_requests
 from starpulse.event_log.incident_scope import token
 from starpulse.machine_engine.model.runner import field_matches
@@ -204,7 +204,7 @@ class WriteMixin:
     ) -> Written:
         # the lane is recorded under the actor, in the History append of its move; no other task's write holds this one up
         return self._feed.record_write(
-            name, (ACTOR, session, ""), lambda: self._edit_retrying(name, changes, comment, over, again)
+            name, (ACTOR, session, ""), lambda: self._edit_or_owe(name, changes, comment, over, again)
         )
 
     def _judged(self: TaskActor, name: str, changes: Mapping[str, Any], comment: str) -> Written:
@@ -213,7 +213,7 @@ class WriteMixin:
         except Exception as error:  # a board that raises refuses like one that answers no
             return Written(False, str(error))
 
-    def _edit_retrying(
+    def _edit_or_owe(
         self: TaskActor,
         name: str,
         changes: Mapping[str, Any],
@@ -221,24 +221,20 @@ class WriteMixin:
         over: str = "",
         again: Callable[[], None] | None = None,
     ) -> Written:
-        """The board's edit; while SQLite reports the database locked, its next try waits off the actor lock (a timer
-        runs `again`, the operation that failed, or derives the task again when lane facts rebuild it, after each of
-        `LOCK_BACKOFF_S`), and a lock that outlasts them is `transient`, a failure of
-        the database and no refusal of the change."""
+        """The board's edit; one the database refused as locked is `transient`, a failure of the database and no refusal
+        of the change, and `Deadlines` runs `again` (the operation that failed) or derives the task again, when lane
+        facts rebuild it, once its retry delay passes."""
         try:
             written = self._edit(name, changes, comment, actor=ACTOR, over=over)
         except Exception as error:  # a board that raises refuses like one that answers no
             written = Written(False, str(error))
         # a lock arrives raised, or as the refusal of the History append that met it
-        if written.ok or "database is locked" not in written.output:
-            self._retries.lock_tries.pop(name, None)
+        if written.ok or not locked(written.output):
             return written
-        tries = self._retries.lock_tries.get(name, 0)
-        self._retries.lock_tries[name] = tries + 1
-        if tries < len(shared.LOCK_BACKOFF_S):
-            self._retry_after(shared.LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
+        if again is None:
+            self._owe(name, "derive", lambda: self._derive_overdue(name))
         else:
-            self._retries.lock_tries.pop(name, None)
+            self._owe(name, getattr(again, "__qualname__", ""), again)
         return written._replace(transient=True)
 
     def _note_hold(self: TaskActor, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:

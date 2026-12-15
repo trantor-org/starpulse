@@ -2,8 +2,7 @@
 
 import hashlib
 import logging
-import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -74,11 +73,12 @@ _STOPPED = "SESSION_STOPPED"
 _AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it works: a dispatch is only sent to one
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
-#: Seconds to wait before each retry of a write that found the board database locked.
-LOCK_BACKOFF_S = (0.1, 0.4, 1.6)
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
 _ASK = "ask"  # `POST /api/tasks/{id}/start` handed its start over: the actor launches it, room or none
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
+#: The prefix of the deadline key that runs one call again: a write a locked board refused, a delivery run's end, a
+#: pull request read to retry.
+_OWED = "owed:"
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = derivation.PHOENIX
 
@@ -86,13 +86,6 @@ _FREEZE_ZONE = derivation.PHOENIX
 class Raced(RuntimeError):
     """A write that failed for a lost race (the database locked, or the task edited after it was judged): the operation
     that raised it runs again, judged anew, and what waits on it stays unacked until it has."""
-
-
-def _later(delay: float, fn: Callable[..., None], *args: Any) -> threading.Timer:
-    timer = threading.Timer(delay, fn, args=args)
-    timer.daemon = True
-    timer.start()
-    return timer
 
 
 def _run_left(delivery: Mapping[str, Any], now: float) -> float:
