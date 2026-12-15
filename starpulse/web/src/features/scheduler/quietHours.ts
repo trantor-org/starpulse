@@ -1,6 +1,7 @@
 // The Scheduler card's quiet hours: the daily window in which scheduler starts no task, kept by the server with the switch
 // (`PUT /api/admin {"quietHours": ...}`). The server validates it; this store only asks, and shows what the server answered.
 import { apiFetch } from "../../api/apiFetch";
+import { takeBootRead } from "../../shared/bootRead";
 import { ROUTE } from "./scheduler";
 
 /** The window as the server keeps it: `start` up to `end`, `HH:MM` on `timezone`'s clock; an end before the start runs past midnight. */
@@ -33,6 +34,7 @@ export interface QuietView {
 type Answer = { ok: true; window: Window | null } | { ok: false; reason: string };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const windowOf = (body: Record<string, unknown>) => (isRecord(body.quietHours) ? (body.quietHours as unknown as Window) : null);
 
 async function ask(fetcher: typeof apiFetch, init: RequestInit | undefined, unreachable: string): Promise<Answer> {
   let response: Response;
@@ -42,7 +44,7 @@ async function ask(fetcher: typeof apiFetch, init: RequestInit | undefined, unre
     return { ok: false, reason: unreachable };
   }
   const body: unknown = await response.json().catch(() => null);
-  if (response.ok && isRecord(body)) return { ok: true, window: isRecord(body.quietHours) ? (body.quietHours as unknown as Window) : null };
+  if (response.ok && isRecord(body)) return { ok: true, window: windowOf(body) };
   const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
   return { ok: false, reason: error || `the server answered ${response.status}` };
 }
@@ -69,8 +71,10 @@ export class QuietHoursStore {
     for (const fn of this.listeners) fn();
   }
 
+  /** The window the page load's read holds, else one read of the server's: a page load sends one `GET /api/admin`. */
   async load(): Promise<void> {
-    const answer = await ask(this.fetcher, undefined, "the server did not answer");
+    const booted = await takeBootRead();
+    const answer: Answer = isRecord(booted) ? { ok: true, window: windowOf(booted) } : await ask(this.fetcher, undefined, "the server did not answer");
     if (answer.ok) this.set({ loaded: true, current: answer.window, draft: drafted(answer.window), unavailable: "" });
     else this.set({ unavailable: answer.reason });
   }

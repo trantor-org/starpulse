@@ -17,6 +17,7 @@ import { loadLateFonts } from "./render/fonts";
 import { renderer } from "./render/renderer";
 import type { Renderer } from "./render/rendererTypes";
 import { NO_BOARD_MS, markDrawn } from "./shared/boardMark";
+import { keepBootRead } from "./shared/bootRead";
 import { boardView, onPhone, renamedView, retired, shownView, viewOf, type ViewName } from "./shared/nav";
 
 /** What the page adopts from its boot. */
@@ -54,7 +55,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the server wrote "Opens on" into the page, so a bare address does not wait for the settings read to draw
   const filled = (globalThis as { __boot?: { opensOn: unknown } }).__boot;
   if (filled) admin.adopt({ prefs: { opensOn: filled.opensOn } });
-  void readSettings().then((held) => {
+  void keepBootRead(readSettings()).then((held) => {
     if (!held) return;
     admin.adopt(held);
     board.adopt(held);
