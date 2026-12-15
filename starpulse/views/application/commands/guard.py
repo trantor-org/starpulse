@@ -24,7 +24,7 @@ from pydantic import BaseModel, ValidationError
 
 from starpulse.board.model import write_steps
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import (
+from starpulse.board.model.writes import (
     AGENT,
     ANONYMOUS,
     Written,

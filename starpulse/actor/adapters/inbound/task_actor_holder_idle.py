@@ -17,7 +17,7 @@ from starpulse.actor.model.derivation import DEFAULT_ASK, DEFAULT_OPTIONS, Start
 from starpulse.board.adapters.holder_idle import HolderUnreachable
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
-from starpulse.board.model.seam import LaneRequest
+from starpulse.board.model.writes import LaneRequest
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import start_requests
 from starpulse.event_log.incident_scope import INCIDENT_LABEL

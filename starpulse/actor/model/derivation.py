@@ -19,7 +19,7 @@ from starpulse.board.model.markdown import (
     attention_reason,
 )
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.board.model.seam import HELD, MERGE_EVIDENCE, LaneRequest
+from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, parse, render
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.

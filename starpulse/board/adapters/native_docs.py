@@ -13,7 +13,7 @@ import re
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -24,16 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.adapters import item_uuid
 from starpulse.board.adapters.native_doc_index import ARCHIVE, DocIndex, Entry
-from starpulse.board.model.seam import (
-    DocArchiver,
-    DocCreator,
-    DocEditor,
-    DocLister,
-    DocMover,
-    DocReader,
-    DocRestorer,
-    Written,
-)
+from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import doc_id, doc_link, upcast
 from starpulse.contracts.doc_types import TYPES as _TYPES
 from starpulse.yaml_load import load_yaml
@@ -172,7 +163,7 @@ def linked(field: str, entries: list[str]) -> list[str]:
     return upcast(links)
 
 
-def reader(root: Path, index: DocIndex) -> DocReader:
+def reader(root: Path, index: DocIndex) -> Callable[[str], Mapping[str, Any] | None]:
     """A board reader of one doc's record with its body, an archived doc's included, or None."""
 
     def read(doc: str, /) -> dict[str, Any] | None:
@@ -185,7 +176,7 @@ def reader(root: Path, index: DocIndex) -> DocReader:
     return read
 
 
-def lister(root: Path, index: DocIndex) -> DocLister:
+def lister(root: Path, index: DocIndex) -> Callable[[str, int, int], tuple[list[Mapping[str, Any]], int]]:
     """A board reader of a page of the docs of one type, an open one before an archived one, bodies left out, and how
     many docs have that type; only the page's index rows and files are read."""
 
@@ -276,7 +267,7 @@ def _owner(index: DocIndex, details: Mapping[str, Any]) -> tuple[str | None, str
     return (owner, None) if field == "task" else (None, owner)
 
 
-def creator(root: Path, index: DocIndex) -> DocCreator:
+def creator(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Written]:
     """A board writer that files a doc: the next id, `<id> - <title as a slug>.<extension>`, in the folder it names under
     `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone."""
     lock = threading.Lock()  # two creates must not both read the same highest id
@@ -320,7 +311,7 @@ def creator(root: Path, index: DocIndex) -> DocCreator:
     return create
 
 
-def editor(root: Path, index: DocIndex) -> DocEditor:
+def editor(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Written]:
     """A board writer that applies every change to a doc's file and row, or refuses the whole edit.
 
     A changed title renames the file to its new slug in the same folder; the id never changes. A change that changes
@@ -384,7 +375,7 @@ def editor(root: Path, index: DocIndex) -> DocEditor:
     return edit
 
 
-def archiver(root: Path, index: DocIndex) -> DocArchiver:
+def archiver(root: Path, index: DocIndex) -> Callable[[str], Written]:
     """A board writer that moves a doc's file to `archive/docs/`, its row with it."""
 
     def archive(doc: str, /) -> Written:
@@ -416,7 +407,7 @@ def _relink(root: Path, index: DocIndex, found: _Doc, target: Path) -> Written |
     return None
 
 
-def restorer(root: Path, index: DocIndex) -> DocRestorer:
+def restorer(root: Path, index: DocIndex) -> Callable[..., Written]:
     """A board writer that returns an archived doc's file to the folder it names under `docs/`, unchanged."""
 
     def restore(doc: str, folder: str = "", /) -> Written:
@@ -434,7 +425,7 @@ def restorer(root: Path, index: DocIndex) -> DocRestorer:
     return restore
 
 
-def mover(root: Path, index: DocIndex) -> DocMover:
+def mover(root: Path, index: DocIndex) -> Callable[[str, str], Written]:
     """A board writer that moves an open doc's file to the folder it names under `docs/`, unchanged, and its row with it."""
 
     def move(doc: str, folder: str, /) -> Written:

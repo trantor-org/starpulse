@@ -82,7 +82,7 @@ from starpulse.actor.model.derivation import ATTENTION_QUESTION, SessionEvent, S
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import TaskEditor, TaskReader, TaskRememberer, Written
+from starpulse.board.model.writes import Written
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import Reach
@@ -192,10 +192,10 @@ class TaskActor(
         self,
         feed: BoardFeed,
         store: PullStore,
-        edit: TaskEditor,
+        edit: Callable[..., Written],
         waits: Mapping[str, Mapping[str, str]],
         moves: Mapping[tuple[str, str], str],
-        judge: TaskEditor,
+        judge: Callable[..., Written],
         repos: Sequence[Repo] = (),
         pin_rule: str | None = None,
         pins: Pins | None = None,
@@ -211,7 +211,7 @@ class TaskActor(
         alive: Callable[[str], bool] = lambda _task: False,
         live: LiveBuild | None = None,
         advance: Callable[[str, str, str], bool | None] | None = None,
-        read: TaskReader = lambda _task: None,
+        read: Callable[[str], Mapping[str, Any] | None] = lambda _task: None,
         memories: Callable[[], Mapping[str, Mapping[str, Any]]] | None = None,
         idle: Callable[[str, str], None] | Literal["in-process"] | None = None,
         resume: Callable[..., None] | None = None,
@@ -241,7 +241,7 @@ class TaskActor(
         publish: Callable[[str, bytes], None] | None = None,
         incidents: Mapping[str, Reach] = MappingProxyType({}),
         create: Callable[[str, str], str | None] | None = None,
-        remember: TaskRememberer | None = None,
+        remember: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]] | None = None,
         policy: PolicyActions | None = None,
         deployed: str = "",
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),

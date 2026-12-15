@@ -2,10 +2,9 @@
 
 import posixpath
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import write_steps
-from starpulse.board.model.seam import Board
 from starpulse.contracts.api.dto.errors import (
     ArchivedNeedsRestore,
     NoDocSelector,
@@ -30,10 +29,13 @@ from starpulse.views.application.commands.guard import PATCH_LOCK, batched, chec
 from starpulse.views.application.commands.identity import accepted, served
 from starpulse.views.application.commands.replays import Replays
 
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
+
 _REPLAYS = Replays()
 
 
-def docs_list(asked: Mapping[str, list[str]], board: Board) -> Docs:
+def docs_list(asked: Mapping[str, list[str]], board: NativeBoard) -> Docs:
     """The page of the docs the query `asked` keeps, bodies left out, an archived doc included, and how many it keeps.
     Named `ids` keep that order and skip a doc the board has none of; a `type` keeps every doc of it, an open one first.
     A query naming neither, or both, is refused, since nothing needs every doc."""
@@ -50,18 +52,18 @@ def docs_list(asked: Mapping[str, list[str]], board: Board) -> Docs:
     return Docs.model_validate({"items": items, "total": total})
 
 
-def doc_record(board: Board, doc: str) -> DocRecord:
+def doc_record(board: NativeBoard, doc: str) -> DocRecord:
     """The record of one doc with its body, an archived doc's included; 404 for a doc the board has none of."""
     return DocRecord.model_validate(served(_filed_as(board, doc)))
 
 
-def create_doc(request: DocCreateRequest, board: Board) -> Accepted:
+def create_doc(request: DocCreateRequest, board: NativeBoard) -> Accepted:
     """File the doc `request` names through the board's `create_doc`. Only the title is required. A `request_key` an
     earlier send carried answers that send's answer and files nothing."""
     return _REPLAYS.run(request.request_key, lambda: _filed(request, board))
 
 
-def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
+def patch_doc(request: DocPatchRequest, doc: str, board: NativeBoard) -> Accepted:
     """Write the fields `request` names into a doc, if each still reads as its base.
 
     A stale base, or a write to an archived doc that does not restore it, is 409. `archived: false` returns an archived
@@ -97,7 +99,7 @@ def patch_doc(request: DocPatchRequest, doc: str, board: Board) -> Accepted:
     return Accepted.model_validate(accepted(current))
 
 
-def delete_doc(doc: str, board: Board) -> Accepted:
+def delete_doc(doc: str, board: NativeBoard) -> Accepted:
     """Archive the open doc `doc` through the board's `archive_doc`."""
     with PATCH_LOCK:
         write_steps.step("lock")
@@ -109,7 +111,7 @@ def delete_doc(doc: str, board: Board) -> Accepted:
     return Accepted.model_validate(accepted(current))
 
 
-def batch_docs(request: DocBatchRequest, board: Board) -> DocsBatched:
+def batch_docs(request: DocBatchRequest, board: NativeBoard) -> DocsBatched:
     """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply."""
 
     def applied(op: CreateDocOp | PatchDocOp | ArchiveDocOp) -> Accepted:
@@ -124,13 +126,13 @@ def batch_docs(request: DocBatchRequest, board: Board) -> DocsBatched:
     return DocsBatched(results=batched(request.ops, applied))
 
 
-def _filed_as(board: Board, doc: str) -> Mapping[str, Any]:
+def _filed_as(board: NativeBoard, doc: str) -> Mapping[str, Any]:
     if (record := board.read_doc(doc)) is None:
         raise NotARecord(noun="doc", ref=doc).refused()
     return record
 
 
-def _filed(request: DocCreateRequest, board: Board) -> Accepted:
+def _filed(request: DocCreateRequest, board: NativeBoard) -> Accepted:
     if not request.title.strip():
         raise TitleMissing().refused()
     written = board.create_doc(request.title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))

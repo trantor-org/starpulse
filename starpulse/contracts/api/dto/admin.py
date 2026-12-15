@@ -58,7 +58,7 @@ class ViewKeep(_Request):
     hours: KeepHours = 24
 
 
-class Board(_Request):
+class BoardKeeps(_Request):
     """How long each view keeps a Done card; a write names only the views and fields that change."""
 
     starmap: ViewKeep = Field(default_factory=ViewKeep, description="The Star Map's Done tasks.")
@@ -103,4 +103,4 @@ class Admin(_Request):
     )
     theme: Theme | None = Field(default=None, json_schema_extra=_never_null)
     prefs: Prefs | None = Field(default=None, json_schema_extra=_never_null)
-    board: Board | None = Field(default=None, json_schema_extra=_never_null)
+    board: BoardKeeps | None = Field(default=None, json_schema_extra=_never_null)

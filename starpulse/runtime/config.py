@@ -28,7 +28,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from starpulse.board.model.adapter_types import DEFAULT_TYPE, module_name
+from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subscriptions import parse_rules
@@ -175,10 +175,8 @@ class Config:
     runs: tuple[RunsInstance, ...] = ()
     harnesses: Harnesses | None = None
     """The tiers and per-harness models `harnesses_file` declares; none when the config names no file."""
-    board_type: str = DEFAULT_TYPE
-    """The board type: `native`, StarPulse's own markdown board, the only one."""
     board: Mapping[str, object] = field(default_factory=dict)
-    """The `[board]` table, the board type's settings."""
+    """The `[board]` table, the native board's settings."""
     database_url: str | None = None
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
     session_start_url: str | None = None

@@ -12,7 +12,7 @@ from sqlalchemy import Connection, Engine
 from starpulse.board.model.bindings import Policy
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
-from starpulse.board.model.seam import ENGINE_WRITERS, TASK_ACTOR, Board
+from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
@@ -29,6 +29,7 @@ from starpulse.runtime.config import Config, ConfigError, discover, load, runs_a
 from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.application.queries.machine_tasks import MachineDeltas
@@ -103,12 +104,14 @@ def domains_of(config: Config) -> dict[str, tuple[str, ...]]:
     return merged
 
 
-def declared(config: Config, base: Path) -> tuple[Board, dict[str, dict], Mapping[str, Sequence[str]], Policy | None]:
+def declared(
+    config: Config, base: Path
+) -> tuple[NativeBoard, dict[str, dict], Mapping[str, Sequence[str]], Policy | None]:
     """The board the config's `[board]` adapter builds, the machines it and the harness adapters draw, the config's
     domains and the stored policy: all a reader of the declarations, with no feed, needs. Raises ValueError as
     `assemble` does."""
     rows = policy_store.held(database_url(config.database_url, base))
-    board = native.board({**config.board, "policy_rows": rows}, base)
+    board = native.NativeBoard({**config.board, "policy_rows": rows}, base)
     domains = domains_of(config)
     qualify = qualifier(domains)
     # `[board.actor]` makes the task actor a writer the machine may name beside the adapters' workflows; the scheduler is always one.
@@ -144,7 +147,7 @@ def assemble(
     base: Path,
     keeps: Callable[[], Sequence[Keep]] | None,
     read_model: ReadModel,
-) -> tuple[Board, BoardFeed]:
+) -> tuple[NativeBoard, BoardFeed]:
     """The board the config's `[board]` adapter builds, and the feed that draws it from `read_model`; `base` is the config's directory.
 
     `keeps` reads how long each view keeps a Done card (None: a day); an open task is always drawn.
@@ -177,7 +180,7 @@ def assemble(
     return board, feed
 
 
-def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[Board, BoardFeed]:
+def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[NativeBoard, BoardFeed]:
     """The board and feed of a worker beside `serve`: the feed reads the read model every writer saves and publishes
     its task and machine-row deltas, and the board is attached to `log`, so its writes append the History events and save the rows. The task actor hands a finished delivery's verdict to its holder from a machine `move` delta.
     Raises ValueError as `assemble` does."""
@@ -187,7 +190,7 @@ def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> 
     return board, feed
 
 
-def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[Board, BoardFeed]:
+def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[NativeBoard, BoardFeed]:
     """The board and feed of the Scheduler: every question is answered from the read model and nothing is folded here.
     Its task deltas are polled from the read model by `scheduler.adapters.changes` and its machine-row deltas follow
     `machine:events`; both end with `stop`.
@@ -200,7 +203,7 @@ def scheduler_board(config: Config, base: Path, log: EventLog, stop: StopEvent) 
     return board, feed
 
 
-def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[Board, BoardFeed, ReadModel]:
+def _read_model_board(config: Config, base: Path, log: EventLog) -> tuple[NativeBoard, BoardFeed, ReadModel]:
     """The assembled board and feed over the read model, attached to `log` and ready, with no follower started."""
     model = ReadModel(log.engine)
     board, feed = assemble(config, base, None, model)

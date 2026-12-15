@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, logger
 from starpulse.actor.model.derivation import FAULT, FAULT_NEXT
-from starpulse.board.model.seam import moved_by
+from starpulse.board.model.writes import moved_by
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.stream import Unavailable
 from starpulse.pulls.model import actor_faults

@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starpulse.board.model import lane_writes
 from starpulse.board.model.entry import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
-from starpulse.board.model.seam import OPERATOR, Written, chain_depth, lane_request, moving_event, request_settled
+from starpulse.board.model.writes import OPERATOR, Written, chain_depth, lane_request, moving_event, request_settled
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
 from starpulse.event_log.readmodel import rows

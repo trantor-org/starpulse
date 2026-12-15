@@ -1,12 +1,12 @@
 # The native board
 
-StarPulse serves its own Markdown board directly: the server, the page and the task actor call the native board's
-functions, with no board adapter contract between them, and a `[board]` table can no longer name an outside module. Its
-`type` is `native`, the only board and the default. The runs and machine-events
+StarPulse serves its own Markdown board directly: the server, the page and the task actor call the `NativeBoard`
+class's methods, with no board adapter contract between them, and a `[board]` table can no longer name an outside module.
+`native` is the only board type, so the table sets no `type`. The runs and machine-events
 contracts are unchanged (see the adapter-writing skill). Pluggable boards, a Jira or Linear board for example, are
 withdrawn until a second tracker is planned (see ADR Pluggable boards are withdrawn).
 
-The `starpulse.board.Board` the server holds says:
+The `starpulse.board.NativeBoard` the server holds says:
 
 - which lifecycle machines the page draws (`machines`),
 - how its tasks reach the page (`start`, which feeds each task as it changes, and `keys`, the task keys it
@@ -33,9 +33,9 @@ The `starpulse.board.Board` the server holds says:
 
 `serve` records every machine event (task- and run-keyed) and each Board lane change it
   places into StarPulse's own store (`machine_events`, the `board` machine for a lane change), and the page reads that
-  store: a `Board` has no history of its own.
+  store: a `NativeBoard` has no history of its own.
 
-`starpulse.board.adapters.native`, the default, holds a task only in its History (the `task` event stream) and writes no
+`starpulse.board.adapters.native`, which holds `NativeBoard`, holds a task only in its History (the `task` event stream) and writes no
 task file: a move, assignee change, new task, edit or archive appends to that stream, and a task is read back for the task
 view (priority, description, acceptance criteria, plan, notes and definition of done) from it alone, on the board page, the
 API and the `board_task` of a task as markdown. Nothing writes under the board's `tasks/`, `completed/` or `archive/tasks/`;

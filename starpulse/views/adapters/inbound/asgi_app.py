@@ -35,7 +35,6 @@ from starlette.responses import Response as Reply
 from starlette.routing import Route
 from starlette.staticfiles import StaticFiles
 
-from starpulse.board.model.seam import Board
 from starpulse.contracts import forwarded
 from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import Refusal
@@ -55,6 +54,9 @@ from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.application.commands.settings import opens_on
 from starpulse.views.application.queries.responses import _unavailable
 from starpulse.views.ports.services import Services
+
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from fastmcp.server.http import StarletteWithLifespan
@@ -683,7 +685,7 @@ def page_app(
     snapshots: Snapshots,
     static: Path,
     history: HistoryStore,
-    board: Board,
+    board: NativeBoard,
     services: Services = Services(),
     clock: Callable[[], float] = time.time,
     mcp: StarletteWithLifespan | None = None,

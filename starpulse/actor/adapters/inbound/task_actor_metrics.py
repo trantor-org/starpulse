@@ -9,7 +9,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _run_left
 from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.feed.views import LEAN_READS
-from starpulse.board.model.seam import Written
+from starpulse.board.model.writes import Written
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

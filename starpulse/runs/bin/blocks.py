@@ -12,7 +12,6 @@ class RunsConfig(Protocol):
     """The config section the Runs workers read; `runtime` loads the root config and hands it in, as no context imports it."""
 
     database_url: str | None
-    board_type: str
     board: Mapping[str, object]
     runs: tuple[RunsInstance, ...]
     producers: tuple[Producer, ...]
@@ -21,4 +20,4 @@ class RunsConfig(Protocol):
 def runs_built_blocks(config: RunsConfig) -> tuple:
     """What of `config` the worker's adapters, board and history database were built from at start; a
     change needs a restart."""
-    return (config.runs, config.database_url, config.board_type, config.board)
+    return (config.runs, config.database_url, config.board)

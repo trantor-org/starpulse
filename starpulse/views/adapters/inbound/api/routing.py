@@ -29,8 +29,8 @@ from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.adapters.outbound.storage_metrics import Held
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
+    from starpulse.board import NativeBoard
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.board.model.seam import Board
     from starpulse.flow_metrics.adapters.outbound.history import HistoryStore
     from starpulse.views.adapters.inbound.snapshots import Snapshots
     from starpulse.views.ports.services import Services
@@ -44,7 +44,7 @@ class Api:
     feed: BoardFeed
     history: HistoryStore
     snapshots: Snapshots
-    board: Board
+    board: NativeBoard
     services: Services
     clock: Callable[[], float] = time.time
     build: Callable[[], str | None] = lambda: None

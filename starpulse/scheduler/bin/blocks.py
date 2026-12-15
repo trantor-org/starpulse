@@ -18,7 +18,6 @@ class SchedulerConfig(Protocol):
     """The config section the Scheduler worker reads; `runtime` loads the root config and hands it in, as no context imports it."""
 
     database_url: str | None
-    board_type: str
     board: Mapping[str, object]
     scheduler: Scheduler
     bridge: _Bridge
@@ -30,7 +29,7 @@ class SchedulerConfig(Protocol):
 
 def scheduler_fixed_blocks(config: SchedulerConfig) -> tuple:
     """What of `config` the worker's board and history database were built from at start; a change needs a restart."""
-    return (config.database_url, config.board_type, config.board)
+    return (config.database_url, config.board)
 
 
 def scheduler_live_blocks(config: SchedulerConfig) -> tuple:

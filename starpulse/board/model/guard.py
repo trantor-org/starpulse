@@ -10,7 +10,7 @@ from typing import Any
 
 from starpulse.board.model import entry, rules
 from starpulse.board.model.entry import Cells, keyed
-from starpulse.board.model.seam import TASK_ACTOR, Written
+from starpulse.board.model.writes import TASK_ACTOR, Written
 
 
 @dataclass(frozen=True)

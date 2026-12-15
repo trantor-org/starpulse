@@ -13,7 +13,7 @@ from typing import Any, TypedDict
 from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
-from starpulse.board.model.seam import OPERATOR
+from starpulse.board.model.writes import OPERATOR
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.refusals import InvalidBody

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from starpulse.board.model.seam import TaskReader, TaskRememberer, Written
+from starpulse.board.model.writes import Written
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,10 @@ class TaskMemory:
     was: the actor then acts on what the record held, as a restart would."""
 
     def __init__(
-        self, read: TaskReader, write: Callable[[str, dict[str, Any]], Written], write_all: TaskRememberer | None = None
+        self,
+        read: Callable[[str], Mapping[str, Any] | None],
+        write: Callable[[str, dict[str, Any]], Written],
+        write_all: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]] | None = None,
     ) -> None:
         self._read = read
         self._write = write

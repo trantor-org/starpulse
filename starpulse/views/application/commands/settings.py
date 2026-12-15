@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.contracts.api.dto.admin import Admin, Board, Prefs, Theme, ViewKeep
+from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, Prefs, Theme, ViewKeep
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
     HarnessesUsage,
@@ -62,12 +62,12 @@ def _set_scheduler(request: Admin, runtime: Runtime | Remote) -> None:
         runtime.set_enabled(request.autopilot)
 
 
-def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, Board]:
+def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, BoardKeeps]:
     kept = store.read()
     return (
         Prefs(scale=kept.scale, motion=kept.motion, opensOn=kept.opens_on, density=kept.density, clock=kept.clock),
         Theme(pack=kept.theme_pack, background=kept.theme_background, imported=kept.theme_imported),
-        Board(
+        BoardKeeps(
             starmap=ViewKeep(keep=kept.starmap_keep, hours=kept.starmap_hours),
             kanban=ViewKeep(keep=kept.kanban_keep, hours=kept.kanban_hours),
         ),
@@ -101,7 +101,7 @@ def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:
     return kept if patch is None else kept.model_copy(update={k: getattr(patch, k) for k in patch.model_fields_set})
 
 
-def _patched_board(kept: Board, patch: Board | None) -> Board:
+def _patched_board(kept: BoardKeeps, patch: BoardKeeps | None) -> BoardKeeps:
     if patch is None:
         return kept
     return kept.model_copy(

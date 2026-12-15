@@ -11,9 +11,6 @@ from starpulse.actor.adapters.inbound.task_actor import ACTOR, IN_PROCESS, TaskA
 from starpulse.board.adapters.holder_idle import dispatcher, follow_holder_idle, started
 from starpulse.board.adapters.task_links import TaskLinks, cite_by_ref, hold_by_link
 from starpulse.board.adapters.until_events import follow_until_events
-from starpulse.board.model.seam import (
-    Board,
-)
 from starpulse.bridge.account_room import account_room
 from starpulse.bridge.last_event import last_event_is, last_event_sha
 from starpulse.bridge.subjects import headers_for, payload, subject_for
@@ -54,6 +51,9 @@ from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, 
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.session_start import starter
+
+if TYPE_CHECKING:
+    from starpulse.board import NativeBoard
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board.model.board_feed import BoardFeed
@@ -176,7 +176,7 @@ def _answer_publisher(config: Config, feed: BoardFeed) -> Callable[[str, dict[st
     return publish
 
 
-def archiving(board: Board, roles: StateRoles) -> tuple[Callable[..., Any], Callable[..., Any]]:
+def archiving(board: NativeBoard, roles: StateRoles) -> tuple[Callable[..., Any], Callable[..., Any]]:
     """`board.edit` and `board.judge`, but a status write of `archived` goes through the board's archiver, which the field
     edit refuses, and is judged as no field change."""
 
@@ -312,7 +312,7 @@ def policy_actions(
 
 def start_delivery(
     config: Config,
-    board: Board,
+    board: NativeBoard,
     feed: BoardFeed,
     log: EventLog,
     pulls: PullStore,
@@ -336,8 +336,6 @@ def start_delivery(
     live = LiveBuild(release.repo, running_commit) if release and release.settle == "release" else None
     actor = None
     if config.task_actor:
-        if config.board_type != "native":
-            raise ValueError("[board.actor] needs a board that edits tasks")
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
         actor = TaskActor(

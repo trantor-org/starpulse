@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
-from starpulse.board.model.seam import OPERATOR
+from starpulse.board.model.writes import OPERATOR
 
 __all__ = ["assignee_of", "freezer_session", "unfreeze_refusal"]
 
