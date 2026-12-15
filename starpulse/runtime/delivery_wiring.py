@@ -290,6 +290,7 @@ def _host(config: Config, harness: SessionHarness, base: Path) -> HarnessHost:
 
 def policy_actions(
     config: Config,
+    board: NativeBoard,
     feed: BoardFeed,
     edit: Any,
     log: EventLog | None,
@@ -311,6 +312,8 @@ def policy_actions(
         cwd=base,
         forge=_forge(),
         sessions=_host(config, harness, base),
+        create=board.create,
+        milestone=board.read_milestone,
     )
 
 
@@ -453,7 +456,7 @@ def start_delivery(
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             ask_start=resume,
-            policy=policy_actions(config, feed, edit, log, pulls, harness, base or Path.cwd()),
+            policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             archive_milestone=board.archive_milestone,
         )
         # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed

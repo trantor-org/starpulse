@@ -78,6 +78,8 @@ class PolicyActions:
         cwd: Path | None = None,
         forge: Forge | None = None,
         sessions: SessionHost | None = None,
+        create: Callable[..., Written] | None = None,
+        milestone: Callable[[str], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self._log = log
         self._feed = feed
@@ -88,6 +90,8 @@ class PolicyActions:
         self._cwd = cwd
         self._forge = forge
         self._sessions = sessions
+        self._create = create
+        self._milestone = milestone
         self._links = TaskLinks(log.engine)
         self._policies = PolicyRegistry(log.engine)
         self._revision = kept(log)
@@ -195,7 +199,9 @@ class PolicyActions:
                 action = binding["action"]
                 with chained(depth + 1):  # what the action writes is a moment one action deeper
                     event_id = f"policy:{source}:{name}:{binding['name']}"
-                    failed = self._act(action, task, event_id, pull, left, starts, moves)
+                    failed = self._act(
+                        action, task, event_id, pull, left, starts, moves, f"policy:{name}/{binding['name']}"
+                    )
                 if failed is not None:
                     logger.warning("policy %s binding %s: %s failed: %s", name, binding["name"], action["kind"], failed)
                 self._counted.labels(name, binding["name"], action["kind"], "ok" if failed is None else "failed").inc()
@@ -243,11 +249,14 @@ class PolicyActions:
         left: dict[str, str],
         starts: Callable[[str, str, str], None],
         moves: Callable[[str, str, str, str], bool],
+        by: str,
     ) -> str | None:
-        """Run `action` on `task`; why it failed, or None."""
+        """Run `action` on `task`, `by` the policy and binding; why it failed, or None."""
         match action["kind"]:
             case "run_command":
                 return self._command(action["command"], task["id"])
+            case "create_task":
+                return self._file(action, task["id"], by)
             case "set_task_field":
                 if action["field"] == "status":
                     return "a status changes only by posting an event"
@@ -259,6 +268,34 @@ class PolicyActions:
             case "send_message" | "start_session" | "pause_session" | "resume_session" | "stop_session":
                 return self._session(action, task, starts)
         return f"no {action['kind']} action yet"
+
+    def _file(self, action: Mapping[str, Any], milestone: str, by: str) -> str | None:
+        """File the task `action` names into `milestone`, the moment's run, as created `by`; in Waiting when it has
+        Start Criteria."""
+        if self._create is None or self._milestone is None:
+            return "the board takes no create"
+        if (held := self._milestone(milestone)) is None:
+            return f"no milestone {milestone}"
+        if self._filed(milestone, by):  # a moment handed again after a crash before its ack
+            return None
+        title = str(held.get("title") or "")
+
+        def filled(text: str) -> str:
+            return text.replace("{milestone}", milestone).replace("{milestone_title}", title)
+
+        fields = (("type", "type"), ("task_kind", "kind"), ("size", "size"), ("labels", "labels"))
+        details: dict[str, Any] = {field: action[key] for key, field in fields if action.get(key)}
+        details |= {"milestone": milestone, "created_by": by, "description": filled(action.get("description") or "")}
+        if criteria := [{**each, "subject": filled(each["subject"])} for each in action.get("start_criteria") or ()]:
+            if (waiting := self._feed.roles.waiting) is None:
+                return "the board has no Waiting lane"
+            details |= {"startCriteria": criteria, "status": waiting}
+        written = self._create(filled(action["title"]), details, actor=TASK_ACTOR)
+        return None if written.ok else written.output
+
+    def _filed(self, milestone: str, by: str) -> bool:
+        with self._log.engine.connect() as db:
+            return rows.filed(db, milestone, by)
 
     def _on_pulls(self, action: Mapping[str, Any], pulls: Sequence[Mapping[str, Any]], reason: str) -> str | None:
         """Make the forge call `action` names for each open pull request of `pulls`, a merge for each

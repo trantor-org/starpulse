@@ -822,7 +822,20 @@ class BindingNeedsTask(Unprocessable):
     machine: str
 
     def _message(self) -> str:
-        return f"binding {self.binding}: a {self.machine} move has no task, so it takes a run_command and no condition"
+        return (
+            f"binding {self.binding}: a {self.machine} move has no task, so it takes a run_command or a create_task and no"
+            " condition"
+        )
+
+
+class BindingFilesOnTask(Unprocessable):
+    """A `create_task` policy binding on a hook point that names a task: it files only on a milestone move."""
+
+    code: Literal["binding_files_on_task"] = "binding_files_on_task"
+    binding: str
+
+    def _message(self) -> str:
+        return f"binding {self.binding}: create_task files a task on a milestone move; this hook point names a task"
 
 
 class BindingNeedsCondition(Unprocessable):
@@ -1417,6 +1430,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         BindingUnknownState,
         BindingNeedsCondition,
         BindingNeedsTask,
+        BindingFilesOnTask,
         BindingRuleUnloadable,
         BindingTwice,
         PolicyNameMismatch,
