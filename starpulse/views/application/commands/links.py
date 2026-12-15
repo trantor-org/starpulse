@@ -226,7 +226,8 @@ def write_link(
             "handle": str(owner["id"]) if owner is not None else other.task,
         }
         raise LinkRefused("delivered-elsewhere", body) from None
-    if written:
+    # a read the store still lacks is a first attempt's, which failed after its link was stored
+    if written or read is not None:
         if read is not None:  # the deliveries before the link were dropped, so this read is the pull request's state
             repo, _, number = named.id.rpartition(":")
             read_in(pulls, repo, read | {"number": int(number)}, time.time())

@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
   title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -82,6 +82,40 @@ describe("fetching a task's Detail", () => {
     expect(await fetchRecord("TASK-1", reply(404, { error: "no such task" }))).toBeNull();
     expect(await fetchRecord("TASK-1", reply(503, { error: "no" }))).toBeNull();
     expect(await fetchRecord("TASK-1", async () => { throw new Error("offline"); })).toBeNull();
+  });
+});
+
+describe("a task's Detail the server never answers", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is given up on after DETAIL_TIMEOUT_MS, as a failed read, so the modal can show its Retry", async () => {
+    vi.useFakeTimers();
+    const hung = (_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    const read = fetchDetail("TASK-1", hung as never);
+
+    await vi.advanceTimersByTimeAsync(DETAIL_TIMEOUT_MS);
+
+    expect(await read).toBeNull();
+  });
+});
+
+describe("records read ahead", () => {
+  const answer = vi.fn(async () => new Response("{}"));
+
+  it("holds a read only for the lane it was read in, and reads again for another", () => {
+    answer.mockClear();
+    const cache = new DetailCache(answer as never);
+    cache.readAhead("TASK-1", undefined, "ready");
+
+    expect(cache.fresh("TASK-1", "ready")).toBeDefined();
+    expect(cache.fresh("TASK-1", "review")).toBeUndefined();
+    expect(cache.last("TASK-1", "review")).toBeUndefined();
+    expect(cache.fresh("TASK-1")).toBeDefined();
+
+    cache.readAhead("TASK-1", undefined, "review");
+
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect(cache.fresh("TASK-1", "review")).toBeDefined();
   });
 });
 

@@ -369,9 +369,9 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
 }) {
   // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: one read of the task's Detail
   // fills every section. One read while the pointer rested on the card draws at once; otherwise the entry draws until the Detail lands
-  const [held] = useState(() => records.fresh(streamed.id));
+  const [held] = useState(() => records.fresh(streamed.id, streamed.lane));
   const [read, setRead] = useState<{ detail: TaskDetail; lane: string } | null>(() => {
-    const got = (held ?? records.last(streamed.id))?.got;
+    const got = (held ?? records.last(streamed.id, streamed.lane))?.got;
     return got ? { detail: got, lane: streamed.lane } : null;
   });
   const [record, setRecord] = useState<TaskRecord | null>(() => read?.detail.record ?? null);
@@ -645,14 +645,14 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   // the card the pointer rests on, and the timer that draws its modal hidden once it has rested; the record read on hover
   // fills that modal when it lands, so a slow server delays the record, never the drawing
   const resting = useRef<{ id: string | null; timer?: ReturnType<typeof setTimeout> }>({ id: null });
-  const rest = (id: string, on: boolean) => {
+  const rest = (id: string, on: boolean, lane: string) => {
     clearTimeout(resting.current.timer);
     if (!on) {
       if (resting.current.id === id) resting.current = { id: null };
       if (openTask.ahead() === id) openTask.ready(null);
       return;
     }
-    records.readAhead(id);
+    records.readAhead(id, undefined, lane);
     resting.current = { id, timer: setTimeout(() => {
       openTask.ready(id);
       // a modal drawn ahead keeps the record it was drawn with: past the read-ahead window, the click reads it again
@@ -839,7 +839,7 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     press.current = p;
     // the streamed card leaves the guards unjudged: the drag offers the verdicts of the task's Detail once they arrive, from the read the press
     // began (or the hover before it) when it lands, else from the guards' own read, so one press asks the server for the task once
-    const ahead = records.fresh(t.id);
+    const ahead = records.fresh(t.id, t.lane);
     void (ahead ? ahead.read.then((detail) => (detail ? standingOf(detail) : moves.guarded(t.id))) : moves.guarded(t.id)).then((fresh) => {
       if (!fresh || press.current !== p) return;
       p.task = judgedBy(t, fresh);
@@ -914,8 +914,8 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
   const drawCard: DrawCard = (t, extra) => (
     <BoardCard key={t.id} task={t} holds={holds.get(t.id)} chain={chain?.(t.id)} cross={view.cross.get(t.id)} onCross={setOpen} {...extra} now={now} names={hud.names} roles={roles} compact={compact} marks={{ ...marksOf(t.id), lifted: lift?.id === t.id || held?.id === t.id }}
       style={bounced === t.id ? { animation: "kb-shake .65s" } : undefined}
-      onOpen={openCard(t.id)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)} onAhead={() => records.readAhead(t.id)}
-      onHover={(on) => { rest(t.id, on); setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
+      onOpen={openCard(t.id)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)} onAhead={() => records.readAhead(t.id, undefined, t.lane)}
+      onHover={(on) => { rest(t.id, on, t.lane); setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
       dismiss={() => moves.dismiss(t.id)} dismissStart={() => starts.dismiss(t.id)} />
   );
   // phone width: the lane showing, the working lane first as the lane a phone is most often opened to check, else the board's first
