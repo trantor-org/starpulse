@@ -1,6 +1,6 @@
 """StarPulse's one config file: its board, its history database, and which runs adapters run.
 
-Database credentials never live here; they come from the driver's environment, such as `PGPASSWORD`.
+The history store is a `sqlite:///` file, the only database StarPulse supports.
 With no file the view runs as an individual-contributor view of its own
 Markdown board in `./.starpulse/board`, keeping its history in a SQLite file, with no runs adapter.
 

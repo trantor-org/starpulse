@@ -26,6 +26,7 @@ from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
+from starpulse.event_log.location import sqlite_file
 from starpulse.runtime.nats_server import DEFAULT_RESUME
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 from starpulse.views.model.writers import DEFAULT_WRITERS
@@ -443,8 +444,8 @@ class ConfigFile(_Table):
     database_url: str | None = Field(
         default=None,
         description=(
-            "The SQLAlchemy URL of the history store; unset, `starpulse-history.sqlite` beside the config. The "
-            "credentials never live here; they come from the driver's environment, such as `PGPASSWORD`."
+            "The `sqlite:///` URL of the history store's file; unset, `starpulse-history.sqlite` beside the config. "
+            "SQLite is the only store StarPulse supports."
         ),
     )
     worker_memory: dict[Literal["api", "contexts"], MemoryFile] = Field(
@@ -458,6 +459,13 @@ class ConfigFile(_Table):
             + "."
         ),
     )
+
+    @field_validator("database_url")
+    @classmethod
+    def _sqlite_file(cls, url: str | None) -> str | None:
+        if url is not None:
+            sqlite_file(url)
+        return url
 
     @field_validator("worker_memory", mode="before")
     @classmethod

@@ -24,7 +24,7 @@ from typing import Any, Protocol
 
 import psutil
 
-from starpulse.event_log.location import database_url
+from starpulse.event_log.location import database_url, sqlite_file
 from starpulse.event_log.watch import DirectoryWatch, open_directory_watch
 lazy from starpulse.runtime.closure import ReloadError
 
@@ -50,10 +50,7 @@ class Reloadable(Protocol):
 def state_file(url: str) -> Path:
     """The state file of the `serve` whose history store `url` names. Raises `ValueError` for a URL that is no SQLite
     file."""
-    scheme, separator, path = url.partition(":///")
-    if not (scheme.startswith("sqlite") and separator and path):
-        raise ValueError(f"database_url {url!r} is not a sqlite:/// file")
-    database = Path(path.partition("?")[0])
+    database = sqlite_file(url)
     return database.with_name(f"{database.name}.serve.json")
 
 
