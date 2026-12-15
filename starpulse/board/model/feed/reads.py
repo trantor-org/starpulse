@@ -21,6 +21,8 @@ class ReadMethods:
     _read_model: ReadModel
     _rows: Any  # the thread's held rows (`threading.local`), set by the feed
     _machine_index: MachineIndex
+    _default_profiles: Mapping[str, Any]
+    _publish: Callable[[str, dict], None]
 
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
         """The open Board task as the page draws it, or None when the Board holds no open task by that id, spelled as
@@ -145,14 +147,25 @@ class ReadMethods:
         agent = agent | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
         return agent if lean else agent | self._read_model_readable(row)
 
-    def follow_read_model(self, limit: int = 1000) -> int:
+    def follow_read_model(self, limit: int = 1000, *, states_only: bool = False) -> int:
         """Publish a `task` delta for each Task the read model changed since the last call, an archived one as gone, each
-        carrying the count archived today, and return how many; each write is followed by a call, so a page open on `tasks` sees the change."""
+        carrying the count archived today, and return how many; each write is followed by a call, so a page open on `tasks` sees the change.
+
+        With `states_only` each delta carries the agent the summary alone draws (its state and labels, no moves, readable
+        verdict, activity or count), which the one query of the pass reads: a follower that asks nothing more of a
+        Task, as the Scheduler's loop does, costs no judging of the board's rules."""
         changed = self._read_model.since(self._followed, limit)
-        archived_today = self._read_model.archived_since(local_midnight(self._clock())) if changed else None
+        archived_today = (
+            self._read_model.archived_since(local_midnight(self._clock())) if changed and not states_only else None
+        )
         for summary in changed:
             for alias in summary["aliases"]:
                 self.alias(alias, summary["id"])
+            if states_only:
+                archived = summary["archived_at"] is not None
+                agent = None if archived else summary_agent(summary, False, {}, self._default_profiles)
+                self._publish("task", {"id": summary["id"], "agent": agent, "settled": None, "archived_today": None})
+                continue
             task_id, settled = summary["id"], None
             if summary["archived_at"] is not None:
                 settled = self.settled(task_id).get(task_id)

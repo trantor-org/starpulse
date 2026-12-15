@@ -8,6 +8,7 @@ a consumer that never acks. `lag` is what a consumer has not yet acked, aged fro
 
 import asyncio
 import contextlib
+import json
 import logging
 import queue
 import time
@@ -18,7 +19,7 @@ from typing import Any, TypeVar
 
 from nats.errors import Error as NatsError
 from nats.errors import MaxPayloadError
-from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, RetentionPolicy, StorageType, StreamConfig
+from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, Header, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
 
 from starpulse.bridge.publisher import Publisher, Unavailable, delete_consumers
@@ -94,6 +95,13 @@ READER_ACK_WAIT_S = 300.0
 #: How many messages a reader's consumer fetches at once, and how long the server holds the request open for the first.
 _FETCH = 500
 _FETCH_WAIT_S = 30.0
+#: The share of that wait after which a request is asked again, so one is always open while the last runs out.
+_ASK_AGAIN = 0.8
+#: The statuses of a request that ended with no message for it: nothing was waiting (404), or its time ran out (408).
+_EXPIRED = ("404", "408")
+#: What the server answers the last message of a request with, when it takes no more.
+_COMPLETED = "Batch Completed"
+_NEXT = "$JS.API.CONSUMER.MSG.NEXT"
 #: How long a live reader's consumer survives with no fetch, in seconds, when its reader died without deleting it.
 _LIVE_IDLE_S = 120.0
 
@@ -201,30 +209,63 @@ class JetStreamStream:
         return inbox
 
     async def _pump(self, inbox: _Inbox, name: str, create: Callable[[Any], Awaitable[None]] | None = None) -> None:
-        """Fetch what `name` is delivered into `inbox` until it closes, binding again after the connection was lost.
-        `create` makes a live consumer again when the server dropped it for idling past `_LIVE_IDLE_S` (the link was down that
+        """Deliver what the consumer `name` holds into `inbox` until it closes, by one pull request at a time for up to
+        `_FETCH` messages, asked again before it runs out or expires and once the connection is lost, binding again after
+        an error. `create` makes a live consumer again when the server dropped it for idling past `_LIVE_IDLE_S` (the link was down that
         long); it starts at the newest message, as a live reader's first read did."""
-        sub = None
-        while not inbox.closed:
-            try:
-                sub = sub or await self._link.within(lambda js: js.pull_subscribe_bind(name, self._name))
-                messages = await sub.fetch(_FETCH, timeout=_FETCH_WAIT_S)
-            except TimeoutError:  # nothing arrived within the wait: ask again
-                continue
-            except (NatsError, OSError) as exc:
-                logger.warning("consumer %s: cannot fetch, trying again: %s", name, exc)
-                sub = None
-                if create:  # the same config on a consumer that is still there changes nothing
-                    try:
-                        await self._link.within(create)
-                    except (NatsError, OSError) as again:
-                        logger.warning("consumer %s: cannot create it again, trying again: %s", name, again)
-                # adr-exempt: retry
-                await asyncio.sleep(RETRY_DELAY)
-                continue
-            for message in messages:
-                ack = lambda message=message: self._link.spawn(message.ack())  # noqa: E731
-                inbox.put(Received(message.data, ack, message.metadata.sequence.stream))
+        due = self._link.renewals()
+        try:
+            while not inbox.closed:
+                try:
+                    await self._request_until_refused(inbox, name, due)
+                except (NatsError, OSError) as exc:
+                    logger.warning("consumer %s: cannot fetch, trying again: %s", name, exc)
+                    if create:  # the same config on a consumer that is still there changes nothing
+                        try:
+                            await self._link.within(create)
+                        except (NatsError, OSError) as again:
+                            logger.warning("consumer %s: cannot create it again, trying again: %s", name, again)
+                    # adr-exempt: retry
+                    await asyncio.sleep(RETRY_DELAY)
+        finally:
+            self._link.unrenewed(due)
+
+    async def _request_until_refused(self, inbox: _Inbox, name: str, due: asyncio.Event) -> None:
+        """Ask for messages, as many times as each batch runs short, until the server refuses a request or the link fails."""
+        client = await self._link.client()
+        taken = 0
+        refused: list[str] = []
+
+        async def deliver(message: Any) -> None:
+            nonlocal taken
+            if status := (message.headers or {}).get(Header.STATUS.value):
+                note = message.headers.get(Header.DESCRIPTION.value, "")
+                if note == _COMPLETED:
+                    due.set()
+                elif status not in _EXPIRED:  # an expired request is asked again below
+                    refused.append(f"{status} {note}")
+                    due.set()
+                return
+            inbox.put(Received(message.data, self._link.acknowledger(message), message.metadata.sequence.stream))
+            taken += 1
+            if taken >= _FETCH // 2:
+                due.set()
+
+        reply = client.new_inbox()
+        sub = await client.subscribe(reply, cb=deliver)
+        try:
+            while not inbox.closed:
+                due.clear()
+                taken = 0
+                request = json.dumps({"batch": _FETCH, "expires": int(_FETCH_WAIT_S * 1e9)}).encode()
+                await client.publish(f"{_NEXT}.{self._name}.{name}", request, reply=reply)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(due.wait(), _FETCH_WAIT_S * _ASK_AGAIN)
+                if refused:
+                    raise NatsError(refused[0])
+        finally:
+            with contextlib.suppress(NatsError, OSError):
+                await sub.unsubscribe()
 
     def lag(self, consumer: str) -> Lag:
         return self._link.run(lambda js: lag(js, self._name, consumer))
