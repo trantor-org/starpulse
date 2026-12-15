@@ -13,7 +13,7 @@ const task = (id: string, lane: string) => ({ id, title: `Title ${id}`, lane, mo
 let host: HTMLDivElement, root: Root;
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { task: { events: [] } } }), { status: 200 })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
   ({ host, root } = mount(null));
 });
 afterEach(() => {
@@ -38,21 +38,17 @@ describe("SunsDrillIn", () => {
     expect(dots()).not.toContain(serialized(packTokens("starpulse").waits));
   });
 
-  it("reads each task's moves again every 5 seconds while it is open, so a phase a task enters is drawn without a reload", async () => {
-    vi.useFakeTimers();
-    try {
-      drawDrill();
-      const reads = () => vi.mocked(fetch).mock.calls.filter(([, i]) => String(i?.body).includes("\"id\":\"TASK-2\"")).length;
-      await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
-      const first = reads();
-      expect(first).toBeGreaterThan(0);
+  it("reads no history: it draws each task from the trails the sky holds, and a trail that grows moves its phase on", async () => {
+    const withTrail = (trail: { state: string; event: string; at: number }[]) => ({ ...task("TASK-1", "In Progress"), machines: [{ machine: "in-progress", trail }] });
+    const draw = (trail: { state: string; event: string; at: number }[]) => act(() => root.render(<SunsDrillIn tasks={[withTrail(trail)]} roles={roles} task="TASK-1" onClose={() => undefined} />));
+    const claimed = { state: "build", event: "CLAIM", at: Date.now() / 1000 - 600 };
+    draw([claimed]);
+    const before = host.textContent;
 
-      await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    draw([claimed, { state: "deliver", event: "DELIVER", at: Date.now() / 1000 - 60 }]);
 
-      expect(reads()).toBeGreaterThan(first);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(host.textContent).not.toBe(before);
   });
 
   it("keeps its clock running while the shell re-renders it, so a task's time and bar stay current", async () => {
@@ -61,10 +57,9 @@ describe("SunsDrillIn", () => {
       // entered ten minutes ago, so no comet is in flight to redraw the scene at 20 fps
       let now = Date.now() / 1000;
       const entered = now - 600, clock = () => now;
-      vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ data: { task: { events: [{ machine: "in-progress", event: "CLAIM", from: "start", to: "build", at: entered }] } } }), { status: 200 }));
       const slot = document.createElement("div");
       // the shell passes a new onClose on every render, and a new hud arrives more often than the 5 s clock (here every 4 s)
-      const draw = () => root.render(<SunsDrillIn tasks={[task("TASK-1", "In Progress")]} roles={roles} task="TASK-1" onClose={() => undefined} clock={clock} navSlot={slot} />);
+      const draw = () => root.render(<SunsDrillIn tasks={[{ ...task("TASK-1", "In Progress"), machines: [{ machine: "in-progress", trail: [{ state: "build", event: "CLAIM", at: entered }] }] }]} roles={roles} task="TASK-1" onClose={() => undefined} clock={clock} navSlot={slot} />);
       act(draw);
       const bar = () => slot.querySelector<HTMLElement>("nav button i")!.getAttribute("style");
       await act(async () => void (await vi.advanceTimersByTimeAsync(0)));

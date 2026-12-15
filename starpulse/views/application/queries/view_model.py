@@ -11,13 +11,19 @@ from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsModel
 from starpulse.views.application.queries.task_list import selection_of
+from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
 from starpulse.views.model.view_queries import group_by_state, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the view query that Template names.
-BUILT_IN = {"kanban": ("kanban", "group-by-state"), "jobs": ("jobs", "list"), "clusters": ("clusters", "clusters")}
+BUILT_IN = {
+    "kanban": ("kanban", "group-by-state"),
+    "constellation": ("constellation", "layout"),
+    "jobs": ("jobs", "list"),
+    "clusters": ("clusters", "clusters"),
+}
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
 _TRAIL = 5
@@ -54,17 +60,17 @@ def view_model(
         return to_json({"view": key, "template": template, "position": at, "model": model}, by_alias=True)
     roles = feed.roles.wire()
     cards = [_card(task) for task in from_json(listed)]
-    columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
-    model = {
-        "taskPrefix": prefix,
-        "roles": roles,
-        "machines": machines,
-        "columns": columns,
-        "off": off,
-        **_done(feed, now),
-    }
+    model = {"taskPrefix": prefix, "roles": roles, "machines": machines, **_done(feed, now)}
+    if query == "layout":
+        # every machine's rows, each trail whole, and every card as a star: the page reads a task's place from them
+        model |= {"layout": board_layout(feed.machines, roles.get("lanes")), "stars": cards}
+        rows = _rows(feed, None, None)
+    else:
+        columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
+        model |= {"columns": columns, "off": off}
+        rows = _rows(feed, _ROW_MACHINES, _TRAIL)
     head = to_json({"view": key, "template": template, "position": at})
-    return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], _rows(feed))
+    return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], rows)
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
@@ -103,7 +109,7 @@ def _done(feed: BoardFeed, now: float) -> dict[str, Any]:
     }
 
 
-def _rows(feed: BoardFeed) -> bytes:
+def _rows(feed: BoardFeed, machines: tuple[str, ...] | None, trail: int | None) -> bytes:
     # SQLite writes them, each trail already cut: decoding every step of every row outlasts the read's 50 ms budget
-    found = (feed.machine_array(_ROW, machine, _TRAIL)[0][1:-1] for machine in _ROW_MACHINES)
+    found = (feed.machine_array(_ROW, machine, trail)[0][1:-1] for machine in machines or (None,))
     return f"[{','.join(rows for rows in found if rows)}]".encode()

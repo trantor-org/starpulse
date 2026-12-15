@@ -151,9 +151,9 @@ class ViewFile(_Table):
         description=(
             "The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a "
             "named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) "
-            "the page runs in order right after it, and a named subscription for the changes after them; it replaces the "
-            "shipped `star-map` view. The page's Kanban reads no view (it draws `GET /api/views/kanban/model`), so a `kanban` "
-            "entry changes nothing there. The api worker parses it and validates it "
+            "the page runs in order right after it, and a named subscription for the changes after them. StarPulse ships "
+            "no view, and the page reads none: the Star Map and the Kanban draw their View models "
+            "(`GET /api/views/<key>/model`), so an entry changes nothing there. The api worker parses it and validates it "
             "against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the "
             "operation names label `/graphql`'s request metrics."
         )

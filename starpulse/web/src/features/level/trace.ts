@@ -1,22 +1,22 @@
-// The hover back-trace's model: the path a task took through a level's machine, drawn from the task's `lanePath`, `machinePath` and `events`.
+// The hover back-trace's model: the path a task took through a level's machine, drawn from the lane change and the machine steps the sky holds of the task.
 import { bez, textW, type Curve, type Pt } from "../../render/scene";
 import { esc } from "../../render/panels";
 import { fmtAt, type ClockMode } from "../../shared/clock";
 import type { FlowSnapshot, Machine } from "../../api";
 
-/** One lane change of a task, as a task's `lanePath` answers it: `from` is null for the task's first lane. */
+/** One lane change of a task, as the Board's card holds it: `from` is null for the task's first lane. */
 export interface LaneStep {
   at: number;
   from: string | null;
   to: string;
 }
-/** One event of a task on a lifecycle machine, as a task's `machinePath` answers it: `state` is the state it left the task in. */
+/** One event of a task on a lifecycle machine, as a machine row's trail holds it: `state` is the state it left the task in. */
 export interface MachineStep {
   at: number;
   event: string;
   state: string;
 }
-/** One machine event of a task, as its `events` answer it: `from` and `to` are the states it moved the task between. */
+/** One machine event of a task, as a trail step makes it: `from` and `to` are the states it moved the task between. */
 export interface MachineEvent {
   at: number;
   machine: string;

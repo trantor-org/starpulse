@@ -45,8 +45,6 @@ export interface Sky {
   columns: Column[];
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
-  /** Whether the view's phase-machine rows are in: false on the sky the page draws ahead of them. */
-  rowsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
   pools: Pool[];
   dagBy: Record<string, Dag>;
@@ -194,7 +192,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     dags: snap.dags,
     jobs: snap.jobs ?? null,
     jobsRead: snap.jobsRead !== false,
-    rowsRead: snap.rowsRead !== false,
     pools: snap.pools ?? [],
     dagBy: Object.fromEntries(snap.dags.map((d) => [d.name, d])),
     writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),
@@ -305,8 +302,8 @@ export class Moves {
     };
     // a move waits for the task's last one to land, but never more than one travel: a burst shows its latest state, not a replay
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
-    // a load, and the phase rows arriving after its first draw, show where the sky already stands: nothing in them plays
-    const loading = !prev || (!prev.rowsRead && S.rowsRead), horizon = t - HOUR - off;
+    // a load shows where the sky already stands: nothing in it plays
+    const loading = !prev, horizon = t - HOUR - off;
     if (loading) this.placed = S.latest;
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;

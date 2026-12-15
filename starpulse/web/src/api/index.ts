@@ -31,4 +31,4 @@ export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: b
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
-export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; rowsRead?: boolean; layout?: BoardLevel[]; columns?: Column[] };
+export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; columns?: Column[] };

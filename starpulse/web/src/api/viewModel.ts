@@ -1,10 +1,11 @@
-// The Kanban's View model (`GET /api/views/kanban/model`) as the page holds it, and one `TaskChange` of the Tasks stream
-// applied to it.
+// A View model (`GET /api/views/{key}/model`: the Kanban's or the Star Map's) as the page holds it, and one `TaskChange` of the Tasks
+// stream applied to it.
 
 import type { Card, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
 
-export const VIEW_MODEL_URL = "/api/views/kanban/model";
+/** Where each page view reads its View model: the Star Map draws the built-in `constellation` View. */
+export const VIEW_MODEL_URL = { kanban: "/api/views/kanban/model", "star-map": "/api/views/constellation/model" } as const;
 
 /** The newest steps a row's trail keeps, as the View model sends it. */
 const TRAIL = 5;
@@ -26,11 +27,11 @@ function taskOfCard(card: Card): GqlTask {
 }
 
 export function readOfModel({ position, model }: ViewModel): Read {
-  const cards = [...model.columns.flatMap((c) => c.stacks.flatMap((s) => s.cards)), ...model.off] as Card[];
+  const cards = ("stars" in model ? model.stars : [...model.columns.flatMap((c) => c.stacks.flatMap((s) => s.cards)), ...model.off]) as Card[];
   return {
     tasks: { position, items: cards.map(taskOfCard), settled: model.settled, milestoneDone: model.milestoneDone, archivedToday: model.archivedToday, machineTasks: model.rows },
-    board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: [] },
-    columns: model.columns,
+    board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: "layout" in model ? model.layout : [] },
+    columns: "columns" in model ? model.columns : [],
   } as Read;
 }
 

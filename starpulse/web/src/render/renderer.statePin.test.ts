@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-// A state with no lifecycle machine opens as a small sun: a task pinned there is traced by its Board history, along the paths the level draws.
+// A state with no lifecycle machine opens as a small sun: a task pinned there is traced by the lane change its sky holds, along the paths the level draws.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 import { HudStore } from "./hud";
-import type { Probe } from "./rendererTypes";
 
 const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void) }));
 
@@ -35,10 +34,6 @@ const snap = laidOut({
   error: null,
   now: NOW,
 });
-/** The task's whole walk, reopened twice: hops 6, 8 and 10 enter Done, hops 7 and 9 leave it; 9 and 10 by no declared transition. */
-const lanePath = ["ready", "in_progress", "review", "in_progress", "review", "done", "review", "done", "ready", "done"]
-  .map((to, i, all) => ({ at: NOW - 700 + i * 60, from: i ? all[i - 1] : null, to }));
-
 /** Canvas 2D that accepts every call the frames make and keeps, since the last reset, where on screen each string was written and the ends of each gradient line. */
 function stubContext(cv: HTMLCanvasElement) {
   const written: { s: string; x: number }[] = [], lines: number[][] = [], store: Record<string, unknown> = {};
@@ -64,7 +59,7 @@ function stubContext(cv: HTMLCanvasElement) {
 }
 
 describe("a task pinned inside a state with no lifecycle machine", () => {
-  const asked: { query: string; variables: { machine?: string } }[] = [];
+  const asked: { url: string; body: string }[] = [];
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW * 1000);
@@ -74,12 +69,9 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     vi.stubGlobal("devicePixelRatio", 1);
     vi.stubGlobal("innerWidth", 1000);
     vi.stubGlobal("innerHeight", 900);
-    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-      const body = JSON.parse(String(init.body));
-      asked.push(body);
-      // the server's answer for a machine it does not know
-      const answer = body.variables.machine === undefined ? { data: { task: { lanePath } } } : { errors: [{ message: `unknown machine ${body.variables.machine}` }] };
-      return { ok: true, json: async () => answer };
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      asked.push({ url, body: String(init?.body) });
+      throw new Error("the page reads no history");
     });
   });
   afterEach(() => {
@@ -89,7 +81,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists its Board history and lights the hops into and out of the state, numbers on screen, asking for no machine", async () => {
+  it("lists the lane change the sky holds of it and lights the hop into the state, asking for nothing", async () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
     const { written, lines } = stubContext(cv);
@@ -105,15 +97,18 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     r.openTask("TASK-9");
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(asked.filter((q) => q.variables.machine !== undefined)).toEqual([]);
+    expect(asked).toEqual([]);
     expect(panel.textContent).not.toContain("history unavailable");
+    expect(panel.querySelector("#trace-slot")!.textContent).toContain("done");
+    expect(lines.length).toBeGreaterThan(0);
+
+    // a move posted while it is open reaches the pin through the sky, with no read
+    const reopened = { id: "TASK-9", title: "Finished", state: "review", previous: "done", entered: NOW + 30, model: "@agent-standard-high" };
+    push.snapshot!({ ...snap, settled: {}, now: NOW + 60, flows: [{ ...snap.flows[0], agents: [reopened] }] } as unknown as Snapshot);
+    await vi.advanceTimersByTimeAsync(2000);
+
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
-    const badges = written.filter((w) => /^\d+( · \d+)*$/.test(w.s) && ["3 · 5", "4", "6 · 8", "7", "9", "10"].includes(w.s));
-    expect([...new Set(badges.map((b) => b.s))].sort()).toEqual(["10", "6 · 8", "7", "9"]);
-    const { w } = (window as unknown as { flowProbe: () => Probe }).flowProbe().canvas;
-    expect(badges.filter((b) => !(b.x >= 0 && b.x <= w))).toEqual([]);
-    // each path shades from its own start to its own end: only the hop back out to the undeclared state runs leftwards
-    expect(lines.filter(([x0, x1]) => x0 > x1)).toHaveLength(1);
+    expect(asked).toEqual([]);
     r.stop();
   });
 });

@@ -21,9 +21,8 @@ import { Moves, PULSE, TRAVEL, hosted, merge, type Move, type Sky } from "./sky"
 import { stillLayer } from "./stillLayer";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
 import { openStream, type BoardView } from "../api/stream";
-import { createHistory } from "../api/history";
 import { sizes } from "./grow";
-import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type Run, type Subject } from "../features/level/trace";
+import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type Run, type Subject } from "../features/level/trace";
 import { boardTies, hangarLevel, type Ties } from "./dagTies";
 import { pivotTip, tieTip } from "./dagTieTips";
 import type { Dag, Machine, RawTask, Snapshot, Writer } from "../api";
@@ -424,7 +423,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     clock: (offset: number) => void (skew = offset),
   };
   function apply(next: Snapshot) {
-    const first = !S, rowsWere = S?.rowsRead;
+    const first = !S;
     snap = next;
     T = Date.now() / 1000;
     kept = keeps();
@@ -434,8 +433,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     // the Kanban's read asks for no layout: drawn, it would empty the map until the Star Map's own read is back
     if (S?.layout.length && !latest.layout.length) return publish();
     S = latest;
-    // the phase rows read after the first draw are the sky as it stands: its branches show as they are, not grown out with their tasks gliding on
-    if (rowsWere === false && S.rowsRead) replace = true;
+    paintTable(); // a move the pinned task's run holds reaches its table
     if (resynced) [resynced, replace] = [false, true];
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
@@ -668,42 +666,41 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   // ---- the back-trace: the path a hovered or pinned task took through this level's machine ----
   const pinnable = (s: Subject) => !scene?.top && (s.kind === "task" ? level().kind === "board" || level().kind === "state" : level().kind === "machine");
   const goalOf = (m?: Machine) => m?.states.find((x) => x.final)?.name ?? "its end";
-  /** A task's run, or why there is none yet. */
-  function runFor(s: Subject): Run | "loading" | "unavailable" {
+  /** The steps a task took on a machine and how many it has taken, as the sky's rows of that machine hold them. */
+  function stepsOn(task: string, machine: string) {
+    const rows = (S!.flows[machine]?.agents ?? []).filter((a) => a.task === task || a.id === task);
+    const path = rows.flatMap((a) => (a.trail ?? []).map(({ at, event, state }) => ({ at, event, state }))).sort((a, b) => a.at - b.at);
+    return { path, steps: rows.reduce((n, a) => n + (a.steps ?? 0), 0) };
+  }
+  /** The lane change that brought a task to its lane, the one the sky holds of it: its card's, or the entry of a task that settled. */
+  function laneStepsOf(task: string): LaneStep[] {
+    const card = S!.board.agents.find((a) => a.id === task), done = S!.settled[task];
+    if (card?.entered) return [{ at: card.entered, from: card.previous ?? null, to: card.state }];
+    return done?.at ? [{ at: done.at, from: null, to: done.state }] : [];
+  }
+  /** A task's run. */
+  function runFor(s: Subject): Run | "unavailable" {
     // a state with no lifecycle machine (a small sun) has only the Board's history
     if (s.kind === "task" && level().kind === "state" && !scene!.sun) {
-      const flow = scene!.pivot!.name, rows = hist.machine(s.id, flow);
+      const flow = scene!.pivot!.name, rows = stepsOn(s.id, flow);
       // the lane change that brought it here starts the run, so a task with no moves on this level still holds the body it orbits
-      const lane = hist.lane(s.id), last = typeof lane === "string" ? undefined : lane.at(-1);
+      const last = laneStepsOf(s.id).at(-1);
       const host = scene!.tasks.find((t) => t.id === s.id && !t.gone)?.host;
       const entry = last && host ? { at: last.at, from: last.from ?? "new", to: host.name } : undefined;
-      return typeof rows === "string" ? rows : hostRun(scene!.hostTrail!(s.id), T, { flow, path: rows.path }, entry);
+      return hostRun(scene!.hostTrail!(s.id), T, { flow, path: rows.path }, entry);
     }
-    if (s.kind === "task") {
-      const rows = hist.lane(s.id);
-      return typeof rows === "string" ? rows : laneRun(rows, S!.board.machine, T);
-    }
-    const rows = hist.machine(s.id, s.flow), m = S!.flows[s.flow]?.machine;
-    return typeof rows === "string" ? rows : m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
+    if (s.kind === "task") return laneRun(laneStepsOf(s.id), S!.board.machine, T);
+    const rows = stepsOn(s.id, s.flow), m = S!.flows[s.flow]?.machine;
+    return m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
   }
-  const walked = (task: string, machines: string[]) => Object.fromEntries(machines.flatMap((m) => {
-    const rows = hist.machine(task, m);
-    return typeof rows === "string" ? [] : [[m, rows.path]];
-  }));
-  const hist = createHistory({
-    onChange: () => {
-      if (hover) retip(hover);
-      paintTable();
-      loop.wake();
-    },
-  });
+  const walked = (task: string, machines: string[]) => Object.fromEntries(machines.map((m) => [m, stepsOn(task, m).path]));
   const SLOT = '<div id="trace-slot"></div>';
   /** The pinned panel's hop table, once the history has it. */
   function paintTable() {
     const slot = panel.querySelector<HTMLElement>("#trace-slot");
     if (!slot || !pin || !S) return;
     const run = runFor(pin);
-    slot.innerHTML = typeof run === "string" ? `<div class="k" style="margin-top:12px">${run === "loading" ? "tracing its path…" : "history unavailable"}</div>` : traceTable(run, level().kind === "state" && !scene!.sun ? planetName : pin.kind === "task" ? stateName : (id) => id, prefs().clock);
+    slot.innerHTML = typeof run === "string" ? `<div class="k" style="margin-top:12px">history unavailable</div>` : traceTable(run, level().kind === "state" && !scene!.sun ? planetName : pin.kind === "task" ? stateName : (id) => id, prefs().clock);
   }
   const writerLine = (w: Writer & { event?: string }) => `${esc(w.actor)} <span class="k">${w.event ? `writes ${esc(w.event)} ` : ""}via ${esc(w.trigger)}</span>`;
   const pagerTip = (pager: Pager) =>
