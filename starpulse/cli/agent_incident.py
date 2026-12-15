@@ -39,7 +39,7 @@ def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, ke
         **writer(args, environ),
     }
     status, reply = agent_wire.put(base, path, body | ({"failingPull": True} if args.failing_pull else {}))
-    record_call(base, path, status, reply, ok=(202,), noun="task")
+    record_call(base, path, status, reply, ok=(202,))
 
 
 def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, Any]:

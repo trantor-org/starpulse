@@ -54,6 +54,10 @@ def _criteria(item: str) -> list[dict[str, Any]]:
     ]
 
 
+#: The `code`s of a 404 that names a record the board does not hold (open or at all).
+_ABSENT = frozenset({"not_a_record", "not_open", "not_on_board", "no_record"})
+
+
 def record_call(
     base: str,
     path: str,
@@ -61,8 +65,6 @@ def record_call(
     reply: Any,
     *,
     ok: tuple[int, ...] = (200,),
-    noun: str = "milestone",
-    missing: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """The JSON object a milestone, doc or task route answered with, or the `agent_wire.CliError` its status maps to."""
     document = reply if isinstance(reply, dict) else {}
@@ -70,9 +72,8 @@ def record_call(
         return document
     message = document.get("error") or f"{base} answered {status} for {path}: is it a StarPulse server?"
     if status == 404 and "error" in document:
-        # The server gives both 404s as text only: a board that keeps no such records, else one that is not open.
-        absent = (f"is not an open {noun}", f"is not a {noun}", *missing)
-        raise agent_wire.CliError("not_found" if any(text in message for text in absent) else "unavailable", message)
+        # A 404 whose `code` names a missing record is not found; any other is a board that keeps no such records.
+        raise agent_wire.CliError("not_found" if document.get("code") in _ABSENT else "unavailable", message)
     if status in (400, 403, 409, 422):
         # A 400 or 422 names the request model and the schema of the field it refused, so the caller sees a valid value.
         raise agent_wire.CliError(
