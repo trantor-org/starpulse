@@ -111,6 +111,7 @@ class SessionRowsMixin:
             cleared,
             effects=[e for e in effects_of(self._feed.roles, agent["state"], "", working) if e != TELL_HOLDER],
             event=event,
+            lifts_ask=True,
         ):
             return
         self._start_asked.discard(name)

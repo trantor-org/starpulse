@@ -110,9 +110,10 @@ def _retire(config: Any, stop: StopEvent) -> None:
     `RETRY_S` while the NATS server does not answer."""
 
     def delete() -> None:
+        intake = Intake(buckets.url(config))  # one link across the tries: each starts a loop and a thread of its own
         while not stop.is_set():
             try:
-                Intake(buckets.url(config)).retire("github")
+                intake.retire("github")
             except Unavailable as exc:
                 log.warning("github start: the stream is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
                 stop.wait(RETRY_S)
