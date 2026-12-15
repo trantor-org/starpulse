@@ -43,13 +43,9 @@ class Followed(Protocol):
 
 @runtime_checkable
 class Resumable(Protocol):
-    """A feed that keeps its state across restarts (`PushedRuns`), so it restores what it saved before it reads its stream."""
+    """A feed that draws its state from the Run read model at start (`PushRuns`), before it reads its stream."""
 
     def resume(self) -> None: ...
-
-    def keep_saved(self, stop: StopEvent, debounce: float = ...) -> None: ...
-
-    def checkpoint(self) -> None: ...
 
 
 def follow(
@@ -63,9 +59,8 @@ def follow(
     """Read `stream` of the event log into `feed` through `handle(entry_id, fields)` on a daemon thread and return it.
 
     The feed reads as the durable reader `readers.board_feed(stream)`, so it is given each entry published since the
-    last one it acked, and none before: the stream keeps nothing a consumer did not ask for. A feed that keeps its
-    state (`Resumable`) restores the state the last run saved in the log first, saves it after each batch and before the
-    batch is acked, and keeps saving it until `stop` (a prune changes it with no entry). While the database cannot be
+    last one it acked, and none before: the stream keeps nothing a consumer did not ask for. A feed that draws
+    its state from the Run read model (`Resumable`) restores it first. While the database cannot be
     reached the start retries every `RETRY_DELAY`; a later outage is `Reader.run`'s to retry. `stop` ends the reader.
     """
     feed.await_stream()
@@ -83,14 +78,7 @@ def follow(
                 stop.wait(RETRY_DELAY)
         else:
             return
-        if isinstance(feed, Resumable) and not stop.is_set():  # a saver begun after `stop` is one nothing waits for
-            threading.Thread(target=feed.keep_saved, args=(stop,), name="board-state", daemon=True).start()
-        reader = log.read(readers.board_feed(stream), [stream])
-        reader.run(
-            lambda entry: handle(str(entry.id), entry.fields),
-            stop,
-            after_batch=feed.checkpoint if isinstance(feed, Resumable) else None,
-        )
+        log.read(readers.board_feed(stream), [stream]).run(lambda entry: handle(str(entry.id), entry.fields), stop)
 
     thread = threading.Thread(target=run, name="board-feed", daemon=True)
     thread.start()

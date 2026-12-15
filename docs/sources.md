@@ -255,11 +255,17 @@ starpulse event emit --source cron --type StepStarted --subject 2026-10-03 \
 
 A Step event is `type` `StepStarted` or `StepFinished` with no `machine`. `subject` is the run's id; `data` holds the
 `workflow`, the `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`) and, for a
-step's own entry, `step` and optionally `depends`, the steps it waits on. A run's own entry names no `step`. The page
-draws an accepted event as `pushed/<source>/<workflow>`. A workflow no adapter lists is drawn from the step graph its
-events add up to, and that graph is kept in the history store across restarts. Each step of it also serves its
-`last` outcomes, up to five, newest first; a pushed workflow serves no `schedule` (empty), `stats`, `rerun`, `precondition` or
-`lock`, which the events do not carry. `starpulse event emit` exits 0 once JetStream stores the message, even one the
+step's own entry, `step` and optionally `depends`, the steps it waits on. A run's own entry names no `step`. A run's or step's `data` may also carry the facts a Jobs row draws, each when known: `task` (`TASK-N`), `pr` and `attempt` (whole numbers, 1
+or more), `commit`, `failure` and `url` (text), and for a step `startedAt` (RFC 3339 with an offset), when it started. A workflow's own facts are
+their own events: `type` `WorkflowDeclared` (sets what `data` carries and resets the rest) or `WorkflowChanged` (sets only what it
+carries), `subject` the workflow, `data` its `workflow` and optionally `schedule` (a list of cron texts), `pool`, `startUrl` and `rerun`
+(`key`, `repeats` and `step`, each text or null). The ingest appends every such event to the Run History in the transaction that
+publishes it, and folds it there into the `runs` and `workflows` rows (one per run, one per workflow), so a post answers 503 and
+leaves nothing when the store takes none of the three. `starpulse refold-runs` deletes those rows and folds them again from the Run
+History alone. The page draws an accepted event as `pushed/<source>/<workflow>`. A workflow no adapter lists is drawn from the
+step graph its events add up to, which a restart draws again from the `runs` and `workflows` rows. Each step of it also serves its
+`last` outcomes, up to five, newest first, for the runs read since the start; a pushed workflow serves no `schedule` (empty), `stats`, `rerun`, `precondition` or
+`lock`. `starpulse event emit` exits 0 once JetStream stores the message, even one the
 bridge then drops. A token writes only as its own producer: the bridge refuses a missing or wrong token and logs 401,
 another producer's `source` 403, an event the contract does not allow 400 (422 for one its model refuses), and none of
 them writes anything; the other statuses are in the machine events' table below.

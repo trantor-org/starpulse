@@ -235,6 +235,12 @@ or that has none, is a gap the earlier writes left: it is imported as the board 
 code is 0 when every task is equal, 1 when one differs, and 2 for a config or board that cannot be read. A second run
 imports nothing and verifies again. `--dry-run` imports into a scratch store and reports, leaving the real store untouched.
 
+## Rebuilding the Run read model
+
+`starpulse refold-runs [--config starpulse.toml]` deletes every `runs` and `workflows` row and folds them again from the Run History
+(`run_history`) alone, reading no event stream. It is not an agent verb; stop `serve` first. It prints `refold-runs: N rows from M events`
+and exits 0, or 1 for a config that cannot be read.
+
 ## The board's documents
 
 A doc is found by its id, UUID or former id through the store's `documents` table (id, key, title, type, path, `names`, the

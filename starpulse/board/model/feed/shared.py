@@ -23,10 +23,6 @@ logger = logging.getLogger("starpulse.board.model.board_feed")
 # The runs instance pushed workflows belong to, so the page names them `pushed/<workflow>`.
 PUSHED_INSTANCE = "pushed"
 
-#: How long a running reader waits after a change before it saves the Board, in seconds, so a burst is one save; a
-#: restart reads again what arrived since.
-SAVE_DEBOUNCE = 300.0
-
 #: How far back the snapshot reads Done Tasks left to settle and archived ones, in seconds.
 SETTLED_WINDOW = 86400.0
 

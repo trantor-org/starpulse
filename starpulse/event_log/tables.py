@@ -291,8 +291,69 @@ pull_requests = Table(
     Index("ix_pull_requests_state", "state", "repo"),
 )
 
+#: Every run event and workflow event the ingest took, in the order it took them: the Run History `runs` and `workflows`
+#: are folded from, and the only thing a refold reads. `payload` is the `runs:events` entry; `event_id` keeps a post sent
+#: again from folding twice.
+run_history = Table(
+    "run_history",
+    metadata,
+    uuid_id(),
+    Column(
+        "seq",
+        Integer,
+        nullable=False,
+        unique=True,
+        default=text("(SELECT coalesce(max(seq), 0) + 1 FROM run_history)"),
+    ),
+    Column("event_id", String, nullable=False, unique=True),
+    Column("event", String, nullable=False),
+    Column("instance", String, nullable=False),
+    Column("workflow", String, nullable=False),
+    Column("run_id", String),
+    Column("occurred_at", UtcDateTime, nullable=False),
+    Column("payload", JSON, nullable=False),
+)
+
+#: The Run read model: one row per run, folded from `run_history` in the transaction that appends it (`runs.model.run_fold`).
+#: A run's id is its key's UUID, so a refold rebuilds the same row.
+runs = Table(
+    "runs",
+    metadata,
+    uuid_id(),
+    Column("instance", String, nullable=False),
+    Column("workflow", String, nullable=False),
+    Column("run_id", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started_at", UtcDateTime),
+    Column("finished_at", UtcDateTime),
+    Column("task", String),
+    Column("pr", Integer),
+    Column("commit_sha", String),
+    Column("attempt", Integer),
+    Column("failure", String),
+    Column("url", String),
+    #: Each step by name: `depends`, `status`, `started_at` and `finished_at` (ISO 8601 UTC, null until known).
+    Column("steps", JSON, nullable=False),
+    UniqueConstraint("instance", "workflow", "run_id"),
+    one_of("runs", "status", get_args(RunStatus)),
+)
+
+#: The Run read model's workflows, one row each, folded from the same history as `runs`.
+workflows = Table(
+    "workflows",
+    metadata,
+    uuid_id(),
+    Column("instance", String, nullable=False),
+    Column("workflow", String, nullable=False),
+    Column("schedule", JSON, nullable=False),
+    Column("pool", String, nullable=False),
+    Column("rerun", JSON),
+    Column("start_url", String, nullable=False),
+    UniqueConstraint("instance", "workflow"),
+)
+
 #: The jobs no runs adapter can be asked about, by the instance that pushed them (empty for a bare push) and name: the
-#: last run and the steps it reported, so the Jobs view draws them after a restart.
+#: last run and the steps it reported. Nothing reads or writes it now: `runs` and `workflows` hold them (classed dead).
 jobs = Table(
     "jobs",
     metadata,
