@@ -6,6 +6,7 @@ sends. The task actor keeps a start it could not make as `failed`, which it park
 """
 
 import re
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +19,7 @@ if TYPE_CHECKING:  # annotation only
 WAITING = "starts.waiting"
 FAILED = "starts.failed"
 #: The starts that can wait for room, by the verb each carries.
-VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit")
+VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
 _TRANSIENT = re.compile(
     r"did not answer|timed out|no Claude account has room|is still starting|claim was not recorded|no \w+ headroom|task sessions are live"
@@ -30,8 +31,8 @@ _TRANSIENT = re.compile(
 def waiting(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each task whose start waits for room: its `verb` (`resume`, `revive` for the resume of a task sent back with no
     session, `restart`, `launch` for a task the operator moved to In Progress unheld, `policy` for a session a policy's
-    `start_session` asked for, `pick` for a task the scheduler picked, or `limit` for the resume of a session that
-    stopped on its account's usage limit), the `at` it was first refused,
+    `start_session` asked for, `pick` for a task the scheduler picked, `limit` for the resume of a session that
+    stopped on its account's usage limit, or `ask` for a start `POST /api/tasks/{id}/start` asked for), the `at` it was first refused,
     whether it needs a `slot`, and the `dimension` that was full."""
     return {task: row for task, row in kept.load_map(state, WAITING).items() if isinstance(row, dict)}
 
@@ -51,6 +52,13 @@ def pick(state: Bucket, task: str, at: float) -> None:
     """Hand the task actor the start of the task the scheduler picked: a `pick` start waiting from `at`, which the actor
     sends once Sessions has room and no live session holds the task."""
     wait(state, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
+
+
+def ask(state: Bucket, task: str, **start: str) -> None:
+    """Hand the task actor the start `POST /api/tasks/{id}/start` asked for, so the request answers before the session
+    launches: an `ask` start waiting from now, whose `start` (`harness`, `mode`, `model`, `effort`, `verb`) the
+    actor sends the session-start service at once, room or none, as the request did."""
+    wait(state, task, {"verb": "ask", "at": time.time(), "slot": True, "dimension": "", "start": start})
 
 
 def stop_waiting(state: Bucket, task: str, seen: str | None = "") -> None:

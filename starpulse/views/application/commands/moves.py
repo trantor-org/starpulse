@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model import criteria
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import AGENT, OPERATOR, Written
-from starpulse.contracts.adapters import Move, StartFailedError
+from starpulse.contracts.adapters import Move
 from starpulse.contracts.api.dto.errors import (
     AlreadyHeld,
     CloseNotAllowed,
@@ -19,7 +19,6 @@ from starpulse.contracts.api.dto.errors import (
     NoSuchMove,
     NotDispatchable,
     NotLive,
-    NotPinned,
     NotStartable,
     Refusal,
     RemoteControlClaim,
@@ -28,7 +27,6 @@ from starpulse.contracts.api.dto.errors import (
     StartAwaitsEvent,
     StartBlocked,
     StartedNotReady,
-    StartFailed,
     StartHeld,
     TaskFrozen,
     UnknownHarness,
@@ -237,16 +235,16 @@ def start_task(
     task: str,
     feed: BoardFeed,
     assign: Callable[..., Written],
-    start_session: Callable[..., str] | None,
+    launch: Callable[..., None] | None,
     harnesses: Harnesses | None = None,
     clock: Callable[[], float] = time.time,
     live: Live | None = None,
-    dispatch: Dispatcher | None = None,
 ) -> Started:
-    """`POST /api/tasks/{id}/start`: start a session for `task` on the model, effort and harness the request names, and pin it
-    as the task's holder.
+    """`POST /api/tasks/{id}/start`: hand the task actor the start of a session for `task` on the model, effort and
+    harness the request names, and answer at once: the actor launches it outside the request and pins it as the task's
+    holder, and the session link reaches callers as that dispatch event; a launch that fails parks the task.
 
-    A changed model or effort is saved through the guarded writer first, and the start names both too, since the service
+    A changed model or effort is saved through the guarded writer first, and the start names both too, since the actor
     reads the task from a board feed that can still show the old ones. `harness` selects which configured harness opens
     the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
@@ -254,10 +252,6 @@ def start_task(
     A task In Progress starts only when no live session holds it: its claim was never made, the claim TTL released it,
     its assignee is the released marker a release leaves, or the harness confirms its holder's session ended (`live`). A Review task starts a Resume session: it reopens the
     session the task's pull request waits on and leaves the task in Review.
-
-    The pin is the session's dispatch, replacing a holder that is not running. A task whose holder runs keeps it: the
-    start reused its session. A pin the event log did not append, or one for a task still Waiting, which the task actor
-    ignores, is a 502 naming the running session.
     """
     model, effort = request.model, request.effort
     harness = Harness.CLAUDE_CODE if request.harness is None else request.harness
@@ -269,7 +263,7 @@ def start_task(
         raise NoHarness().refused()
     if mode not in _START_MODES:
         raise UnknownStartMode().refused()
-    if start_session is None:
+    if launch is None:
         raise NoSessionStart().refused()
     if harnesses is not None and harnesses.harnesses:
         if (chosen := harnesses.harnesses.get(harness)) is None:
@@ -283,27 +277,6 @@ def start_task(
     at = clock()
     if (model, effort or "") != (agent["model"], agent["effort"]):
         taken(assign(task, model, effort, **named))
-    reopen = {"verb": "Resume"} if agent["state"] == feed.roles.review else {}
-    try:
-        try:
-            session = start_session(task, harness=harness, mode=mode, model=model, effort=effort, **reopen)
-        except TypeError:
-            session = start_session(task)  # a one-arg starter from before harness/mode
-    except StartFailedError as exc:
-        raise StartFailed(reason=str(exc)).refused() from exc
-    now = held_task(feed, task) or {}  # read again: the start took a while
-    holder = str(now.get("assignee") or "")
-    # A running holder keeps its task: the start reused its session and typed nothing, so a dispatch would only arm the
-    # actor's wait for it to start. An ended holder is matched by its id alone: every session started for a task shares
-    # its name, so `same_session` reads the two as one.
-    kept = holder and (holder == session or live is None or live(holder))
-    if (
-        not kept
-        and dispatch is not None
-        and (
-            not dispatch(task, session, holder, agent["state"] == feed.roles.review)
-            or now.get("state") == feed.roles.waiting
-        )
-    ):
-        raise NotPinned(task=task, session=session).refused()
-    return Started(task=task, url=session, at=at)
+    verb = "Resume" if agent["state"] == feed.roles.review else "Start"
+    launch(task, harness=harness, mode=mode, model=model, effort=effort, verb=verb)
+    return Started(task=task, at=at)
