@@ -158,7 +158,8 @@ def verb_tools(held: bool) -> list[ApiTool]:
         _verb(
             "board_check",
             "Check or uncheck one acceptance criterion in one write, recording the evidence (the command run and its "
-            "result) as the task's comment.",
+            "result) as the task's comment. On a task that ships no PR, checking the last criterion closes it Done at "
+            "once, so record the final summary before that check.",
             _Check,
             _check,
             held=held,
