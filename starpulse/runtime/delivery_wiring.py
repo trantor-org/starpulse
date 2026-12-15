@@ -453,6 +453,7 @@ def start_delivery(
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             policy=policy_actions(config, feed, edit, log, pulls, harness, base or Path.cwd()),
+            archive_milestone=board.archive_milestone,
         )
         # its consumer holds what was recorded while the actor was down, handed over once the gates are indexed
         follow_until_events(

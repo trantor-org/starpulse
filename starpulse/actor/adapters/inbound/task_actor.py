@@ -80,7 +80,7 @@ from starpulse.actor.model.derivation import ATTENTION_QUESTION, SessionEvent, S
 from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.bindings import Watches
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.seam import TaskEditor, TaskReader, TaskRememberer
+from starpulse.board.model.seam import TaskEditor, TaskReader, TaskRememberer, Written
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.deadlines import Deadlines
 from starpulse.event_log.incident_scope import Reach
@@ -243,7 +243,10 @@ class TaskActor(
         policy: PolicyActions | None = None,
         deployed: str = "",
         guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
+        archive_milestone: Callable[[str], Written] | None = None,
     ) -> None:
+        #: Archives a milestone the move of its last open task to Done closed.
+        self._archive_milestone = archive_milestone
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
         #: The tries of each task's write the board refused as locked, whose next try waits off the lock.

@@ -92,6 +92,8 @@ class EffectsMixin:
                 return
         if self._log is not None:
             machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
+        if self._archive_milestone is not None and not (archived := self._archive_milestone(milestone)).ok:
+            logger.warning("task actor: milestone %s was not archived: %s", milestone, archived.output)
 
     def _tell_refusal(self: TaskActor, name: str, target: str, refusal: str) -> bool:
         """Tell the live holder of `name` why a rule refused its move to `target`: comment the refusal on the task and wake
