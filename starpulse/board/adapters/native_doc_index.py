@@ -9,7 +9,7 @@ import sys
 import threading
 import uuid
 from collections import Counter
-from collections.abc import Collection, Generator, Iterable, Iterator
+from collections.abc import Collection, Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -22,6 +22,8 @@ from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import documents, milestones
 
 ARCHIVE = "archive/docs/"
+#: How many ids one statement matches: each id's `names` match is a term of one OR, and SQLite parses at most 1000 deep.
+_MATCHED = 200
 
 
 class Entry(NamedTuple):
@@ -58,27 +60,27 @@ class DocIndex:
     def _rows(self, *clauses, ordered: bool = False, offset: int = 0, limit: int | None = None) -> list[Entry]:
         if self.engine is None:
             return []
-        query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY).where(*clauses)
-        if ordered:  # an open doc before an archived one, then by path
-            query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
-        if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
-            query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
         with connected(self.engine) as db:
-            return [Entry._make(row) for row in db.execute(query)]
+            return [Entry._make(row) for row in db.execute(_query(clauses, ordered, offset, limit))]
 
-    def filed(self, doc: str) -> list[Entry]:
-        """The rows `doc` names by path (the record's `path`) or id, open and archived."""
-        paths = ("docs/" + doc, ARCHIVE + doc)
-        return self._rows(or_(documents.c.path.in_(paths), documents.c.key == doc))  # one query, both indexes
-
-    def holding(self, doc: str) -> Iterator[Entry]:
-        """The docs `doc` names, best first: by path (the record's `path`) or id, an open one before an archived one and a
-        path before an id; then by UUID or former id, which is asked of the store only once none of those is taken."""
-        paths = ("docs/" + doc, ARCHIVE + doc)
-        rows = self.filed(doc)
-        yield from sorted(rows, key=lambda row: (row.path.startswith(ARCHIVE), row.path not in paths, row.path))
-        rows = self._rows(documents.c.names.contains(doc, autoescape=True), ordered=True)
-        yield from (row for row in rows if doc in (row.names or "").split())
+    def holding(self, docs: Collection[str]) -> dict[str, list[Entry]]:
+        """The rows each of `docs` names, best first, all read in one statement on one connection: by path (the record's
+        `path`) or id, an open one before an archived one and a path before an id; then by UUID or former id."""
+        asked = list(dict.fromkeys(docs))
+        if self.engine is None:
+            return {doc: [] for doc in asked}
+        rows: list[Entry] = []
+        with connected(self.engine) as db:
+            for start in range(0, len(asked), _MATCHED):
+                chunk = asked[start : start + _MATCHED]
+                paths = [prefix + doc for doc in chunk for prefix in ("docs/", ARCHIVE)]
+                named = or_(
+                    documents.c.path.in_(paths),
+                    documents.c.key.in_(chunk),
+                    *(documents.c.names.contains(doc, autoescape=True) for doc in chunk),
+                )
+                rows += (Entry._make(row) for row in db.execute(_query((named,))))
+        return {doc: _best(doc, rows) for doc in asked}
 
     def entries(self) -> list[Entry]:
         return self._rows()
@@ -186,6 +188,29 @@ class DocIndex:
                         }
                     inserted.append(row | {"id": chosen})
                 db.execute(insert(documents), inserted)
+
+
+def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: int | None = None):
+    query = select(*(documents.c[field] for field in _STORED), _TASK_KEY, _MILESTONE_KEY).where(*clauses)
+    if ordered:  # an open doc before an archived one, then by path
+        query = query.order_by(case((documents.c.path.like(f"{ARCHIVE}%"), 1), else_=0), documents.c.path)
+    if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
+        query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
+    return query
+
+
+def _best(doc: str, rows: list[Entry]) -> list[Entry]:
+    """The rows of `rows` that `doc` names, once each: those by path or id first, then those by UUID or former id."""
+    paths = ("docs/" + doc, ARCHIVE + doc)
+    named = sorted(
+        (row for row in rows if row.key == doc or row.path in paths),
+        key=lambda row: (row.path.startswith(ARCHIVE), row.path not in paths, row.path),
+    )
+    former = sorted(
+        (row for row in rows if doc in (row.names or "").split()),
+        key=lambda row: (row.path.startswith(ARCHIVE), row.path),
+    )
+    return list(dict.fromkeys(named + former))
 
 
 def _named(row: dict[str, str | None]) -> str | None:

@@ -68,12 +68,12 @@ def run_event(event: object) -> dict[str, Any] | str:
     return event
 
 
-_TEXT_FACTS = ("task", "commit", "failure", "url")
+_TEXT_FACTS = ("task", "commit", "failure", "url", "raw")
 
 
 def run_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
     """The facts of a Jobs row that run event `data` carries as the entry names them, or the reason `data` is refused:
-    `task`, `commit`, `failure` and `url` are text, `pr` and `attempt` positive whole numbers, and `startedAt` (a step's
+    `task`, `commit`, `failure`, `url` and `raw` are text, `params` an object of text values, `pr` and `attempt` positive whole numbers, and `startedAt` (a step's
     start) an RFC 3339 time with an offset, which becomes `started`, epoch seconds."""
     facts: dict[str, Any] = {}
     for key in _TEXT_FACTS:
@@ -86,6 +86,10 @@ def run_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
             if not (isinstance(data[key], int) and not isinstance(data[key], bool) and data[key] >= 1):
                 return f"{key} must be a whole number, 1 or more"
             facts[key] = data[key]
+    if "params" in data:
+        if not (isinstance(data["params"], dict) and all(isinstance(v, str) for v in data["params"].values())):
+            return "params must be an object of text values"
+        facts["params"] = data["params"]
     if "startedAt" in data:
         try:
             started = datetime.fromisoformat(data["startedAt"])

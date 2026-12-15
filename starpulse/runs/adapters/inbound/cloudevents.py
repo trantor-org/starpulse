@@ -13,7 +13,7 @@ its own machines and actors. A batch is checked whole before any entry is append
 
 A run's Step event rides the same ingest: `type` is `StepStarted` or `StepFinished`, there is no `machine`, `subject`
 is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`, and may carry `task`, `pr`,
-`commit`, `attempt`, `failure`, `url` and, for a step, `startedAt`. A workflow's own facts are `WorkflowDeclared` and
+`commit`, `attempt`, `failure`, `url`, `raw`, `params` and, for a step, `startedAt`. A workflow's own facts are `WorkflowDeclared` and
 `WorkflowChanged` events: `subject` is the workflow and `data` its `workflow` and any of `schedule`, `pool`, `startUrl` and
 `rerun`. Each lands on the runs stream under the producer's name as its `instance`, and in the Run History in the same
 transaction (`run_history.record`), so a store that takes either takes neither and the post answers 503. A producer needs no

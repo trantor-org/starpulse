@@ -1705,7 +1705,8 @@ class NativeBoard:
         self._edit_milestone = stored_milestones.editor(stored)
         self._archive_milestone = stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names))
         self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
-        self._read_doc = native_docs.reader(root, docs_index)
+        self._read_docs = native_docs.reader(root, docs_index)
+        self._read_doc = lambda doc: self._read_docs([doc])[0]
         self._docs = native_docs.lister(root, docs_index)
         self._create_doc = native_docs.creator(root, docs_index)
         self._edit_doc = native_docs.editor(root, docs_index)
@@ -1895,6 +1896,11 @@ class NativeBoard:
         """One doc's record with its `body`, or None when the board has no doc with that id. An archived doc is read
         too, with `archived` true, so a record does not show the doc is open."""
         return self._read_doc(doc)
+
+    def read_docs(self, docs: Sequence[str]) -> list[Mapping[str, Any] | None]:
+        """The records of the docs `docs` name, as `read_doc` gives each, in that order and None for an id naming none;
+        the index is read once for all of them."""
+        return self._read_docs(docs)
 
     def docs(self, kind: str, offset: int, limit: int) -> tuple[list[Mapping[str, Any]], int]:
         """The page from `offset`, at most `limit` long, of the records of the docs whose `type` is `kind`, an open one

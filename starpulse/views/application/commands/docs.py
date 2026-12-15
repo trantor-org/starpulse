@@ -46,7 +46,7 @@ def docs_list(asked: Mapping[str, list[str]], board: NativeBoard) -> Docs:
     if kept.type:
         page, total = board.docs(kept.type, kept.offset, kept.limit)
     else:
-        found = [record for doc in (kept.ids or "").split(",") if (record := board.read_doc(doc))]
+        found = [record for record in board.read_docs((kept.ids or "").split(",")) if record]
         page, total = found[kept.offset : kept.offset + kept.limit], len(found)
     items = [served({key: value for key, value in record.items() if key != "body"}) for record in page]
     return Docs.model_validate({"items": items, "total": total})

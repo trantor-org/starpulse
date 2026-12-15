@@ -332,7 +332,11 @@ runs = Table(
     Column("attempt", Integer),
     Column("failure", String),
     Column("url", String),
-    #: Each step by name: `depends`, `status`, `started_at` and `finished_at` (ISO 8601 UTC, null until known).
+    #: The engine's own status for the run when it differs from `status`, and the `KEY=value` parameters it started with.
+    Column("raw", String),
+    Column("params", JSON),
+    #: Each step by name: `depends`, `status`, `raw` (the engine's own status for it), `started_at` and `finished_at`
+    #: (ISO 8601 UTC, null until known).
     Column("steps", JSON, nullable=False),
     UniqueConstraint("instance", "workflow", "run_id"),
     one_of("runs", "status", get_args(RunStatus)),
