@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.event_log import changes, events
+from starpulse.event_log import changes
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
@@ -30,41 +30,17 @@ from starpulse.pulls.adapters.inbound.delivery import (
     follow_events,
     publish_after_turns,
 )
+from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
 from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
 from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
-from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
-from starpulse.runs.model.config import Producer
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
 logger = logging.getLogger(__name__)
-
-
-class _LogIngest:
-    """The `Ingest` of an event this worker posts: the log takes it with no HTTP hop, and answers 0 when it refuses."""
-
-    def __init__(self, log: EventLog) -> None:
-        self._log = log
-
-    def post(self, event: dict[str, Any]) -> int:
-        if "machine" not in event:  # a `workflow_run` delivery's run event, checked and appended as the ingest does one
-            source = event["source"]
-            runs = CloudEventsIngest({source: Producer(source, "", (), ())}, {}, self._log, {})
-            return runs.write(source, [event])[0]
-        cursor = events.publish(
-            event["machine"],
-            event["type"],
-            actor=event["actor"],
-            task=event["subject"],
-            event_id=event["id"],
-            data=event["data"],
-            log=self._log,
-        )
-        return 0 if cursor is None else 201
 
 
 class Delivery:
@@ -208,7 +184,7 @@ def start(
             log,
             stop,
             store,
-            _LogIngest(log),
+            LogIngest(log),
             PullLinks(feed),
             delivery.merge_received,
             lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs

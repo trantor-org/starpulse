@@ -71,7 +71,10 @@ class PullReader:
         live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
         read_failed: Callable[[str], None] = lambda _read: None,
         await_missed: Callable[[str], None] = lambda _await: None,
+        heard: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
     ) -> None:
+        #: Told each new answer before it is stored, as a push read tells `Conflicts`; a refusal raises and stores none.
+        self._heard = heard
         self._live_pull = live_pull
         self._store, self._checks, self._mergeable, self._live_head = store, checks, mergeable, live_head
         self._main_green, self._clock, self._wall = main_green, clock, wall
@@ -359,8 +362,8 @@ class PullReader:
         ) as error:  # a read that fails leaves the stored answer to stand, as a read that says nothing does
             self._failed("mergeable", f"whether {url} merges", error)
             answer = None
-        if answer in JUDGED and version[0]:
-            self._store_mergeable(repo, number, version, answer)
+        if answer in JUDGED and version[0] and not self._store_mergeable(repo, number, version, answer):
+            answer = None
         if answer == ENDED and self._live_pull is not None and not self._settle_ended(url, repo, number):
             answer = None  # the end is unstored: asked again as an unanswered read is
 
@@ -430,7 +433,7 @@ class PullReader:
             logger.exception("task actor: cannot store the new head of %s#%s", repo, number)
         return True
 
-    def _store_mergeable(self, repo: str, number: int, version: Version, answer: str) -> None:
+    def _store_mergeable(self, repo: str, number: int, version: Version, answer: str) -> bool:
         # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
         # a record whose head or base tip moved since the read keeps its value for the next read to settle
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -447,6 +450,14 @@ class PullReader:
             return current | {"mergeable": answer} | judged
 
         try:
+            (record,) = self._store.find(repo, number, detailed=True) or [None]
+            if record and record["state"] == "OPEN" and record["headRefOid"] == version[0] and version[1]:
+                self._heard(record | {"detail": record["detail"] or {}}, answer, version[1])
+        except Exception:  # the record keeps the old answer, so the read is asked again as an unanswered one is
+            logger.exception("task actor: cannot post whether %s#%s merges", repo, number)
+            return False
+        try:
             self._store.amend(repo, number, change)
         except Exception:  # the in-memory answer still stands; the next version's read stores again
             logger.exception("task actor: cannot store whether %s#%s merges", repo, number)
+        return True
