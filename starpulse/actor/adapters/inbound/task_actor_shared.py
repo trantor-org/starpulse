@@ -4,6 +4,7 @@ import hashlib
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from typing import Any
 
 from starpulse.actor.model import derivation
@@ -18,6 +19,44 @@ ACTOR = "starpulse/task-actor"
 #: The machine whose phase is a task's lane.
 BOARD = "board"
 HOLDER_RESUME = "HOLDER_RESUME"
+
+
+class Pass:
+    """What the derivation running now did: whether it called a board hook, and whether it could not settle (a transient
+    write failure, a hold it could not read), which keeps its digest from being kept as settled."""
+
+    __slots__ = ("hooked", "unsettled")
+
+    def __init__(self) -> None:
+        self.hooked = self.unsettled = False
+
+
+PASS: ContextVar[Pass | None] = ContextVar("pass", default=None)
+
+
+def note_hooked() -> None:
+    """Note that the derivation running now called a board hook."""
+    if (now := PASS.get()) is not None:
+        now.hooked = True
+
+
+def note_unsettled(why: bool = True) -> None:
+    """Note, when `why`, that the derivation running now could not settle."""
+    if why and (now := PASS.get()) is not None:
+        now.unsettled = True
+
+
+def is_unsettled() -> bool:
+    """Whether the derivation running now could not settle."""
+    return (now := PASS.get()) is not None and now.unsettled
+
+
+#: The tasks whose lane change `_derive` is handling in this call, so it runs once.
+CATCHING: ContextVar[frozenset[str]] = ContextVar("catching", default=frozenset())
+#: The tasks whose start Sessions refused in the call running now, which a waiting start's check reads to keep that start.
+BLOCKED: ContextVar[set[str] | None] = ContextVar("blocked", default=None)
+#: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
+SETTLING: ContextVar[str] = ContextVar("settling", default="")
 #: Nudges or resumes a fault with no progress between gets before the next one moves the task to Needs attention: an
 #: idle holder gets one nudge, whatever it has left, and a lost one one resume.
 _ONE_TRY = 1

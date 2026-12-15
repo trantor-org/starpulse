@@ -42,7 +42,7 @@ class DeadlinesMixin:
         if name.startswith(_RETRY):
             task = name.removeprefix(_RETRY)
             with self._lock:
-                again = self._retrying.pop(task, None)
+                again = self._retries.owed.pop(task, None)
             if again is not None:
                 self._queue(task, again)
             return
@@ -88,7 +88,7 @@ class DeadlinesMixin:
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return
-        self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
         if deadline := derivation.deadline(self._port, agent):
             memory = self._memory.of(name) if memory is None else memory
             if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
@@ -102,9 +102,9 @@ class DeadlinesMixin:
         if agent["state"] != self._feed.roles.working:
             self._deadlines.cancel(_STARTED + name)  # a resume's start bound ends with its working visit
         if agent["state"] not in self._timed_lanes:
-            self._dates.pop(name, None)
+            self._open.dates.pop(name, None)
             return
-        self._dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
         deadline = derivation.deadline(self._port, agent)
         if deadline and deadline[0] > self._wall():
             self._deadlines.arm(name, deadline[0])

@@ -5,7 +5,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger, note_unsettled
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, moved_by
@@ -42,8 +42,6 @@ class WriteMixin:
         self._guards = guards
         self._edit = edit
         self._judge = judge
-        #: The webhook receipt each task's move was last timed from: a task reopened onto the same merge is not timed again.
-        self._receipt_timed: dict[str, float] = {}
 
     def _write(
         self: TaskActor,
@@ -76,7 +74,9 @@ class WriteMixin:
         changes = {"status": target, **stale} | ({"ask": ask} if ask else {})
         judged_on = self._judged_on(name)  # read before another writer can save
         refusal = self._judged(name, changes, comment)
-        held = name in self._refused_moves  # a move the board refused waited on its repair, not on the merge webhook
+        held = self._memory.has(
+            name, "move_refused"
+        )  # a move the board refused waited on its repair, not on the merge webhook
         begun = self._clock()
         with moved_by(event):  # two events may share an edge, so the History records the one that moved it
             written = (
@@ -87,22 +87,24 @@ class WriteMixin:
         if merged is not None and refusal.ok:
             self.metrics.merge_board_write.observe(self._clock() - begun)
         if written.ok:
-            self._refused_moves.discard(name)
-            self._refused.pop(name, None)  # the refusal is repaired: a send-back must not resume on it
+            heard_at = self._memory.of(name).get("heard_at")
+            self._memory.keep(
+                name, move_refused=None, refused=None, heard_at=None
+            )  # the refusal is repaired: a send-back must not resume on it
             logger.info("task actor: %s moved to %s on %s", name, target, judged_on or "no pull request")
             self._landed(self._clock() - observed)
             if (
                 merged is not None and timed
             ):  # timed at the lane write, ahead of the hooks that tell the board and holder
                 self.metrics.merge_move.observe(max(0.0, self._wall() - merged))
-                if received is not None and not held and self._receipt_timed.get(name) != received:
-                    self._receipt_timed[name] = received
+                if received is not None and not held and self._memory.of(name).get("receipt_timed") != received:
+                    self._memory.keep(name, receipt_timed=received)
                     self.metrics.receipt_done.observe(max(0.0, self._wall() - received))
             self._carry_out(
                 effects,
                 name,
                 target,
-                heard_at=self._heard_at.pop(name, None),
+                heard_at=heard_at,
                 start=start,
                 answer=answer,
                 dispatch=dispatch,
@@ -110,17 +112,17 @@ class WriteMixin:
             return True
         logger.warning("task actor: %s was not moved to %s: %s", name, target, written.output)
         if dispatch is not None:
-            self._unpinned[name] = _unpinned_why(written)
+            self._memory.keep(name, unpinned=_unpinned_why(written))
         if raise_locked and written.transient:  # the moment stays unacked, and its retry judges the move again
             raise shared.Raced(written.output)
         if written.transient:  # not a refusal: the task stays in its lane and the next pass tries the move again
-            self._unsettled = True
-            self._tried.pop(name, None)
+            note_unsettled()
+            self._untry(name)
             exited = self._memory.of(name).get("exited") or {}  # a Board exit goes again on the next pass
             exited.pop(BOARD, None)
             self._memory.keep(name, exited=exited or None)
             return False
-        self._refused_moves.add(name)
+        self._memory.keep(name, move_refused=True)
         if parked:  # a start failure the board refuses to park: the failure is published, the task keeps its lane
             self._unmoved(name, f"{parked}: not parked: {written.output}")
             self._refused_by(written)
@@ -174,7 +176,7 @@ class WriteMixin:
             session or "none",
             caller,
         )
-        self._refused_moves.add(name)
+        self._memory.keep(name, move_refused=True)
         if self._state is not None:
             key = token(name)
             incident_requests.request(
@@ -229,23 +231,23 @@ class WriteMixin:
             written = Written(False, str(error))
         # a lock arrives raised, or as the refusal of the History append that met it
         if written.ok or "database is locked" not in written.output:
-            self._lock_tries.pop(name, None)
+            self._retries.lock_tries.pop(name, None)
             return written
-        tries = self._lock_tries.get(name, 0)
-        self._lock_tries[name] = tries + 1
+        tries = self._retries.lock_tries.get(name, 0)
+        self._retries.lock_tries[name] = tries + 1
         if tries < len(shared.LOCK_BACKOFF_S):
             self._retry_after(shared.LOCK_BACKOFF_S[tries], again or self._derive_overdue, *(() if again else (name,)))
         else:
-            self._lock_tries.pop(name, None)
+            self._retries.lock_tries.pop(name, None)
         return written._replace(transient=True)
 
     def _note_hold(self: TaskActor, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         """Comment the hold's reasons on the task under `prefix`, once until they change: a lane change or a restart
         clears `_tried`, so a comment that is already the task's newest is not written again."""
         name, sent = agent["id"], (agent["state"], "hold", reasons)
-        if self._tried.get(name) == sent:
+        if self._was_tried(name, sent):
             return
-        self._tried[name] = sent
+        self._try(name, sent)
         logger.info("task actor: %s is held: %s", name, "; ".join(reasons))
         comment = _hold_comment(prefix, reasons)
         if (texts := self._comments(agent)) and texts[-1].strip() == comment:

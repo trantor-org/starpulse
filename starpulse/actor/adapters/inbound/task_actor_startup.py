@@ -29,54 +29,21 @@ _MERGE_YIELD_S = 30.0
 
 
 class StartupMixin:
-    def _init_startup(self) -> None:
-        #: The one-shot timers a retry armed (`_later`), which `stop` cancels: none outlives the actor to run on a closed store.
-        self._timers: set[threading.Timer] = set()
-        self._timers_lock = threading.Lock()
-        #: How many facts, task or move changes and projections wait for the lock or hold it; a pass over many tasks
-        #: takes its next only when none does. `_events` is notified each time one ends.
-        self._pending = 0
-        self._pressed = threading.local()  # the bodies of `_pressing` the calling thread is inside
-        #: Set once the start has indexed the open tasks and read their pull requests.
-        self.indexed = threading.Event()
-
     def _retry_after(self: TaskActor, delay: float, fn: Callable[..., None], *args: Any) -> None:
         """Run `fn(*args)` once in `delay` seconds (`_later`), unless this actor's `stop` is set first: it cancels the
         timers armed, so none outlives the actor to run on a closed store."""
-        with self._timers_lock:
-            if self._halted is not None and self._halted.is_set():
-                return
-            self._timers = {timer for timer in self._timers if not timer.finished.is_set()}
-            if timer := shared._later(delay, fn, *args):
-                self._timers.add(timer)
-
-    def _cancel_timers(self: TaskActor) -> None:
-        with self._timers_lock:
-            for timer in self._timers:
-                timer.cancel()
-            self._timers.clear()
+        self._retries.after(delay, fn, *args)
 
     @contextmanager
     def _pressing(self: TaskActor) -> Iterator[None]:
         """Count the body as waiting for the lock or holding it, so a pass over many tasks yields to it."""
-        with self._events:
-            self._pending += 1
-        self._pressed.count = getattr(self._pressed, "count", 0) + 1
-        try:
+        with self._pressure.pressing():
             yield
-        finally:
-            self._pressed.count -= 1
-            with self._events:
-                self._pending -= 1
-                self._events.notify_all()
 
     def _yield(self: TaskActor) -> None:
         """Wait, up to `_YIELD_S`, until no other fact, change or projection is pending (the caller's own never ends
         while it waits), then until no merge webhook is."""
-        own = getattr(self._pressed, "count", 0)
-        with self._events:
-            self._events.wait_for(lambda: self._pending <= own, timeout=_YIELD_S)
-            self._events.wait_for(lambda: not self._merging, timeout=_MERGE_YIELD_S)
+        self._pressure.yielding(_YIELD_S, _MERGE_YIELD_S)
 
     def _run(self: TaskActor, stop: StopEvent) -> None:
         self._feed.wait_replayed()
@@ -91,8 +58,10 @@ class StartupMixin:
             self._read_pulls()
             for agent in tasks:  # a turn open at the stop is open until a settle or an end is read
                 lanes = (self._feed.roles.working, self._feed.roles.attention)
-                if agent["state"] in lanes and self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
-                    self._turns_open.add(agent["id"])
+                mid = agent["state"] in lanes and self._mid_turn(
+                    agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})
+                )
+                self._memory.keep(agent["id"], turn_open=True if mid else None)
             if (
                 self._idle is not None
             ):  # a settle while down is replayed by `follow_holder_idle`; `confirm` spares a busy holder
@@ -103,8 +72,8 @@ class StartupMixin:
                 for agent in tasks:
                     if agent["state"] != self._feed.roles.working:
                         continue
-                    if self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED})):
-                        self._at_work.add(agent["id"])
+                    working = self._mid_turn(agent["id"], _AT_WORK, frozenset({_STOPPED, DISPATCHED}))
+                    self._memory.keep(agent["id"], at_work=True if working else None)
                     self._settle_busy_hold(agent["id"])  # a busy hold, which only an event ends, settles again
             for agent in tasks:
                 if agent["state"] in self._timed_lanes:
@@ -205,11 +174,11 @@ class StartupMixin:
             self._task_written(fields["task"], observed)
         elif entry.stream == fact_streams.POLICY:
             with self._lock:
-                self._rewatch.update(self._seen)
+                self._rewatch.update(self._open.seen)
             self.policy_written()
         elif task := fields.get("task"):
             with self._lock:
-                if "phase_resumed" in self._waits.get(self._seen.get(task, ("",))[0], {}):
+                if "phase_resumed" in self._waits.get(self._open.seen.get(task, ("",))[0], {}):
                     self.touch([TaskTouched(task, Trigger.ON_SUBSTATE_CHANGE, "phase_resumed")], observed)
 
     def _read_pulls_of(self: TaskActor, keys: Sequence[tuple[str, int]], missed: bool, observed: float) -> None:
@@ -217,8 +186,8 @@ class StartupMixin:
             touched = self._read_pulls()
             if missed:
                 for repo, number in keys:
-                    touched |= self._by_pr.get(f"https://github.com/{repo}/pull/{number}", set())
-                touched |= self._pin_held  # a pull request no task cites may be a pin bump
+                    touched |= self._open.by_pr.get(f"https://github.com/{repo}/pull/{number}", set())
+                touched |= self._holding("pin_held")  # a pull request no task cites may be a pin bump
             self.touch(self._webhooks(touched, "pull request store saved"), observed)
 
     def _task_written(self: TaskActor, task: str, observed: float) -> None:

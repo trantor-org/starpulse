@@ -5,6 +5,7 @@ import logging
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.adapters.inbound.task_actor_shared import SETTLING, note_unsettled
 from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_loader import DEFAULT_SLE
@@ -104,7 +105,7 @@ class ActorFacts:
         try:
             return self._actor._alive(name)
         except Exception as error:
-            self._actor._unsettled = True
+            note_unsettled()
             logger.warning("task actor: the holder of %s was not probed: %s", name, error)
             return None
 
@@ -112,10 +113,10 @@ class ActorFacts:
         return self._actor._owns_failure(name)
 
     def mid_turn(self, name: str) -> bool:
-        return name in self._actor._turns_open
+        return self._actor._memory.has(name, "turn_open")
 
     def settling(self, name: str) -> bool:
-        return self._actor._settling == name
+        return SETTLING.get() == name
 
     def main_green(self) -> str | None:
         return self._actor.reads.main_green()
@@ -166,10 +167,10 @@ class ActorFacts:
         return self._actor._gate.waiting_on(agent)
 
     def heard(self, name: str) -> Sequence[str]:
-        return self._actor._heard.get(name, ())
+        return self._actor._watching.heard.get(name, ())
 
     def session(self, name: str) -> SessionEvent | None:
-        return self._actor._sessions.get(name)
+        return self._actor._session_of(name)
 
     def holder(self, name: str) -> str:
         return self._actor._holder(name)
@@ -184,9 +185,15 @@ class ActorFacts:
             actor._restart_began(name, holder, checkpoint)
         if not actor._memory.has(name, "restarting"):
             return False
-        if seen := actor._sessions.get(name):
-            actor._lost_answered[name] = seen.seq  # the stop is answered: a later start leaves no loss behind
-        actor._memory.keep(name, lost=None, resume_held=None, unreachable=None, entered=None)
+        seen = actor._session_of(name)  # the stop is answered: a later start leaves no loss behind
+        actor._memory.keep(
+            name,
+            lost=None,
+            resume_held=None,
+            unreachable=None,
+            entered=None,
+            **({"lost_answered": seen.seq} if seen else {}),
+        )
         return True
 
     def same(self, held: str, session: str) -> bool:
@@ -196,15 +203,14 @@ class ActorFacts:
         return bool(self._actor._session_gone(session))
 
     def journal(self, name: str, text: str, warning: bool = False) -> None:
-        if self._actor._journaled.get(name) != text:
-            self._actor._journaled[name] = text
+        if self._actor._newly(name, "journaled", text):
             (logger.warning if warning else logger.info)("task actor: %s", text)
 
     def progress(self, agent: dict[str, Any]) -> tuple[Any, ...]:
         return self._actor._progress(agent)
 
     def lost_answered(self, name: str) -> int:
-        return self._actor._lost_answered.get(name, 0)
+        return self._actor._memory.of(name).get("lost_answered", 0)
 
     def hold_resume(self, name: str, awaited: dict[str, Any], unreachable: bool) -> None:
         logger.info("task actor: %s has no live session and its resume waits for an awaited event", name)
@@ -214,7 +220,7 @@ class ActorFacts:
         self._actor._arm_run_end(name)
 
     def settle_answered(self, name: str) -> tuple[int, float]:
-        return self._actor._settle_answered.get(name, (0, 0.0))
+        return tuple(self._actor._memory.of(name).get("settle_answered") or (0, 0.0))
 
     def forget_nudges(self, name: str) -> None:
         self._actor._memory.keep(name, resumes=None, restarted=None, restart=None, awaited=None)
@@ -256,7 +262,7 @@ class ActorFacts:
         return self._actor._memory.has(name, "awaited")
 
     def refusal(self, name: str) -> str:
-        return self._actor._refused.get(name) or ""
+        return self._actor._memory.of(name).get("refused") or ""
 
     def asking(self, name: str) -> bool:
         return self._actor._asking(name)
@@ -277,10 +283,10 @@ class ActorFacts:
         return self._actor._start_bound()
 
     def unsettled(self) -> None:
-        self._actor._unsettled = True
+        note_unsettled()
 
     def note_hold(self, agent: dict[str, Any], reasons: tuple[str, ...], prefix: str = HELD) -> None:
         self._actor._note_hold(agent, reasons, prefix)
 
     def pin_held(self, name: str, on: bool) -> None:
-        (self._actor._pin_held.add if on else self._actor._pin_held.discard)(name)
+        self._actor._memory.keep(name, pin_held=True if on else None)

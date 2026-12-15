@@ -33,9 +33,9 @@ class FaultsMixin:
             logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
             return False
         fault = f"{step}: {error}"
-        if self._faults.get(name) == (lane, fault):
+        if self._memory.of(name).get("fault") == [lane, fault]:
             return False
-        self._faults[name] = (lane, fault)
+        self._memory.keep(name, fault=[lane, fault])
         self._unreserve(name)
         logger.error("task actor: fault on %s at %s: %s", name, step, error)
         return self._write_fault(agent, fault)
@@ -99,5 +99,5 @@ class FaultsMixin:
             self._unmoved(name, f"{fault}: not written: {written.output}")
             return False
         if target != lane:
-            self._faults.pop(name, None)
+            self._memory.keep(name, fault=None)
         return target != lane

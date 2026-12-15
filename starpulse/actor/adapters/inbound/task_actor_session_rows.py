@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, _run_left, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RETRY, _STOPPED, SETTLING, _run_left, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
@@ -28,61 +28,54 @@ _TURN_OVER = frozenset({_SETTLED, "SESSION_ENDED"})  # a stop alone is none: a r
 
 
 class SessionRowsMixin:
-    def _init_session_rows(self) -> None:
-        #: When each holder's newest stop or settle happened: an older tool or skill event does not wake it.
-        self._quiet: dict[str, float] = {}
-        #: Each holder's settles since its last prompt, session start or end: more than one means a Stop hook resumed the turn.
-        self._settles: dict[str, int] = {}
-        #: Each holder's prompts, session starts and ends so far: a queued blocked-Stop check parks only its own turn.
-        self._turns: dict[str, int] = {}
-        #: The task whose session settle is deriving it: its answered ask closes a checked task with no pull request left.
-        self._settling = ""
-        self._session_seq = 0
-
     def session_moved(self: TaskActor, name: str, event: str, at: float | None = None) -> None:
         """The tail read harness `event`, which happened `at` (now when none), for `name`'s session: it is at work after a
         wake and until it stops, settles or ends. A tool or skill event older than its newest stop, settle or end was
         exported late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
         at = self._wall() if at is None else at
-        with self._lock:
-            if trails(event, at, self._quiet.get(name)):
+        with self._lock, self._memory.batched():
+            kept = self._memory.of(name)
+            if trails(event, at, kept.get("quiet")):
                 return
+            changes: dict[str, Any] = {}
             if event in QUIETED or event == derivation.SESSION_ENDED:
-                self._quiet[name] = max(at, self._quiet.get(name, at))
-            if (
-                event == _STOPPED
-                and self._end is not None
-                and name in self._entered_end
-                and name not in self._stop_ends
-            ):
-                self._stop_ends.add(name)  # the session an end kept busy stopped: the end is its turn's, as a settle is
+                changes["quiet"] = max(at, kept.get("quiet", at))
+            if event == _STOPPED and self._end is not None and "entered_end" in kept and "stop_end" not in kept:
+                changes["stop_end"] = (
+                    True  # the session an end kept busy stopped: the end is its turn's, as a settle is
+                )
                 self._queue(name, lambda: self._end_closed(name))
-            if event in WOKE and self._memory.has(name, "slot_wanted"):
-                self._memory.keep(name, slot_wanted=None)  # a holder seen working waits for no slot
+            if event in WOKE and "slot_wanted" in kept:
+                changes["slot_wanted"] = None  # a holder seen working waits for no slot
             if event != DISPATCHED:  # a session sent to the task says nothing of the one at work
-                (self._at_work.add if event in _AT_WORK else self._at_work.discard)(name)
-            if event in _AT_WORK:
-                self._lift_start_ask(name)
-            self._follow_turn(name, event)
+                changes["at_work"] = True if event in _AT_WORK else None
+            if (
+                event in _TURN_OVER
+            ):  # opens or closes the turn; the settle or end that closes one derives its task itself
+                changes["turn_open"] = None
+            elif event in _AT_WORK:
+                changes["turn_open"] = True
             if event in _PROMPTED:
-                self._settles.pop(name, None)
-                self._turns[name] = self._turns.get(name, 0) + 1
+                changes.update(settles=None, turns=kept.get("turns", 0) + 1)
             elif event == _SETTLED:
-                self._settles[name] = self._settles.get(name, 0) + 1
-                if self._settles[name] > _BLOCKED_STOPS:
-                    self._settles.pop(name)
-                    turn = self._turns.get(name, 0)
+                settles = kept.get("settles", 0) + 1
+                changes["settles"] = None if settles > _BLOCKED_STOPS else settles
+                if settles > _BLOCKED_STOPS:
+                    turn = kept.get("turns", 0)
                     self._queue(name, lambda: self._stop_looped(name, turn))
             if event == STARTED:  # a session began or took a prompt: the harness event a resume waits for
-                self._memory.keep(name, resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
+                changes.update(resumed=None, release_due=None, revive=None, restarting=None, stuck=None)
                 self._stop_waiting(name)  # its process runs: no start waits
                 self._deadlines.cancel(_RETRY + name)  # the start a retry waits to send came
-                self._retrying.pop(name, None)
+                self._retries.owed.pop(name, None)
+            self._memory.keep(name, **changes)
+            if event in _AT_WORK:
+                self._lift_start_ask(name)
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
         """Clear the ask of a start that failed, now that the task's holder is at work: it needs no operator answer, and
         a task parked on it returns to In Progress. An ask that replaced it is kept."""
-        if name not in self._start_asked or not (asked := self._memory.of(name).get("start_ask")):
+        if not (asked := self._memory.of(name).get("start_ask")):
             return
         agent = self._feed.task(name, lean=True)
         attention, working = self._feed.roles.attention, self._feed.roles.working
@@ -112,15 +105,7 @@ class SessionRowsMixin:
             lifts_ask=True,
         ):
             return
-        self._start_asked.discard(name)
         self._memory.keep(name, start_ask=None)
-
-    def _follow_turn(self: TaskActor, name: str, event: str) -> None:
-        # opens or closes the turn; the settle or end that closes one derives its task itself, and a dispatch is no work
-        if event in _TURN_OVER:
-            self._turns_open.discard(name)
-        elif event in _AT_WORK:
-            self._turns_open.add(name)
 
     def _stop_looped(self: TaskActor, name: str, turn: int) -> None:
         """A turn's Stop hook blocked `_BLOCKED_STOPS` times with no prompt between: the task, if still In Progress, goes to
@@ -128,7 +113,11 @@ class SessionRowsMixin:
         another turn, which the blocked ones do not park."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] != self._feed.roles.working or self._turns.get(name, 0) != turn:
+            if (
+                agent is None
+                or agent["state"] != self._feed.roles.working
+                or self._memory.of(name).get("turns", 0) != turn
+            ):
                 return
             # its turn never ends, so the park waits for none, and no work of that turn lifts it out again
             self._memory.keep(name, stuck=True)
@@ -181,13 +170,13 @@ class SessionRowsMixin:
         it names one. Every harness event moves the session's bookkeeping (awake, quiet, turns); a lane entered ends the
         session of a closed lane; the host's boot is no fault of the lost session's. A settle, an end and a dispatch become
         the task's newest session event, and the task is touched: the row its facts choose carries it out."""
-        at = self._wall() if at is None else at
+        stamped, at = at is not None, self._wall() if at is None else at
         if event == _LANE_ENTERED:
             self.lane_entered(name, lane)
             return
         if event == _HOST_BOOTED:
             with self._lock:
-                self._booted[name] = at
+                self._memory.keep(name, booted=at)
             return
         if event == STARTED and session:
             self._adopt_started(name, session)
@@ -197,12 +186,17 @@ class SessionRowsMixin:
             return
         if event == derivation.SESSION_SETTLED and not waiting:
             self._apply_unseen_merge(name)  # the derivation below then reads the merge, and no park follows
-        with self._lock:
-            self._session_seq += 1
+        with self._lock, self._memory.batched():
+            kept = self._memory.of(name)
             if event == derivation.SESSION_SETTLED:
                 self._memory.keep(name, busy=None)  # a settle is its own turn's: an earlier one's busy hold is over
-            boot = self._booted.pop(name, 0.0) if event == derivation.SESSION_ENDED else 0.0
-            self._sessions[name] = SessionEvent(event, session, at, rebind, self._session_seq, waiting, boot)
+            boot = kept.get("booted", 0.0) if event == derivation.SESSION_ENDED else 0.0
+            prev = kept.get("session_event")
+            if stamped and prev and tuple(prev[:4]) == (event, session, at, rebind):  # the feed delivers it again
+                heard = SessionEvent(*prev)
+            else:
+                heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)
+            self._memory.keep(name, session_event=list(heard), **({"booted": None} if boot else {}))
             if event == derivation.SESSION_DISPATCHED and (
                 why := "no session"
                 if not session
@@ -213,12 +207,13 @@ class SessionRowsMixin:
                 logger.info("task actor: a dispatch of %r to %s was not acted on: %s", session, name, why)
             if event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) and self._feed.is_archived(name):
                 self._end_closed(name)  # an archived task has no record to derive: the archive names its lane
+            # the board cannot read the task: the next change of it derives the settle
             if event == derivation.SESSION_SETTLED and self._feed.task(name, lean=True) is None:
-                self._unread_settles.add(
-                    name
-                )  # the board cannot read the task: the next change of it derives the settle
+                self._unread_settles[name] = list(
+                    heard
+                )  # no record to write it on yet: the board's read of it replays it
             else:
-                self._unread_settles.discard(name)
+                self._unread_settles.pop(name, None)
             if event == derivation.SESSION_SETTLED:
                 self._arm_run_end(name)
             settled = (
@@ -235,11 +230,11 @@ class SessionRowsMixin:
         if parked and (awaited := self._awaits(read, lenses=False)):
             self._memory.keep(name, awaited=awaited)
         settled = settled and not self._woke(name) and (read is None or not self._awaits(read))
-        self._settling = name if settled else ""
+        token = SETTLING.set(name if settled else "")
         try:
             self.touch([TaskTouched(name, trigger, reason)])
         finally:
-            self._settling = ""
+            SETTLING.reset(token)
 
     def _session_row(self: TaskActor, fact: str, agent: dict[str, Any], evidence: Any) -> None:
         """Carry out the stay row `fact` holds for `agent` on `evidence`, once for that evidence: one the board refused as
@@ -251,14 +246,14 @@ class SessionRowsMixin:
             return
         visit = (agent["state"], derivation.entered(agent))
         sent = (evidence, visit) if fact == "session_open" else evidence  # each visit owes its own cleanup
-        if self._session_sent.get((name, fact)) == sent:
+        if not self._sent_row(name, fact, sent):
             return
-        self._session_sent[name, fact] = sent
         if fact == "session_ended":
-            self._end_lease(name, self._sessions[name].session)
+            if (heard := self._session_of(name)) is not None:
+                self._end_lease(name, heard.session)
         elif fact == "session_pinned":
             if not self._pin(name, *evidence[:2]):
-                self._session_sent.pop((name, fact))
+                self._unsend_row(name, fact)
         elif fact == "session_open":
             self._queue(name, lambda: self._close_open(name, visit))
         elif fact == "settled_idle":
@@ -286,29 +281,22 @@ class SessionRowsMixin:
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or (agent["state"], derivation.entered(agent)) != visit:
-                self._session_sent.pop((name, "settled_idle"), None)
+                self._unsend_row(name, "settled_idle")
                 return  # queued behind a hook of an earlier visit: that visit's settle is not this one's
             if self.answered_since(name, evidence[4]):
                 return  # the nudge this settle queued behind came back after it: the Stop hook's second turn is answered
             if (held := derivation.settled_idle(self._port, agent)) is None:
-                self._session_sent.pop((name, "settled_idle"), None)
+                self._unsend_row(name, "settled_idle")
                 return  # it stopped qualifying while queued
             evidence = held[0]  # the nudge and its count are for the progress the task has now
-            before = self._settle_answered.get(name)
-            self._settle_answered[name] = (
-                evidence[0],
-                evidence[4],
-            )  # before the nudge counts: its count is no second settle
+            before = self._memory.of(name).get("settle_answered")
+            # before the nudge counts: its count is no second settle
+            self._memory.keep(name, settle_answered=[evidence[0], evidence[4]])
         nudged = self._nudge_idle(name, evidence[1], evidence[2], evidence[3])
         if not nudged:
             with self._lock:
-                if before is None:
-                    self._settle_answered.pop(name, None)
-                else:
-                    self._settle_answered[name] = before
-                self._session_sent.pop(
-                    (name, "settled_idle"), None
-                )  # busy: the settle is answered again once it is not
+                self._memory.keep(name, settle_answered=before)
+                self._unsend_row(name, "settled_idle")  # busy: the settle is answered again once it is not
 
     def _settle_busy(self: TaskActor, data: dict[str, Any]) -> None:
         name = data["id"]
@@ -337,6 +325,6 @@ class SessionRowsMixin:
 
     def _touch_awaited(self: TaskActor, name: str) -> None:
         """Touch `name`, whose awaited event may have ended: a settle the wait held is read again as its holder's settle."""
-        seen = self._sessions.get(name)
+        seen = self._session_of(name)
         held = seen is not None and seen.event == derivation.SESSION_SETTLED and not seen.waiting
         self._touch_session(name, Trigger.ON_SUBSTATE_CHANGE, "an awaited event moved", settled=held)

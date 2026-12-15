@@ -19,10 +19,6 @@ _LOCK_WAIT_S = 2.0
 
 
 class MetricsMixin:
-    def _init_metrics(self) -> None:
-        #: The last scrape's merged Review and idle holder counts, what they were read at, and until when they hold.
-        self._counted: tuple[tuple[int, int, int], float, int, tuple[int, float, int]] | None = None
-
     def exposition(self: TaskActor) -> str:
         """Prometheus text of the actor's series (`ActorMetrics`) and its policy actions, the gauges read now."""
         self.publish()
@@ -41,8 +37,8 @@ class MetricsMixin:
             metrics.idle_holders.set(idle)
             metrics.idle_since.set(int(idle_since))
             metrics.ready.set(ready)
-        with self._noticing:
-            metrics.hook_since.set(round(min((lane[0][0] for lane in self._lanes.values()), default=0)))
+        with self._hooks.lock:
+            metrics.hook_since.set(round(min((lane[0][0] for lane in self._hooks.lanes.values()), default=0)))
 
     def _held_counts(self: TaskActor) -> tuple[int, int, tuple[int, float, int]] | None:
         """The series that read the actor's state under its lock (the tasks held for a pin) and the merged Review tasks,
@@ -51,7 +47,7 @@ class MetricsMixin:
         if not self._lock.acquire(timeout=_LOCK_WAIT_S):
             return None
         try:
-            pin_held = len(self._pin_held)
+            pin_held = len(self._holding("pin_held"))
         finally:
             self._lock.release()
         return pin_held, *self._counts()  # the feed reads hold no lock
@@ -62,14 +58,15 @@ class MetricsMixin:
         revision = (
             self._feed.row_revision,
             self._store.rev,
-            self._pull_revision,
+            self.metrics.pull_revision,
         )  # before the reads: a delta during them reads again
-        if self._counted is None or self._counted[0] != revision or self._wall() >= self._counted[1]:
+        counted = self.metrics.counted
+        if counted is None or counted[0] != revision or self._wall() >= counted[1]:
             tasks = self._feed.open_tasks(LEAN_READS)  # the counts read no verdict a task's description or edges draw
             waiting = sum(map(self._merged_review, tasks))
             idle, until = self._idle_holders(tasks)
-            self._counted = (revision, until, waiting, idle)
-        return self._counted[2], self._counted[3]
+            counted = self.metrics.counted = (revision, until, waiting, idle)
+        return counted[2], counted[3]
 
     def _idle_holders(self: TaskActor, tasks: Sequence[dict[str, Any]]) -> tuple[tuple[int, float, int], float]:
         """The In Progress tasks whose session reads settled with no event awaited (a settle the actor left to a resume

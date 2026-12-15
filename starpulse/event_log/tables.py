@@ -254,19 +254,6 @@ adapter_config = Table(
     Column("updated_at", UtcDateTime, nullable=False),
 )
 
-#: What a worker keeps for others to read: its projection, status, beat and metrics, one row per name. `version` rises
-#: with each write, so a reader that remembers the version it applied knows when to read again. Operator settings stay
-#: in `settings`.
-worker_state = Table(
-    "worker_state",
-    metadata,
-    uuid_id(),
-    Column("name", String, nullable=False, unique=True),
-    Column("state", JSON, nullable=False),
-    Column("version", Integer, nullable=False),
-    Column("updated_at", UtcDateTime, nullable=False),
-)
-
 #: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
 #: one and never read again once `state` is MERGED or CLOSED (a MERGED row without `merge_sha` is read until it has one). `checks` is the required-check rollup (pass, failing,
 #: pending, none), `required` each required check as {name, result}, `updated_at` GitHub's own ISO 8601 UTC text

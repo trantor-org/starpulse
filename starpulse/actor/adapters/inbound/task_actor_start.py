@@ -6,7 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _RETRY, _ROOM, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _RETRY, _ROOM, BLOCKED, logger
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
@@ -32,8 +32,6 @@ def _clock_label(epoch: float) -> str:
 class StartMixin:
     def _init_start(self, alive: Callable[[str], bool]) -> None:
         self._alive = alive
-        self._blocked: set[str] = set()  # the tasks whose last start Sessions refused
-        self._checking: set[str] = set()  # the tasks with a waiting-start check queued and not yet run
 
     def _room(
         self: TaskActor, name: str, verb: str, slot: bool = True, keep: bool = False, reserve: bool = False
@@ -50,23 +48,29 @@ class StartMixin:
                 raise
             # a busy store or an unreachable bucket is no fault of the task: raised, it would park the task
             logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
-            self._blocked.add(name)
+            self._blocked(name, True)
             self._retry_after(
                 max(shared.LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb)
             )
             return False
         if admitted:
-            self._blocked.discard(name)
+            self._blocked(name, False)
             with self._lock:  # a memory write replaces the task's whole record
                 self._memory.keep(name, slot_wanted=None)
             return True
-        self._blocked.add(name)
+        self._blocked(name, True)
         self._await_headroom(start_requests.waiting(self._state)[name]["dimension"])
         # the card draws "waiting for room" from its own read; a working holder waits for none. A session that ended
         working = self._woke(name)
         with self._lock:
             self._memory.keep(name, slot_wanted=None if working else True)
         return False
+
+    @staticmethod
+    def _blocked(name: str, on: bool) -> None:
+        """Note, for the call that waits to see it, that Sessions refused `name`'s start (`on`) or took it."""
+        if (blocked := BLOCKED.get()) is not None:
+            (blocked.add if on else blocked.discard)(name)
 
     def _await_headroom(self: TaskActor, dimension: str) -> None:
         """No event says CPU or memory freed, so a start refused for either is tried again once the start bound passes."""
@@ -75,7 +79,7 @@ class StartMixin:
             self._deadlines.arm(_ROOM, self._wall() + shared._START_BOUND_S)
 
     def _unreserve(self: TaskActor, name: str) -> None:
-        self._admitted.discard(name)
+        self._memory.keep(name, admitted=None)
         if self._capacity is not None:
             self._capacity.release(name)
 
@@ -119,10 +123,10 @@ class StartMixin:
             if name in refused and row["verb"] != _ASK and not self._resume_answered(name, row):
                 self._await_headroom(refused[name][0])
                 continue
-            with self._noticing:
-                if name in self._checking:
+            with self._hooks.lock:
+                if name in self._hooks.checking:
                     continue  # the queued check reads the start as it is when it runs
-                self._checking.add(name)
+                self._hooks.checking.add(name)
             self._queue(name, partial(self._start_waiting, name))
 
     def _resume_answered(self: TaskActor, name: str, row: dict[str, Any]) -> bool:
@@ -131,8 +135,8 @@ class StartMixin:
 
     def _start_waiting(self: TaskActor, name: str) -> None:
         """Run the path that wanted `name`'s waiting start, which derives again whether it is still needed."""
-        with self._noticing:
-            self._checking.discard(name)  # a change from here on queues another check
+        with self._hooks.lock:
+            self._hooks.checking.discard(name)  # a change from here on queues another check
         if self._capacity is None or self._state is None:
             return
         if (row := start_requests.waiting_of(self._state, name)) is None:
@@ -142,18 +146,18 @@ class StartMixin:
                 self._memory.keep(name, resume_held=None)
             self._stop_waiting(name)  # answered already: a session since
             return
-        if row["verb"] in _KEPT and name in self._retrying:
+        if row["verb"] in _KEPT and name in self._retries.owed:
             return  # its retry sends it
         if row["verb"] != _ASK and (refused := self._capacity.refused(name, row["slot"])):
             self._await_headroom(refused[0])
             return  # still no room: it keeps its place
-        self._blocked.discard(name)
-        self._send(name, row["verb"])
-        if (
-            row["verb"] not in _KEPT
-            and name not in self._blocked
-            and start_requests.waiting_of(self._state, name) == row
-        ):
+        blocked: set[str] = set()
+        token = BLOCKED.set(blocked)
+        try:
+            self._send(name, row["verb"])
+        finally:
+            BLOCKED.reset(token)
+        if row["verb"] not in _KEPT and name not in blocked and start_requests.waiting_of(self._state, name) == row:
             self._stop_waiting(name)  # the path sent nothing: the work is gone
 
     def _send(self: TaskActor, name: str, verb: str) -> None:
@@ -360,5 +364,5 @@ class StartMixin:
     def _retry_later(self: TaskActor, name: str, again: Callable[[], None]) -> None:
         """Run `again` once the start bound has passed, unless a session starts first."""
         with self._lock:
-            self._retrying[name] = again
+            self._retries.owed[name] = again
         self._deadlines.arm(_RETRY + name, self._wall() + shared._START_BOUND_S)

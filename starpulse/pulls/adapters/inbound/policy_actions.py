@@ -18,6 +18,7 @@ from typing import Any
 from prometheus_client import CollectorRegistry, Counter, generate_latest
 from sqlalchemy import select
 
+from starpulse.board.adapters.milestone_machine import TASKLESS
 from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
@@ -148,11 +149,14 @@ class PolicyActions:
             return row, hooks, None
         if fields["machine"] == BOARD:  # a lane move is raised from the task's Event
             return None
+        moved = [transition(fields["machine"], fields["event"], fields["from"], fields["to"])]
+        if fields["machine"] in TASKLESS:  # its run stands in for the task, which a policy write refused to read
+            return {"id": fields["run"]}, moved, None
         pull = _pull_of_run(fields)
         name = fields.get("task") or (self._links.delivering(f"change:github:{pull[0]}:{pull[1]}") if pull else None)
         if not name or not (row := self._row(self._stream(name))):
             return None
-        return row, [transition(fields["machine"], fields["event"], fields["from"], fields["to"])], pull
+        return row, moved, pull
 
     def _stream(self, task: str) -> str:
         """The id of the stream holding the History of the task `task` names."""

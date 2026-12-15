@@ -24,14 +24,6 @@ class UntilEventMixin:
     ) -> None:
         self._latest = latest
         self._latest_sha = latest_sha
-        self._commits: dict[str, dict[str, str]] = {}  # a task -> the commit each subject it waits on must contain
-        self._accepts: dict[
-            str, frozenset[str]
-        ] = {}  # a task -> the subjects whose park accepts an event recorded before it
-        #: The event subjects each gated task waits on, and for each subject the tasks waiting on it.
-        self._gates: dict[str, tuple[str, ...]] = {}
-        self._until: dict[str, set[str]] = {}
-        self._parked: dict[str, float] = {}  # a task -> when it entered the lane that gates it
         self._pins = pins
         self._board_repo = (
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
@@ -45,21 +37,21 @@ class UntilEventMixin:
         commits = criteria.commits(agent["start_criteria"]) if gate else {}
         accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
         if (
-            gate == self._gates.get(name, ())
-            and commits == self._commits.get(name, {})
-            and accepted == self._accepts.get(name, frozenset())
+            gate == self._watching.subjects.get(name, ())
+            and commits == self._watching.commits.get(name, {})
+            and accepted == self._watching.accepts.get(name, frozenset())
         ):
             return False
         entered = derivation.entered(agent)
         self._unwatch(name)
-        self._gates[name] = gate
-        self._parked[name] = entered
+        self._watching.subjects[name] = gate
+        self._watching.parked[name] = entered
         if accepted:
-            self._accepts[name] = accepted
+            self._watching.accepts[name] = accepted
         if commits:
-            self._commits[name] = commits
+            self._watching.commits[name] = commits
         for subject in gate:
-            self._until.setdefault(wait_key(subject), set()).add(name)
+            self._watching.until.setdefault(wait_key(subject), set()).add(name)
         try:  # read after the index, so an event the follower found no wait for was recorded before this read
             heard = {
                 subject
@@ -75,7 +67,7 @@ class UntilEventMixin:
             raise
         logger.info("task actor: %s waits on %s, already heard %s", name, sorted(gate), sorted(heard))
         if heard:
-            self._heard[name] = heard
+            self._watching.heard[name] = heard
         return True
 
     def _happened(self: TaskActor, subject: str, commit: str | None, since: float) -> bool:
@@ -86,15 +78,15 @@ class UntilEventMixin:
         return self._latest is not None and self._latest(subject, since)
 
     def _unwatch(self: TaskActor, name: str) -> None:
-        for key in {wait_key(subject) for subject in self._gates.pop(name, ())}:
-            self._until[key].discard(name)
-            if not self._until[key]:
-                del self._until[key]
-        self._heard.pop(name, None)
-        self._heard_at.pop(name, None)
-        self._parked.pop(name, None)
-        self._commits.pop(name, None)
-        self._accepts.pop(name, None)
+        for key in {wait_key(subject) for subject in self._watching.subjects.pop(name, ())}:
+            self._watching.until[key].discard(name)
+            if not self._watching.until[key]:
+                del self._watching.until[key]
+        self._watching.heard.pop(name, None)
+        self._memory.keep(name, heard_at=None)
+        self._watching.parked.pop(name, None)
+        self._watching.commits.pop(name, None)
+        self._watching.accepts.pop(name, None)
 
     def event_seen(self: TaskActor, subject: str, sha: str | None = None, at: float | None = None) -> None:
         """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
@@ -105,45 +97,47 @@ class UntilEventMixin:
         after a restart, a lagging reader)."""
         key = wait_key(subject)
         if (
-            key not in self._until
+            key not in self._watching.until
         ):  # no lock: a derive holds it for seconds, and _watch reads what was heard after it indexes
             logger.info("task actor: event %s matched Waiting tasks none", subject)
             return
         with self._lock:
             matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
-            for name in self._until.get(key, ()):
-                commits = self._commits.get(name, {})
+            for name in self._watching.until.get(key, ()):
+                commits = self._watching.commits.get(name, {})
                 if waited := {
                     own
-                    for own in self._gates[name]
+                    for own in self._watching.subjects[name]
                     if wait_key(own) == key
                     and (
                         self._contains(sha, self._merge_of(commit))
                         if (commit := commits.get(own)) is not None
-                        else at is None or at >= self._parked.get(name, 0.0) or own in self._accepts.get(name, ())
+                        else at is None
+                        or at >= self._watching.parked.get(name, 0.0)
+                        or own in self._watching.accepts.get(name, ())
                     )
                 }:
                     matched[name] = waited
             names = sorted(matched)
             logger.info("task actor: event %s matched Waiting tasks %s", subject, names or "none")
             for name in names:
-                self._heard.setdefault(name, set()).update(matched[name])
-                self._heard_at.setdefault(name, self._wall())
+                self._watching.heard.setdefault(name, set()).update(matched[name])
+                self._memory.keep(name, heard_at=self._memory.of(name).get("heard_at") or self._wall())
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
 
     def milestone_settled(self: TaskActor, milestone: str, moved: str) -> None:
         """Derive again the Waiting task on `milestone` that the move of `moved` to Done or Archived left the one open
         task in it: `moved` is the other task the wait needs."""
         subject = criteria.milestone_wait(milestone)
-        if not (waiting := self._until.get(wait_key(subject))):
+        if not (waiting := self._watching.until.get(wait_key(subject))):
             return
         with self._lock:
             open_ = {other for other, state in self.in_milestone(milestone, moved).items() if not self._settled(state)}
             names = sorted(name for name in waiting if open_ <= {name})
             logger.info("task actor: milestone %s settled for Waiting tasks %s", milestone, names or "none")
             for name in names:
-                self._heard.setdefault(name, set()).add(subject)
-                self._heard_at.setdefault(name, self._wall())
+                self._watching.heard.setdefault(name, set()).add(subject)
+                self._memory.keep(name, heard_at=self._memory.of(name).get("heard_at") or self._wall())
             self.touch([TaskTouched(name, Trigger.ON_EXIT, subject) for name in names])
 
     def in_milestone(self: TaskActor, milestone: str, skip: str) -> dict[str, str]:

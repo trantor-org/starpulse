@@ -33,9 +33,8 @@ class RestartMixin:
         transcript to reopen is resumed, none starts fresh), which moves the claim to the session; the task keeps its lane.
         One held for room, or whose start the service did not answer, is asked again by its own timer."""
         with self._lock:
-            answered = self._sessions.get(name)
-            if answered is not None:
-                self._lost_answered[name] = answered.seq
+            if (answered := self._session_of(name)) is not None:
+                self._memory.keep(name, lost_answered=answered.seq)
             if lost.boot:  # the host's boot is no fault of the task's: its one resume is whole again
                 self._memory.keep(name, resumed=None, resumes=None, resume_sent=None, rebooted=self._wall())
             memory = self._memory.of(name)

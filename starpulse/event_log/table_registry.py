@@ -35,7 +35,6 @@ CLASSES: dict[str, str] = {
     "task_spend": "durable",
     "tasks": "durable",
     "ui_preferences": "durable",
-    "worker_state": "dead",
 }
 
 #: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other

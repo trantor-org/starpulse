@@ -55,9 +55,11 @@ class DispatchMixin:
                 return f"{name}: the dispatch was not acted on: no feed row"
             if why := derivation.undispatched(self._port, agent, session, rebind=False):
                 return why
-            self._unpinned.pop(name, None)
+            self._memory.keep(name, unpinned=None)
             self.harness_event(name, derivation.SESSION_DISPATCHED, session=session)
-            return self._unpinned.pop(name, "")
+            why = self._memory.of(name).get("unpinned") or ""
+            self._memory.keep(name, unpinned=None)
+            return why
 
     def _publish_answer(
         self: TaskActor,
