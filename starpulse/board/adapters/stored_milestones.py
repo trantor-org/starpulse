@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 
 from starpulse.board.adapters import item_uuid, native_docs
-from starpulse.board.model.writes import RETRO_MARKER, Written
+from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import upcast
 from starpulse.event_log.tables import documents, milestones
 
@@ -128,7 +128,7 @@ def creator(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
                 "title": title.strip(),
                 "outcome": "",
                 "description": "",
-                "retro": RETRO_MARKER,
+                "retro": "",
                 "adrs": [],
                 **given,
             }

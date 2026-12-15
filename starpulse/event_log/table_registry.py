@@ -35,7 +35,7 @@ CLASSES: dict[str, str] = {
     "task_spend": "durable",
     "tasks": "durable",
     "ui_preferences": "durable",
-    "worker_state": "ephemeral",
+    "worker_state": "dead",
 }
 
 #: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other
@@ -51,16 +51,9 @@ UNREAD_VIEWS = frozenset(
     }
 )
 
-#: The `worker_state` names declared unread, by table: a migration may delete their rows, and no other's, once the
+#: The key-store names declared unread, by table (none now): a migration may delete their rows, and no other's, once the
 #: release before it names none of them in a module that reads the table. A term ending `*` is a prefix.
-UNREAD_KEYS = {
-    "worker_state": frozenset(
-        {
-            "pulls.cursor",
-            "pulls.task_actor_checkpoint",
-        }
-    ),
-}
+UNREAD_KEYS: dict[str, frozenset[str]] = {}
 
 
 #: The feature that reads each kept table, so a table nothing needs is not kept. One read only by a script outside this
@@ -91,7 +84,6 @@ READERS: dict[str, str] = {
     "task_spend": "a task's spend per state",
     "tasks": "the Board and task views",
     "ui_preferences": "the Admin page's display, theme and Board keeps",
-    "worker_state": "nothing since its state moved to the `state` bucket: kept declared until its drop migration",
 }
 
 

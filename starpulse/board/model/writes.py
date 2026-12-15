@@ -14,7 +14,6 @@ __all__ = [
     "HELD",
     "MERGE_EVIDENCE",
     "OPERATOR",
-    "RETRO_MARKER",
     "TASK_ACTOR",
     "LaneRequest",
     "Written",
@@ -156,8 +155,3 @@ class Written(NamedTuple):
     """What an audit judged the write over, to pass back as `over`; empty for a write that landed."""
     rule: str = ""
     """The `key` of the guard rule that refused the write, never its text; empty for a refusal no rule made."""
-
-
-#: The `Retro` line a milestone opened without one gets: its first task opens the retro, and the retro waits on every
-#: open task in the milestone. A `retro` of `""` opens a milestone that asks for none.
-RETRO_MARKER = "Opens when the first task is filed into this milestone, and waits on every open task in it."

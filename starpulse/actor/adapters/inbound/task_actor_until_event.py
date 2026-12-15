@@ -64,7 +64,11 @@ class UntilEventMixin:
             heard = {
                 subject
                 for subject in gate
-                if self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
+                if (
+                    self._milestone_met(milestone, name)
+                    if (milestone := criteria.milestone_of(subject))
+                    else self._happened(subject, commits.get(subject), 0.0 if subject in accepted else entered)
+                )
             }
         except BaseException:
             self._unwatch(name)  # no partial index: the next watch indexes the gate again
@@ -126,6 +130,44 @@ class UntilEventMixin:
                 self._heard.setdefault(name, set()).update(matched[name])
                 self._heard_at.setdefault(name, self._wall())
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
+
+    def milestone_settled(self: TaskActor, milestone: str, moved: str) -> None:
+        """Derive again the Waiting task on `milestone` that the move of `moved` to Done or Archived left the one open
+        task in it: `moved` is the other task the wait needs."""
+        subject = criteria.milestone_wait(milestone)
+        if not (waiting := self._until.get(wait_key(subject))):
+            return
+        with self._lock:
+            open_ = {other for other, state in self.in_milestone(milestone, moved).items() if not self._settled(state)}
+            names = sorted(name for name in waiting if open_ <= {name})
+            logger.info("task actor: milestone %s settled for Waiting tasks %s", milestone, names or "none")
+            for name in names:
+                self._heard.setdefault(name, set()).add(subject)
+                self._heard_at.setdefault(name, self._wall())
+            self.touch([TaskTouched(name, Trigger.ON_EXIT, subject) for name in names])
+
+    def in_milestone(self: TaskActor, milestone: str, skip: str) -> dict[str, str]:
+        """The state of each open task of `milestone` but `skip`, by id."""
+        wanted = milestone.casefold()
+        return {
+            other["id"]: other["state"]
+            for other in self._feed.open_tasks(("milestone",))
+            if other["id"] != skip and other["milestone"].casefold() == wanted
+        }
+
+    def _settled(self: TaskActor, state: str) -> bool:
+        return state in (self._feed.roles.done, self._feed.roles.final)
+
+    def _milestone_met(self: TaskActor, milestone: str, name: str) -> bool:
+        """Whether `milestone` holds a task besides `name` and every one of them is Done or Archived."""
+        others = self.in_milestone(milestone, name)
+        if not all(map(self._settled, others.values())):
+            return False
+        return (
+            bool(others)
+            or bool(self._feed.milestone_counts().get(milestone))
+            or self._feed.archived_count(milestone) > 0
+        )
 
     def _merge_of(self: TaskActor, commit: str) -> str | None:
         """`commit`, or for a task key the merge commit of that task's latest merged pull request (by merge time), None before one. A

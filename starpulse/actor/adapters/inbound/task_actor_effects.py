@@ -33,7 +33,8 @@ class EffectsMixin:
     ) -> None:
         """Run the effects of the move of `name` that landed in `target`, in the order its row names them: the release of
         a parked holder, then the pin of a dispatch, the launch of a session, the answer or the return it tells its holder,
-        then the close of its milestone. The move itself, its comment and its dependencies are the write's own."""
+        then the close of its milestone and, on a move to Done or Archived, the release of a task waiting on that milestone.
+        The move itself, its comment and its dependencies are the write's own."""
         if RELEASE_HOLDER in effects:
             self._release_holder(name, target, heard_at)
         if (
@@ -56,8 +57,15 @@ class EffectsMixin:
                     "was sent back but its holder was not told",
                     on_failure=lambda: self._lose(name, unreachable=True),
                 )
-        if CLOSE_MILESTONE in effects:
-            self._close_milestone(name)
+        roles = self._feed.roles
+        settled = roles.has("done", target) or roles.has("final", target)
+        if (CLOSE_MILESTONE in effects or settled) and (
+            milestone := (self._feed.titled([name]).get(name) or {}).get("milestone")
+        ):
+            if CLOSE_MILESTONE in effects:
+                self._close_milestone(name, milestone)
+            if settled:
+                self.milestone_settled(milestone, name)
 
     def _release_holder(self: TaskActor, name: str, target: str, heard_at: float | None) -> None:
         """Tell the holder of a task released out of its wait to start: a task released to work is held busy until the hook
@@ -79,17 +87,11 @@ class EffectsMixin:
             on_failure=(lambda: self._attend_unstarted(name, visit)) if working else None,
         )
 
-    def _close_milestone(self: TaskActor, name: str) -> None:
+    def _close_milestone(self: TaskActor, name: str, milestone: str) -> None:
         """Publish `MILESTONE_CLOSED` when the move of `name` to Done left its milestone
         no open task, which the feed lists as any outside Done and Archived: a retro still open keeps the milestone open."""
-        roles = self._feed.roles
-        agent = self._feed.task(name, lean=True)
-        if agent is None or not (milestone := str(agent.get("milestone") or "")):
+        if any(state != self._feed.roles.done for state in self.in_milestone(milestone, name).values()):
             return
-        wanted = milestone.casefold()
-        for other in self._feed.open_tasks(("milestone",)):
-            if other["id"] != name and other["milestone"].casefold() == wanted and other["state"] != roles.done:
-                return
         if self._log is not None:
             machine_events.publish(MILESTONE, "MILESTONE_CLOSED", actor=ACTOR, run=milestone, log=self._log)
         if self._archive_milestone is not None and not (archived := self._archive_milestone(milestone)).ok:

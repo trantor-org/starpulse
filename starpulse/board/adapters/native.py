@@ -591,12 +591,12 @@ def _session(notes: str, comments: list[dict[str, str]]) -> str:
 
 
 def _live_criteria(record: dict[str, Any], lane: str, done: str | None, waiting: str | None) -> list[dict[str, Any]]:
-    """The record's Start Criteria still in force in `lane`: none once Done, and no event wait outside Waiting."""
+    """The record's Start Criteria still in force in `lane`: none once Done, and no wait outside Waiting."""
     if lane == done:
         return []
     if waiting is None or lane == waiting:
         return record["start_criteria"]
-    return [each for each in record["start_criteria"] if each["kind"] != criteria.EVENT]
+    return [each for each in record["start_criteria"] if each["kind"] not in criteria.WAITS]
 
 
 def _record_of(text: str) -> dict[str, Any]:
