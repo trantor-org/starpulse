@@ -70,7 +70,9 @@ class _Answer(_Verb):
     )
     words: Text = Field(description="the operator's own words, on one line; never an agent's")
     choice: AnswerChoice | SkipJsonSchema[None] = Field(
-        None, description="the action the words name (default: the words' first word, else other)"
+        None,
+        description="the action the words name (default: the words' first word, else other); "
+        "other is pushback to restate and turn into a criterion, never a pick of the recommended option",
     )
 
 
