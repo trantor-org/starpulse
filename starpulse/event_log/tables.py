@@ -90,7 +90,7 @@ def iso_sql(column: str) -> str:
 def iso_epoch_sql(seconds: str) -> str:
     """SQL for the epoch seconds `seconds` names as a JSON string of the ISO 8601 text `stamps.iso` writes: a time that
     a JSON document holds as a number, not a column's text. The fraction is rounded to the microsecond as Python does."""
-    whole = f"CAST({seconds} AS INTEGER)"
+    whole = f"(CAST({seconds} AS INTEGER) - ({seconds} < CAST({seconds} AS INTEGER)))"  # floored, so the fraction is never negative
     micros = f"CAST(round(({seconds} - {whole}) * 1000000) AS INTEGER)"
     clock = (
         f"strftime('%Y-%m-%dT%H:%M:%S', {whole} + ({micros} = 1000000), 'unixepoch')"

@@ -374,7 +374,8 @@ class GraphTask(_Api):
         description="Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.",
     )
     events: list[GraphMachineEvent] = Field(
-        ..., description="The task's events on every machine since the epoch second `since`, oldest first."
+        ...,
+        description="The task's events on every machine since the time `since` (ISO 8601 with its offset, as in `2026-12-09T17:35:00Z`), oldest first.",
     )
     stays: list[Stay] = Field(
         ...,

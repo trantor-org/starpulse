@@ -79,8 +79,10 @@ class QueriesMixin:
             return (answered or 0.0) >= at
 
     def _woke(self: TaskActor, name: str) -> bool:
-        """Whether the session record shows `name`'s holder at work: its newest event, a stop included, woke it, and
-        came after the settle or end this actor heard last, which the read model may not have folded yet."""
+        """Whether `name`'s holder is at work: this actor heard a wake after its last settle or end, which the read model
+        may not have folded yet, or the session record's newest event, a stop included, woke it after that settle or end."""
+        if name in self._at_work:
+            return True
         trail = (self._feed.machine_task(HARNESS_MACHINE, name) or {}).get("trail") or []
         heard = self._sessions.get(name)
         closed = heard.at if heard and heard.event in (derivation.SESSION_SETTLED, derivation.SESSION_ENDED) else 0.0

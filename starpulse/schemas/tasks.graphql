@@ -1357,7 +1357,7 @@ type Task {
   machineStates: [TaskMachineState!]!
 
   """
-  The task's events on every machine since the epoch second `since`, oldest first.
+  The task's events on every machine since the time `since` (ISO 8601 with its offset, as in `2026-12-09T17:35:00Z`), oldest first.
   """
   events(since: DateTime!): [MachineEvent!]!
 
