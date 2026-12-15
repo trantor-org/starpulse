@@ -269,7 +269,7 @@ take an optional `actor`, `session` and `harness`, each non-empty text (anything
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
 operator's. The write's `board:lanes` row carries all three, and a create stamps `created_by: <harness>:<session>` in
 the task (`anonymous` when it names no session). `POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
-`assign` with it only when named. It pins the session it launches as the task's holder, so no second write claims the task.
+`assign` with it only when named. It answers `{task, at}` before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
 The `assignee` filter of the task list, in `GET /api/tasks` and GraphQL's `TaskFilter`, keeps the tasks a session holds under
 any id the harness knows it by (its session id, bridge id or Remote Control URL). `POST /api/tasks/{id}/restart` takes an

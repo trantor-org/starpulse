@@ -38,6 +38,7 @@ RUN_MAX_S = 4 * 3600.0
 #: Seconds to wait before each retry of a write that found the board database locked.
 LOCK_BACKOFF_S = (0.1, 0.4, 1.6)
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
+_ASK = "ask"  # `POST /api/tasks/{id}/start` handed its start over: the actor launches it, room or none
 _ROOM = "room:"  # the deadline that tries again the starts refused for CPU or memory
 #: The clock a freeze's `at` and a stalled park's nudge time are written on, the operator's.
 _FREEZE_ZONE = derivation.PHOENIX

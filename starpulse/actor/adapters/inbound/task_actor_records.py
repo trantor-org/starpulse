@@ -4,7 +4,15 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import _LAUNCH, _RETRY, _STARTED, _lint_record, _view, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _ASK,
+    _LAUNCH,
+    _RETRY,
+    _STARTED,
+    _lint_record,
+    _view,
+    logger,
+)
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import criteria
 from starpulse.board.model.bindings import Watches
@@ -109,7 +117,7 @@ class RecordsMixin:
                 verb = self._waiting_verb(name)
                 owed = verb in (_LAUNCH, "revive") or self._memory.has(name, "release_due")
                 # the scheduler may read a task's move into Ready before this actor does: that move keeps its pick
-                if not (now[0] == working and owed) and not self._picked_in(name, now[0]):
+                if verb != _ASK and not (now[0] == working and owed) and not self._picked_in(name, now[0]):
                     self._stop_waiting(name, verb)  # a start kept since that read is its sender's
                 if before is not None and before[0] == working:
                     self.capacity_changed()  # the task left In Progress: its slot is free

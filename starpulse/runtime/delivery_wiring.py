@@ -230,13 +230,14 @@ def _resumer(
 ) -> Callable[..., None]:
     """The task actor's `Resume` of a task's session: the session-start service reuses the live session, else starts one
     on the task's model, which the actor pins in place of a holder that is not running (a task in the operator's lanes
-    stays there). No `by` marker: the board resumes it, no scheduler pick."""
+    stays there). No `by` marker: the board resumes it, no scheduler pick. The start `POST /api/tasks/{id}/start`
+    handed over runs it too, naming its own `harness`, `mode`, `model`, `effort` and `verb`."""
     start = starter(config.session_start_url) or builtin_starter(base, harness, config.harnesses)
     if not config.start_sessions:
         start = _no_session
 
-    def resume(task: str, text: str | None = None) -> None:
-        session = start(task, harness=selected(), verb="Resume", **({"text": text} if text else {}))
+    def resume(task: str, text: str | None = None, **asked: str) -> None:
+        session = start(task, **{"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})})
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session:
@@ -341,6 +342,10 @@ def start_delivery(
     if config.task_actor:
         edit, judge = archiving(board, feed.roles)
         harness = config.session_harness()
+        # the board's resume, and the start `POST /api/tasks/{id}/start` hands over, which names its own harness and verb
+        resume = _resumer(
+            config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, dispatcher(log, harness.local_id)
+        )
         actor = TaskActor(
             feed,
             pulls,
@@ -385,14 +390,7 @@ def start_delivery(
             unfinished=pushed_work(_forge(), config.board_repo, config.branches),
             submodules=(lambda: submodule_paths(config.gitmodules)) if config.gitmodules else None,
             idle=IN_PROCESS,
-            resume=_resumer(
-                config,
-                harness,
-                base or Path.cwd(),
-                HarnessSetting(log).get,
-                feed,
-                dispatcher(log, harness.local_id),
-            ),
+            resume=resume,
             end=harness.end_with(config.bridge.end),
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
@@ -454,6 +452,7 @@ def start_delivery(
             ),
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
+            ask_start=resume,
             policy=policy_actions(config, feed, edit, log, pulls, harness, base or Path.cwd()),
             archive_milestone=board.archive_milestone,
         )

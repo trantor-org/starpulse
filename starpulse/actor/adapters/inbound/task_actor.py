@@ -229,6 +229,7 @@ class TaskActor(
         capacity: Capacity | None = None,
         launch: Callable[[str], object] | None = None,
         session_start: Callable[..., None] | None = None,
+        ask_start: Callable[..., None] | None = None,
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
@@ -364,6 +365,7 @@ class TaskActor(
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
+        self._ask_start = ask_start  # the start `POST /api/tasks/{id}/start` handed over: the actor launches it
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         #: When each task's closed-lane end last launched (`_ENDED`).
         self._ended: dict[str, float] = self._kept_ends()
