@@ -200,7 +200,7 @@ def start(
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
     delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state)
-    if intake_receiver:  # a delivery writes its record whether or not a task cites the pull request; no `github` table retires its consumers
+    if intake_receiver:  # a delivery writes the record of a pull request a task links and drops the rest; no `github` table retires its consumers
         intake_receiver(
             config,
             log,

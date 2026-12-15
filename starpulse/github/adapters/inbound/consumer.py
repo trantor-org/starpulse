@@ -2,9 +2,9 @@
 becomes one run event.
 
 `one` settles one delivery on the `Settles` it is given. A delivery is done once the ingest accepts its event (a repeat of the fact is accepted and collapses on the event id),
-is retried with a growing wait while the ingest is out of reach or the pull request, or a check's open pull request, is
-not yet linked to a task (as while the read model refolds), and is
-dead at once when the ingest refuses the event for good.
+is retried with a growing wait while the ingest is out of reach, is skipped at once when no task links its pull request
+(or a check's open pull requests): a link's own read brings the pull request's state in, so no delivery waits for it,
+and is dead at once when the ingest refuses the event for good.
 """
 
 from typing import Any
@@ -57,13 +57,13 @@ def one(
     bots = bool(facts) and all(fact.bot for fact in facts)
     if bots:
         facts = []
-    if not facts and not extra and (bots or not (planned and planned.unlinked)):
+    if not facts and not extra:
         queue.skip(delivery_id, "no-task" if bots else "no-fact")
         return
     tasks = [(fact, links.task_for(fact.repository, fact.number)) for fact in facts]
     linked = [(fact, task) for fact, task in tasks if task is not None]
     if not linked and not extra:
-        queue.fail(delivery_id, "no-task", exhausted="skipped")
+        queue.skip(delivery_id, "no-task")
         return
     if _post(queue, ingest, delivery_id, [cloudevent(fact, task) for fact, task in linked] + extra) and planned:
         planned.settle()

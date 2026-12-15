@@ -29,9 +29,9 @@ class Settles(Protocol):
         """Leave the delivery pending, with no attempt spent, until epoch second `until`."""
         ...
 
-    def fail(self, delivery_id: str, error: str, *, fatal: bool = False, exhausted: str = "dead") -> str:
+    def fail(self, delivery_id: str, error: str, *, fatal: bool = False) -> str:
         """Count a failed attempt and return the new status: `pending` with the next attempt after the backoff, or
-        `exhausted` (`dead` or `skipped`) once the budget is spent, or `dead` at once when `fatal`."""
+        `dead` once the budget is spent or at once when `fatal`."""
         ...
 
 

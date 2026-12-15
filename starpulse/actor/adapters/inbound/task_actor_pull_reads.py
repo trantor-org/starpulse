@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import _ONE_TRY, BOARD, HOLDER_RESUME, _run_left, logger
 from starpulse.actor.model import derivation
-from starpulse.actor.model.derivation import TERMINAL, epoch
+from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge
@@ -30,7 +30,6 @@ class PullReadsMixin:
     def _init_pull_reads(
         self,
         store: PullStore,
-        link: Callable[[str, str], None],
         awaits: Sequence[str],
         owner_source: str,
         live_pull: Callable[[str, int], Mapping[str, Any]] | None,
@@ -40,10 +39,6 @@ class PullReadsMixin:
         self._owner_source = owner_source
         #: The machines whose unfinished placement of a task holds its settled session (`awaits`).
         self._awaiting = tuple(awaits)
-        self._link = link
-        self._branches_read: set[str] = set()
-        #: The pull requests linked by the incident owner their title names, so an unlinked one is not linked again.
-        self._titles_linked: set[str] = set()
         #: What each pull request last read as, so a refresh that changed nothing derives nothing.
         self._pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool]] = {}
         self._store_rev = store.rev
@@ -103,53 +98,9 @@ class PullReadsMixin:
         """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
         return self._owns_failure(name) or any(map(self._owns_failure, self._seen[name][1]))
 
-    def _link_branches(self: TaskActor) -> set[str]:
-        """Link each pull request seen once whose branch names an open task and that no task links: a task's session
-        asks for no link when another opened the pull request, or the task is not held. A task may deliver several."""
-        keys, linked = self._feed.keys, set[str]()
-        if keys is None:
-            return linked
-        for record in self._store.find(held_only=True, bodies=False):
-            url = f"https://github.com/{record['repo']}/pull/{record['number']}"
-            if url in self._branches_read or url in self._by_pr:
-                continue
-            name = keys.for_branch(record.get("headRefName"))
-            if name in self._branches_unheld:
-                continue
-            if name is not None and not self._feed.is_open(name):
-                self._branches_unheld.add(name)  # the task may be created after its pull request
-                continue
-            self._branches_read.add(url)
-            if name is not None and not self._feed.is_done(name):  # a finished task's branch is a reused one
-                self._link(name, url)
-                linked.add(name)
-        return linked
-
-    def _link_incident_fixes(self: TaskActor) -> set[str]:
-        # A fix shipped without deliver: no task links it and its branch names none, so its title pairs it with the
-        # open incident owner it names, when it merged since the incident opened.
-        keys, linked = self._feed.keys, set[str]()
-        if keys is None:
-            return linked
-        for record in self._store.find(state="MERGED", held_only=True, bodies=False):
-            url = f"https://github.com/{record['repo']}/pull/{record['number']}"
-            if not record["mergedAt"] or url in self._by_pr or url in self._titles_linked:
-                continue
-            if keys.for_branch(record.get("headRefName")) is not None:  # the branch's task owns it
-                continue
-            # only the tasks the title names are read, so a pull request update never costs a board read
-            for name in {match[0] for match in keys.key.finditer(record["title"])}:
-                scope = self._incident_scope(self._feed.task(name, lean=True))
-                # an incident recorded before the open time was kept takes any merge
-                if scope and epoch(record["mergedAt"]) >= scope.get("at", 0):
-                    self._link(name, url)
-                    self._titles_linked.add(url)
-                    linked.add(name)
-        return linked
-
     def _read_pulls(self: TaskActor) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""
-        touched = self._link_branches() | self._link_incident_fixes()
+        touched: set[str] = set()
         for url, names in tuple(self._by_pr.items()):
             if self._pull_states.get(url) != (state := self._pull_state(url)):
                 self._pull_states[url] = state
@@ -237,12 +188,6 @@ class PullReadsMixin:
                     apply_merge(self._store, repo, number, pull, self._wall())
             except Exception as error:
                 logger.warning("task actor: cannot read whether %s#%s merged: %s", repo, number, error)
-
-    def _branch_pull(self: TaskActor, name: str) -> bool:
-        """Whether a pull request, in any state, is headed by the branch `name` names."""
-        keys = self._feed.keys
-        pulls = self._store.find(bodies=False) if keys else ()
-        return any(keys.for_branch(pull.get("headRefName")) == name for pull in pulls)
 
     def _progress(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own

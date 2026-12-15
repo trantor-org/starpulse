@@ -6,10 +6,10 @@ import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
-import { MoveStore } from "./move";
+import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
-import { PRE_DRAW_REST_MS, RecordCache, type TaskRecord } from "./taskViewModel";
+import { PRE_DRAW_REST_MS, DetailCache, type TaskRecord } from "./taskViewModel";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -32,7 +32,7 @@ const record: TaskRecord = {
   acceptanceCriteria: [], definitionOfDone: [], session: "",
 };
 
-let host: HTMLDivElement, root: Root, fetched: string[], histories: string[];
+let host: HTMLDivElement, root: Root, fetched: string[];
 const cardOf = (id: string) => host.querySelector<HTMLElement>(`#cols .card[data-id="${id}"]`)!;
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -40,23 +40,27 @@ const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEven
 const leave = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
 const rest = () => act(async () => { await new Promise((r) => setTimeout(r, PRE_DRAW_REST_MS + 20)); for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
-/** What a request asks for: `record TASK-N` for the task query's record, `null` for any other task query, else its URL. */
-const asked = (url: string, init?: RequestInit): string | null => {
-  if (url !== "/graphql") return url;
-  const { query, variables } = JSON.parse(String(init?.body));
-  return /\brecord\b/.test(query) ? `record ${variables.id}` : null;
+/** A Task's Detail as GET /api/tasks/{id} answers it, less the Summary fields no section of the modal reads. */
+const detailOf = (over: object = {}) => ({
+  record, planRevisions: 2, moves: [], spend: [], spendSplits: [], incident: null,
+  machineTasks: [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }],
+  ...over,
+});
+
+/** What a request asks for: `record TASK-N` for a task's Detail, else its URL. */
+const asked = (url: string): string => {
+  const id = /^\/api\/tasks\/([^/?]+)$/.exec(url)?.[1];
+  return id ? `record ${id}` : url;
 };
-const recordReply = { ok: true, json: async () => ({ data: { task: { record } } }) };
+const recordReply = { ok: true, status: 200, json: async () => detailOf() };
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
   fetched = [];
-  histories = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    const ask = asked(url, init);
-    if (ask) fetched.push(ask);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    fetched.push(asked(url));
     return recordReply;
   }));
   host = document.body.appendChild(document.createElement("div"));
@@ -71,6 +75,34 @@ afterEach(() => {
 });
 
 describe("opening a task's modal", () => {
+  it("reads the task's Detail once, over GET /api/tasks/{id}, and draws every section from it with no /graphql request", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => detailOf() };
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(urls).toEqual(["/api/tasks/TASK-3"]);
+    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
+    expect(dialog()?.textContent).toContain("revised 2×");
+    expect(dialog()?.textContent).toContain("RED_PROVEN");
+  });
+
+  it("reads the Detail once for a press that follows the hover, the drag's verdicts and the modal alike", async () => {
+    const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+    hover(cardOf("TASK-1"));
+    act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
+    await settle();
+    act(() => cardOf("TASK-1").click());
+    await settle();
+
+    expect(fetched).toEqual(["record TASK-1"]);
+    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
+  });
+
   it("reads the record when a card is pressed or focused, before the click lands", async () => {
     act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     await settle();
@@ -81,46 +113,6 @@ describe("opening a task's modal", () => {
     expect(fetched).toEqual(["record TASK-1", "record TASK-2"]);
   });
 
-  it("reads the revision count beside the record, not after it", async () => {
-    let land: (v: unknown) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
-      const ask = asked(url, init);
-      if (!ask) {
-        const { query, variables } = JSON.parse(init?.body as string);
-        if (query.includes("planRevisions")) histories.push(variables.id);
-        return Promise.resolve({ ok: true, json: async () => ({ data: { task: { planRevisions: 2 } } }) });
-      }
-      fetched.push(ask);
-      return new Promise((resolve) => { land = resolve; });
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-
-    expect(histories).toEqual(["TASK-3"]);
-    expect(dialog()?.getAttribute("aria-busy")).toBe("true");
-
-    await act(async () => { land(recordReply); for (let i = 0; i < 5; i++) await Promise.resolve(); });
-    expect(dialog()?.textContent).toContain("revised 2×");
-    expect(histories).toEqual(["TASK-3"]);
-  });
-
-  it("reads the task's machine rows when it opens holding none, and lists them under Activity", async () => {
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      if (url !== "/graphql") return { ok: true, json: async () => ({ record }) };
-      const { query, variables } = JSON.parse(init?.body as string);
-      if (!query.includes("machineTasks")) return { ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) };
-      asked.push(variables.id);
-      const row = { machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: 1 }] };
-      return { ok: true, json: async () => ({ data: { task: { machineTasks: [row] } } }) };
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-
-    expect(asked).toEqual(["TASK-3"]);
-    expect(dialog()?.textContent).toContain("RED_PROVEN");
-  });
-
   it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
     const trail = (...steps: [string, number][]) => steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
     const row = (machine: string, steps: [string, number][]) => ({ machine, state: "x", model: "opus", steps: steps.length, trail: trail(...steps) });
@@ -128,11 +120,9 @@ describe("opening a task's modal", () => {
     const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      if (url !== "/graphql") return { ok: true, json: async () => ({ record }) };
-      if (!JSON.parse(init?.body as string).query.includes("machineTasks")) return { ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) };
+    vi.stubGlobal("fetch", vi.fn(async () => {
       const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
-      return { ok: true, json: async () => ({ data: { task: { machineTasks: read } } }) };
+      return { ok: true, status: 200, json: async () => detailOf({ machineTasks: read }) };
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
@@ -146,7 +136,7 @@ describe("opening a task's modal", () => {
     // focus reads ahead without arming the pre-draw rest timer, which on a loaded runner would draw the modal before the click
     act(() => cardOf("TASK-1").focus());
     await settle();
-    const fresh = vi.spyOn(RecordCache.prototype, "fresh").mockReturnValue(undefined);
+    const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockReturnValue(undefined);
     try {
       act(() => cardOf("TASK-1").click());
       expect(dialog()?.textContent).toContain("the full record's notes");
@@ -171,7 +161,7 @@ describe("opening a task's modal", () => {
   });
 
   it("draws a record the boot read ahead at once, with no second request", async () => {
-    const boot = new RecordCache();
+    const boot = new DetailCache();
     boot.readAhead("TASK-1");
     await settle();
     fetched.length = 0;
@@ -200,10 +190,10 @@ describe("opening a task's modal", () => {
     // the read ahead lands between the modal's render (which saw no record) and its effect (which sees one): a click or a
     // pre-draw under load puts a macrotask between the two
     const rendered = vi.mocked(TaskView).mock.calls.length;
-    const fresh = vi.spyOn(RecordCache.prototype, "fresh").mockImplementation(() => ({
+    const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockImplementation(() => ({
       at: Date.now(),
-      read: Promise.resolve(record),
-      get got() { return vi.mocked(TaskView).mock.calls.length > rendered ? record : undefined; },
+      read: Promise.resolve(detailOf()),
+      get got() { return vi.mocked(TaskView).mock.calls.length > rendered ? detailOf() : undefined; },
     }));
     try {
       act(() => cardOf("TASK-2").click());
@@ -226,7 +216,7 @@ describe("opening a task's modal", () => {
   });
 
   it("shows a failed record read, with a retry that draws the record, instead of staying busy", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => { fetched.push(asked(String(url), init)!); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(asked(String(url))); throw new TypeError("network"); });
     act(() => cardOf("TASK-2").click());
     await settle();
 
@@ -244,7 +234,7 @@ describe("opening a task's modal", () => {
   });
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
-    vi.mocked(fetch).mockImplementationOnce(async (url, init) => { fetched.push(asked(String(url), init)!); throw new TypeError("network"); });
+    vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(asked(String(url))); throw new TypeError("network"); });
     hover(cardOf("TASK-1"));
     await rest();
     act(() => cardOf("TASK-1").click());
@@ -258,8 +248,8 @@ describe("opening a task's modal", () => {
 
   it("reads the record again when the read ahead fails after the modal was drawn ahead, rather than showing that failure", async () => {
     let fail: (e: unknown) => void = () => {};
-    vi.mocked(fetch).mockImplementationOnce((url, init) => {
-      fetched.push(asked(String(url), init)!);
+    vi.mocked(fetch).mockImplementationOnce((url) => {
+      fetched.push(asked(String(url)));
       return new Promise((_, reject) => { fail = reject; });
     });
     hover(cardOf("TASK-1"));
@@ -311,10 +301,8 @@ describe("opening a task's modal", () => {
 
   it("draws a rested card's modal before its record lands, and fills it when the record lands after the click", async () => {
     let land: (v: unknown) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
-      const ask = asked(url, init);
-      if (!ask) return Promise.resolve({ ok: true, json: async () => ({ data: { task: { planRevisions: 0 } } }) });
-      fetched.push(ask);
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      fetched.push(asked(url));
       return new Promise((resolve) => { land = resolve; });
     }));
     hover(cardOf("TASK-1"));

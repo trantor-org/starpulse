@@ -186,7 +186,7 @@ With the `github` adapter enabled and a `[[producers]]` entry named `github` (`t
 `actors = ["github"]`), the `pulls` child also runs the `events` consumer (`github-events`), which publishes
 one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
 `port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment, the stream keeps every delivery.
-The `pulls` consumer folds `pull_request` deliveries into the pull request store, and the `pull-reads` consumer makes the GitHub reads a `push` or `repository_ruleset` delivery calls for.
+The `pulls` consumer folds `pull_request` deliveries of linked pull requests into the pull request store, and the `pull-reads` consumer makes the GitHub reads a `push` or `repository_ruleset` delivery calls for.
 A consumer that is down delays its work only: the stream holds its messages.
 
 1. Each consumer keeps its own place in the stream. A failed apply is delivered again after 30 seconds and dead-lettered to `intake-dead` after
@@ -197,8 +197,10 @@ A consumer that is down delays its work only: the stream holds its messages.
    a failed `check_suite` or `check_run` gives `CHECKS_FAILED` (a passing suite gives none: the ci trail writes `CHECKS_PASSED`). The
    event id is a SHA-256 over repository, number, event type and the head or merge SHA (the check suite id for
    `CHECKS_*`), so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
-   the pull request URL. A pull request with no linked task is retried the same way, then acked as `no-task`; a bot's
-   pull request is acked as `no-task` at once.
+   the pull request URL. A delivery about one pull request that no task links (`pull_request`, review comment or
+   thread) is dropped before any consumer reads it, with no row, retry or log; a `check_suite` or `check_run` naming only
+   unlinked pull requests, and a bot's pull request, are acked as `no-task` at once. Writing a link reads the pull request
+   from GitHub once and stores its record, so the task sees its state without a later delivery.
 3. The `pr-checks` rollup reads GitHub once per head: its open pull requests and posted checks, kept in memory and
    updated by each later delivery, so a restart costs one read per head. A check whose payload names only unlinked pull
    requests reads nothing. A rate-limited read (403 or 429 with a reset time) is delivered again after the

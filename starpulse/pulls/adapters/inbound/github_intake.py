@@ -4,13 +4,13 @@ consumers from `intake.github.>`, each as a durable consumer of its own.
 `verify` is the listener's `admit` (signature, event and repository allowlists); the consumers are the inbox consumers'
 handlers, one delivery at a time. The core owns what the queue did: a failed apply is delivered again after
 `retry.delay_s` and dead-lettered at `retry.attempts`, which is the old budget of ten attempts backing off to five
-minutes; a pull request still unlinked is skipped sooner, at `unlinked_attempts`. A delivery waits no `SETTLE_S` window
+minutes. A delivery about one pull request that no task links is dropped before any consumer reads it: nothing is
+stored, retried or logged, and the link's own read (`write_link`) brings the pull request in when a task links it. A delivery waits no `SETTLE_S` window
 and merges with no burst, so each push reads its own paths, and a quota spent is an ordinary failed attempt, not a
 deferral.
 """
 
 import json
-import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 
@@ -31,8 +31,6 @@ from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = ["GitHubAdapter", "consumer_types", "external_types"]
 
-log = logging.getLogger("starpulse.github")
-
 
 def external_types(names: Sequence[str]) -> dict[str, list[str]]:
     """The consumers another process pulls (`external_consumers`), to the event types each reads: every event the adapter
@@ -45,11 +43,7 @@ class _Failed(Exception):
 
 
 class _Settle:
-    """The queue `one` reports to, as the core's outcomes: done and skipped return, a failed attempt raises, and the
-    `last` wait of a delivery whose pull request is not linked to a task is skipped, as the queue's `exhausted` says."""
-
-    def __init__(self, last: bool) -> None:
-        self._last = last
+    """The queue `one` reports to, as the core's outcomes: done and skipped return, a failed attempt raises."""
 
     def complete(self, delivery_id: str) -> None:
         """Nothing to record: the core acks the message once `apply` returns."""
@@ -60,12 +54,9 @@ class _Settle:
     def defer(self, delivery_id: str, error: str, until: float) -> None:
         raise _Failed(error)
 
-    def fail(self, delivery_id: str, error: str, *, fatal: bool = False, exhausted: str = "dead") -> str:
+    def fail(self, delivery_id: str, error: str, *, fatal: bool = False) -> str:
         if fatal:
             raise PermanentError(error)
-        if self._last and exhausted == "skipped":
-            log.info("github events: %s skipped: %s", delivery_id, error)
-            return "skipped"
         raise _Failed(error)
 
 
@@ -80,6 +71,18 @@ def consumer_types(reads: bool) -> dict[str, list[str]]:
         "pulls": _kinds(PULLS_HANDLED),
         **({"pull-reads": sorted(READ_EVENTS)} if reads else {}),
     }
+
+
+#: The events that name one pull request, as `pull_request.number`: the pull request itself and its review threads.
+_ONE_PULL = frozenset({"pull_request", "pull_request_review_comment", "pull_request_review_thread"})
+
+
+def _number(event: Event) -> int | None:
+    """The number of the one pull request the delivery names, None for a delivery about no single pull request (a push,
+    a workflow run, a check)."""
+    pull = event.data.get("pull_request") if event.type in _ONE_PULL and isinstance(event.data, dict) else None
+    number = pull.get("number") if isinstance(pull, dict) else None
+    return number if isinstance(number, int) and not isinstance(number, bool) else None
 
 
 def _delivery(event: Event) -> github.Delivery:
@@ -102,9 +105,6 @@ class GitHubAdapter:
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
     retry = RetryPolicy(attempts=40, delay_s=30.0)
-    #: Attempts an unlinked pull request's delivery waits for its link before it is skipped. A link lands by the second, and
-    #: a longer wait holds the delivery unacked past the consumer lag alert.
-    unlinked_attempts = 8
 
     def __init__(
         self,
@@ -136,11 +136,13 @@ class GitHubAdapter:
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)
+        if (number := _number(event)) is not None and self._links.task_for(delivery.repository, number) is None:
+            return
         if consumer != "pulls":  # `handle` notes its own; either of the others can land the merge first
             note_merges(self._pulls, delivery, self._clock())
         if consumer == "events":
             entry = Entry(delivery, event.attempt, self._clock())
-            one(_Settle(event.attempt >= self.unlinked_attempts), self._ingest, self._links, entry, self._checks)
+            one(_Settle(), self._ingest, self._links, entry, self._checks)
         elif consumer == "pulls":
             handle(self._pulls, delivery, self._clock(), self._clock, self._merged, self._checked, self._kept)
         elif self._reads is not None and (delivery.event != "pull_request" or delivery.action in PULL_READS):

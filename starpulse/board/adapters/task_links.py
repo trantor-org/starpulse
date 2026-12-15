@@ -1,6 +1,6 @@
 """A task's links, to pull requests and the other things a ref names: each a row of `task_links`, keyed by the task's UUID
 so a rename of the task's key moves none. Only the task actor writes one: on the request of the session that holds the task,
-for a pull request whose branch or title names it, for its holder's session, and for the refs an incident it owns cites. A
+for its holder's session, and for the refs an incident it owns cites. A
 row is its own version: a link already stored is returned unwritten, and one already removed is answered as none, so no
 write is lost.
 """
@@ -17,7 +17,7 @@ from starpulse.event_log.pull_links import pull_id
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.tables import task_links
 
-__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref", "deliver_by_branch", "hold_by_link"]
+__all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref", "hold_by_link"]
 
 WRITER = "task-actor"
 HOLDS = "holds"
@@ -157,23 +157,3 @@ def hold_by_link(
             links.put(uuid, HOLDS, wanted, WRITER)
 
     return hold
-
-
-def deliver_by_branch(
-    links: TaskLinks, tasks: ReadModel, ref_of: Callable[[str], str], relinked: Callable[[str], None]
-) -> Callable[[str, str], None]:
-    """The task actor's `link` seam: store the pull request at `url` as a `delivers` link of the task `name`, which the
-    pull request's branch names, and tell `relinked`. A task with no UUID or a pull request another task delivers is
-    logged and skipped."""
-
-    def link(name: str, url: str) -> None:
-        if not (uuid := str((tasks.task(name) or {}).get("uuid") or "")):
-            logger.warning("no delivers link for %s: the task has no uuid", name)
-            return
-        try:
-            if links.put(uuid, "delivers", ref_of(url), WRITER)[1]:
-                relinked(name)
-        except (DeliveredElsewhere, ValueError) as error:
-            logger.warning("no delivers link of %s for %s: %s", url, name, error)
-
-    return link

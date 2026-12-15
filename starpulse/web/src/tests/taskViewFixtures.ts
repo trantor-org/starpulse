@@ -2,9 +2,15 @@ import { vi } from "vitest";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import type { TaskView } from "../features/kanban/TaskView";
-import type { TaskRecord } from "../features/kanban/taskViewModel";
+import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
 
 /** Test fixtures shared by the task view's test files. */
+/** A Task's Detail as `GET /api/tasks/{id}` answers it, around `record`. */
+export const detailOf = (record: TaskRecord | object, over: Partial<TaskDetail> = {}): TaskDetail => ({
+  record: record as TaskRecord, planRevisions: 0, moves: [], machineTasks: [], spend: [], spendSplits: [], incident: null, ...over,
+});
+
+
 export const task: KanbanTask = {
   id: "TASK-9", title: "Redraw the view", lane: "ready", milestone: "m-89", labels: ["needs-review"], assignee: "@alice", model: "standard", effort: "high",
   dependencies: ["TASK-1"], openDeps: 0, prs: [{ number: 12, repo: "o/r", url: "http://pr/12", checks: "pass", merged: false, merge_sha: null, merged_at: null, threads: 0, behind_main: null, stale: false }],

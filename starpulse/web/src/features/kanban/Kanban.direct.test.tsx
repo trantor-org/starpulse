@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
+import { detailOf } from "../../tests/taskViewFixtures";
 import type { KanbanTask } from "./kanbanModel";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
@@ -93,15 +94,25 @@ describe("a Kanban opened on a direct task link", () => {
 
   const record = { title: "An older task", status: "Done", priority: "", labels: [], milestone: "m-1", dependencies: [], description: "", plan: "", notes: "", acceptanceCriteria: [], definitionOfDone: [] };
   const answering = async (answer: object | null) => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: answer && { record: answer } } }) })));
+    const fetcher = vi.fn(async (_url: string) => ({ ok: answer !== null, status: answer ? 200 : 404, json: async () => detailOf(answer ?? {}) }));
+    vi.stubGlobal("fetch", fetcher);
     mount("?view=kanban&task=TASK-9");
     await act(async () => { await new Promise((done) => setTimeout(done)); });
+    return fetcher.mock.calls.map(([url]) => url);
   };
 
   it("opens a Done task the snapshot leaves out from its record, and draws it no card", async () => {
     await answering(record);
     expect(host.querySelector(".mh")?.textContent).toContain("An older task");
     expect(host.querySelectorAll("#cols .card").length).toBe(3);
+  });
+
+  it("fills that modal from the one Detail read that found the task off the board, and reads the task no second time", async () => {
+    const asked = await answering({ ...record, description: "the Detail's description" });
+    expect(host.querySelector("[role=dialog]")?.getAttribute("aria-busy")).toBe("false");
+    expect(host.querySelector(".mh")?.textContent).toContain("the Detail's description");
+    // the milestone's own document is its own resource; the task is read once, over REST
+    expect(asked.filter((url) => url.startsWith("/api/tasks") || url === "/graphql")).toEqual(["/api/tasks/TASK-9"]);
   });
 
   it("opens nothing for an id the board has no record of", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
   title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -66,25 +66,20 @@ describe("taskActivity", () => {
   });
 });
 
-describe("fetching a task's record", () => {
-  it("asks the task query for the record and returns the record the server sends", async () => {
-    let asked = "";
-    let body: { query: string; variables: { id: string } } | undefined;
-    const got = await fetchRecord("TASK-2712", async (url, init) => {
-      asked = url;
-      body = JSON.parse(String(init?.body));
-      return new Response(JSON.stringify({ data: { task: { record } } }));
-    });
+describe("fetching a task's Detail", () => {
+  it("asks GET /api/tasks/{id} and returns the Detail, and from it the record, the server sends", async () => {
+    const detail = { record, planRevisions: 2 };
+    const asked: [string, RequestInit | undefined][] = [];
+    const fetcher = async (url: string, init?: RequestInit) => { asked.push([url, init]); return new Response(JSON.stringify(detail)); };
 
-    expect(asked).toBe("/graphql");
-    expect(body?.query).toMatch(/task\(id: \$id\) \{ record \}/);
-    expect(body?.variables).toEqual({ id: "TASK-2712" });
-    expect(got).toEqual(record);
+    expect(await fetchDetail("TASK-2712", fetcher)).toEqual(detail);
+    expect(await fetchRecord("TASK-2712", fetcher)).toEqual(record);
+    expect(asked.map(([url]) => url)).toEqual(["/api/tasks/TASK-2712", "/api/tasks/TASK-2712"]);
+    expect(asked.map(([, init]) => init?.method)).toEqual([undefined, undefined]);
   });
 
-  it("returns null when the board cannot read the task or the request fails", async () => {
-    expect(await fetchRecord("TASK-1", reply(200, { data: { task: null } }))).toBeNull();
-    expect(await fetchRecord("TASK-1", reply(200, { data: null, errors: [{ message: "TASK-1 has no record to read" }] }))).toBeNull();
+  it("returns null when the board holds no such task or the request fails", async () => {
+    expect(await fetchRecord("TASK-1", reply(404, { error: "no such task" }))).toBeNull();
     expect(await fetchRecord("TASK-1", reply(503, { error: "no" }))).toBeNull();
     expect(await fetchRecord("TASK-1", async () => { throw new Error("offline"); })).toBeNull();
   });

@@ -110,16 +110,13 @@ class UntilEventMixin:
 
     def _merge_of(self: TaskActor, commit: str) -> str | None:
         """`commit`, or for a task key the merge commit of that task's latest merged pull request (by merge time), None before one. A
-        settled task counts, and one with no linked pull request takes the latest merged one its branch names."""
+        settled task counts."""
         keys = self._feed.keys
         name = keys.canonical(commit) if keys else commit
         agent = self._feed.held(name, lean=True)
         if agent is None:
             return commit
         records = [record for url in agent["prs"] if (record := pull_record(self._store, url))]
-        if not records and keys and self._board_repo:
-            merged = self._store.find(repo=self._board_repo, state="MERGED", bodies=False)
-            records = [record for record in merged if keys.for_branch(record.get("headRefName")) == name]
         latest = sorted(records, key=lambda record: record.get("mergedAt") or "", reverse=True)
         return next((record["mergeSha"] for record in latest if record["mergeSha"]), None)
 

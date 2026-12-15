@@ -1,9 +1,9 @@
 // The Kanban view's moves: what a drag offers, the card that lands at once while the board writer is asked, and the refusal that
 // returns it. The writer decides; the snapshot's verdicts only forecast it, so a late refusal still has to put the card back.
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { taskQuery } from "../../api/taskQuery";
 import type { Move, RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
+import { fetchDetail, type TaskDetail } from "./taskViewModel";
 
 /** How long a taken move may wait for the task actor to make it before the card returns. */
 export const TAKEN_WAIT_MS = 30_000;
@@ -201,17 +201,19 @@ export async function postMove(task: string, to: string, from: string, fetcher: 
 /** `task` with the guarded `moves` read over its streamed, unjudged ones. */
 export const judgedBy = (task: KanbanTask, moves: KanbanTask["moves"]): KanbanTask => ({ ...task, moves: { ...task.moves, ...moves } });
 
-const VERDICT = "allowed reason skill warnings { reason skill }";
+/** The verdict on one column as a task's Detail lists it: each actor's verdict beside the column's own. */
+export type Judged = Omit<Move, "actors"> & { to: string; actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[] };
 
-type Judged = Omit<Move, "actors"> & { to: string; actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[] };
-
-/** POST the guarded verdict on each column for `task` to /graphql; the streamed snapshot leaves them unjudged. */
-export async function fetchStanding(task: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["moves"] | null> {
-  const found = await taskQuery<{ moves: Judged[] }>(task, `moves { to writers ${VERDICT} actors { actor ${VERDICT} } }`, fetcher);
-  if (!found) return null;
-  return Object.fromEntries(
-    found.moves.map(({ to, actors, ...move }) => [to, { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) }]),
+/** A Detail's guarded verdicts by column, as the streamed snapshot's unjudged moves are keyed. */
+export const standingOf = (detail: Pick<TaskDetail, "moves">): KanbanTask["moves"] =>
+  Object.fromEntries(
+    detail.moves.map(({ to, actors, ...move }) => [to, { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) }]),
   );
+
+/** The guarded verdict on each column for `task`, read from its Detail; the streamed snapshot leaves them unjudged. */
+export async function fetchStanding(task: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["moves"] | null> {
+  const found = await fetchDetail(task, fetcher);
+  return found && standingOf(found);
 }
 
 /** `text` split at its `backtick` pairs: the guard's wording quotes the criterion it needs. */

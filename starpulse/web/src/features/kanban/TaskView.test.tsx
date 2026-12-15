@@ -12,7 +12,7 @@ import type { Pull } from "../../api";
 import { TaskView } from "./TaskView";
 import { sessionNickname } from "./nickname";
 import { forgetSpend } from "./spend";
-import { board, card, props, record, task } from "../../tests/taskViewFixtures";
+import { board, card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { closesOnKey, copyToClipboard, menuKey, onScrim, type StartCriterion } from "./taskViewModel";
 
 const styles = readFileSync(new NodeURL("../../style.css", import.meta.url), "utf8");
@@ -305,7 +305,7 @@ describe("the task view's right rail", () => {
 
   describe("a dependency the snapshot leaves out", () => {
     const mounted = async (answer: object | null) => {
-      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: { task: answer && { record: answer } } }) })));
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: answer !== null, json: async () => detailOf(answer ?? {}) })));
       const open = vi.fn();
       const host = document.body.appendChild(document.createElement("div"));
       const root = createRoot(host);
@@ -696,12 +696,9 @@ describe("the task view's Pull requests rail", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     forgetSpend();
     const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => JSON.parse(init.body).variables.id === task.id
-      ? ({ ok: true, json: async () => ({ data: { task: { spend: rows, spendSplits: [] } } }) })
-      : new Promise(() => {})));
     const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
     try {
-      await act(async () => root.render(<TaskView {...props()} />));
+      await act(async () => root.render(<TaskView {...props({ detail: detailOf(record, { spend: rows as never }) })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("1.0K WTE");
       await act(async () => root.render(<TaskView {...props({ task: { ...task, id: "TASK-404" } })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("Reading spend…");

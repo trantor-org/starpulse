@@ -92,7 +92,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
 
-__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "moves_of"]
+__all__ = ["ACTOR", "ATTENTION_QUESTION", "LINT_REFUSED", "TaskActor", "guards_of", "moves_of"]
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
 IN_PROCESS = "in-process"
 #: Most closed-lane ends running at once: each waits for its session to exit, and a reap is a process tree inside the
@@ -135,6 +135,15 @@ def moves_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], str]:
     moves = {(move["source"], move["event"]): move["target"] for move in machine["transitions"]}
     return moves | {
         (move["source"], f"{move['event']}:{move['target']}"): move["target"] for move in machine["transitions"]
+    }
+
+
+def guards_of(machine: Mapping[str, Any]) -> dict[tuple[str, str], Mapping[str, Any]]:
+    """`{(lane, event): {"if", "unless"}}` for the transitions of a drawn machine that declare a guard on the event's facts."""
+    return {
+        (move["source"], move["event"]): {"if": move["guard"]["if"], "unless": move["guard"]["unless"]}
+        for move in machine["transitions"]
+        if "guard" in move
     }
 
 
@@ -188,7 +197,6 @@ class TaskActor(
         wall: Callable[[], float] = time.time,
         latest: Callable[[str, float], bool] | None = None,
         latest_sha: Callable[[str], str | None] | None = None,
-        link: Callable[[str, str], None] = lambda _task, _url: None,
         cite: Callable[[str, str, Sequence[str]], None] = lambda _task, _uuid, _refs: None,
         answer_link: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
         answer_start: Callable[[Mapping[str, Any]], tuple[str, str, dict[str, Any]]] | None = None,
@@ -229,6 +237,7 @@ class TaskActor(
         remember: TaskRememberer | None = None,
         policy: PolicyActions | None = None,
         deployed: str = "",
+        guards: Mapping[tuple[str, str], Mapping[str, Any]] = MappingProxyType({}),
     ) -> None:
         #: Carries out the actions of the policy bindings a moment matches; None carries out none.
         self._policy = policy
@@ -270,7 +279,7 @@ class TaskActor(
         self._init_records()
         self._init_until_event(pins, board_repo, latest, latest_sha)
         self._init_phases(advance, sequences)
-        self._init_pull_reads(store, link, awaits, owner_source, live_pull)
+        self._init_pull_reads(store, awaits, owner_source, live_pull)
         self._init_derive(started, deployed)
         self._init_session_rows()
         self._init_endings()
@@ -278,7 +287,7 @@ class TaskActor(
         self._init_start(alive)
         self._init_dispatch(answer_link, answer_start, answered)
         self._init_incident(cite, publish, incidents, create)
-        self._init_write(edit, judge)
+        self._init_write(edit, judge, guards)
         self._init_notices()
         self._store = store
         #: The board's watches, which a policy write replaces; the actor derives on the copy `_adopt` took of them.
@@ -331,9 +340,6 @@ class TaskActor(
         #: The in-process wakes of a release and a send-back; any other `idle` wakes no one.
         self._released = self._wake_released if idle == IN_PROCESS else _ignore
         self._returned = self._wake_nudge if idle == IN_PROCESS else _ignore
-        #: The tasks the board does not hold that an unlinked pull request's branch names: its pull requests are read
-        #: again only once that task's record changes, as a task created after its pull request does.
-        self._branches_unheld: set[str] = set()
         #: The subjects of each gated task's gate that an event, or a last event at its park, has announced.
         self._heard: dict[str, set[str]] = {}
         self._gate = PinGate(feed, store, repos, pin_rule, pins, live)

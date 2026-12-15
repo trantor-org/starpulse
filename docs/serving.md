@@ -251,9 +251,8 @@ or Needs attention never wait, except a Needs attention task the actor parked it
 a join, or any unfinished dependency, moves it to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open incidents whose scope
 selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
-A fix shipped by hand closes an incident as a delivered one does: the task actor writes the open owner's `delivers`
-Link for a merged pull request whose title names the owner, when no task links it, its branch names no task and it
-merged since the incident opened.
+A fix shipped by hand closes an incident as a delivered one does, once the owner's holder attaches it with a `delivers`
+Link: no title or branch pairs a pull request with the owner.
 
 The same reach subscribes the sessions to the incident: the bridge gives the holder of a working-lane task in a type's
 reach the subject `incident.<type>.>` beside the task's own, and drops it when the task leaves the working lane or
@@ -351,9 +350,7 @@ reload does not reload it again.
 
 Until it reloads, a task view opened on that page shows `The board was updated since this page loaded.` with a Reload
 button in place of the read-failure Retry, since the old build may read through a route the new one retired. The Reload
-puts the task in the address (`?task=`), so the new build opens it again. A task record read answered 404 marks the build
-outdated the same way, for a page that never heard the new build named; the demo's replay answers a task it has no
-recording for with an empty task, as the server does, so its 404 never reads as a retired route.
+puts the task in the address (`?task=`), so the new build opens it again.
 
 ## Endpoint reference
 

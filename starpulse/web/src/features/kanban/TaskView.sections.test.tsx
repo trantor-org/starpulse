@@ -6,7 +6,7 @@ import { Card } from "../../templates/kanban/Kanban";
 import { SECTIONS_KEY } from "./Markdown";
 import { TaskView } from "./TaskView";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
-import { card, props, record, task } from "../../tests/taskViewFixtures";
+import { card, detailOf, props, record, task } from "../../tests/taskViewFixtures";
 
 const draw = (over: Partial<Parameters<typeof TaskView>[0]> = {}) => renderToStaticMarkup(<TaskView {...props(over)} />);
 const sectionOf = (html: string, name: string) => new RegExp(`<details[^>]*data-section="${name}"[^>]*>`).exec(html)?.[0] ?? "";
@@ -101,13 +101,13 @@ describe("the dialog's Needs attention section", () => {
 
 describe("the plan heading", () => {
   it("shows revised N× linking the Activity section once the plan was rewritten", () => {
-    const html = draw({ revisions: 2 });
+    const html = draw({ detail: detailOf(record, { planRevisions: 2 }) });
 
     expect(html).toContain('<a class="rev" href="#activity">revised 2×</a>');
   });
 
   it("shows nothing for a plan never revised", () => {
-    expect(draw({ revisions: 0 })).not.toContain("revised");
+    expect(draw({ detail: detailOf(record) })).not.toContain("revised");
   });
 });
 
