@@ -65,6 +65,12 @@ __all__ = [
 ]
 
 _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
+# What a session is told while the board cannot be read: the incident parks its task on the fault's owner, released at its fix.
+BOARD_DOWN = (
+    "The board cannot be read, so only board_incident is served. Open the board-down incident now: board_incident with "
+    "type `starpulse` and a key such as `board-unreadable`. Your task is then parked on its owner task and released when "
+    "that is fixed. End your turn and do not ask the operator."
+)
 _CWD = "the checkout to run in, as an absolute path (default: the session's worktree)"
 #: Environment names only the service's own processes read, left out of a step's: its `PYTHONPATH` would have a step
 #: import the service's release over the worktree's code, and its `PROMETHEUS_MULTIPROC_DIR` would have a step's tests
@@ -120,6 +126,8 @@ class LaneTools:
 
     def start(self) -> str:
         """Scope the harness's tools to the lane the task is in, and say what the session is told on holding it."""
+        if self.unread:
+            return BOARD_DOWN
         if self._task is None:
             return "This session holds no task: it is served the board's reads and writes, and no lane's exit tools."
         return self._entered(self._scope())
@@ -166,6 +174,8 @@ class LaneTools:
             )
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
             gone = f"{name} is not a tool {holder}; its tools: {held}"
+            if self.unread:
+                return f"{gone}. {BOARD_DOWN}", True, False
             return f"{gone}. {OLD_LIST}" if self._listed_before() else gone, True, False
         if tool.model:
             sent = self._validated(name, tool.model, arguments)
