@@ -111,7 +111,7 @@ For any other harness, point the agent at the CLI from `AGENTS.md` or `CLAUDE.md
 ## Tasks
 
 This project tracks work on a StarPulse board. Read and write the board through
-the `starpulse` MCP tools (`board_query`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
+the `starpulse` MCP tools (`board_task`, `board_create`, `board_edit`); `starpulse help --agent` lists the process verbs.
 ```
 
 Neither `starpulse init` nor `starpulse skills install` registers the MCP server. A project opts in by naming it under

@@ -80,7 +80,7 @@ def _adapters(snapshot: dict[str, Any] | str, config: Config | str) -> list[dict
 def _board(board: dict[str, Any], errors: list[str]) -> dict[str, str]:
     if reading := next((e for e in errors if e.startswith("board: ")), None):
         return _result("adapter:board", False, reading)
-    return _result("adapter:board", True, f"{len(board['agents'])} open tasks")
+    return _result("adapter:board", True, f"{board['open']} open tasks")
 
 
 def _ready(status: int, body: Any) -> dict[str, str]:

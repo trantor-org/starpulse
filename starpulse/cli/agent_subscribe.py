@@ -134,7 +134,7 @@ def register(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[str, 
 
 def subscribed(session: str, task: str, event: str, uuid: str, config: Path | None = None) -> bool:
     """Whether the consumer of `session`, or of the local session a claude.ai URL names, filters `event` of the task the
-    key `task` names, on the subject the bridge publishes it on: under `uuid`, the `uuid` `board_query` selects (its
+    key `task` names, on the subject the bridge publishes it on: under `uuid`, the `uuid` `board_task` reads (its
     `id` is the key), else the key. False when the bridge is off or unreachable."""
     try:
         settings = bridge(argparse.Namespace(config=config))

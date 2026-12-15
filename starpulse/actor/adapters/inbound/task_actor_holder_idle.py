@@ -61,7 +61,7 @@ class HolderIdleMixin:
         if not self._wake_holder(
             name,
             HOLDER_RESUME,
-            f"Operator answer recorded at {at}: read it with `board_query` of {name} (`readable`) and act on it",
+            f"Operator answer recorded at {at}: read it with `board_task` of {name} and act on it",
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
             self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after

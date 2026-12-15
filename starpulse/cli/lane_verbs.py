@@ -22,7 +22,6 @@ from starpulse.contracts.tool_arguments import Text, schema_of
 __all__ = ["verb_tools"]
 
 _PATH = "/api/tasks/{task}"
-_CRITERIA = "query Criteria($id: ID!) { task(id: $id) { record } }"
 _CHOICE = re.compile(r"\A\W*(archive|redeliver|wait)\b", re.IGNORECASE)
 _TASK = "the task's key (`PROJ-45`)"
 _ASKED = {
@@ -93,7 +92,7 @@ class _Freeze(_Verb):
 def _check(arguments: Mapping[str, Any], base: str) -> dict[str, Any]:
     """The edit of the criteria list over the list as the board holds it now, the evidence its comment."""
     task, n = arguments["task"], arguments["n"]
-    found = agent_wire.graphql(base, _CRITERIA, {"id": task})["task"]
+    found = agent_wire.get_task(base, task)
     held = (found or {}).get("record", {}).get("acceptanceCriteria") or []
     if not 1 <= n <= len(held):
         raise agent_wire.CliError("not_found", f"{task} has no acceptance criterion {n}: it has {len(held)}")
