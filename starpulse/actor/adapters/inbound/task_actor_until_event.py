@@ -31,6 +31,7 @@ class UntilEventMixin:
         #: The event subjects each gated task waits on, and for each subject the tasks waiting on it.
         self._gates: dict[str, tuple[str, ...]] = {}
         self._until: dict[str, set[str]] = {}
+        self._parked: dict[str, float] = {}  # a task -> when it entered the lane that gates it
         self._pins = pins
         self._board_repo = (
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
@@ -58,6 +59,7 @@ class UntilEventMixin:
         logger.info("task actor: %s waits on %s, already heard %s", name, sorted(gate), sorted(heard))
         self._unwatch(name)
         self._gates[name] = gate
+        self._parked[name] = entered
         if accepted:
             self._accepts[name] = accepted
         if commits:
@@ -82,13 +84,16 @@ class UntilEventMixin:
                 del self._until[key]
         self._heard.pop(name, None)
         self._heard_at.pop(name, None)
+        self._parked.pop(name, None)
         self._commits.pop(name, None)
         self._accepts.pop(name, None)
 
-    def event_seen(self: TaskActor, subject: str, sha: str | None = None) -> None:
+    def event_seen(self: TaskActor, subject: str, sha: str | None = None, at: float | None = None) -> None:
         """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
 
-        A task parked for a commit is released only by an event whose `sha` build contains that commit."""
+        A task parked for a commit is released only by an event whose `sha` build contains that commit. An event
+        recorded at `at`, before a park that does not `accept_met`, releases nothing, however late the follower hands it
+        over (a replay after a restart, a lagging reader)."""
         key = wait_key(subject)
         with self._lock:
             matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
@@ -99,6 +104,7 @@ class UntilEventMixin:
                     for own in self._gates[name]
                     if wait_key(own) == key
                     and ((commit := commits.get(own)) is None or self._contains(sha, self._merge_of(commit)))
+                    and (at is None or at >= self._parked.get(name, 0.0) or own in self._accepts.get(name, ()))
                 }:
                     matched[name] = waited
             names = sorted(matched)

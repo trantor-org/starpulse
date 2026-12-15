@@ -89,10 +89,14 @@ class RefusalsMixin:
                 return
         self._lose(name)
 
-    def _attend_unstarted(self: TaskActor, name: str) -> None:
+    def _attend_unstarted(self: TaskActor, name: str, visit: object) -> None:
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] != self._feed.roles.working or name not in self._released_visit:
+            if (
+                agent is None
+                or agent["state"] != self._feed.roles.working
+                or self._released_visit.get(name) is not visit
+            ):
                 return
             self._fail_start(
                 name,

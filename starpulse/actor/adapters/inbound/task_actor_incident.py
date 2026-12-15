@@ -173,11 +173,18 @@ class IncidentMixin:
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if cites := row.get("cites"):
                 self._cite_owner(owner, cites)
+            unlabelled = False
             if INCIDENT_LABEL not in agent.get("labels", ()):  # the label is what the covering read selects owners by
-                self._apply(owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "")
+                labelled = self._apply(
+                    owner, {"labels": [*agent.get("labels", ()), INCIDENT_LABEL]}, "", again=self.incidents_requested
+                )
+                unlabelled = labelled.transient  # a locked board: the request stays and the retry labels the owner
+                if not (labelled.ok or labelled.transient):
+                    logger.warning("task actor: the incident %s could not label %s: %s", source, owner, labelled.output)
             finders = set(finders_of(kept))
             stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
             parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
+            locked = locked or unlabelled
         # a join publishes only when it parked a task, and then names those holders alone, unless no publish of the
         # incident has gone out yet
         if (

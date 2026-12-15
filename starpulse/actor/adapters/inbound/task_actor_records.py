@@ -98,7 +98,7 @@ class RecordsMixin:
             self._index(agent)
             lane = before is None or before[0] != now[0]
             if now[0] != self._feed.roles.working:
-                self._released_visit.discard(name)
+                self._released_visit.pop(name, None)
             events = [TaskTouched(name, Trigger.ON_ENTRY, now[0])] if lane else []
             if before is not None and lane:
                 events.append(TaskTouched(name, Trigger.ON_EXIT, before[0]))
@@ -177,7 +177,7 @@ class RecordsMixin:
         self._refused.pop(name, None)
         self._refused_moves.discard(name)
         self._exit_refused.pop(name, None)
-        self._released_visit.discard(name)
+        self._released_visit.pop(name, None)
         self._entered_end.pop(name, None)
         self._unready_logged.pop(name, None)
         self._deadlines.cancel(name)

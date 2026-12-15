@@ -41,7 +41,7 @@ class SliceMetrics:
         titled: Callable[[Collection[str]], Mapping[str, Mapping[str, Any]]],
         settled_lanes: Collection[str],
         *,
-        weigh: Callable[[str], Weight | None],
+        weigh: Callable[[str, float], Weight | None],
         state: Bucket,
         goals: Mapping[int, float],
     ) -> None:
@@ -127,7 +127,7 @@ class SliceMetrics:
         self._wte.labels(profile, kind, size).observe(wte)
 
     def _weighed(self, task: str, at: float, cell: tuple[str, str, str], facts: Mapping[str, Any]) -> None:
-        weight = self._weigh(task)
+        weight = self._weigh(task, at)
         if weight is None or weight.overcounted:
             return
         profile, kind, size = cell
