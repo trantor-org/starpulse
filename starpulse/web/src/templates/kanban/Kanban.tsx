@@ -133,7 +133,6 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
       {claim ? (
         <div className="mach sess">
           <span className="p" /><b>session</b><span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
-          {claim.url && <a className="ago" href={claim.url} target="_blank" rel="noopener" title="Open session" onClick={stop} onPointerDown={stop}>↗</a>}
         </div>
       ) : task.released ? (
         <div className="mach released" title="Left Waiting when its dependencies finished">

@@ -45,8 +45,8 @@ class Services:
     """The harness config `PUT /api/harnesses` keeps over `harnesses`; None refuses the PUT."""
     harness: str = DEFAULT_HARNESS
     """The board's one harness (doc-2511 D9), named on each session a task answers: a pin records no harness of its own."""
-    start_session: Callable[..., str] | None = None
-    """Starts a task's session in the harness the page picked."""
+    ask_start: Callable[..., None] | None = None
+    """Hands the task actor a task's session start in the harness the page picked; the actor launches it."""
     dispatch: Callable[[str, str, str, bool], bool] | None = None
     """Publishes the dispatch of a session to a task, with the holder it replaces: `(task, session, replaces, rebind)`."""
     tell_holder: Callable[[str, str], None] | None = None

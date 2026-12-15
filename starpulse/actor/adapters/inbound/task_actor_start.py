@@ -6,7 +6,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _LAUNCH, _RETRY, _ROOM, logger
+from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _RETRY, _ROOM, logger
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
@@ -22,7 +22,7 @@ lazy from starpulse.sessions.capacity import HEADROOM
 _POLICY = "policy"  # a policy's `start_session` asked for a session: the actor starts it
 _PICK = "pick"  # the scheduler picked a task: the actor starts its session
 _LIMIT = "limit"  # a session stopped on its Claude account's usage limit: the actor moves it or waits for room
-_KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT)  # the starts that wait in the log until sent
+_KEPT = (_LAUNCH, _POLICY, _PICK, _LIMIT, _ASK)  # the starts that wait in the log until sent
 
 
 def _clock_label(epoch: float) -> str:
@@ -97,7 +97,7 @@ class StartMixin:
         """Withdraw the start waiting for `name` unless it is the scheduler's pick: a picked task is Ready, so the end or
         settle of its earlier session is no reason to drop the pick (`_send_pick` takes it back when it cannot start)."""
         verb = self._waiting_verb(name)
-        if verb != _PICK:
+        if verb not in (_PICK, _ASK):  # an asked start is sent before the end of an earlier session matters
             self._stop_waiting(name, verb)  # a pick kept since that read is the scheduler's
 
     def _session_live(self: TaskActor, name: str, since: float = 0.0) -> bool:
@@ -116,7 +116,7 @@ class StartMixin:
         waiting = start_requests.waiting(self._state)
         refused = self._capacity.refusals(waiting)
         for name, row in sorted(waiting.items(), key=lambda item: item[1]["at"]):
-            if name in refused and not self._resume_answered(name, row):
+            if name in refused and row["verb"] != _ASK and not self._resume_answered(name, row):
                 self._await_headroom(refused[name][0])
                 continue
             with self._noticing:
@@ -144,7 +144,7 @@ class StartMixin:
             return
         if row["verb"] in _KEPT and name in self._retrying:
             return  # its retry sends it
-        if refused := self._capacity.refused(name, row["slot"]):
+        if row["verb"] != _ASK and (refused := self._capacity.refused(name, row["slot"])):
             self._await_headroom(refused[0])
             return  # still no room: it keeps its place
         self._blocked.discard(name)
@@ -168,6 +168,8 @@ class StartMixin:
             self._send_pick(name)
         elif verb == _LIMIT:
             self._send_limit(name)
+        elif verb == _ASK:
+            self._send_ask(name)
         elif self._released_waiting(name):
             with self._lock:
                 self.touch([TaskTouched(name, Trigger.ON_IDLE, "room")])  # derives the release again, now admitted
@@ -324,6 +326,17 @@ class StartMixin:
             lambda: self._send_pick(name),
         ):
             self._stop_waiting(name)
+
+    def _send_ask(self: TaskActor, name: str) -> None:
+        """Launch the session `POST /api/tasks/{id}/start` handed over, with the harness, mode, model, effort and verb it
+        named. It waits on no room, as the request did not, and the request already judged the task startable."""
+        if (ask_start := self._ask_start) is None or self._state is None:
+            return
+        row = start_requests.waiting_of(self._state, name)
+        if row is None or row["verb"] != _ASK:
+            return
+        if self._attempt(name, lambda: ask_start(name, **row["start"]), lambda: self._send_ask(name)):
+            self._stop_waiting(name, _ASK)
 
     def _attempt(self: TaskActor, name: str, start: Callable[[], object], again: Callable[[], None]) -> bool:
         """Run `start`; whether it is over: a transient refusal runs `again` once the start bound passes, any other failure is kept for `touch_failed_starts` to park."""

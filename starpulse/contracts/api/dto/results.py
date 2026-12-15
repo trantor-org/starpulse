@@ -123,7 +123,6 @@ class MachinesBatched(_Api):
 
 class Started(_Api):
     task: str
-    url: str
     at: AwareDatetime
 
 

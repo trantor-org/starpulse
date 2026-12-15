@@ -25,7 +25,7 @@ export interface Pick {
   effort: string;
 }
 /** The server's answer to a start: the session and when the start began (epoch seconds, the server's clock), or why it failed. */
-export type StartReply = { ok: true; url: string; at: number } | { ok: false; reason: string };
+export type StartReply = { ok: true; at: number } | { ok: false; reason: string };
 export type PostStart = (task: string, pick: Pick) => Promise<StartReply>;
 
 /** Where the question was asked from: a dropped card, the task modal's Start session button, or the card's ▶. */
@@ -41,7 +41,6 @@ export interface Asking {
 export interface Claiming {
   from: string;
   phase: "starting" | "waiting";
-  url: string;
   at: number | null;
 }
 /** A start that failed; the card is back in `from`. */
@@ -185,14 +184,14 @@ export class StartStore {
     const asking = this.state.asking;
     if (!asking) return;
     const { id, lane: from } = asking.task;
-    this.set({ asking: null, failed: without(this.state.failed, id), claiming: { ...this.state.claiming, [id]: { from, phase: "starting", url: "", at: null } } });
+    this.set({ asking: null, failed: without(this.state.failed, id), claiming: { ...this.state.claiming, [id]: { from, phase: "starting", at: null } } });
     const reply = await this.post(id, asking.pick);
     if (!this.state.claiming[id]) return; // the stream already reported the claim
     if (!reply.ok) {
       this.set({ claiming: without(this.state.claiming, id), failed: { ...this.state.failed, [id]: { from, reason: reply.reason } } });
       return;
     }
-    this.set({ claiming: { ...this.state.claiming, [id]: { from, phase: "waiting", url: reply.url, at: reply.at } } });
+    this.set({ claiming: { ...this.state.claiming, [id]: { from, phase: "waiting", at: reply.at } } });
   }
 
   dismiss(id: string) {
@@ -211,7 +210,7 @@ export class StartStore {
   }
 }
 
-/** POST the start to the server, which saves a changed model and effort and asks the session-start service for the session. */
+/** POST the start to the server, which saves a changed model and effort and hands the launch to the task actor; the session's link arrives with the claim. */
 export async function postStart(
   task: string,
   { tier, effort, harness }: Pick,
@@ -223,8 +222,9 @@ export async function postStart(
   } catch {
     return { ok: false, reason: "the start did not reach the server" };
   }
-  const body: { url?: string; at?: number; error?: string } | null = await response.json().catch(() => null);
-  if (response.ok && body?.url && typeof body.at === "number") return { ok: true, url: body.url, at: body.at };
+  const body: { at?: string | number; error?: string } | null = await response.json().catch(() => null);
+  const at = typeof body?.at === "string" ? Date.parse(body.at) / 1000 : body?.at; // served as ISO 8601 text
+  if (response.ok && typeof at === "number" && !Number.isNaN(at)) return { ok: true, at };
   return { ok: false, reason: body?.error ?? `the server answered ${response.status}` };
 }
 

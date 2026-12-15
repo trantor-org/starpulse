@@ -6,7 +6,7 @@
 - `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
-- `POST /api/tasks/{id}/start` starts a session on a task and pins it as the holder.
+- `POST /api/tasks/{id}/start` hands a task's session start to the task actor, which launches it and pins it as the holder.
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
 
@@ -247,13 +247,16 @@ def routes(api: Api) -> list[ApiRoute]:
                     feed.locate(request.path_params["id"])[0],
                     feed,
                     assign,
-                    services.start_session,
+                    services.ask_start,
                     services.harness_config(),
                     live=services.live,
-                    dispatch=services.dispatch,
                 ),
             ),
-            op=Op("Start a session on a task and pin it as the holder", BODIES["start"], TaskStartRequest),
+            op=Op(
+                "Hand a task's session start to the task actor, which launches it and pins it as the holder",
+                BODIES["start"],
+                TaskStartRequest,
+            ),
         ),
         WriteRoute(
             "/tasks/{id:path}/restart",
