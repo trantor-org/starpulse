@@ -3,8 +3,8 @@
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
 and `synchronize`, the commits behind its base on `synchronize`, and on a `push` to the base that changed one of its
 files those commits and whether it merges (the latter once per head and base tip, so a redelivery reads only those still
-unanswered), a base's required contexts on its first pull request and on each `repository_ruleset`. Each read but
-`mergeable` sends the stored ETag, so a 304
+unanswered), a base's required contexts on its first pull request and on each `repository_ruleset`. Each read sends
+the stored ETag (`mergeable` only for an answer GitHub has given, never for one still computing), so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
 delivery on the queue's bounded backoff, as does a push after which GitHub has not said whether a pull request it moved
 merges. A push's compare GitHub answers 404 is the exception: a retry gets the same answer, so the
@@ -124,17 +124,23 @@ class PullReads:
     ) -> str | None:
         """GitHub's answer whether pull request `number` at `head` merges into its base now; None while GitHub still
         computes it, which the first read after a base push starts, or when it answers for another head. A pull request
-        GitHub reports merged or closed has no answer and is passed to `ended`."""
-        path = f"/repos/{repository}/pulls/{number}"
-        reply = self._client("GET", path, None)
+        GitHub reports merged or closed has no answer and is passed to `ended`. An answer GitHub has given is read again
+        with its ETag, so a repeat of it (a retried push, a `MERGEABLE` waiting out its settle window) spends no rate
+        limit; one still computing never is, so a 304 cannot hold it."""
+        name, path = f"mergeable:{repository}#{number}", f"/repos/{repository}/pulls/{number}"
+        stored = self._etags.get(name)
+        held = json.loads(stored.value) if stored else [None, None]  # [head, GitHub's `mergeable`]
+        reply = self._client("GET", path, stored.etag if stored and held[1] is not None else None)
+        if reply.status == 304:
+            return MERGEABLE.get(held[1]) if held[0] == head else None
         if reply.status != 200:
             raise GitHubError(reply.status, path)
         if reply.body.get("merged") or reply.body.get("state") == "closed":
             ended(reply.body)
             return None
-        if (reply.body.get("head") or {}).get("sha") != head:
-            return None
-        return MERGEABLE.get(reply.body.get("mergeable"))
+        answered = [(reply.body.get("head") or {}).get("sha"), reply.body.get("mergeable")]
+        self._etags.put(name, Cursor(json.dumps(answered), reply.etag))
+        return MERGEABLE.get(answered[1]) if answered[0] == head else None
 
     def required(self, repository: str, base: str, force: bool) -> frozenset[str]:
         """The contexts the rules of `base` require; without `force` a base read before makes no request."""
@@ -164,14 +170,15 @@ def kept_required(etags: Cursors, repository: str, base: str) -> frozenset[str]:
 
 class KeptReader(GitHubReader):
     """A head reader over `transport` whose required set is the one `reads` keeps for a base: read once, then again only
-    on a `repository_ruleset` delivery (`refresh`), so a head's rollup spends no rules read."""
+    on a `repository_ruleset` delivery (`refresh`), so a head's rollup spends no rules read. With `fresh` it asks GitHub
+    each time instead, sending the kept ETag so a set that has not changed spends none either."""
 
-    def __init__(self, transport: Transport, reads: PullReads) -> None:
+    def __init__(self, transport: Transport, reads: PullReads, *, fresh: bool = False) -> None:
         super().__init__(transport)
-        self._reads = reads
+        self._reads, self._fresh = reads, fresh
 
     def required(self, repository: str, base: str) -> frozenset[str]:
-        return self._reads.required(repository, base, force=False)
+        return self._reads.required(repository, base, force=self._fresh)
 
 
 def _detailed(store: PullStore, repository: str, number: int, now: float) -> dict[str, Any]:

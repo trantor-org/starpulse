@@ -120,18 +120,23 @@ def pull_mergeable(repo: str, number: int, timeout: float) -> str | None:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
         return None
-    transport = connect(token, timeout, caller="pull_mergeable")
+    client = connect_client(lambda: token, timeout=timeout, caller="pull_mergeable")
+    etag = None
     for read in range(_MERGEABLE_READS):
         if read:
             time.sleep(_MERGEABLE_WAIT)
         try:
-            pull = get(transport, f"/repos/{repo}/pulls/{number}")
+            reply = client("GET", f"/repos/{repo}/pulls/{number}", etag)
         except OSError:
             return None
-        if pull.get("state") == "closed":
-            return "ENDED"
-        if answer := MERGEABLE.get(pull.get("mergeable")):
-            return answer
+        if reply.status not in (200, 304):
+            return None
+        if reply.status == 200:  # a 304 says the answer is still the null already read, which spends no rate limit
+            if reply.body.get("state") == "closed":
+                return "ENDED"
+            if answer := MERGEABLE.get(reply.body.get("mergeable")):
+                return answer
+            etag = reply.etag
     return None
 
 
