@@ -105,7 +105,7 @@ DEFAULT_PATH = ".starpulse/board"
 #: of the governing policies that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
 #: create of a batch of two or more tasks refuses a spec with no `milestone`. `phase_machine` names the machine whose
 #: states are a held task's phases and `delivery_phase` the phase, and machine of its own, that opens its pull request
-#: (`declared_phases`); a board that sets neither has no such phases.
+#: and whose `DELIVER_STARTED` event marks a delivery run starting (`declared_phases`); a board that sets neither has no such phases.
 _SETTINGS = {
     "type",
     "path",

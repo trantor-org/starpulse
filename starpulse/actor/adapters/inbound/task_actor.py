@@ -28,7 +28,9 @@ once per visit to the phase, and only for the skill machine the task's current p
 (phase state to event) sends instead the event for the phase that follows it in the `sequences` entry of the task's
 kind, else its type (`decide` for a decide task, `default` for a type it does not name), when one is listed; the exit's own event serves every other sequence.
 The Board's phase is a task's lane, and its links count only when the actor writes every event they exit on; a skill placement from before the task entered
-the lane is the last visit's and advances nothing.
+the lane is the last visit's and advances nothing. A phase that precedes the delivery phase (`delivery_phase`) is also
+left for it once a delivery run starts (`DELIVER_STARTED`) after the task entered the phase, and a working task the
+phase machine places nowhere, or finished with before the task's work began, is in that machine's initial phase.
 
 A Waiting task parked on event subjects (the `kind: event` entries of its Start Criteria) is released by the first
 event of any of them: the actor keeps a `subject -> tasks` index, `event_seen(subject)` is the follower's call for each

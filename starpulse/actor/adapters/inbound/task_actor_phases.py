@@ -1,6 +1,7 @@
 """Phase advances: a skill machine reaching an exit state moves its task's phase."""
 
 from collections.abc import Callable, Mapping, Sequence
+from itertools import takewhile
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, logger
@@ -100,7 +101,7 @@ class PhasesMixin:
     ) -> tuple[dict[str, Any], str, list[Any]] | None:
         """The phase `task` is in under `parent`, its exit event and the marker that exit leaves, when it is not sent yet."""
         phase = self._phase(parent, task, agent)
-        event = self._exit_event(links, phase, task) if phase else None
+        event = (self._delivery_event(parent, phase, task) or self._exit_event(links, phase, task)) if phase else None
         if phase and event:
             sent = [phase["state"], phase["steps"], event]
             if exited.get(parent) != sent and (parent != BOARD or self._exit_refused.get(task) != sent):
@@ -109,12 +110,49 @@ class PhasesMixin:
 
     def _phase(self: TaskActor, parent: str, task: str, agent: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """The phase `task` is in under lifecycle machine `parent`: the machine's placement, or the Board's lane, whose
-        visit is told apart by when the task entered it (`since`, which a skill placement must not precede)."""
+        visit is told apart by when the task entered it (`since`, which a skill placement must not precede). A task
+        working since before any placement of the phase machine, or since its final one, is in the initial phase."""
+        if parent == self._feed.phase_machine:
+            placed = self._feed.machine_task(parent, task)
+            return self._unplaced(parent, placed, agent or self._feed.task(task, lean=True)) or placed
         if parent != BOARD:
             return self._feed.machine_task(parent, task)
         agent = agent or self._feed.task(task, lean=True)
         entered = derivation.entered(agent) if agent else 0.0
         return {"state": agent["state"], "steps": entered, "since": entered} if agent else None
+
+    def _unplaced(
+        self: TaskActor, parent: str, placed: Mapping[str, Any] | None, agent: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """The initial phase of a working task `parent` places nowhere, or finished with before the task's work began."""
+        if not agent or agent["state"] != self._feed.roles.working:
+            return None
+        states = {state["id"]: state for state in self._feed.machines[parent]["states"]}
+        entered = derivation.entered(agent)
+        if placed and not (states.get(placed["state"], {}).get("final") and placed["active"] < entered):
+            return None
+        initial = next(name for name, state in states.items() if state["initial"])
+        return {"state": initial, "steps": entered, "since": entered}
+
+    def _delivery_event(self: TaskActor, parent: str, phase: Mapping[str, Any], task: str) -> str | None:
+        """The event moving `task` to the delivery phase, once a delivery run started since it entered its phase."""
+        if parent != self._feed.phase_machine or not (opening := self._feed.delivery_phase):
+            return None
+        run = self._feed.machine_task(opening, task)
+        # a placement names no entry time: its trail's unbroken last steps in this state do
+        stayed = takewhile(lambda step: step["state"] == phase["state"], reversed(phase.get("trail") or ()))
+        since = phase["since"] if "since" in phase else min((step["at"] for step in stayed), default=0.0)
+        steps = (run or {}).get("trail") or ()
+        if not any(step["event"] == "DELIVER_STARTED" and step["at"] >= since for step in steps):
+            return None
+        return next(
+            (
+                move["event"]
+                for move in self._feed.machines[parent]["transitions"]
+                if move["source"] == phase["state"] != opening and move["target"] == opening
+            ),
+            None,
+        )
 
     def _exit_event(
         self: TaskActor, links: Sequence[Mapping[str, Any]], phase: Mapping[str, Any], task: str
