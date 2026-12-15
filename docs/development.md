@@ -66,7 +66,7 @@ The required checks run only the tests a pull request or a merge-queue candidate
 when a tracked file other than a workflow, the runner-label list or a test names the operator's private hosts; docs, comments and fixtures use neutral names.
 Engine code finds a state through the roles its machine declares and reads no lane label, so the `lane_reads` static check (`ci/lane_reads.py`) fails on a string naming a Trantor lane or phase (`in_progress`, `deliver`), on one compared with a lane, state or phase, and on an import of `lane_id`; a line that must keep one carries `# lane-rule: <why>`.
 A pull request's CI runs only the test files its changes can reach, chosen by the testmon selector of the
-repository that holds this project (`linting.testmon_starpulse`) from its `testmon-seed` tag. The seed run
+repository that holds this project (`linting.testmon_starpulse`) from the seed file on the CI host. The seed run
 that follows each merge to main records, under testmon, the Python each StarPulse test executes and the other files of the
 tree it reads. A changed file selects the test files that ran or read it, and a changed test file selects itself. A Python
 file no recorded test ran, such as a new module, a `conftest.py`, `pyproject.toml`, `uv.lock` or `.python-version`, the
