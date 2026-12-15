@@ -241,8 +241,7 @@ class Incident(_Api):
         None, description="When it opened; null on a record kept before the time was."
     )
     finders: list[str] = Field(..., description="The sessions that opened or joined it.")
-    kinds: list[str] = Field(..., description="The task kinds its scope reaches.")
-    areas: list[str] = Field(..., description="The areas its scope reaches, none for every area.")
+    topic: str = Field(..., description="The topic it was posted to: the second token of its source.")
     failingPull: bool = Field(..., description="It holds only tasks whose pull request checks fail.")
     fixPulls: list[str] = Field(..., description="The pages of the pull requests the owner delivers its fix through.")
     parked: list[Ref] = Field(..., description="Every task it parked, oldest first, released ones included.")

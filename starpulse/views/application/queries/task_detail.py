@@ -18,7 +18,7 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
 
 
 def incident_row(record: Mapping[str, Any], fixes: list[str]) -> dict[str, Any] | None:
-    """The incident the task's `record` holds, its owner's scope as the API lists it with the pull requests `fixes`
+    """The incident the task's `record` holds, its owner's record as the API lists it with the pull requests `fixes`
     names; none for a task that owns no incident."""
     if not (held := (record.get("actorMemory") or {}).get(INCIDENT_LABEL)):
         return None
@@ -26,8 +26,7 @@ def incident_row(record: Mapping[str, Any], fixes: list[str]) -> dict[str, Any] 
         "source": held["source"],
         "openedAt": held.get("at"),
         "finders": finders(held),
-        "kinds": held.get("kinds", []),
-        "areas": held.get("areas", []),
+        "topic": held["source"].split(".")[1],
         "failingPull": held.get("failingPull", False),
         "fixPulls": fixes,
         "parked": [{"id": name, "key": name} for name in held.get("parked", [])],
