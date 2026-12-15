@@ -391,6 +391,8 @@ GET /api/views/jobs/model
                    Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
                    `cues`, `pools` and `error` the list carries. The page filters and lays out the rows by its search, its Domain and its width alone;
                    a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a live run's from its own clock
+GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
+                   are `GET /api/machines`
 GET /api/views/kanban/model
                    The Kanban's first load: `{view, template, shaper, position, model}`. `model` holds the columns in lane order, each
                    with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
