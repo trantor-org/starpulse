@@ -27,7 +27,6 @@ from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACH
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.redeliver import redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
-from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
@@ -36,7 +35,7 @@ from starpulse.harness_telemetry.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
 from starpulse.intake.port import Halted
 from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter
-from starpulse.pulls.adapters.outbound.pull_reads import PullReads, kept_required
+from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.runtime import buckets
 from starpulse.runtime.listen import bound_to
@@ -199,7 +198,11 @@ def _github(
     publishes_checks = any(CHECKS_MACHINE in p.machines for p in config.producers if p.name == "github")
     checks = (
         HeadChecks(
-            GitHubReader(connect(token, caller="consumer")),
+            KeptReader(
+                connect(token, caller="consumer"),
+                PullReads(connect_client(lambda: token, caller="consumer"), cursors),
+                fresh=True,
+            ),
             published=partial(last_rollup, events.engine),
             head_required=settings.required_of_head,
         )
