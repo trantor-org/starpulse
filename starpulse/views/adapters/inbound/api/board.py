@@ -1,6 +1,5 @@
 """What the page asks of the Board and its deployment.
 
-- `GET /api/board`: the prefix of the board's task keys and which State plays which part.
 - `GET /api/doctor`: the contract report.
 - `GET /api/health`: 200 when the server can serve the board, 503 naming each component that is not ready. With
   `Accept: text/event-stream`: the components, build and restarting as a `next` event, again each time one changes.
@@ -17,7 +16,6 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.harnesses import Harnesses as HarnessConfig
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import HarnessesRequest
-from starpulse.contracts.api.dto.snapshot import BoardRead, Roles
 from starpulse.contracts.task_keys import DEFAULT_PREFIX
 from starpulse.harness_telemetry.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
@@ -35,12 +33,6 @@ if TYPE_CHECKING:  # annotation only
 def task_prefix(feed: BoardFeed) -> str:
     """The prefix of the board's task keys (`CAP` in `CAP-12`)."""
     return (feed.keys.prefix if feed.keys else "") or DEFAULT_PREFIX
-
-
-@answers("board_read")
-def board(request: Request) -> BoardRead:
-    feed = seams(request).feed
-    return BoardRead(taskPrefix=task_prefix(feed), roles=Roles.model_validate(feed.roles.wire()))
 
 
 @answers("doctor")
@@ -73,7 +65,6 @@ def routes(api: Api) -> list[ApiRoute]:
         return put_harnesses(client(request), whole(request), settings, api.services.scheduler)
 
     return [
-        ReadRoute("/board", board, op=Op("The board's task prefix and state roles", BODIES["board_read"])),
         ReadRoute("/doctor", doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(
             "/health",
