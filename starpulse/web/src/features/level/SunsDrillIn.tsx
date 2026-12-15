@@ -1,10 +1,9 @@
-// The In Progress drill-in: the approved "B · Suns" board (TASK-8665's mockup) of one task, the Tasks strip that picks it, and the replay of its
-// last 24 hours (a task's `events(since)` on `/graphql`). A region of the app shell opened by `?drill=TASK-N`, between the real Navigator and Rail, laid out from
+// The In Progress drill-in: the approved "B · Suns" board (TASK-8665's mockup) of one task and the Tasks strip that picks it. It shows each task
+// where its machines hold it now and flies a comet for each move that arrives live; it reads no history. A region of the app shell opened by `?drill=TASK-N`, between the real Navigator and Rail, laid out from
 // the region's measured size: no scaling, so its text keeps the size of every other view's.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { createHistory, type History } from "../../api/history";
-import type { Roles } from "../../api/types.gen";
+import type { Roles, TrailStep } from "../../api";
 import type { MachineEvent } from "./trace";
 import { ANIM_UNTIL, spanOf, starfield, type Line, type Scene } from "./sunsEngine";
 import { css, jobOf, MOCKUP, sceneOf, stepOut, type View } from "./sunsScene";
@@ -17,6 +16,8 @@ export interface DrillTask {
   lane: string;
   /** The class of model its sessions run on. */
   model?: string;
+  /** Where each machine holds it and the steps it took there, as the Star Map's sky holds them. */
+  machines?: { machine: string; trail: TrailStep[] }[];
 }
 
 interface Props {
@@ -98,22 +99,14 @@ function useSize<T extends HTMLElement>() {
 
 const wallClock = () => Date.now() / 1000;
 
-/** Each task's moves as last read: a failed read keeps them, so an outage flies no task back to Build. */
-function movesOf(history: History) {
-  const known = new Map<string, MachineEvent[]>();
-  return (id: string) => {
-    const e = history.replay(id);
-    if (Array.isArray(e)) known.set(id, e);
-    return { events: known.get(id) ?? [], settling: e === "loading" };
-  };
-}
+/** A task's moves on its machines, one for each step of each trail: a trail's first step has no state it left. */
+const movesOf = ({ machines = [] }: DrillTask): MachineEvent[] =>
+  machines.flatMap(({ machine, trail }) => trail.map((step, i) => ({ at: step.at, machine, event: step.event, from: trail[i - 1]?.state ?? "", to: step.state })));
 
 export function SunsDrillIn({ tasks, roles, task, onClose, clock = wallClock, navSlot }: Props) {
   const [view, setViewState] = useState<View>({ sel: task, open: {}, pick: {}, hover: null, det: null, at: null, replaying: false });
   const setView = useCallback((patch: Partial<View>) => setViewState((v) => ({ ...v, ...patch })), []);
   const [now, setNow] = useState(clock), [, redraw] = useState(0);
-  // each task's moves are read again on the 5 s tick, so a phase a task enters reaches the scene, and its comet flies, without a reload
-  const moves = useMemo(() => movesOf(createHistory({ onChange: () => redraw((n) => n + 1), ttl: 5 })), []);
   const [body, room] = useSize<HTMLDivElement>();
   // the stage fills the room the shell leaves; before it is measured it is the mockup's own size
   const stageW = room.w ? Math.max(MIN_W, room.w) : MOCKUP.w, stageH = room.h ? Math.max(MIN_H, room.h) : MOCKUP.h - TOP;
@@ -123,10 +116,8 @@ export function SunsDrillIn({ tasks, roles, task, onClose, clock = wallClock, na
   // the drilled task stands in by its id alone until the board's tasks arrive
   const working = tasks.filter((t) => t.lane === roles.working || t.id === task);
   const listed = working.some((t) => t.id === task) ? working : [{ id: task, title: "", lane: roles.working } as DrillTask, ...working];
-  const jobs = listed.map((t) => {
-    const { events, settling } = moves(t.id);
-    return { ...jobOf(t.id, t.title, t.model, events, now), settling };
-  });
+  // a phase a task enters reaches the scene, and its comet flies, as the sky's trails grow
+  const jobs = listed.map((t) => jobOf(t.id, t.title, t.model, movesOf(t), now));
   const s = sceneOf(jobs, view, setView, now, size);
 
   // the drill-in is its own breadcrumb, so the Star Map's hides while it is open (a `body:has(#sd)` rule would re-match the page on every insertion)

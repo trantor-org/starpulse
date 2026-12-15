@@ -14,7 +14,7 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import DagBody, Domain
 from starpulse.contracts.api.dto.snapshot import Roles
-from starpulse.contracts.api.dto.task_graph import GraphMachine, MachineTask, MilestoneCount, SettledTask
+from starpulse.contracts.api.dto.task_graph import BoardLevel, GraphMachine, MachineTask, MilestoneCount, SettledTask
 
 
 class MilestoneStack(_Api):
@@ -29,23 +29,31 @@ class Column(_Api):
     stacks: list[MilestoneStack]
 
 
-class KanbanModel(_Api):
+class _Model(_Api):
     taskPrefix: str
     roles: Roles
     machines: list[GraphMachine]
-    columns: list[Column]
-    off: list[JsonValue]
     settled: list[SettledTask]
     milestoneDone: list[MilestoneCount]
     archivedToday: int
     rows: list[MachineTask]
 
 
+class KanbanModel(_Model):
+    columns: list[Column]
+    off: list[JsonValue]
+
+
+class ConstellationModel(_Model):
+    layout: list[BoardLevel]
+    stars: list[JsonValue]
+
+
 class ViewModel(_Api):
     view: str
     template: str
     position: int
-    model: KanbanModel
+    model: KanbanModel | ConstellationModel
 
 
 class JobFacts(_Api):

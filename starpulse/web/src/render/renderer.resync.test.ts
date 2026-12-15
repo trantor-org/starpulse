@@ -347,24 +347,6 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
-  it("places the phase rows read after the first draw as they stand, not grown out and glided to", async () => {
-    const { renderer } = await import("./renderer");
-    const cv = document.getElementById("c") as HTMLCanvasElement;
-    stubContext(cv);
-    const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
-    r.start();
-    await vi.advanceTimersByTimeAsync(0);
-    push.handlers!.snapshot({ ...snap("in_progress"), rowsRead: false });
-    await frames();
-    push.handlers!.snapshot({ ...snap("in_progress"), rowsRead: true });
-    const did = await frames();
-    expect(did.indexOf("resync")).toBeGreaterThanOrEqual(0);
-    expect(did.indexOf("resync")).toBeLessThan(did.indexOf("place"));
-    push.handlers!.snapshot({ ...snap("review"), rowsRead: true });
-    expect(await frames()).not.toContain("resync");
-    r.stop();
-  });
-
   it("places what a dropped stream missed as it stands, from the reconnect's snapshot", async () => {
     const r = await open();
     push.handlers!.live(false);

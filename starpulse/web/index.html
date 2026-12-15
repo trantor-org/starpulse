@@ -8,8 +8,8 @@
 <!--starpulse:boot-->
 <script>
 (function () {
-  // The Board's first read, asked for now so it runs while the bundle loads: the Kanban's View model, or on the Star Map the query of its
-  // stored view. The server writes that query and the Admin's "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
+  // The Board's first read, asked for now so it runs while the bundle loads: the View model of the Kanban or of the Star Map. The server writes the Admin's
+  // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
   // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answer over instead of asking again, and reads
   // the change cursor from it. A page no server filled, as the development server's, asks for nothing here.
@@ -27,13 +27,9 @@
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    var query = name === "star-map" ? boot.query : undefined;
-    var read = (query
-      ? fetch("/graphql", { method: "POST", headers: headers, body: JSON.stringify({ query: query, operationName: /^\s*query\s+(\w+)/m.exec(query)[1] }) })
-      : fetch("/api/views/kanban/model", { headers: { "X-StarPulse-Client": "web" } })
-    ).then(parsed);
+    var read = fetch("/api/views/" + (name === "star-map" ? "constellation" : "kanban") + "/model", { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
     read.catch(function () {});
-    window.__earlyRead = { name: name, query: query, read: read };
+    window.__earlyRead = { name: name, read: read };
     // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
     if (name === "star-map") {
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), so one that never answers fails and is asked again

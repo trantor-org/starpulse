@@ -203,17 +203,6 @@ describe("the moves", () => {
     expect(m.past.map((e) => [e.to, e.stamp])).toEqual([["pr_opened", 30_004]]);
   });
 
-  it("places each task on the rows that arrive after the first draw, and plays none of their steps", () => {
-    const m = new Moves(), board = [task("PROJ-1", "in_progress")];
-    m.observe(merge({ ...snap(1000, board, []), rowsRead: false }), 1000);
-
-    m.observe(merge(snap(1000, board, [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 999]])])), 1001);
-
-    expect(m.placed["PROJ-1"]).toMatchObject({ flow: "in-progress", state: "worktree_ready" });
-    expect(m.events).toEqual([]);
-    expect(m.past.map((e) => e.at)).toEqual([999]);
-  });
-
   it("plays each new step when it is seen, one travel after the last, so a burst between snapshots still draws", () => {
     const m = new Moves();
     m.observe(merge(snap(1000, [], [placed("PROJ-1", [["worktree_ready", "WORKTREE_READY", 900]])])), 1000);

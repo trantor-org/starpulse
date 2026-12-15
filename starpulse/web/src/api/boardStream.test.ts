@@ -4,7 +4,6 @@ import { READ_TIMEOUT_MS } from "./jobs";
 import { openStream } from "./stream";
 import type { Snapshot } from ".";
 import { jobsData } from "../tests/jobsFixtures";
-import starMap from "../../../schemas/views/star-map.graphql?raw";
 
 // @ts-expect-error Vitest runs this test in Node; production source stays browser-only.
 import { readFileSync } from "node:fs";
@@ -22,8 +21,6 @@ const READ = {
   tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
   board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
 };
-const HARNESS_ROW = { machine: "harness", id: "TASK-1", title: "TASK-1", model: "p", task: "TASK-1", state: "working", steps: 1, active: 200, trail: [] };
-const ROWS = { tasks: { harness: [HARNESS_ROW], ci: [] } };
 const JOBS_MODEL = "/api/views/jobs/model";
 const NO_JOBS = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
 const JOBS = { view: "jobs", template: "jobs", position: 3, model: NO_JOBS };
@@ -35,14 +32,16 @@ const PING = new TextEncoder().encode(": ping\n\n");
 /** The GraphQL fake's task in the Summary shape the View model and the Tasks stream carry. */
 const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({ ...t, milestone: milestone?.key ?? null, rel: { pull_requests: prs } });
 
-/** The Kanban's View model over the same tasks: how the server groups them is its own test's, so they all ride in `off`. */
-const modelOf = ({ tasks, board }: typeof READ) => ({
-  view: "kanban", template: "kanban", position: tasks.position,
-  model: {
-    taskPrefix: board.taskPrefix, roles: board.roles, machines: board.machines, columns: [], off: tasks.items.map(summary),
-    settled: tasks.settled, milestoneDone: tasks.milestoneDone, archivedToday: tasks.archivedToday, rows: tasks.machineTasks ?? [],
-  },
-});
+/** A View model over the same tasks: how the server groups them is its own test's, so the Kanban's all ride in `off`; the Star Map's are its stars. */
+const modelOf = ({ tasks, board }: typeof READ, view: "kanban" | "star-map" = "kanban") => {
+  const shared = {
+    taskPrefix: board.taskPrefix, roles: board.roles, machines: board.machines, settled: tasks.settled, milestoneDone: tasks.milestoneDone,
+    archivedToday: tasks.archivedToday, rows: tasks.machineTasks ?? [],
+  };
+  return view === "kanban"
+    ? { view: "kanban", template: "kanban", position: tasks.position, model: { ...shared, columns: [], off: tasks.items.map(summary) } }
+    : { view: "constellation", template: "constellation", position: tasks.position, model: { ...shared, layout: [], stars: tasks.items.map(summary) } };
+};
 
 /** A server's side of the page's requests: the reads answer at once, each subscription is a body the test pushes `next` frames into and that pings every PING_MS until `silent`. */
 function server(read: typeof READ = READ) {
@@ -50,9 +49,10 @@ function server(read: typeof READ = READ) {
   const open: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
   const pings: Record<string, () => void> = {};
   const gone = new Set<string>();
-  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, holdRows: false, failRows: false };
+  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, };
   const never = (init?: RequestInit) => new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
+  const models: string[] = [];
   const operations: string[] = [];
   let rest = false; // whether the open tasks stream is GET /api/tasks, whose events are bare TaskChanges
   const post = async (url: string, init?: RequestInit) => {
@@ -63,23 +63,12 @@ function server(read: typeof READ = READ) {
     const events = url.startsWith("/api/tasks?from=");
     const jobsEvents = url.startsWith("/api/jobs?from=");
     const field = jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
-    const model = url === "/api/views/kanban/model";
-    const rows = /Rows\d*$/.test(body?.operationName ?? "");
-    // a further Star Map rows query answers one row of its own, so the page shows which parts it holds
-    const part = /^StarMapRows(\d+)$/.exec(body?.operationName ?? "")?.[1];
-    seen.push(rows ? "rows" : (field ?? (url === "/graphql" || model ? "read" : url)));
+    const model = url === "/api/views/kanban/model" || url === "/api/views/constellation/model";
+    if (model) models.push(url);
+    seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
     if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
-    const view = /^\/api\/views\/([^/]+)/.exec(url)?.[1];
-    if (view && !model) return Response.json({ name: view, query: { "star-map": starMap }[view] });
-    if (rows) {
-      if (control.holdRows) await new Promise<void>((go) => holds.push(go));
-      const failed = control.failRows;
-      control.failRows = false; // one failed read: the next connection's answers
-      const data = part ? { tasks: { machineTasks: [{ ...HARNESS_ROW, id: `TASK-${part}`, task: `TASK-${part}` }] } } : ROWS;
-      return failed ? new Response("{}", { status: 500 }) : Response.json({ data });
-    }
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
       if (control.failRead || control.hold) await new Promise<void>((go) => holds.push(go));
@@ -102,7 +91,7 @@ function server(read: typeof READ = READ) {
         cancel: quiet,
       }));
     }
-    return Response.json(model ? modelOf(read) : { data: read });
+    return Response.json(model ? modelOf(read, url === "/api/views/kanban/model" ? "kanban" : "star-map") : { data: read });
   };
   const push = (field: string, data: unknown) =>
     open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(field === "jobs" || (field === "tasks" && rest) ? data : { data: { [field]: data } })}\n\n`));
@@ -111,7 +100,7 @@ function server(read: typeof READ = READ) {
     open[field].close();
   };
   const release = () => holds.splice(0).forEach((go) => go());
-  return { post, seen, operations, push, end, gone, control, release, reads: () => seen.filter((q) => q === "read").length };
+  return { post, seen, operations, models, push, end, gone, control, release, reads: () => seen.filter((q) => q === "read").length };
 }
 
 const lanes = (sky: Snapshot) => sky.flows.find((f) => f.name === "board")!.agents.map((a) => `${a.id}:${a.state}`);
@@ -127,8 +116,8 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: { query: starMap } };
-    const written = modelOf(READ);
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: {} };
+    const written = modelOf(READ) as ReturnType<typeof modelOf> & { model: { off: object[] } };
     written.model.off = [{ ...written.model.off[0], created: "1970-01-01T00:01:40.000000Z", entered: "1970-01-01T00:03:20Z" } as never];
     new Function("window", "fetch", head)(win, () => Promise.resolve(Response.json(written)));
     vi.stubGlobal("__earlyRead", win.__earlyRead);
@@ -148,7 +137,7 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const asked: string[] = [];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: { query: starMap } };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: {} };
     new Function("window", "fetch", head)(win, (url: string, init: RequestInit) => {
       asked.push(url === "/graphql" ? JSON.parse(String(init.body)).operationName : url);
       return Promise.resolve(Response.json(modelOf(READ)));
@@ -175,7 +164,7 @@ describe("openStream", () => {
   ])("on the Star Map, %s", async (_, headView, reads) => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: headView, query: starMap, read: Promise.resolve(Response.json({ data: READ })) });
+    vi.stubGlobal("__earlyRead", { name: headView, read: Promise.resolve(Response.json(modelOf(READ, headView === "kanban" ? "kanban" : "star-map"))) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -189,7 +178,7 @@ describe("openStream", () => {
   it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: "star-map", query: starMap, read: Promise.resolve(Response.json({ data: READ })), jobs: Promise.resolve(Response.json({ ...JOBS, items: [{ name: "nightly", started: "1970-01-01T00:01:40Z" }] })) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ, "star-map"))), jobs: Promise.resolve(Response.json({ ...JOBS, items: [{ name: "nightly", started: "1970-01-01T00:01:40Z" }] })) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -198,70 +187,6 @@ describe("openStream", () => {
     expect([s.seen.filter((q) => q === JOBS_MODEL).length, lanes(skies.at(-1)!)]).toEqual([0, ["TASK-1:ready"]]);
     stream.close();
     vi.unstubAllGlobals();
-  });
-
-  const harness = (sky: Snapshot) => sky.flows.find((f) => f.name === "harness")?.agents.map((a) => a.id) ?? [];
-  const withHarness = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] } };
-
-  it("draws the Star Map's tasks before its machine rows are in, then follows the changes", async () => {
-    const s = server(withHarness);
-    s.control.holdRows = true;
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
-    await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
-    await vi.advanceTimersByTimeAsync(0);
-    expect([s.operations, lanes(skies.at(-1)!), harness(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["StarMap", "StarMapRows"], ["TASK-1:ready"], [], false]);
-
-    s.control.holdRows = false;
-    s.release();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect([harness(skies.at(-1)!)[0], s.seen.includes("tasks")]).toEqual(["TASK-1", true]);
-    stream.close();
-  });
-
-  it("marks the sky it hands ahead of the rows as not holding them, and the one after them as holding them", async () => {
-    const s = server(withHarness);
-    s.control.holdRows = true;
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
-    await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(skies.at(-1)!.rowsRead).toBe(false);
-
-    s.control.holdRows = false;
-    s.release();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(skies.at(-1)!.rowsRead).toBe(true);
-    stream.close();
-  });
-
-  it("reads each rows query of the Star Map's view in turn and holds them all before it follows the changes", async () => {
-    const s = server(withHarness);
-    const parts = [...starMap.matchAll(/^query (StarMapRows\d*)/gm)].map((m) => m[1]);
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
-    await vi.advanceTimersByTimeAsync(0);
-    s.push("health", HEALTH);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(parts.length).toBeGreaterThan(1);
-    expect(s.operations).toEqual(["StarMap", ...parts, "StarMapChanges"]);
-    expect(harness(skies.at(-1)!)).toEqual(parts.map((_, n) => `TASK-${n + 1}`));
-    stream.close();
-  });
-
-  it("drops the connection and reads again when a Star Map rows read fails", async () => {
-    const s = server(withHarness);
-    s.control.failRows = true;
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "star-map");
-    await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
-
-    expect([s.reads(), s.seen.filter((q) => q === "rows").length > 1, s.seen.includes("tasks")]).toEqual([2, true, true]);
-    stream.close();
   });
 
   it("asks for the jobs while the tasks read is still unanswered, when the view draws them", async () => {
@@ -295,7 +220,7 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started answers but never finishes its body", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { name: "star-map", query: starMap, read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
@@ -319,10 +244,10 @@ describe("openStream", () => {
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
 
     const requests = s.seen.length;
-    s.push("tasks", { id: "TASK-1", machine: "board", task: task("TASK-1", "done"), settled: null, machineTask: null });
+    s.push("tasks", changed("TASK-1", { state: "done" }));
     await vi.advanceTimersByTimeAsync(0);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:done"]);
-    s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
+    s.push("tasks", changed("TASK-2", {}, 9));
     await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:done", "TASK-2:ready"]);
     expect(s.seen.length).toBe(requests);
@@ -336,21 +261,6 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(0);
     const agents = skies[0].flows.find((f) => f.name === "board")!.agents;
     expect(agents.map((a) => [a.model, a.effort])).toEqual([["deep", "low"], ["", ""]]);
-    stream.close();
-  });
-
-  it("asks neither the Star Map's first read nor its task changes for pauseReason or readable, which no card draws", async () => {
-    const queries: string[] = [];
-    const s = server();
-    const stream = openStream({ snapshot: () => {}, live: () => {} }, (url, init) => {
-      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)).query);
-      return s.post(url, init);
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    const asked = queries.filter((q) => /\btasks\b/.test(q));
-    expect(asked.some((q) => q.includes("tasks(from:"))).toBe(true);
-    expect(asked.some((q) => /^\s*query\b/m.test(q))).toBe(true);
-    for (const q of asked) expect(q.replace(/#.*$/gm, "")).not.toMatch(/\b(pauseReason|readable)\b/);
     stream.close();
   });
 
@@ -402,56 +312,43 @@ describe("openStream", () => {
     stream.close();
   });
 
-  it("asks its first read and its task changes for who froze each task, which the card draws as frozen", async () => {
-    const queries: string[] = [];
-    const s = server();
-    const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => {
-      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)).query);
-      return s.post(url, init);
-    });
-    await vi.advanceTimersByTimeAsync(0);
-    const asked = queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:"));
-    expect(asked).toHaveLength(6); // the first read, its four rows reads and its changes post the one document
-    for (const q of asked) expect(q).toContain("frozen { by at reason }");
-
+  it("hands over who froze a task, from the read and from a change, as the frozen its card draws", async () => {
     const frozen = { by: "operator", at: "2026-11-29 03:16", reason: "hold for the round" };
-    s.push("health", HEALTH);
-    s.push("tasks", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), frozen }, settled: null, machineTask: null });
+    const s = server({ ...READ, tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), frozen }] as never } });
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
     await vi.advanceTimersByTimeAsync(0);
-    expect(skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen).toEqual(frozen);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    const held = () => skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!.frozen;
+    expect(held()).toEqual(frozen);
+
+    s.push("tasks", changed("TASK-1", { frozen: null }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(held()).toBeFalsy();
     stream.close();
   });
 
-  it("asks for a task's dependencies by key and not the fields the first draw never reads, and holds a milestone it is sent and the dependencies on its card as keys, `#N` naming a criterion waited on", async () => {
-    const queries: string[] = [];
+  it("holds a milestone it is sent and the dependencies on its card as keys, `#N` naming a criterion waited on", async () => {
     const linked = { ...task("TASK-1", "ready"), milestone: { key: "m-1" }, dependencies: [
       { kind: "TASK" as const, source: null, task: { key: "TASK-5" }, criterion: null }, { kind: "TASK" as const, source: null, task: { key: "TASK-6" }, criterion: 2 },
       { kind: "INCIDENT" as const, source: "incident.ci.wedged", task: { key: "TASK-7" }, criterion: null },
     ] };
     const s = server({ ...READ, tasks: { ...READ.tasks, items: [linked] } });
     const skies: Snapshot[] = [];
-    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => {
-      if (url === "/graphql") queries.push(JSON.parse(String(init?.body)).query);
-      return s.post(url, init);
-    });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
-    for (const q of queries.filter((q) => q.startsWith("query { tasks") || q.includes("tasks(from:")))
-      expect(q).toContain("dependencies { kind source task { key } criterion }");
-    // the card's fragment alone: the rest of the posted view document reads milestones and skills of its own
-    const selected = /^fragment StarMapCard[\s\S]*?\n\}/m.exec(queries.find((q) => q.includes("fragment StarMapCard"))!)![0];
-    for (const unused of ["description", "milestone", "skill", "awaiting", "slotHeld", "previousLane"]) expect(selected).not.toContain(unused);
-    const agent = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
-    expect([agent.milestone, agent.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
-    expect(agent.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
+    const card = skies.at(-1)!.flows.find((f) => f.name === "board")!.agents.find((a) => a.id === "TASK-1")!;
+    expect([card.milestone, card.dependencies]).toEqual(["m-1", ["TASK-5", "TASK-6#2", "TASK-7"]]);
+    expect(card.incident_parks).toEqual([{ id: "TASK-7", source: "incident.ci.wedged" }]);
     stream.close();
   });
 
   const settle = () => vi.advanceTimersByTimeAsync(0);
 
-  it("reads the Kanban's View model off the Star Map and the Star Map's stored view on it, and reconnects with the other's on a switch", async () => {
+  it("reads the Kanban's View model off the Star Map and the Star Map's on it, and reconnects with the other's on a switch", async () => {
     const s = server({ ...READ, tasks: { ...READ.tasks, machineTasks: undefined as never } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
@@ -463,8 +360,8 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.seen.filter((url) => url.startsWith("/api/views/"))).toEqual([JOBS_MODEL, "/api/views/star-map"]);
-    expect(s.operations).toEqual(["StarMap", "StarMapRows", "StarMapRows2", "StarMapRows3", "StarMapRows4", "StarMapChanges"]);
+    expect(s.models).toEqual(["/api/views/kanban/model", "/api/views/constellation/model"]);
+    expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });
   const open = async (read = READ, handlers: Partial<Parameters<typeof openStream>[0]> = {}, view: Parameters<typeof openStream>[3] = "star-map") => {
@@ -803,8 +700,7 @@ describe("openStream", () => {
   });
 
   describe("its changes", () => {
-    const gone = (id: string) => ({ id, machine: "board", task: null, settled: null, machineTask: null });
-    const settledAs = (id: string, state: string, milestone: string) => ({ id, machine: "board", task: null, machineTask: null, settled: { id, state, at: 300, created: 100, title: id, model: null, milestone, labels: [] } });
+    const gone = (id: string, position = 8) => ({ position, id, card: null, event: null });
     const shown = async () => {
       const it = await open();
       it.s.push("health", health());
@@ -820,12 +716,12 @@ describe("openStream", () => {
       await settle();
       expect([lanes(last()), last().archived_today, last().milestone_done]).toEqual([[], 1, {}]);
 
-      s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
-      s.push("tasks", settledAs("TASK-2", "done", "m1"));
+      s.push("tasks", changed("TASK-2", { state: "done", milestone: { key: "m1" } }, 9));
+      s.push("tasks", gone("TASK-2", 10));
       await settle();
 
       expect([lanes(last()), last().archived_today, last().milestone_done, last().settled["TASK-2"]?.state]).toEqual([[], 1, { m1: 1 }, "done"]);
-      s.push("tasks", { id: "TASK-2", machine: "board", task: task("TASK-2", "ready"), settled: null, machineTask: null });
+      s.push("tasks", changed("TASK-2", {}, 11));
       await settle();
       expect([lanes(last()), last().milestone_done, last().settled]).toEqual([["TASK-2:ready"], { m1: 0 }, {}]);
       stream.close();
@@ -835,7 +731,7 @@ describe("openStream", () => {
       const { s, last, stream } = await shown();
       const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pass", threads: 0, mergedAt: null, mergeSha: null };
 
-      s.push("tasks", { id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), prs: [pr] }, settled: null, machineTask: null });
+      s.push("tasks", changed("TASK-1", { prs: [pr] }));
       await settle();
       expect(last().pulls?.["TASK-1"]?.map((p) => [p.url, p.merged])).toEqual([["https://github.com/o/r/pull/5", false]]);
 
@@ -848,7 +744,7 @@ describe("openStream", () => {
     it("hands over a pull request whose checks change while its task's card stays as it was", async () => {
       const { s, last, skies, stream } = await shown();
       const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
-      const change = (checks: string) => ({ id: "TASK-1", machine: "board", task: { ...task("TASK-1", "ready"), prs: [{ ...pr, checks }] }, settled: null, machineTask: null });
+      const change = (checks: string) => changed("TASK-1", { prs: [{ ...pr, checks }] });
       s.push("tasks", change("pending"));
       await settle();
       const before = skies.length;
@@ -906,16 +802,16 @@ describe("openStream", () => {
       const { s, last, stream } = await open({ ...READ, board: { ...READ.board, machines: [MACHINE, lifecycle] } });
       s.push("health", health());
       await settle();
-      const run = (at: string) => ({ id: "s1", machine: "build", task: null, settled: null, machineTask: { id: "s1", title: "s", model: "", task: "TASK-1", state: at, steps: [], active: 5, trail: [] } });
+      const run = (to: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine: "build", event: "STEP", actor: "agent", from: "fetch", to, at: 5 } });
       const agents = () => last().flows.find((f) => f.name === "build")!.agents.map((a) => `${a.id}:${a.state}`);
 
-      s.push("tasks", run("fetch"));
+      s.push("tasks", run("fetch", 8));
       await settle();
-      expect([agents(), lanes(last())]).toEqual([["s1:fetch"], ["TASK-1:ready"]]);
+      expect([agents(), lanes(last())]).toEqual([["TASK-1:fetch"], ["TASK-1:ready"]]);
 
-      s.push("tasks", run("done"));
+      s.push("tasks", run("done", 9));
       await settle();
-      expect(agents()).toEqual(["s1:done"]);
+      expect(agents()).toEqual(["TASK-1:done"]);
       stream.close();
     });
   });

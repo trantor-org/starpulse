@@ -129,8 +129,8 @@ _BOOT = "<!--starpulse:boot-->"
 
 
 def _filled(index: Path, services: Services) -> str:
-    """The built page carrying `window.__boot`: Admin's "Opens on" and the Star Map's query, the one view the page reads as a document."""
-    boot = {"opensOn": opens_on(services.display), "query": services.views.get("star-map")}
+    """The built page carrying `window.__boot`: Admin's "Opens on"."""
+    boot = {"opensOn": opens_on(services.display)}
     written = json.dumps(boot).replace("<", "\\u003c")  # no text in it can close the script
     return index.read_text(encoding="utf-8").replace(_BOOT, f"<script>window.__boot={written}</script>", 1)
 
