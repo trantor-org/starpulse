@@ -1,5 +1,5 @@
 """What a board tool takes and how a call with arguments it cannot take is refused: the constrained text, the arguments of
-the exit tools and of `board_query`, and `InvalidArguments`, the refusal that carries Pydantic's own faults."""
+the exit tools, and `InvalidArguments`, the refusal that carries Pydantic's own faults."""
 
 from typing import Annotated, Any, Literal
 

@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, Ty
 from pydantic_core import ErrorDetails
 
 from starpulse.cli import agent_wire
-from starpulse.contracts.tool_arguments import GraphqlRequest
 lazy from starpulse.cli.lane_verbs import verb_tools
 
 __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
@@ -26,7 +25,9 @@ __all__ = ["ApiTool", "api_request", "api_tools", "send", "writer_of"]
 #: and to a session on no task, which files, triages and documents. The tools of `board_tools` write no task through this
 #: document and are served in every lane, as their CLI verbs ran in any.
 OPERATIONS: dict[str, tuple[str, bool]] = {
-    "post_graphql": ("board_query", False),
+    "get_api_tasks": ("board_tasks", False),
+    "get_api_tasks_id": ("board_task", False),
+    "get_api_scheduler": ("board_scheduler", False),
     "post_api_tasks": ("board_create", True),
     "post_api_tasks_batch": ("board_batch", True),
     "patch_api_tasks_id": ("board_edit", True),
@@ -165,8 +166,7 @@ def _tool(document: Mapping[str, Any], name: str, method: str, path: str, operat
         required += [key for key in body.get("required", []) if key not in params]
     schema = {"type": "object", "properties": properties, **({"required": required} if required else {})}
     description = operation.get("description") or operation.get("summary") or f"{method} {path}"
-    model = GraphqlRequest if name == "board_query" else None  # its route answers a bad body 400, with no faults
-    return ApiTool(name, method, path, description, schema, params, whole, model=model)
+    return ApiTool(name, method, path, description, schema, params, whole)
 
 
 def _resolved(document: Mapping[str, Any], node: Any, seen: tuple[str, ...] = ()) -> Any:

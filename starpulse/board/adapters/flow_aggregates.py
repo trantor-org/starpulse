@@ -165,7 +165,7 @@ class FlowAggregates:
             if table is None:
                 return
             before = self._where.get((machine, key), frozenset())
-            after = table.place(before, event, lenient=False)
+            after = table.place(before, event)
             if not after:
                 return  # no state the key may be in declares the event: it stays where it was
             if machine in self._names:

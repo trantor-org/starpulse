@@ -111,7 +111,7 @@ def _restart(
         raise SessionNotStopped(task=task, session=running.session, reason=str(exc)).refused() from exc
     prompt = (
         f"{AUTOMATED_NOTICE} Restarted. Read the task comment `{checkpoint}` on {task} "
-        f"(`board_query` of {task}), then continue from its next line."
+        f"(`board_task` of {task}), then continue from its next line."
     )
     if not sessions.resume(running, prompt):
         raise SessionNotResumed(task=task, session=running.session).refused()

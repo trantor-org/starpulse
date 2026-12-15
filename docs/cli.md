@@ -2,7 +2,7 @@
 
 The `starpulse` command runs and maintains the server: `init`, `serve`, `worker`, `reload`, `doctor`, `config check`,
 `import-history`, `import-board`, `machines`, `migrate`, `backup`, `help` and `skills`. It has no verb that reads or writes the board.
-An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_query`, `board_edit`,
+An agent, a hook or a worker reaches the board through the MCP tools of the lane server (`board_task`, `board_edit`,
 `board_park`, `board_search`, `command_run` and the rest) or, in Python, through `starpulse.cli.agent_wire`.
 
 ```sh
@@ -68,15 +68,14 @@ lane's `tools` and no more. A lane that declares no tools denies nothing. A deni
 operator wrote stays: the server replaces only the denials it added, which it records in `.claude/lane_scope.json` (git-ignored, like `settings.local.json`).
 
 Beside the exit tools it serves the lane's API tools, one per operation the lane allows in the OpenAPI document at
-`/api/openapi` (`board_query`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
+`/api/openapi` (`board_tasks`, `board_task`, `board_scheduler`, `board_create`, `board_batch`, `board_edit`, `board_doc`,
 `board_doc_edit`, `board_doc_create`, the milestone reads and writes, the task, doc and milestone archives,
 `board_milestones`, `board_docs`, `board_machines`, `board_machine`, `board_runs` and `board_start`;
 `starpulse.cli.lane_api.OPERATIONS` names them). A read is served in every lane; a write in a lane a session works a task in
 (`ready`, `waiting`, `in_progress`, `review`, `needs_attention`) and to a session on no task. A tool's input schema is
 the operation's path and query parameters and its JSON body's properties as one flat object, `$ref`s resolved; the call splits
 them back into path, query and body. A missing required argument or a path argument that is not text is refused before the
-call is sent; the server's request model validates the rest (`board_query`'s is also read before it is sent, as `/graphql`
-answers a bad body with no fault list). Every other tool validates its arguments through its own Pydantic model, which its
+call is sent; the server's request model validates the rest. Every other tool validates its arguments through its own Pydantic model, which its
 input schema is made from. A refusal of arguments is `InvalidArguments` as `structuredContent` (`code`
 `invalid_arguments`, `tool`, `detail` with each fault's `loc`, `msg`, `type` and `ctx` as Pydantic reports them, and
 `error`), and the reply's text is its `error`. A session on no task is never restarted on a tool change, so it is also

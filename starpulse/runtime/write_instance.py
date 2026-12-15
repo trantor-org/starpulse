@@ -3,7 +3,7 @@
 It is StarPulse's own assembly (`assembled`) over the config, so every Guard, the machine and the Board's validation
 judge a test's write as they judge a served board's. The History a read
 model over a temporary database folds holds each task, `serve` gives the feed over it its write routes, and `create`,
-`edit` and `read` send to those routes and to `/graphql` over HTTP, as any client of the board does.
+`edit` and `read` send to those routes over HTTP, as any client of the board does.
 """
 
 import os
@@ -24,7 +24,6 @@ from starpulse.runtime.placed import Placed, assembled
 
 #: How long a stopped instance waits for the feed's threads to end.
 PLACED_WITHIN_S = 5.0
-_RECORD = "query($id: ID!) { task(id: $id) { id key title state labels description criteria { text checked } } }"
 
 
 @dataclass(frozen=True)
@@ -57,7 +56,14 @@ class WriteInstance:
 
     def read(self, task: str) -> dict[str, Any] | None:
         """The task as the Board holds it, or None when it holds none; `settle` first to see a write just made."""
-        return agent_wire.graphql(self.url, _RECORD, {"id": task})["task"]
+        found = agent_wire.get_task(self.url, task)
+        if found is None:
+            return None
+        return {
+            **{field: found[field] for field in ("id", "key", "title", "state", "labels")},
+            "description": found["record"].get("description"),
+            "criteria": [{"text": item["text"], "checked": item["checked"]} for item in found["criteria"]],
+        }
 
     def _write(
         self, send: Callable[..., tuple[int, dict[str, Any]]], path: str, fields: dict[str, Any]

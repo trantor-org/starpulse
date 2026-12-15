@@ -9,6 +9,7 @@ import json
 import re
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -21,7 +22,7 @@ from starpulse.cli import agent_wire
 from starpulse.contracts.adapters import MAX_CITES
 from starpulse.contracts.tool_arguments import Text
 lazy from starpulse.board.adapters.native import task_keys
-lazy from starpulse.cli import agent_incident, agent_subscribe, board_read
+lazy from starpulse.cli import agent_incident, agent_subscribe
 lazy from starpulse.cli.lane_mcp import LocalTool
 lazy from starpulse.contracts.analytics import Analytics
 lazy from starpulse.event_log.event_log import read_only_engine
@@ -53,8 +54,6 @@ SEARCH_SECONDS = 15.0
 _OWN_SESSION = "the session (default: this one)"
 _RELATIVE = "; a relative path is read from the MCP server's directory"
 _KEY = re.compile(r"^(?P<prefix>.*?)-(?P<number>\d+)$")
-_LANE_TRACE = "query($id: ID!) { task(id: $id) { path: lanePath { at from to } plan_revisions: planRevisions } }"
-_MACHINE_TRACE = "query($id: ID!, $machine: String!) { task(id: $id) { machinePath(machine: $machine) { path { at event state } steps } } }"
 
 
 def _before(task: str, before: str) -> bool:
@@ -107,37 +106,34 @@ def search(
     return {"query": words, "hits": hits[:limit]}
 
 
-def _traced(base: str, query: str, variables: Mapping[str, str]) -> dict[str, Any]:
-    """The task `query` reads, empty when the board holds none."""
-    status, document = agent_wire.post(base, "/graphql", {"query": query, "variables": variables})
-    errors = document.get("errors") or []
-    if "machine" in variables and errors and "unknown machine" in str(errors[0].get("message")):
-        raise agent_wire.CliError("not_found", errors[0]["message"])
-    if status != 200 or errors or "data" not in document:
-        raise agent_wire.CliError("unavailable", f"{base} answered {status} for /graphql: is it a StarPulse server?")
-    return document["data"]["task"] or {}
-
-
 def trace(base: str, task: str) -> dict[str, Any]:
     """The task's creation and Board lane changes, as the server's history has them."""
-    found = _traced(base, _LANE_TRACE, {"id": task})
-    path = found.get("path", [])
-    if made := board_read.creation_of(base, task):
+    found = agent_wire.get_task(base, task) or {}
+    path = found.get("lanePath", [])
+    if made := found.get("creation"):
         path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
     return {
         "task": task,
         "machine": None,
         "path": path,
         "steps": len(path),
-        "plan_revisions": found.get("plan_revisions", 0),
+        "plan_revisions": found.get("planRevisions", 0),
     }
 
 
 def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
-    """The task's events on `machine`, as the server's history has them."""
-    found = _traced(base, _MACHINE_TRACE, {"id": task, "machine": machine}).get("machinePath")
-    found = found or {"path": [], "steps": 0}
-    return {"task": task, "machine": machine, "path": found["path"], "steps": found["steps"]}
+    """The latest steps of the task's row on `machine`, as the server's history has them, and every step it took."""
+    if machine.lower() == TASK_MACHINE.lower():
+        raise agent_wire.CliError("usage", f"{machine} is the board: its lane changes are `board_trace`'s")
+    found = agent_wire.get_task(base, task) or {}
+    row = next((row for row in found.get("machineTasks", []) if row["machine"] == machine), None)
+    if row is None:
+        agent_wire.read_json(
+            base, f"/api/machines/{urllib.parse.quote(machine, safe='')}"
+        )  # a machine the server lacks is not_found
+        return {"task": task, "machine": machine, "path": [], "steps": 0}
+    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in row["trail"]]
+    return {"task": task, "machine": machine, "path": path, "steps": row["steps"]}
 
 
 def _checked(path: Path) -> dict[str, Any]:
@@ -371,7 +367,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             lambda a: trace(base, a["task"]),
         ),
         "board_machine_trail": _tool(
-            "A task's events on one machine, in order, with its step count.",
+            "A task's latest steps on one machine other than the board, in order, with its count of every step.",
             _MachineTrail,
             lambda a: machine_trail(base, a["task"], a["machine"]),
         ),

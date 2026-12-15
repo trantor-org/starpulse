@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.sessions.ports.harness import SessionHarness
-lazy from starpulse.cli import board_read
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
 #: serve's default `--port`, where a server runs unless the caller says otherwise.
@@ -149,13 +148,72 @@ def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
 
 
 def get_checked(base: str) -> dict[str, Any]:
-    """What `doctor` checks of the server (`board_read.read_checked`)."""
-    return board_read.read_checked(base)
+    """What `doctor` checks of a server: that it counts its tasks, and what its runs adapter lists and reports."""
+    status, counted = get(base, "/api/tasks?limit=0")
+    if status != 200 or not isinstance(counted, dict) or "total" not in counted:
+        raise CliError("unavailable", f"{base} answered {status} for /api/tasks: is it a StarPulse server?")
+    runs = get_runs(base)
+    return {
+        "flows": [{"name": "board", "open": counted["total"]}],
+        "dags": runs["items"],
+        "error": runs["error"],
+        "cues": runs.get("cues", []),
+    }
+
+
+def read_json(base: str, path: str) -> Any:
+    """The JSON body `path` answers a GET with; a 404 is `not_found`, any other refusal `unavailable`."""
+    status, document = get(base, path)
+    if status == 404:
+        raise CliError("not_found", f"{base} holds nothing at {path}")
+    if status != 200:
+        raise CliError("unavailable", f"{base} answered {status} for {path}: is it a StarPulse server?")
+    return document
+
+
+def get_task(base: str, task: str) -> dict[str, Any] | None:
+    """The Detail of `task` (`GET /api/tasks/{id}`), or None when the board holds none."""
+    try:
+        return read_json(base, f"/api/tasks/{urllib.parse.quote(task, safe='')}")
+    except CliError as missing:
+        if missing.code == "not_found":
+            return None
+        raise
+
+
+#: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
+_MACHINE = (
+    "name source states { id name initial final role priority } transitions { source target event cite { skill quote } } "
+    "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers"
+)
+_BOARD_HELD = "tasks { items { id state } }"
+_MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state } }"
 
 
 def get_machine(base: str, name: str) -> dict[str, Any] | None:
-    """The flow of the machine `name` alone (`board_read.read_machine`), or None when the server draws no such machine."""
-    return board_read.read_machine(base, name)
+    """The flow of the machine `name` with each of its tasks as id and state, or None when the server draws no such
+    machine. Kept only for `trantor_lib.starpulse_client.machine_view`, which still reads over GraphQL; no CLI read uses it."""
+    held = _BOARD_HELD if name == "board" else _MACHINE_HELD
+    query = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} {held} }}"
+    data = graphql(base, query, {"name": name}, whole=True)
+    if not (machines := data["board"]["machines"]):
+        return None
+    found, tasks = machines[0], data["tasks"]
+    rows = (
+        tasks.get("items", [])
+        if found["name"] == "board"
+        else [{key: value for key, value in row.items() if key != "machine"} for row in tasks.get("machineTasks", [])]
+    )
+    return {"name": found["name"], "machine": _present(found), "agents": rows}
+
+
+def _present(value: Any) -> Any:
+    """A GraphQL object without its null fields, as the machine documents the verbs read hold it."""
+    if isinstance(value, dict):
+        return {key: _present(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [_present(item) for item in value]
+    return value
 
 
 def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
@@ -181,6 +239,7 @@ def get_runs(base: str) -> dict[str, Any]:
     return document
 
 
+# Kept only for callers outside the CLI that still read over GraphQL; no CLI read or tool uses it.
 def graphql(
     base: str,
     query: str,

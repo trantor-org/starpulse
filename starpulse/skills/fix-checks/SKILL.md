@@ -68,10 +68,10 @@ Done when the task waits on the owner, or a redelivery turned the check green.
 When every check is green, end the turn with the task in progress: the task actor moves it to review on the green
 checks, and an agent's move there is refused.
 
-Done when `board_query` of PROJ-45 shows the task in review, moved by the task actor.
+Done when `board_task` of PROJ-45 shows the task in review, moved by the task actor.
 
 ## Keep the loop bounded
 
 - Fix only the failing checks; a finding beyond the task's criteria becomes a recommendation to fork it.
 - Never skip, disable or bypass a required check to turn it green.
-- After a reset, start from `board_query` of PROJ-45 and a fresh pr-status read.
+- After a reset, start from `board_task` of PROJ-45 and a fresh pr-status read.

@@ -5,7 +5,7 @@ description: Operates a StarPulse task board through the starpulse MCP tools, ne
 
 # Operating the StarPulse Board
 
-Read the board with `board_query` (GraphQL) and write it with one narrow tool per action: `board_comment` adds a comment,
+Read the board with `board_tasks` and `board_task` and write it with one narrow tool per action: `board_comment` adds a comment,
 `board_check` checks or unchecks a criterion with its evidence, `board_park` parks the task on a task or an event,
 `board_answer` relays the operator's answer, `board_freeze` freezes the task or lifts the freeze and `board_ask` asks the
 operator; `board_edit` is for any other field. A refused tool call answers its reason. Never edit a task file to change its column: the board's guard decides which moves are legal,
@@ -13,17 +13,17 @@ and a hand edit skips it.
 
 ## Pick what to work on
 
-1. Call `board_query` for `{ tasks(filter: {status: "<state>"}) { items { id title workable } } }`; narrow the filter with
-   `label`, `assignee` or `milestone`. Take the state ids from the board rather than assuming them.
+1. Call `board_tasks` with `state` set to the column; narrow it with `label`, `assignee` or `milestone`. Each item names
+   its `id`, `title` and `workable`. Take the state ids from `board_machine` of the board machine rather than assuming them.
 2. Choose a `workable` task in the column that holds ready work. A task that is not workable waits on a dependency that
    has not completed: read its `dependencies`.
-3. Read the task with `board_query` for its `description`, `prs` and `moves` before starting.
+3. Read the task with `board_task` for its `record` (the `description`), `rel.pull_requests` and `moves` before starting.
 
 Done when you can name the task and why nothing it depends on is open.
 
 ## Explain why a task cannot move
 
-1. Call `board_query` for `{ task(id: "PROJ-45") { moves { to allowed reason skill } } }`. Each column the task may move to
+1. Call `board_task` of PROJ-45 and read its `moves`. Each column the task may move to
    is `{to, allowed, reason, skill}` as the agent meets it.
 2. For a column with `allowed: false`, report its `reason`. When `skill` is set, follow that skill: it names the step
    the guard wants done first.

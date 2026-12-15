@@ -183,9 +183,8 @@ def machine_steps(
 ) -> tuple[list[dict], int]:
     """A task's `(at, event)` rows on `machine`, oldest first, as `{at, event, state}` and their count.
 
-    Each event is placed by the rule the machine level uses (`domain.transitions.Table.target`), so a trace that starts
-    mid-life or lacks the judged events still reaches where the task is. A row is never dropped: one the machine
-    cannot place leaves the task where it was, so the count is the row count. A row may carry a third item, the state
+    Each event is placed by the rule the machine level uses (`domain.transitions.Table.target`): one the machine does not
+    declare from the task's state leaves the task where it was. A row is never dropped, so the count is the row count. A row may carry a third item, the state
     stored when it was recorded, which is used as it is.
     """
     table = Transitions(machine)

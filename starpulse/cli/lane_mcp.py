@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import threading
+import urllib.parse
 import uuid
 from collections.abc import Awaitable, Callable, Hashable, Mapping, Sequence
 from concurrent.futures import Future
@@ -576,16 +577,10 @@ def _task_ref(task: str, until: str) -> str | None:
     return f"{prefix}-{named[1]}" if named else None
 
 
-_LANE = "query Lane($ids: [ID!]) { tasks(filter: {ids: $ids}) { items { state } } }"
-
-
-_UNWORKED = "{ board { roles { initial final done } } }"
-
-
 def _unworked(base: str) -> set[str]:
     """The lanes no session works a task in: where it starts, where its work is done and where it is settled."""
     try:
-        roles = agent_wire.graphql(base, _UNWORKED, {})["board"]["roles"]
+        roles = agent_wire.read_json(base, "/api/board")["roles"]
     except agent_wire.CliError:
         return set()
     return {roles["initial"], roles["final"], roles["done"]} - {None}
@@ -594,7 +589,7 @@ def _unworked(base: str) -> set[str]:
 def lane_of(base: str, task: str) -> str | None:
     """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked."""
     try:
-        items = agent_wire.graphql(base, _LANE, {"ids": [task]})["tasks"]["items"]
+        items = agent_wire.read_json(base, f"/api/tasks?{urllib.parse.urlencode({'ids': task, 'limit': 1})}")["items"]
     except agent_wire.CliError:
         return None
     return items[0]["state"] if items else None
@@ -683,9 +678,7 @@ def session_tools(
     server = agent_wire.server_url(base, environ)
     root, task = caller.worktree, caller.task
     try:
-        prefix = reads.once(
-            "prefix", lambda: agent_wire.graphql(server, "{ board { taskPrefix } }", {})["board"]["taskPrefix"]
-        )
+        prefix = reads.once("prefix", lambda: agent_wire.read_json(server, "/api/board")["taskPrefix"])
     except agent_wire.CliError:
         local = {"board_incident": board_tools.tools(server, environ)["board_incident"]}
         return LaneTools(None, dict, lambda: None, lambda body: (501, {}), lambda name: "", local=local, unread=True)
