@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
-from starpulse.views.model.shapers import id_order
+from starpulse.views.model.view_queries import id_order
 
 
 def _reach(start: str, edges: Mapping[str, Collection[str]]) -> set[str]:

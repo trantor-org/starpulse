@@ -11,7 +11,7 @@ const sse = (...frames: [string, unknown][]) =>
 
 describe("the jobs read", () => {
   it("is one GET of the Jobs View model: the position, then each job's row", async () => {
-    const read: JobsViewModel = { view: "jobs", template: "jobs", shaper: "list", position: 7, model: modelOf("temporal/nightly") };
+    const read: JobsViewModel = { view: "jobs", template: "jobs", position: 7, model: modelOf("temporal/nightly") };
     const get = vi.fn(async () => Response.json(read));
     const jobs = await readJobs(get);
     expect(get).toHaveBeenCalledOnce();

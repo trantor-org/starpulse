@@ -13,7 +13,7 @@ const summary = {
 
 describe("a View model Card", () => {
   it("holds the same Task as the Summary a change carries, so a change to nothing it draws redraws nothing", () => {
-    const held = hold(readOfModel({ view: "kanban", template: "kanban", shaper: "group-by-state", position: 1, model: {
+    const held = hold(readOfModel({ view: "kanban", template: "kanban", position: 1, model: {
       taskPrefix: "PROJ", roles, machines: [], columns: [{ state: "ready", label: "Ready", count: 1, stacks: [{ milestone: null, cards: [row] }] }],
       off: [], settled: [], milestoneDone: [], archivedToday: 0, rows: [],
     } } as never), null);

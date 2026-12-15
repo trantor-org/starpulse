@@ -1,4 +1,4 @@
-"""The Shaper catalogue: the server-side step a Template names that turns a View's Tasks into its View model."""
+"""The view query catalogue: the query handlers a Template names, each turning a View's read-model rows into its View model."""
 
 import re
 from collections import Counter
