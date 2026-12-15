@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { keepBootRead } from "../../shared/bootRead";
 import { QuietHoursStore, type Window } from "./quietHours";
 
 const NIGHT: Window = { start: "22:00", end: "07:00", timezone: "America/Phoenix" };
@@ -23,6 +24,19 @@ function server(opts: { window?: Window | null; status?: number } = {}) {
 }
 
 describe("the Autopilot card's quiet hours", () => {
+  it("takes the page load's read once, and a later load asks the server again", async () => {
+    const { fetcher } = server({ window: NIGHT });
+    const store = new QuietHoursStore(fetcher, () => "UTC");
+    keepBootRead(Promise.resolve({ quietHours: NIGHT }));
+
+    await store.load();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(store.get().current).toEqual(NIGHT);
+
+    await store.load();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("reads the window the server keeps, and the controls start on it", async () => {
     const store = new QuietHoursStore(server({ window: NIGHT }).fetcher, () => "UTC");
 
