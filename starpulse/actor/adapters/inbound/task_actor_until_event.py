@@ -91,9 +91,10 @@ class UntilEventMixin:
     def event_seen(self: TaskActor, subject: str, sha: str | None = None, at: float | None = None) -> None:
         """Derive the Waiting tasks parked on `subject` again: the first event on a subject they wait on releases them.
 
-        A task parked for a commit is released only by an event whose `sha` build contains that commit. An event
-        recorded at `at`, before a park that does not `accept_met`, releases nothing, however late the follower hands it
-        over (a replay after a restart, a lagging reader)."""
+        A task parked for a commit is released only by an event whose `sha` build contains that commit, whenever the
+        event was recorded: the containment is its proof, as `_happened` counts. Any other event recorded at `at`,
+        before a park that does not `accept_met`, releases nothing, however late the follower hands it over (a replay
+        after a restart, a lagging reader)."""
         key = wait_key(subject)
         with self._lock:
             matched: dict[str, set[str]] = {}  # a task -> its own spellings of `subject`
@@ -103,8 +104,11 @@ class UntilEventMixin:
                     own
                     for own in self._gates[name]
                     if wait_key(own) == key
-                    and ((commit := commits.get(own)) is None or self._contains(sha, self._merge_of(commit)))
-                    and (at is None or at >= self._parked.get(name, 0.0) or own in self._accepts.get(name, ()))
+                    and (
+                        self._contains(sha, self._merge_of(commit))
+                        if (commit := commits.get(own)) is not None
+                        else at is None or at >= self._parked.get(name, 0.0) or own in self._accepts.get(name, ())
+                    )
                 }:
                     matched[name] = waited
             names = sorted(matched)
