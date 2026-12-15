@@ -21,11 +21,15 @@ def _milestone_order(milestone: str | None) -> int:
     return int(found[1]) if found else 0
 
 
+def id_order(task: str) -> tuple[str, list[int]]:
+    """A Task's id by prefix and number, subtask numbers part by part."""
+    found = _ID.match(task)
+    return (found[1], [int(part) for part in found[2].split(".")]) if found else (task, [])
+
+
 def _entry_order(card: Card) -> tuple[float, str, list[int]]:
-    """When the Card entered its lane, then its id by prefix and number, subtask numbers part by part."""
-    found = _ID.match(card["id"])
-    prefix, numbers = (found[1], [int(part) for part in found[2].split(".")]) if found else (card["id"], [])
-    return card["entered"], prefix, numbers
+    """When the Card entered its lane, then its id by `id_order`."""
+    return card["entered"], *id_order(card["id"])
 
 
 def group_by_state(tasks: Sequence[Card], states: Sequence[tuple[str, str]]) -> tuple[list[dict], list[Card]]:
