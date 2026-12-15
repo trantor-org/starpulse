@@ -129,6 +129,12 @@ def request_settled() -> int | None:
     return _SETTLING.get()
 
 
+def locked(text: str) -> bool:
+    """Whether `text`, a raised error or a refusal that carries one, says SQLite found the database locked: no fault of the
+    change written, so it is tried again, never refused."""
+    return "database is locked" in text
+
+
 class Written(NamedTuple):
     """What a board writer did with a status change: `output` is its response, or its refusal and the `skill` that satisfies it.
 
@@ -147,7 +153,7 @@ class Written(NamedTuple):
     """When the write put the task there, in epoch seconds; set with `lane`."""
     lint: bool = False
     transient: bool = False
-    """The write raised a locked-database error that outlasted its retries: no refusal of the change, so the task stays put."""
+    """The write found the database locked, or the task changed after it was judged: no refusal of the change, so the task stays put."""
     """Whether a declared guard refused the write: a defect in the task record an editor of the record repairs."""
     warnings: tuple[str, ...] = ()
     """The reasons of the lane rules the write broke and landed anyway, which only an operator's move may; empty for a clean write."""

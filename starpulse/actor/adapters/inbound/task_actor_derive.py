@@ -341,15 +341,8 @@ class DeriveMixin:
                 return True
             if reserved:
                 self._unreserve(name)
-            if (
-                fact in _START_FACTS
-                and is_unsettled()
-                and name not in self._retries.lock_tries
-                and (longest := max(shared.LOCK_BACKOFF_S, default=None)) is not None
-            ):
-                self._retry_after(
-                    longest, self._derive_overdue, name
-                )  # the backoffs ran out with no timer armed: it retries
+            if fact in _START_FACTS and is_unsettled():
+                self._owe(name, "derive", lambda: self._derive_overdue(name))  # the refusal armed no retry: this does
             if not self._was_tried(name, sent):
                 return False  # the file changed under a transient refusal: the next pass judges it anew, no later fact
         if agent["state"] == self._feed.roles.working:

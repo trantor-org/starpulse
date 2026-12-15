@@ -23,6 +23,11 @@ class Deadlines:
         self._due: dict[str, float] = {}
         self._changed = threading.Condition()
 
+    @property
+    def retry(self) -> float:
+        """Seconds a callback that raised waits to fire again."""
+        return self._retry
+
     def arm(self, key: str, at: float) -> None:
         """Fire `key` at wall-clock `at`, replacing any deadline it has."""
         with self._changed:

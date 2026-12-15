@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import logger, note_hooked
+from starpulse.board.model.writes import locked
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -37,18 +38,15 @@ class NoticesMixin:
 
     def queued(self: TaskActor, name: str, run: Callable[[], None]) -> None:
         """`_queue` for a caller off the actor, which sees no failure to retry: a `run` the locked database refused runs
-        again after each of `LOCK_BACKOFF_S`, ahead of the task's later calls."""
+        again once `Deadlines`' retry delay passes."""
 
         def retrying() -> None:
-            for delay in shared.LOCK_BACKOFF_S:
-                try:
-                    return run()
-                except Exception as error:
-                    if not (isinstance(error, shared.Raced) or "database is locked" in str(error)):
-                        raise
-                    # adr-exempt: retry
-                    time.sleep(delay)
-            run()
+            try:
+                run()
+            except Exception as error:
+                if not (isinstance(error, shared.Raced) or locked(str(error))):
+                    raise
+                self._owe(name, f"queued:{id(run)}", retrying)
 
         self._queue(name, retrying)
 

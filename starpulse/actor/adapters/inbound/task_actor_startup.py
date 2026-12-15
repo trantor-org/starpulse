@@ -29,10 +29,12 @@ _MERGE_YIELD_S = 30.0
 
 
 class StartupMixin:
-    def _retry_after(self: TaskActor, delay: float, fn: Callable[..., None], *args: Any) -> None:
-        """Run `fn(*args)` once in `delay` seconds (`_later`), unless this actor's `stop` is set first: it cancels the
-        timers armed, so none outlives the actor to run on a closed store."""
-        self._retries.after(delay, fn, *args)
+    def _owe(self: TaskActor, lane: str, what: str, again: Callable[[], None], after: float | None = None) -> None:
+        """Run `again` on `lane`'s notifier once `after` seconds pass, `Deadlines`' own retry delay when none is given.
+        `what` tells the calls of one lane apart: owing the same again replaces the call, so the deadline stays one."""
+        key = f"{shared._OWED}{lane}:{what}"
+        self._retries.later[key] = (lane, again)
+        self._deadlines.arm(key, self._wall() + (self._deadlines.retry if after is None else after))
 
     @contextmanager
     def _pressing(self: TaskActor) -> Iterator[None]:

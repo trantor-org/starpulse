@@ -10,6 +10,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _R
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
+from starpulse.board.model.writes import locked
 from starpulse.event_log import start_requests, usage_limits
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.stream import Unavailable
@@ -44,14 +45,12 @@ class StartMixin:
                 self._capacity is None or self._state is None or self._capacity.admit(name, verb, slot, keep, reserve)
             )
         except Exception as error:
-            if not isinstance(error, Unavailable) and "database is locked" not in str(error):
+            if not isinstance(error, Unavailable) and not locked(str(error)):
                 raise
             # a busy store or an unreachable bucket is no fault of the task: raised, it would park the task
             logger.warning("task actor: %s's %s start is tried again: %s", name, verb, error)
             self._blocked(name, True)
-            self._retry_after(
-                max(shared.LOCK_BACKOFF_S, default=0.0), self._queue, name, lambda: self._send(name, verb)
-            )
+            self._owe(name, "send", lambda: self._send(name, verb))
             return False
         if admitted:
             self._blocked(name, False)
@@ -219,7 +218,7 @@ class StartMixin:
                 if fresh := policy.resolve(entry):
                     policy.run(entry, fresh, self.policy_start, self.policy_move)
             except Exception as error:
-                if isinstance(error, shared.Raced) or "database is locked" in str(error):
+                if isinstance(error, shared.Raced) or locked(str(error)):
                     raise  # `queued` runs it again, and the ack waits for that
                 logger.exception("task actor: the policy actions of moment %s raised", entry.id)
             ack()  # a moment whose actions raised is acked too, or each start would read it again

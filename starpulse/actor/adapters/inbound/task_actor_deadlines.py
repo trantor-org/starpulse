@@ -39,6 +39,12 @@ class DeadlinesMixin:
         if name.startswith(_RESTARTED):
             self._restart_unstarted(name.removeprefix(_RESTARTED))
             return
+        if name.startswith(shared._OWED):
+            with self._lock:
+                lane, again = self._retries.later.pop(name, ("", None))
+            if again is not None:
+                self._queue(lane, again)
+            return
         if name.startswith(_RETRY):
             task = name.removeprefix(_RETRY)
             with self._lock:
