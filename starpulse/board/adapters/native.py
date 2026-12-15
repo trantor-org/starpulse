@@ -785,7 +785,7 @@ def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapp
     """`changes` with what they store beside their own fields: an `ask`'s paragraph as the `## Needs attention` section,
     and the Start Criteria, their own and the ask's `operator_answer` one."""
     if "ask" in changes:
-        changes = dict[str, Any](changes, needsAttention=_asked(changes["ask"]))
+        changes = dict[str, Any](changes, needsAttention=_asked(_checked_ask(changes["ask"])))
     ask: OperatorAsk | None = changes.get("ask") or None
     if not ask and "startCriteria" not in changes:
         return changes
@@ -863,10 +863,8 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
             raise ValueError(f"{field} must be a mapping")
         frontmatter["members"] = value  # `_land` lifts it out of the file: only the History keeps it
     elif field == "ask":
-        from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
-
         if value:
-            frontmatter["ask"] = ASK.validate_python(value)
+            frontmatter["ask"] = _checked_ask(value)
         else:
             frontmatter.pop("ask", None)
     elif field == "startCriteria":
@@ -911,6 +909,13 @@ def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], 
         if not _set_front(frontmatter, field, value, spelled):
             body = _set_body(task, body, field, value)
     return body
+
+
+def _checked_ask(value: Any) -> Any:
+    """`value` as an `OperatorAsk` when it is one, else a ValueError the edit refuses; a falsy one means no ask and stays."""
+    from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+    return ASK.validate_python(value) if value else value
 
 
 def _asked(ask: Any) -> str:
@@ -1753,7 +1758,8 @@ class NativeBoard:
         return self._read(task)
 
     def read_archived(self, task: str, /) -> Mapping[str, Any] | None:
-        """An archived task's full record, which `read` never finds."""
+        """A task's full record, an archived one's included, which `read` never finds: a live task answers too, so a found
+        record does not show the task is archived. Its `start_criteria` are always empty."""
         return self._read_archived(task)
 
     def edit(
@@ -1795,8 +1801,9 @@ class NativeBoard:
         return self._archive(task, reason, actor=actor)
 
     def restore(self, task: str, /) -> Written:
-        """Return an archived task's file to the board's tasks, unchanged. A task with no archived file, or whose number
-        is already open or completed, is refused."""
+        """Return an archived task to the board in the State it was archived in; a State the active definition lacks
+        lands in its `migrations` entry's State, entered through the guard. A task with no History, one already on the
+        board, and one whose State has neither are refused."""
         return self._restore(task)
 
     def standing(self, task: str, lanes: Collection[str]) -> Mapping[str, Mapping[str, Any] | None]:
@@ -1845,16 +1852,19 @@ class NativeBoard:
         return self._milestones()
 
     def read_milestone(self, milestone: str) -> Mapping[str, Any] | None:
-        """One milestone's record, or None when the board has no open milestone with that id."""
+        """One milestone's record, or None when the board has no milestone with that id. An archived milestone is read
+        too, with `archived` true: a caller that needs an open one checks it."""
         return self._read_milestone(milestone)
 
     def create_milestone(self, title: str, details: Mapping[str, Any]) -> Written:
-        """Open a milestone with this title and details (`outcome`, `retro` as text, `specs`, `adrs` as lists, each optional); a
-        successful `Written.output` is the new milestone's id."""
+        """Open a milestone with this title and details (`outcome` and `retro` as text, `adrs` as a list, each optional; any
+        other detail is refused). Its `specs` are the docs it owns, filed with `create_doc`, never set here. A successful
+        `Written.output` is the new milestone's id."""
         return self._create_milestone(title, details)
 
     def edit_milestone(self, milestone: str, changes: Mapping[str, Any]) -> Written:
-        """Replace the `title`, `outcome`, `specs`, `adrs` or `retro` a milestone is given, keeping the rest."""
+        """Replace the `title`, `outcome`, `adrs` or `retro` a milestone is given, keeping the rest. Its `specs` are the docs
+        it owns, so no edit sets them."""
         return self._edit_milestone(milestone, changes)
 
     def archive_milestone(self, milestone: str) -> Written:
@@ -1862,12 +1872,13 @@ class NativeBoard:
         return self._archive_milestone(milestone)
 
     def restore_milestone(self, milestone: str) -> Written:
-        """Return an archived milestone's file, unchanged, to the open milestones; one with no archived file, or whose id or
-        file is already open, is refused."""
+        """Open an archived milestone again and restore the specs it owns, one already open left as it is. A milestone
+        that does not exist, or is already open, is refused."""
         return self._restore_milestone(milestone)
 
     def read_doc(self, doc: str) -> Mapping[str, Any] | None:
-        """One doc's record with its `body`, or None when the board has no open doc with that id."""
+        """One doc's record with its `body`, or None when the board has no doc with that id. An archived doc is read
+        too, with `archived` true, so a record does not show the doc is open."""
         return self._read_doc(doc)
 
     def docs(self, kind: str, offset: int, limit: int) -> tuple[list[Mapping[str, Any]], int]:
@@ -1876,8 +1887,9 @@ class NativeBoard:
         return self._docs(kind, offset, limit)
 
     def create_doc(self, title: str, details: Mapping[str, Any]) -> Written:
-        """File a doc with this title and details (`type`: `specification`, `guide`, `readme`, `postmortem` or `other`, the
-        default; `folder` under the board's `docs/`; `body`, each optional); a successful `Written.output` is the new doc's id."""
+        """File a doc with this title and details: `task` or `milestone`, exactly one, naming the existing owner; and
+        optionally `type` (`specification`, `guide`, `readme`, `postmortem` or `other`, the default), `folder` under the
+        board's `docs/`, `extension` and `body`. A successful `Written.output` is the new doc's id."""
         return self._create_doc(title, details)
 
     def edit_doc(self, doc: str, changes: Mapping[str, Any]) -> Written:
