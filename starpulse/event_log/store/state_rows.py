@@ -1,7 +1,8 @@
 """The rows that give each stored machine and each of its states an id that outlives a re-key.
 
 A write carries a state's id as `uuid` beside its key. The rows are the one authority for ids: a stored version, kept by
-a hash that ignores them, never holds one.
+a hash that ignores them, never holds one. A state a later version drops keeps its row, with no role, for the history
+that names it points at the row; a version that declares it again takes its id back.
 """
 
 import uuid
@@ -10,6 +11,7 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select
 
+from starpulse.event_log.machine_refs import machine_id
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
 lazy from starpulse.contracts.store_rows import MachineStateRow
@@ -53,17 +55,15 @@ def with_ids(document: Mapping[str, Any], rows: list[StateRow]) -> dict[str, Any
 
 def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapping[str, str]) -> None:
     """Make `states` the rows of `machine`, on `db`. A state takes the id it carries, else the one its key held, else a
-    new one. Raises `MachineDefinitionError` for an id two states carry or another machine's state holds."""
-    held = db.execute(select(machines.c.id).where(machines.c.name == machine)).scalar()
-    if held is None:
-        held = str(uuid.uuid7())
-        db.execute(insert(machines).values(id=held, name=machine))
+    new one; a row of a state `states` lacks stays with no role. Raises `MachineDefinitionError` for an id two states
+    carry or another machine's state holds."""
+    held = machine_id(db, machine)
     own = machine_states.c.machine_id == held
     claimed = set(carried.values())
     taken = select(machine_states.c.id).where(machine_states.c.id.in_(claimed), ~own)
     if len(claimed) != len(carried) or db.execute(taken).first() is not None:
         raise MachineDefinitionError(f"{machine}: each state's uuid must be its own, held by no other state")
-    held_ids = db.execute(select(machine_states.c.key, machine_states.c.id).where(own))
+    held_ids = db.execute(select(machine_states.c.key, machine_states.c.id).where(own)).all()
     kept = {key: state for key, state in held_ids if state not in claimed}
     rows = []
     for key, body in states.items():
@@ -71,6 +71,12 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
         role = declared_role(body or {})
         row = MachineStateRow(id=found or str(uuid.uuid7()), machine_id=held, key=key, role=role)
         rows.append(row.model_dump())
+    named = {row["id"] for row in rows}
+    rows += [
+        {"id": state, "machine_id": held, "key": key, "role": None}
+        for key, state in held_ids
+        if state not in named and key not in states
+    ]
     db.execute(delete(machine_states).where(own))
     db.execute(insert(machine_states), rows)
 
@@ -158,8 +164,10 @@ def _table(db: Connection, machine: str) -> StateTable:
     ids = {row.key: row.id for row in rows}
     document = db.execute(
         select(machine_versions.c.document)
-        .join(machine_active, machine_active.c.machine_version_id == machine_versions.c.id)
-        .where(machine_active.c.machine == machine)
+        .select_from(machine_active)
+        .join(machine_versions, machine_active.c.machine_version_id == machine_versions.c.id)
+        .join(machines, machines.c.id == machine_active.c.machine_id)
+        .where(machines.c.name == machine)
     ).scalar()
     declared = (document or {}).get("states", {})
     labels = {key: (body or {}).get("label", key) for key, body in declared.items()}
@@ -171,4 +179,3 @@ def _table(db: Connection, machine: str) -> StateTable:
 def state_index(db: Connection, machine: str) -> StateIndex:
     """The `StateIndex` of `machine`'s active version, read on `db` when first asked."""
     return StateIndex(lambda: _table(db, machine))
-

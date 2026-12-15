@@ -1,7 +1,7 @@
 # The mitigate phase: a failing or runaway service is stopped from getting worse before anyone asks why. Each
 # transition cites the sentence of this skill that authorizes it, and `writers` names who fires each event. DIAGNOSED
 # leaves only `healthy`, so a diagnosis recorded while impact is live is a move the machine refuses.
-name: Mitigate
+name: mitigate
 states:
   start: {initial: true}
   assessed: {}

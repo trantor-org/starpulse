@@ -10,6 +10,7 @@ from sqlalchemy import Engine, func, select
 
 from starpulse.bridge.subjects import token
 from starpulse.event_log.incident_scope import wait_key
+from starpulse.event_log.machine_refs import id_of
 from starpulse.event_log.tables import machine_events
 
 #: The entities whose runs index their events (`alert.<rule>`, `deploy.<component>`, `job.<job>`), so the latest one is
@@ -28,7 +29,10 @@ def _stored_run(engine: Engine, entity: str, run: str) -> str:
     """The run `entity` recorded that a subject spells `run`, newest first; the events store the name untokenized."""
     c = machine_events.c
     newest = (
-        select(c.run).where(c.machine == entity, c.run.is_not(None)).group_by(c.run).order_by(func.max(c.seq).desc())
+        select(c.run)
+        .where(c.machine_id == id_of(entity), c.run.is_not(None))
+        .group_by(c.run)
+        .order_by(func.max(c.seq).desc())
     )
     with engine.connect() as db:
         sought = wait_key(f"starpulse._.{entity}.{run}._")
@@ -45,7 +49,10 @@ def _stored_run(engine: Engine, entity: str, run: str) -> str:
 def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, float] | None:
     c = machine_events.c
     newest = (
-        select(c.event, c.sha, c.occurred_at).where(c.machine == entity, c.run == run).order_by(c.seq.desc()).limit(1)
+        select(c.event, c.sha, c.occurred_at)
+        .where(c.machine_id == id_of(entity), c.run == run)
+        .order_by(c.seq.desc())
+        .limit(1)
     )
     with engine.connect() as db:
         row = db.execute(newest).first()

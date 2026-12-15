@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine
 
 from starpulse.event_log.readmodel import task_uuid
-from starpulse.event_log.tables import epoch_sql, machine_events, micros_sql, task_spend
+from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
 from starpulse.event_log.tables import stored as stored_time
 from starpulse.flow_metrics.model.spend import CLASSES, wte
 
@@ -86,7 +86,7 @@ def overcounted(engine: Engine, tasks: Iterable[str], before: float) -> set[str]
 _AT = (
     f"SELECT (SELECT event.id FROM {machine_events.name} AS event "
     f"WHERE event.task_id = {task_uuid.stored_sql("json_extract(asked.value, '$.task')")} "
-    "AND event.state IS NOT NULL AND event.occurred_at <= json_extract(asked.value, '$.at') "
+    "AND event.state_id IS NOT NULL AND event.occurred_at <= json_extract(asked.value, '$.at') "
     "ORDER BY event.occurred_at DESC, event.seq DESC LIMIT 1) FROM json_each(:rows) AS asked ORDER BY asked.key"
 )
 _COLUMNS = ("id", "machine_event_id", "model", "effort", *_TOTALS)
@@ -99,18 +99,24 @@ _ADD = (
 )
 
 
+#: The machine `:machine` names, and the name and key of the machine and state an event row holds.
+_MACHINE = f"(SELECT id FROM {machines.name} WHERE name = :machine)"
+_NAME = f"(SELECT name FROM {machines.name} WHERE id = event.machine_id)"
+_KEY = f"(SELECT key FROM {machine_states.name} WHERE id = event.state_id)"
+
 #: Each Stay of the tasks asked for, closed by the next event of its task on its machine (null while it is open).
 #: One fixed statement that resolves each key: a statement per task outlasts a board read's budget.
 #: `_STAYS` and `_POINTS` each answer one row, a JSON array of their rows: SQLite gives up Python's interpreter lock at
 #: each row it steps, and beside another thread each step waits a switch interval (0.5 ms in the api worker) to take it
 #: back. `quote` keeps every bit of a REAL, which JSON would round.
 _STAYS = (
-    "WITH held AS (SELECT asked.value AS asked, event.task_id, event.machine, event.state, event.occurred_at AS entered_at, "
-    "lead(event.occurred_at) OVER (PARTITION BY asked.value, event.task_id, event.machine "
+    f"WITH held AS (SELECT asked.value AS asked, event.task_id, {_NAME} AS machine, {_KEY} AS state,"
+    " event.occurred_at AS entered_at, "
+    "lead(event.occurred_at) OVER (PARTITION BY asked.value, event.task_id, event.machine_id "
     "ORDER BY event.occurred_at, event.seq) AS left_at "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
-    "WHERE event.state IS NOT NULL AND event.machine = coalesce(:machine, event.machine)) "
+    f"WHERE event.state_id IS NOT NULL AND event.machine_id = coalesce({_MACHINE}, event.machine_id)) "
     f"SELECT json_group_array(json_array(asked, machine, state, quote({epoch_sql('entered_at')}), "
     f"quote(({micros_sql('left_at')} - {micros_sql('entered_at')}) / 1000000.0), quote({epoch_sql('left_at')})) "
     "ORDER BY entered_at, machine) FROM held "
@@ -129,15 +135,16 @@ _POINTS = (
 #: Each task's closed Stays in one state of a machine, totalled in one statement. A row that repeats the state the task
 #: holds opens no Stay, so an open Stay is never counted in part.
 _IN_STATE = (
-    "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state, event.occurred_at AS at, event.seq, "
-    "lag(event.state) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_at, event.seq) AS held "
+    "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state_id AS state, event.occurred_at AS at, event.seq, "
+    "lag(event.state_id) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_at, event.seq) AS held "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
-    "WHERE event.state IS NOT NULL AND event.machine = :machine), "
+    f"WHERE event.state_id IS NOT NULL AND event.machine_id = {_MACHINE}), "
     "moved AS (SELECT asked, state, at, lead(at) OVER (PARTITION BY asked, task_id ORDER BY at, seq) AS left_at "
     "FROM seen WHERE state IS NOT held) "
     f"SELECT asked, total({micros_sql('left_at')} - {micros_sql('at')}) / 1000000.0, count(left_at) "
-    "FROM moved WHERE state = :state GROUP BY asked"
+    f"FROM moved WHERE state = (SELECT id FROM {machine_states.name} WHERE machine_id = {_MACHINE} AND key = :state) "
+    "GROUP BY asked"
 )
 
 

@@ -78,3 +78,26 @@ def move(db: Connection, moved: list[dict[str, str]]) -> None:
         return
     for statement in _renames():
         db.execute(statement, moved)
+
+
+def _adoptions() -> tuple[Executable, ...]:
+    statements: list[Executable] = []
+    for name, extra in (("machine_events", {}), (machine_tasks.name, {"subject_kind": "task"})):
+        adopted = table(name, column("task_id"), column("run"), column("subject_kind"))
+        statements.append(
+            update(adopted)
+            .where(adopted.c.run == bindparam("key"), adopted.c.task_id.is_(None))
+            .values(task_id=bindparam("uuid"), run=None, **extra)
+            .prefix_with("OR IGNORE", dialect="sqlite")
+        )
+    return tuple(statements)
+
+
+def adopt(db: Connection, named: list[dict[str, str]]) -> None:
+    """Make a task's own each row that named it, by key or by UUID, as a run while no row held the task: `named` holds a
+    `key` and `uuid` for each task whose row is new."""
+    if not named:
+        return
+    both = [*named, *({"key": each["uuid"], "uuid": each["uuid"]} for each in named)]
+    for statement in _adoptions():
+        db.execute(statement, both)

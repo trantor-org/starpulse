@@ -7,6 +7,7 @@ from typing import get_args
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     ForeignKey,
     Index,
@@ -22,6 +23,7 @@ from starpulse.contracts.classification import ALLOWED, CHECKED
 from starpulse.contracts.store_values import CriterionKind
 from starpulse.event_log.tables import (  # the read model keys tasks to milestones, so it shares their metadata
     UtcDateTime,
+    machine_constraints,
     metadata,
     one_of,
 )
@@ -162,18 +164,31 @@ machine_tasks = Table(
     "machine_tasks",
     metadata,
     Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7())),
-    Column("machine", String, nullable=False),
-    Column("state", String, nullable=False),
+    Column("machine_id", String(36), nullable=False),
+    Column("state_id", String(36), nullable=False),
+    #: The machine version active when the step that placed the row was recorded, null where the machine had none.
+    Column("machine_version_id", String),
     Column("steps", Integer, nullable=False),
     Column("trail", Text, nullable=False),
     Column("step_data", JSON(none_as_null=True)),
     Column("active_at", UtcDateTime, nullable=False),
-    #: The task's UUID, or the subject's own name for one with none, a run of a machine that places runs.
-    Column("task_id", String, nullable=False),
-    UniqueConstraint("machine", "task_id"),
-    Index("ix_machine_tasks_machine_active", "machine", "active_at"),
+    #: What the row's subject is: a `task`, named by `task_id`, which goes with its task's row, or a `run` (a harness
+    #: session, an alert, a run of a machine that places runs), named by `run` and no task's own.
+    Column("subject_kind", String, nullable=False),
+    Column("task_id", String, ForeignKey(tasks.c.uuid, ondelete="CASCADE", deferrable=True, initially="DEFERRED")),
+    Column("run", String),
+    CheckConstraint(
+        "(subject_kind = 'task' AND task_id IS NOT NULL AND run IS NULL)"
+        " OR (subject_kind = 'run' AND run IS NOT NULL AND task_id IS NULL)",
+        name="ck_machine_tasks_subject",
+    ),
+    *machine_constraints(),
+    UniqueConstraint("machine_id", "task_id"),
+    UniqueConstraint("machine_id", "run"),
+    Index("ix_machine_tasks_machine_active", "machine_id", "active_at"),
     Index("ix_machine_tasks_active", "active_at"),
-    Index("ix_machine_tasks_task_id", "task_id"),
+    #: Only a task's rows: a run's null `task_id` would be most of the index, and a reader of one task's rows wants none of them.
+    Index("ix_machine_tasks_task_id", "task_id", sqlite_where=text("task_id IS NOT NULL")),
 )
 
 #: One row per Acceptance Criterion or Definition of Done item, numbered from 1 within its kind.

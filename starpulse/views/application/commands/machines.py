@@ -30,18 +30,8 @@ from starpulse.views.model.machine_shape import Documents, document, parents_of,
 
 
 def known_machines(documents: Callable[[], Documents] | None, store: MachineStore | None) -> Documents:
-    """The declared documents by file stem, each overlaid by the store's version of the name its file declares."""
-    files = documents() if documents else {}
-    stem = {doc.get("name", key): key for key, doc in files.items()}
-    return {
-        **files,
-        **{stem.get(name, name): doc for name, doc in (store.active_definitions() if store else {}).items()},
-    }
-
-
-def stored_name(name: str, known: Documents) -> str:
-    """The name the store keys `name` by: the one its document declares, as `review_fix.yaml` declares `ReviewFix`."""
-    return str(known[name].get("name", name)) if name in known else name
+    """The declared documents by file stem, each overlaid by the store's version of the machine of that name."""
+    return {**(documents() if documents else {}), **(store.active_definitions() if store else {})}
 
 
 def _stored(store: MachineStore | None) -> Documents:
@@ -122,9 +112,8 @@ def put_machine(
     try:
         known = known_machines(documents, store)
         doc = document(request, known, name)
-        stored = stored_name(name, known)
-        doc |= {"name": stored_name(request.name, known)}
-        revision = store.put(stored, doc, request.base)
+        doc |= {"name": request.name}
+        revision = store.put(name, doc, request.base)
     except (MachineDefinitionError, MissingMachine, StaleVersion, ValueError) as error:
         raise _refusal(error) from error
     return MachineAccepted(accepted=True, hash=revision)

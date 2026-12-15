@@ -10,7 +10,7 @@ active version, a first install's way to fill an empty store; `export` writes ea
 under `DIR` (default `.starpulse/machines/`), one path per line. `validate` checks each `PATH` against the config's
 store, reading it only, as the `machine_validate` tool with a config does: exit 3 with each refusal on stderr.
 
-A file the registry refuses, or a Board file not named `Board`, exits 3 with the reason on stderr: the files before it stay in, those after it are not
+A file the registry refuses, or a Board file not named `board`, exits 3 with the reason on stderr: the files before it stay in, those after it are not
 read; a Board machine that
 strands live Tasks exits 4 after the other files are in, and the active Board version stays.
 """

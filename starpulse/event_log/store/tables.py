@@ -4,52 +4,30 @@ from typing import get_args
 
 from sqlalchemy import JSON, Column, ForeignKey, MetaData, String, Table, UniqueConstraint
 
-from starpulse.contracts.store_values import MachineStateRole, PolicyEnd
-from starpulse.event_log.tables import UtcDateTime, one_of, uuid_id
+from starpulse.contracts.store_values import PolicyEnd
+from starpulse.event_log.tables import (
+    UtcDateTime,
+    machine_active,
+    machine_states,
+    machine_versions,
+    machines,
+    one_of,
+    uuid_id,
+)
+
+__all__ = [
+    "TASK_MACHINE",
+    "machine_active",
+    "machine_states",
+    "machine_versions",
+    "machines",
+    "metadata",
+    "policies",
+    "policy_states",
+    "policy_versions",
+]
 
 metadata = MetaData()
-
-#: Every compiled definition ever activated, kept by the hash of the whole compiled definition so an Event is read
-#: under the version that wrote it. Nothing prunes or rewrites it.
-machine_versions = Table(
-    "machine_versions",
-    metadata,
-    uuid_id(),
-    Column("hash", String, nullable=False, unique=True),
-    Column("machine", String, nullable=False),
-    Column("document", JSON, nullable=False),
-    Column("created_at", UtcDateTime, nullable=False),
-)
-
-#: The version a machine's commands validate against: one row per machine.
-machine_active = Table(
-    "machine_active",
-    metadata,
-    uuid_id(),
-    Column("machine", String, nullable=False, unique=True),
-    Column("machine_version_id", String, ForeignKey("machine_versions.id"), nullable=False),
-    Column("activated_at", UtcDateTime, nullable=False),
-)
-
-#: Every machine ever activated, by the name it declares: its id outlives a retire.
-machines = Table(
-    "machines",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("name", String, nullable=False, unique=True),
-)
-
-#: One row per state of the version each machine last activated, written in the activating transaction.
-machine_states = Table(
-    "machine_states",
-    metadata,
-    Column("id", String(36), primary_key=True),
-    Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
-    Column("key", String, nullable=False),
-    Column("role", String),
-    one_of("machine_states", "role", get_args(MachineStateRole)),
-    UniqueConstraint("machine_id", "key", name="uq_machine_states_key"),
-)
 
 #: Every policy ever written, by name: its id outlives an archive. `hash` is the version that governs, NULL while the
 #: policy is archived.
@@ -87,5 +65,5 @@ policy_states = Table(
 )
 
 
-#: The machine that moves Tasks, as the store keys it: the declared `name` of the Board's definition, never its file stem.
-TASK_MACHINE = "Board"
+#: The machine that moves Tasks, as the store keys it.
+TASK_MACHINE = "board"

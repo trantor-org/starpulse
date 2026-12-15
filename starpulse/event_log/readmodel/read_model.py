@@ -21,7 +21,7 @@ from sqlalchemy import (
     union_all,
 )
 
-from starpulse.event_log import fixed_sql
+from starpulse.event_log import fixed_sql, machine_refs
 from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
@@ -42,11 +42,13 @@ _ALIASES = func.json_each(tasks.c.aliases).table_valued("value")
 _ALIASED = tasks.c.aliases != literal_column("'[]'")
 
 _mt = machine_tasks.c
-#: A machine row's columns as read: its machine and its task's key first, which order the rows.
+#: What a machine row's subject is called: its task, by the key the task answers to now, or its run's name.
+_SUBJECT = func.coalesce(task_uuid.key_of(_mt.task_id), _mt.run)
+#: A machine row's columns as read: its machine and its subject first, which order the rows.
 _MACHINE_COLUMNS = (
-    _mt.machine,
-    task_uuid.key_of(_mt.task_id).label("task"),
-    _mt.state,
+    machine_refs.name_of(_mt.machine_id).label("machine"),
+    _SUBJECT.label("task"),
+    machine_refs.key_of(_mt.state_id).label("state"),
     _mt.steps,
     _mt.active_at,
     _mt.trail,
@@ -54,7 +56,8 @@ _MACHINE_COLUMNS = (
 )
 #: One task's row on a machine, built once: the history writer reads it in an append's transaction, under the write lock.
 _AGENT = select(*_MACHINE_COLUMNS).where(
-    _mt.machine == bindparam("machine"), _mt.task_id == task_uuid.of(bindparam("task"))
+    _mt.machine_id == machine_refs.id_of(bindparam("machine")),
+    or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task")),
 )
 
 
@@ -401,7 +404,7 @@ class ReadModel:
 
     def machine_task_ids(self, machine: str, since: float | None = None) -> list[str]:
         """The ids `machine` placed at or after `since` (None: every one), read without their records."""
-        statement = select(task_uuid.key_of(machine_tasks.c.task_id)).where(machine_tasks.c.machine == machine)
+        statement = select(_SUBJECT).where(machine_tasks.c.machine_id == machine_refs.id_of(machine))
         if since is not None:
             statement = statement.where(machine_tasks.c.active_at >= since)
         return self._ids(statement)
@@ -416,7 +419,9 @@ class ReadModel:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
         with self._reading() as db:
             newest = db.execute(
-                select(func.max(_mt.active_at)).where(_mt.machine == machine, _mt.active_at < before)
+                select(func.max(_mt.active_at)).where(
+                    _mt.machine_id == machine_refs.id_of(machine), _mt.active_at < before
+                )
             ).scalar()
         return None if newest is None else newest.timestamp()
 
@@ -427,8 +432,9 @@ class ReadModel:
         for at in range(0, len(tasks := list(tasks)), 500):
             with self._reading() as db:
                 keyed = task_uuid.tokens(db, tasks[at : at + 500])
-                statement = select(_mt.task_id.label("uuid"), *_MACHINE_COLUMNS).where(
-                    _mt.machine == machine, _mt.task_id.in_(list(keyed))
+                statement = select(func.coalesce(_mt.task_id, _mt.run).label("uuid"), *_MACHINE_COLUMNS).where(
+                    _mt.machine_id == machine_refs.id_of(machine),
+                    or_(_mt.task_id.in_(list(keyed)), _mt.run.in_(list(keyed))),
                 )
                 placed = db.execute(statement).all()
             for row in placed:
@@ -486,14 +492,15 @@ class ReadModel:
         mt = machine_tasks.c
         statement = select(*_MACHINE_COLUMNS)
         if machine is not None:
-            statement = statement.where(mt.machine == machine)
+            statement = statement.where(mt.machine_id == machine_refs.id_of(machine))
         if only_task is not None:
-            statement = statement.where(mt.task_id == task_uuid.of(only_task))
+            statement = statement.where(or_(mt.task_id == task_uuid.of(only_task), mt.run == only_task))
         if part is not None:
             # a UUID ends in random digits, so a task keeps its part and the parts hold about as many rows each
             at, parts = part
-            tail = func.coalesce(func.unicode(func.substr(mt.task_id, -2, 1)), 0) * 31 + func.unicode(
-                func.substr(mt.task_id, -1)
+            subject = func.coalesce(mt.task_id, mt.run)
+            tail = func.coalesce(func.unicode(func.substr(subject, -2, 1)), 0) * 31 + func.unicode(
+                func.substr(subject, -1)
             )
             statement = statement.where(tail % parts == at)
         if since is None:
@@ -519,7 +526,7 @@ class ReadModel:
     ) -> list[tuple[str, dict[str, Any]]]:
         statement = self._placed(machine, since, keep_open, live_since, only_task, part)
         if since is None:
-            statement = statement.order_by(machine_tasks.c.machine, _MACHINE_COLUMNS[1])
+            statement = statement.order_by(_MACHINE_COLUMNS[0], _MACHINE_COLUMNS[1])
         with self._reading() as db:
             found = db.execute(statement).all()
         if since is not None:

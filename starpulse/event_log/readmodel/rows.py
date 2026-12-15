@@ -260,6 +260,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         task_uuid.move(db, moved)  # before the old row goes: its deletion cascades to every row still held under its id
         db.execute(_DROP_OLD_ROW, moved)
     db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
+    task_uuid.adopt(db, [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if row["id"] not in stored])
     db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
     _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items])
     if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:

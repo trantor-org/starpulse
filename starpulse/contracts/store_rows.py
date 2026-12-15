@@ -32,14 +32,14 @@ class _Row(BaseModel):
 class MachineVersionRow(_Row):
     id: str
     hash: str
-    machine: str
+    machine_id: str
     document: dict[str, JsonValue]
     created_at: AwareDatetime
 
 
 class MachineActiveRow(_Row):
     id: str
-    machine: str
+    machine_id: str
     machine_version_id: str
     activated_at: AwareDatetime
 
@@ -61,25 +61,28 @@ class MachineEventRow(_Row):
     seq: int
     event_id: str
     run: str | None
-    machine: str
+    machine_id: str
     event: str
     actor: str | None
     occurred_at: AwareDatetime
     sha: str | None
     task_id: str | None
-    state: str | None
-    machine_version: str | None
+    state_id: str | None
+    machine_version_id: str | None
 
 
 class MachineTaskRow(_Row):
     id: str
-    machine: str
-    state: str
+    machine_id: str
+    state_id: str
+    machine_version_id: str | None
     steps: int
     trail: str
     step_data: list[JsonValue] | None
     active_at: AwareDatetime
-    task_id: str
+    subject_kind: str
+    task_id: str | None
+    run: str | None
 
 
 class PolicyRow(_Row):

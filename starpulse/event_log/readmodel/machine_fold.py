@@ -41,10 +41,10 @@ def title_of(machine: str, task: str) -> str:
 
 
 def columns_of(agent: Mapping[str, Any]) -> dict[str, Any]:
-    """The `machine_tasks` columns that hold an agent; the task's own details are not stored."""
+    """The `machine_tasks` columns that hold an agent but for its machine, state and subject, which name rows by id; the
+    task's own details are not stored."""
     trail = agent["trail"]
     return {
-        "state": agent["state"],
         "steps": agent["steps"],
         "active_at": utc(agent["active"]),
         "trail": to_json([{field: step.get(field) for field in STEP_FIELDS} for step in trail]).decode(),

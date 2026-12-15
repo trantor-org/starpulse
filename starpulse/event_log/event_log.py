@@ -63,6 +63,7 @@ from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
     event_outbox,
     harness_config,
+    machine_events,
     scheduler_settings,
     ui_preferences,
 )
@@ -544,6 +545,12 @@ class EventLog:
             return None
         self._wake()
         return cursor
+
+    def history_holds(self, event_ids: Collection[str]) -> set[str]:
+        """The `event_ids` the history already holds: one indexed read, so a restarted writer republishes none of them."""
+        column = machine_events.c.event_id
+        with self.engine.connect() as db:
+            return set(db.execute(select(column).where(column.in_(list(event_ids)))).scalars())
 
     def committed(self) -> None:
         """Wake the readers of this process after a transaction of the store inserted an event row (`insert_event`)."""

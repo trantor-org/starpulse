@@ -15,15 +15,17 @@ from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log import changes
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
+from starpulse.event_log.tables import adapter_config
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.event_log.event_log import EventLog
     from starpulse.event_log.wake import StopEvent
 
 #: What every write and archive moves, in its own transaction: each policy's governing version, which a running board
-#: follows.
+#: follows, and the adapters enabled, which a policy's `requires` reads.
 REVISION = (
-    f'SELECT "id", "hash", (SELECT count(*) FROM "{policy_versions.name}" WHERE "policy_id" = "{policies.name}"."id")'
+    f'SELECT "id", "hash", (SELECT count(*) FROM "{policy_versions.name}" WHERE "policy_id" = "{policies.name}"."id"),'
+    f' (SELECT group_concat("name") FROM (SELECT "name" FROM "{adapter_config.name}" WHERE "enabled" ORDER BY "name"))'
     f' FROM "{policies.name}" ORDER BY "id"'
 )
 
@@ -83,6 +85,23 @@ class PolicyRegistry:
             # a version written twice joins twice; both rows hold the same document
             found = {row.name: PolicyVersion(row.id, row.hash, row.document) for row in db.execute(query)}
         return list(found.values())
+
+    def running_policies(self) -> list[PolicyVersion]:
+        """The governing policies that are on and miss no adapter they require."""
+        enabled = self.enabled_adapters()
+        return [
+            each for each in self.governing() if each.document.get("on") and not self.missing(each.document, enabled)
+        ]
+
+    def enabled_adapters(self) -> set[str]:
+        with self._engine.connect() as db:
+            return set(db.execute(select(adapter_config.c.name).where(adapter_config.c.enabled)).scalars())
+
+    def missing(self, document: Mapping[str, Any], enabled: set[str] | None = None) -> list[str]:
+        """The adapters `document` requires that are not enabled, which leave the policy skipped."""
+        required = document.get("requires", [])
+        held = self.enabled_adapters() if required and enabled is None else enabled
+        return [name for name in required if name not in (held or set())]
 
     def document(self, version: str) -> Mapping[str, Any] | None:
         """The document of the version `version` hashes, governing or not."""
