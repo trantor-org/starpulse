@@ -207,7 +207,9 @@ class CreateSpec(_Request):
     labels: list[str] | None = None
     dependencies: list[str] | None = None
     blocks: list[str] | None = Field(None, description="Tasks that gain the new task as a dependency.")
-    acceptanceCriteria: list[str] | None = None
+    acceptanceCriteria: list[str] = Field(
+        min_length=1, description="What must be true for the task to be done: at least one, each nonblank."
+    )
     references: list[str] | None = None
     documentation: list[DocLink] | None = None
     definitionOfDone: list[str] | None = None

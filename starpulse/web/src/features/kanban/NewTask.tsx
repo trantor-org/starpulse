@@ -1,7 +1,7 @@
 // The Kanban toolbar's New task: a button that opens a form, laid out like the task view, for every field a new task takes;
 // the card lands in the board's starting lane.
 import { useEffect, useRef, useState } from "react";
-import { EMPTY_DRAFT, createOutcome, newTaskKey, postCreate, refusedField, type NewTaskDraft } from "./newTaskModel";
+import { EMPTY_DRAFT, createOutcome, hasCriterion, newTaskKey, postCreate, refusedField, type NewTaskDraft } from "./newTaskModel";
 import { FIELD_VALUES, LEVELS, PRIORITIES } from "./taskViewModel";
 
 type Field = Exclude<keyof NewTaskDraft, "acceptanceCriteria">;
@@ -38,7 +38,7 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
   const criteria = draft.acceptanceCriteria.length ? draft.acceptanceCriteria : [""];
   const setCriteria = (items: string[]) => change({ ...draft, acceptanceCriteria: items });
   const bad = refusedField(refused);
-  const ready = !busy && !!draft.title.trim();
+  const ready = !busy && !!draft.title.trim() && hasCriterion(draft);
   // the form's keys are heard only inside the dialog, and the disabled Create button drops the focus on a refused create
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => { if (refused) dialog.current?.focus(); }, [refused]);
@@ -93,7 +93,7 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
                 {criteria.map((text, at) => (
                   <div key={at} className="item">
                     <span className="n">#{at + 1}</span>
-                    <input type="text" className="fv" value={text} aria-label={`Acceptance criterion #${at + 1}`} disabled={busy}
+                    <input type="text" className="fv" value={text} aria-label={`Acceptance criterion #${at + 1}`} placeholder={at === 0 ? "At least one is required" : undefined} disabled={busy}
                       onChange={(e) => setCriteria(criteria.map((old, i) => i === at ? e.currentTarget.value : old))} />
                     <button className="remove" aria-label={`Remove acceptance criterion #${at + 1}`} disabled={busy}
                       onClick={() => setCriteria(criteria.filter((_, i) => i !== at))}>−</button>
