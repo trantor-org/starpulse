@@ -61,6 +61,14 @@ def tell(port: int, current: str) -> None:
         logger.warning("mcp-listen on port %d was not told of the served tools", port)
 
 
+def retell(port: int, current: str) -> None:
+    """Tell the child the `current` tools again, though they did not change, which it notifies its streams of: a session
+    that listed the tools while the board could not be read holds a stopgap list the unchanged fingerprint never replaces.
+    The child tells only a change, so it is told one and then `current`, and ends told of `current`."""
+    tell(port, "")
+    tell(port, current)
+
+
 def listening(port: int, session: str, current: str) -> bool:
     """Whether `session` holds an open listen stream on the `mcp-listen` child that was told of the `current` tool set."""
     return _asked(port, "GET", f"/listening/{quote(session, safe='')}?{urlencode({'tools': current})}")
