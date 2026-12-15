@@ -21,12 +21,12 @@ def accepting() -> bool:
 
 
 def typed(changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`changes` with a park's `needsAttention` paragraph as its `ask`, and an answer's paragraph `ask` left out: the
-    answer meets the stored ask."""
+    """`changes` with a park's `needsAttention` paragraph as its `ask` (a blank one clears the ask), and an answer's
+    paragraph `ask` left out: the answer meets the stored ask."""
     held = dict(changes)
     if isinstance(paragraph := held.get("needsAttention"), str):
         del held["needsAttention"]
-        held["ask"] = unasked(paragraph)
+        held["ask"] = unasked(paragraph) if paragraph.strip() else None
     if isinstance(answer := held.get("answer"), Mapping) and isinstance(answer.get("ask"), str):
         held["answer"] = {name: value for name, value in answer.items() if name != "ask"}
     return held
