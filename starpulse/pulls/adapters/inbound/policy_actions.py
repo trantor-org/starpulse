@@ -283,8 +283,9 @@ class PolicyActions:
         def filled(text: str) -> str:
             return text.replace("{milestone}", milestone).replace("{milestone_title}", title)
 
-        fields = (("type", "type"), ("task_kind", "kind"), ("size", "size"), ("labels", "labels"))
+        fields = (("type", "type"), ("task_kind", "kind"), ("size", "size"))
         details: dict[str, Any] = {field: action[key] for key, field in fields if action.get(key)}
+        details["labels"] = [filled(label) for label in action.get("labels") or ()]
         details |= {"milestone": milestone, "created_by": by, "description": filled(action.get("description") or "")}
         if criteria := [{**each, "subject": filled(each["subject"])} for each in action.get("start_criteria") or ()]:
             if (waiting := self._feed.roles.waiting) is None:
