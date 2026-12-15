@@ -61,6 +61,7 @@ from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
+    epoch,
     event_outbox,
     harness_config,
     machine_events,
@@ -385,8 +386,8 @@ class EventLog:
         self._appended = threading.Condition()
         self._appends = 0
         self._signals: Signals | None = None  # built by the first follower of a signal (`_signal_watch`)
-        #: Called with the `event_id`s a connection of this log's engine inserted into the outbox (`outbox.relay` sets it).
-        self.relay: Callable[[list[str]], None] | None = None
+        #: Called with the outbox rows a connection of this log's engine committed (`outbox.relay` sets it).
+        self.relay: Callable[[list[Entry]], None] | None = None
         #: The name the outbox rows of this log's engine carry while its relay lives (`outbox.relay` sets it).
         self.claim: str | None = None
         self._wakes_child: str | None = None
@@ -427,9 +428,10 @@ class EventLog:
 
     def _released(self, _dbapi: object, record: Any) -> None:
         """Hand the relay the outbox rows a connection wrote once it is back in the pool, so after its commit (the engine's
-        `commit` event fires before it). A rolled-back row is not in the outbox, and the relay reads before it publishes."""
-        if (ids := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
-            self.relay(ids)
+        `commit` event fires before it). A rolled-back row is no longer among them (`_forget_unstamped`, `_rewind_savepoint`)."""
+        record.info.pop(_SAVEPOINTS_INFO, None)
+        if (rows := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
+            self.relay(rows)
 
     @contextmanager
     def holding(self) -> Iterator[None]:
@@ -680,6 +682,10 @@ class EventLog:
 _OUTBOX_INFO = "outbox"
 _UNSTAMPED_INFO = "outbox.unstamped"
 _CLAIM_INFO = "outbox.claim"
+_SAVEPOINTS_INFO = "outbox.savepoints"
+#: The moment a statement runs, read by SQLite as it steps and spelled as a stored time (milliseconds, padded to
+#: microseconds): the stamp's statement waits for the GIL before it reaches SQLite, and that wait is not the commit's.
+_NOW = literal_column("strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'")
 
 
 #: `insert_event`'s write, built once: every append runs it under the write lock, where building it costs more than
@@ -711,7 +717,8 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
         cursor := db.execute(_INSERT_EVENT, values).scalar()
     ) is None:  # in flight already, from this event's earlier append
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
-    db.info.setdefault(_OUTBOX_INFO, []).append(key)  # the connection's return to the pool hands it to the relay
+    # the connection's return to the pool hands the row to the relay, which publishes it without reading it back
+    db.info.setdefault(_OUTBOX_INFO, []).append(Entry(cursor, stream, key, values["fields"], values["at"]))
     db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
     return cursor, True
 
@@ -728,20 +735,40 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     event.listen(engine, "connect", _sqlite_pragmas)
     event.listen(engine, "commit", _stamp_commit)
     event.listen(engine, "rollback", _forget_unstamped)
+    event.listen(engine, "savepoint", _mark_savepoint)
+    event.listen(engine, "rollback_savepoint", _rewind_savepoint)
     log_holders_on_lock(engine)
     return engine
 
 
 def _forget_unstamped(db: Connection) -> None:
-    """A rolled-back insert has nothing to stamp: a later commit on this connection, even a read's, must not write."""
-    db.info.pop(_UNSTAMPED_INFO, None)
+    """A rolled-back insert has nothing to stamp, and nothing to publish: a later commit on this connection, even a
+    read's, must not write."""
+    if gone := db.info.pop(_UNSTAMPED_INFO, None):
+        db.info[_OUTBOX_INFO] = [row for row in db.info.get(_OUTBOX_INFO, ()) if row.event_id not in gone]
+
+
+def _mark_savepoint(db: Connection, _name: None) -> None:
+    """Note how many outbox rows the connection holds as a savepoint begins. SQLAlchemy names the savepoints of a checkout
+    `sa_savepoint_1`, `_2`, ... but gives `savepoint` no name, so this counts them as it does."""
+    marks = db.info.setdefault(_SAVEPOINTS_INFO, {})
+    marks[f"sa_savepoint_{len(marks) + 1}"] = len(db.info.get(_OUTBOX_INFO, ()))
+
+
+def _rewind_savepoint(db: Connection, name: str, _context: object) -> None:
+    """The outbox rows inserted since savepoint `name` began, inside it or a savepoint within it, are rolled back with
+    it, so none is published."""
+    if (mark := db.info.get(_SAVEPOINTS_INFO, {}).get(name)) is not None and _OUTBOX_INFO in db.info:
+        del db.info[_OUTBOX_INFO][mark:]
 
 
 def _stamp_commit(db: Connection) -> None:
     """Set the `at` of the outbox rows this transaction inserted to now, the last moment before they commit, so an
     event's publish latency and age never count its writer's transaction."""
     if ids := db.info.pop(_UNSTAMPED_INFO, None):
-        db.execute(update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=time.time()))
+        stamp = update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=_NOW)
+        at = dict(db.execute(stamp.returning(event_outbox.c.event_id, epoch(event_outbox.c.at))).all())
+        db.info[_OUTBOX_INFO] = [row._replace(at=at.get(row.event_id, row.at)) for row in db.info[_OUTBOX_INFO]]
 
 
 def read_only_engine(url: str) -> Engine:

@@ -12,7 +12,7 @@ from typing import Any
 
 import nats
 from nats.errors import Error as NatsError
-from nats.js.api import KeyValueConfig, StorageType
+from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, KeyValueConfig, StorageType
 from nats.js.errors import KeyWrongLastSequenceError, NotFoundError
 
 from starpulse.bridge.publisher import Publisher, log_nats_error
@@ -74,19 +74,30 @@ class JetStreamBucket(Publisher):
         self.run(write)
 
     def entries(self, keys: str = ">") -> dict[str, bytes]:
-        """Read with gets, never a watch: each watch leaves a consumer the server counts against its limit for minutes."""
+        """Read the last message of each key in one fetch from a consumer deleted at once, never a watch or a get per key:
+        a watch leaves its consumer for the server to count against its limit for minutes, and a get per key loads the
+        server and this loop."""
         stream, prefix = f"KV_{self._kv_config.bucket}", f"$KV.{self._kv_config.bucket}."
-
-        async def value(key: str) -> tuple[str, bytes | None]:
-            try:
-                return key, (await self._kv.get(key)).value
-            except NotFoundError:  # deleted or expired since it was listed
-                return key, None
 
         async def read(js: Any) -> dict[str, bytes]:
             listed = (await js.stream_info(stream, subjects_filter=prefix + keys)).state.subjects or {}
-            found = await asyncio.gather(*(value(subject.removeprefix(prefix)) for subject in listed))
-            return {key: held for key, held in found if held is not None}
+            if not listed:
+                return {}
+            config = ConsumerConfig(
+                deliver_policy=DeliverPolicy.LAST_PER_SUBJECT, ack_policy=AckPolicy.NONE, inactive_threshold=_TIMEOUT_S
+            )
+            reader = await js.pull_subscribe(prefix + keys, stream=stream, config=config)
+            try:
+                messages = await reader.fetch(len(listed), timeout=_TIMEOUT_S)
+            finally:
+                name = (await reader.consumer_info()).name
+                await reader.unsubscribe()
+                await js.delete_consumer(stream, name)
+            return {
+                message.subject.removeprefix(prefix): message.data
+                for message in messages
+                if (message.headers or {}).get("KV-Operation") not in _GONE
+            }
 
         return self.run(read)
 
