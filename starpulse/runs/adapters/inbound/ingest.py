@@ -3,9 +3,12 @@
 import hmac
 import math
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any, get_args
 
-from starpulse.contracts.adapters import RunStatus
+from pydantic import ValidationError
+
+from starpulse.contracts.adapters import Rerun, RunStatus
 from starpulse.runs.model import run_events
 from starpulse.runs.model.config import Producer
 
@@ -63,6 +66,57 @@ def run_event(event: object) -> dict[str, Any] | str:
     ):
         return "depends must be a list of step names and needs step"
     return event
+
+
+_TEXT_FACTS = ("task", "commit", "failure", "url")
+
+
+def run_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
+    """The facts of a Jobs row that run event `data` carries as the entry names them, or the reason `data` is refused:
+    `task`, `commit`, `failure` and `url` are text, `pr` and `attempt` positive whole numbers, and `startedAt` (a step's
+    start) an RFC 3339 time with an offset, which becomes `started`, epoch seconds."""
+    facts: dict[str, Any] = {}
+    for key in _TEXT_FACTS:
+        if key in data:
+            if not (isinstance(data[key], str) and data[key]):
+                return f"{key} must be non-empty text"
+            facts[key] = data[key]
+    for key in ("pr", "attempt"):
+        if key in data:
+            if not (isinstance(data[key], int) and not isinstance(data[key], bool) and data[key] >= 1):
+                return f"{key} must be a whole number, 1 or more"
+            facts[key] = data[key]
+    if "startedAt" in data:
+        try:
+            started = datetime.fromisoformat(data["startedAt"])
+        except TypeError, ValueError:
+            started = None
+        if started is None or started.tzinfo is None:
+            return "startedAt must be an RFC 3339 time with an offset"
+        facts["started"] = started.timestamp()
+    return facts
+
+
+def workflow_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
+    """The facts of a workflow event's `data` as the entry names them, or the reason `data` is refused: `schedule` is a
+    list of cron texts, `pool` and `startUrl` text, and `rerun` an object with `key`, `repeats` and `step`, each text or
+    null (`repeats` is needed for a `step`)."""
+    facts: dict[str, Any] = {}
+    if "schedule" in data:
+        if not (isinstance(data["schedule"], list) and all(isinstance(cron, str) for cron in data["schedule"])):
+            return "schedule must be a list of cron expressions"
+        facts["schedule"] = data["schedule"]
+    for key, column in (("pool", "pool"), ("startUrl", "start_url")):
+        if key in data:
+            if not isinstance(data[key], str):
+                return f"{key} must be text"
+            facts[column] = data[key]
+    if "rerun" in data:
+        try:
+            facts["rerun"] = None if data["rerun"] is None else Rerun.model_validate(data["rerun"]).model_dump()
+        except ValidationError:
+            return "rerun must name its key, repeats and step, each text or null, and a step needs repeats"
+    return facts
 
 
 def _epoch(value: object) -> bool:

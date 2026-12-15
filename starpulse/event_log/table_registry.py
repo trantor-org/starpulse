@@ -14,7 +14,7 @@ CLASSES: dict[str, str] = {
     "documents": "durable",
     "event_outbox": "ephemeral",
     "harness_config": "durable",
-    "jobs": "durable",
+    "jobs": "dead",
     "machine_active": "durable",
     "machine_events": "durable",
     "machine_states": "durable",
@@ -26,6 +26,8 @@ CLASSES: dict[str, str] = {
     "policy_states": "durable",
     "policy_versions": "durable",
     "pull_requests": "durable",
+    "run_history": "durable",
+    "runs": "derived",
     "scheduler_settings": "durable",
     "session_tasks": "durable",
     "task_comments": "durable",
@@ -35,11 +37,14 @@ CLASSES: dict[str, str] = {
     "task_spend": "durable",
     "tasks": "durable",
     "ui_preferences": "durable",
+    "workflows": "derived",
 }
 
 #: The tables with a column naming a task that the prune of a Done task leaves, by the reason each stays; every other
 #: table naming one is in `readmodel.retention.naming_task`.
-TASK_KEPT: dict[str, str] = {}
+TASK_KEPT: dict[str, str] = {
+    "runs": "its `task` is the TASK-N a run was started for, kept as text: a run outlives the task and no key ties it",
+}
 
 #: The `signal_folds` views declared unread: a migration may delete their rows, and no other view's, once the
 #: release before it reads none of them.
@@ -62,7 +67,6 @@ READERS: dict[str, str] = {
     "documents": "the board's doc reads",
     "event_outbox": "the event log's publish to JetStream",
     "harness_config": "the harness config an operator kept",
-    "jobs": "the Jobs view's jobs that only a push reports",
     "machine_active": "the machine registry",
     "machine_events": "machine state, lane history, the board import and session delivery",
     "machine_states": "the machine record's state ids",
@@ -74,6 +78,8 @@ READERS: dict[str, str] = {
     "policy_states": "the policy registry, by the state ids its Transition hooks named",
     "policy_versions": "the policy registry",
     "pull_requests": "the task's pull request state",
+    "run_history": "the Run read model's refold",
+    "runs": "the pushed workflows the runs worker draws at start",
     "scheduler_settings": "the scheduler's switch, harness, caps, quiet hours and limits",
     "session_tasks": "billing a session's spend to its dispatched task",
     "task_comments": "the task view",
@@ -83,6 +89,7 @@ READERS: dict[str, str] = {
     "task_spend": "a task's spend per state",
     "tasks": "the Board and task views",
     "ui_preferences": "the Admin page's display, theme and Board keeps",
+    "workflows": "the pushed workflows the runs worker draws at start",
 }
 
 

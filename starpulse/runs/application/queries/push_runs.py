@@ -1,12 +1,11 @@
 """Workflows known only from CloudEvents pushed to the ingest: their latest run, and a step graph built from the steps reported.
 
 A pushed workflow has no listing to read its steps from, so each step an entry names joins the graph, with the
-steps it said it waits on. The graph lives in memory and in the jobs store (`resume`); a step that has never run is not
-drawn.
+steps it said it waits on. The graph lives in memory; a step that has never run is not drawn.
 
-Entries arrive on the one reader thread; the lock only keeps what `save` writes whole. The feed holds the page-facing
-state, and the workflows are kept in the jobs store before the reader acks the entries that moved them, so a restart
-draws them at once and reads only the entries its consumer did not ack.
+Entries arrive on the one reader thread. The feed holds the page-facing state. The ingest appends each entry to the Run
+History as it publishes it (`runs.adapters.outbound.run_history`), so a restart draws the workflows the Run read model
+holds at once (`resume`) and then the entries its consumer did not ack.
 """
 
 import logging
@@ -14,25 +13,17 @@ import threading
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import Any, Protocol, get_args
+from typing import Any, get_args
 
-from starpulse.board.model.board_feed import PUSHED_INSTANCE, SAVE_DEBOUNCE, InstanceRuns, entry_position
+from starpulse.board.model.board_feed import PUSHED_INSTANCE, InstanceRuns, entry_position
 from starpulse.contracts.adapters import LAST_OUTCOMES, RunStatus
 from starpulse.contracts.stamps import iso_utc
-from starpulse.event_log.wake import StopEvent, save_on_change
 from starpulse.runs.model import run_events
+from starpulse.runs.model.run_fold import UNSETTLED
 
 __all__ = ["PUSHED_INSTANCE", "PushRuns"]
 
 logger = logging.getLogger(__name__)
-
-
-class JobsStore(Protocol):
-    """Where the pushed workflows are kept between restarts (`runs.adapters.outbound.jobs.Jobs`), each by its name."""
-
-    def load(self) -> dict[str, dict[str, Any]]: ...
-
-    def save(self, dags: dict[str, dict[str, Any]]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -77,8 +68,6 @@ def _decode(fields: dict) -> _Entry | None:
 
 #: How long a pushed workflow whose last run is older stays on the page.
 RETENTION = 30 * 86400
-#: The statuses of a step that is not over.
-_UNSETTLED = {"not_started", "queued", "running"}
 
 
 def _step(name: str, depends: list[str], status: str, last: list[str] | None = None) -> dict[str, Any]:
@@ -96,9 +85,9 @@ def _step(name: str, depends: list[str], status: str, last: list[str] | None = N
 
 def _outcomes(step: dict, status: str) -> list[str]:
     """The step's `last` once it reports `status`: an outcome joins at the front, replacing the one this run already reported."""
-    if status in _UNSETTLED:
+    if status in UNSETTLED:
         return step["last"]
-    kept = step["last"] if step["status"] in _UNSETTLED else step["last"][1:]
+    kept = step["last"] if step["status"] in UNSETTLED else step["last"][1:]
     return [status, *kept][:LAST_OUTCOMES]
 
 
@@ -126,7 +115,7 @@ class PushRuns:
         retention: float | None = None,
         clock: Callable[[], float] = time.time,
         *,
-        store: JobsStore | None = None,
+        kept: Callable[[], dict[str, dict[str, Any]]] | None = None,
     ) -> None:
         self._retention = retention
         self._clock = clock
@@ -136,12 +125,9 @@ class PushRuns:
         self._configured: Collection[str] | None = None
         self._lock = threading.Lock()
         self._publishing = threading.Lock()  # one publish at a time, each reading the workflows as they stand then
-        self._pruned = 0  # prunes so far, which a save in flight compares to see its copy is no longer current
-        #: The id of the last entry read, which `_dags` reflects, and the one last saved.
-        self._seen = self._saved = 0
-        #: Set by every entry read and every prune, for `keep_saved`.
-        self._unsaved = threading.Event()
-        self._store = store
+        #: The id of the last entry read, which `_dags` reflects.
+        self._seen = 0
+        self._kept = kept
         self._publish()
 
     def _expire(self) -> None:
@@ -171,9 +157,6 @@ class PushRuns:
         with self._lock:
             for name in old:
                 del self._dags[name]
-            self._pruned += 1
-            self._saved = -1
-        self._unsaved.set()
 
     def _publish(self) -> None:
         self._expire()
@@ -189,7 +172,6 @@ class PushRuns:
         with self._lock:
             moved = self._move(fields)
             self._seen = entry_position(entry_id)
-        self._unsaved.set()
         if self._replay_end is None:
             if moved:
                 self._publish()
@@ -198,17 +180,14 @@ class PushRuns:
             self._publish()
 
     def resume(self) -> None:
-        """Draw the workflows the store kept; with none kept they start empty and fill as entries arrive."""
-        if self._store is None:
+        """Draw the workflows the Run read model holds; with none held they start empty and fill as entries arrive."""
+        if self._kept is None:
             return
-        kept = self._store.load()
-        if not kept:
-            logger.warning("StarPulse: starting the pushed jobs with none kept")
+        if not (held := self._kept()):
+            logger.warning("StarPulse: starting the pushed workflows with none kept")
             return
         with self._lock:
-            # a workflow saved before `rerun` joined the `Dag` contract lacks it, and the page refuses the whole instance
-            self._dags |= {name: {"rerun": None, **dag} for name, dag in kept.items()}
-            self._saved = self._seen
+            self._dags |= held
         if self._configured is not None:
             self.drop_unconfigured(self._configured)
         self._publish()
@@ -223,43 +202,7 @@ class PushRuns:
                 return
             for name in gone:
                 del self._dags[name]
-            self._pruned += 1
-            self._saved = (
-                -1
-            )  # the saved snapshot still holds them; the next save writes this state at the same position
-        self._unsaved.set()
         self._publish()
-
-    def save(self) -> None:
-        """`checkpoint`, except that a store that cannot be written is logged and the save is armed again: the workflows
-        still draw and the next debounce retries."""
-        try:
-            self.checkpoint()
-        except Exception as exc:
-            logger.warning("StarPulse: cannot save the pushed jobs: %s", exc)
-            self._unsaved.set()
-
-    def checkpoint(self) -> None:
-        """Write the workflows to the store, unless nothing was read since the last write. A store that cannot be written
-        raises, so the reader acks no entry the store lacks."""
-        if self._store is None:
-            return
-        with self._lock:
-            seen, dags, pruned = (
-                self._seen,
-                dict(self._dags),
-                self._pruned,
-            )  # a workflow is replaced, never changed in place
-        if seen == self._saved:
-            return
-        self._store.save(dags)
-        with self._lock:
-            if self._pruned == pruned:  # a prune since the copy left the saved state behind; the next save writes it
-                self._saved = seen
-
-    def keep_saved(self, stop: StopEvent, debounce: float = SAVE_DEBOUNCE) -> None:
-        """Save `debounce` seconds after an entry or a prune, and once more when `stop` is set."""
-        save_on_change(stop, self._unsaved, self.save, debounce)
 
     def _move(self, fields: dict) -> bool:
         """Apply an entry to the workflow it names; whether it moved one."""
@@ -272,7 +215,7 @@ class PushRuns:
                 return False
             self._report_step(dag, entry.step, entry.depends, entry.status)
         elif entry.event == "StepStarted":
-            if dag is not None and dag["runId"] == entry.run_id and dag["status"] not in _UNSETTLED:
+            if dag is not None and dag["runId"] == entry.run_id and dag["status"] not in UNSETTLED:
                 return False  # its own end was read first: the run stays ended
             steps = [{**step, "status": "not_started"} for step in dag["steps"]] if dag else []
             self._dags[entry.key] = (dag or _dag(entry.key, {})) | {
@@ -302,7 +245,7 @@ class PushRuns:
             for step in dag["steps"]
         ]
         if all(step["name"] != name for step in steps):
-            steps.append(_step(name, depends or [], status, [] if status in _UNSETTLED else [status]))
+            steps.append(_step(name, depends or [], status, [] if status in UNSETTLED else [status]))
         # a new dict: the feed compares what it was given before with what it is given now
         self._dags[dag["name"]] = {**dag, "steps": steps}
 

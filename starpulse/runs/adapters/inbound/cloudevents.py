@@ -12,8 +12,12 @@ it moved, or the extension `run` the run it moved: exactly one of the two. `mach
 its own machines and actors. A batch is checked whole before any entry is appended, so a refused entry writes none. A 503 is not checked ahead: entries before the one the log refused stay committed.
 
 A run's Step event rides the same ingest: `type` is `StepStarted` or `StepFinished`, there is no `machine`, `subject`
-is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`. It lands on the
-runs stream under the producer's name as its `instance`, and a producer needs no machines to post it.
+is the run id and `data` carries `workflow`, `status` and, for a step's entry, `step` and `depends`, and may carry `task`, `pr`,
+`commit`, `attempt`, `failure`, `url` and, for a step, `startedAt`. A workflow's own facts are `WorkflowDeclared` and
+`WorkflowChanged` events: `subject` is the workflow and `data` its `workflow` and any of `schedule`, `pool`, `startUrl` and
+`rerun`. Each lands on the runs stream under the producer's name as its `instance`, and in the Run History in the same
+transaction (`run_history.record`), so a store that takes either takes neither and the post answers 503. A producer needs no
+machines to post it.
 
 A qa lens's verdict does too: `type` is `VerdictRecorded`, there is no `machine`, `subject` is the task and `data`
 carries `lens`, `round`, `outcome` (`PASS` or `CHANGES`) and an optional `reason`. A verdict missing any of the three,
@@ -45,7 +49,8 @@ from starpulse.contracts.adapters import CloudEvent, VerdictEvent
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.event_log import link_events, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
-from starpulse.runs.adapters.inbound.ingest import run_event, token_owner
+from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
+from starpulse.runs.adapters.outbound import run_history
 from starpulse.runs.model import run_events
 from starpulse.runs.model.config import MAX_BATCH
 
@@ -119,7 +124,12 @@ class CloudEventsIngest:
             return refused.status, refused.body
         write_steps.step("check")
         for stream, event_id, fields in entries:
-            if self._log.publish(stream, fields, event_id=event_id) is None:
+            kept = (
+                run_history.record(self._log, event_id, fields)
+                if stream == run_events.STREAM
+                else self._log.publish(stream, fields, event_id=event_id) is not None
+            )
+            if not kept:
                 return 503, {"error": "the event log did not take the event; send it again"}
         if any(stream == run_events.STREAM for stream, _, _ in entries):
             self._log.publish(run_events.RESYNC, {"instance": name})
@@ -138,7 +148,7 @@ class CloudEventsIngest:
             raise _Refused(403, f"source must be the producer's own name, {producer.name}")
         if parsed.data is not None and len(json.dumps(parsed.data)) > max_data:
             raise _Refused(413, f"data is at most {max_data} bytes")
-        if parsed.machine is None and parsed.type in run_events.EVENTS:
+        if parsed.machine is None and parsed.type in (*run_events.EVENTS, *run_events.WORKFLOW_EVENTS):
             return run_events.STREAM, f"{producer.name}/{parsed.id}", self._run_entry(producer, parsed)
         if parsed.machine is None and parsed.type == verdict_events.EVENT:
             return verdict_events.STREAM, f"{producer.name}/{parsed.id}", self._verdict_entry(producer, parsed)
@@ -164,8 +174,18 @@ class CloudEventsIngest:
                 data = {**data, "status": import_module(module_name(producer.adapter)).status_of(data["status"])}
             except ValueError as unmapped:
                 raise _Refused(400, str(unmapped)) from None
+        if event.type in run_events.WORKFLOW_EVENTS:
+            if not (isinstance(data.get("workflow"), str) and data["workflow"]):
+                raise _Refused(400, "workflow must be non-empty text")
+            if isinstance(facts := workflow_facts(data), str):
+                raise _Refused(400, facts)
+            return run_events.entry(
+                event.type, data["workflow"], None, None, now=self._at(event), instance=producer.name, facts=facts
+            )
         if isinstance(fault := run_event({**data, "event": event.type, "run_id": event.subject}), str):
             raise _Refused(400, fault)
+        if isinstance(facts := run_facts(data), str):
+            raise _Refused(400, facts)
         return run_events.entry(
             event.type,
             data["workflow"],
@@ -175,6 +195,7 @@ class CloudEventsIngest:
             step=data.get("step"),
             depends=data.get("depends"),
             instance=producer.name,
+            facts=facts,
         )
 
     def _verdict_entry(self, producer: Producer, event: CloudEvent) -> dict[str, Any]:

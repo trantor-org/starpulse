@@ -34,7 +34,6 @@ from starpulse.board.model.feed.runs import RunMethods
 from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
     PUSHED_INSTANCE,
-    SAVE_DEBOUNCE,
     LaneRecorder,
     entry_position,
     logger,
@@ -49,7 +48,6 @@ __all__ = [
     "LaneRecorder",
     "PUSHED_INSTANCE",
     "Resumable",
-    "SAVE_DEBOUNCE",
     "entry_position",
     "follow",
     "logger",
