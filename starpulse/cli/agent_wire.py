@@ -289,8 +289,8 @@ def put(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
     return _send("PUT", base, path, body)
 
 
-def patch(base: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    return _send("PATCH", base, path, body)
+def patch(base: str, path: str, body: dict[str, Any], timeout: float = 10.0) -> tuple[int, dict[str, Any]]:
+    return _send("PATCH", base, path, body, timeout)
 
 
 def delete(base: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:

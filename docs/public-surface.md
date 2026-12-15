@@ -32,7 +32,7 @@ internal and can change in any release.
   deprecation warning until release 0.7.0.
 - The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool and `backlog-task create`'s duplicate check read memory-search's task index. The task query's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task query's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
