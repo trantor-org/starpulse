@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.contracts.adapters import StartFailedError
-from starpulse.harness_telemetry.model.harnesses import Harnesses
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.sessions.adapters.outbound.session_start import starter
 from starpulse.sessions.ports.harness import SessionHarness
 

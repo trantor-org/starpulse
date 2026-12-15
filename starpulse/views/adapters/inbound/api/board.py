@@ -19,7 +19,7 @@ from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.api.dto.snapshot import BoardRead, Roles
 from starpulse.contracts.task_keys import DEFAULT_PREFIX
-from starpulse.harness_telemetry.model.harnesses import Harnesses
+from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api.answering import answers, client, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute

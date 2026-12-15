@@ -11,8 +11,8 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.contracts.analytics import Analytics
     from starpulse.event_log.machine_store import MachineStore
     from starpulse.event_log.store.policy_registry import PolicyRegistry
-    from starpulse.harness_telemetry.adapters.outbound.harness_settings import HarnessSettings
-    from starpulse.harness_telemetry.model.harnesses import Harnesses
+    from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
+    from starpulse.harness.model.harnesses import Harnesses
     from starpulse.intake.configured import Adapters
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest

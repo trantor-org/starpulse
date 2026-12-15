@@ -31,7 +31,7 @@ from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
-from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter

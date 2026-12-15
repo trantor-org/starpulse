@@ -18,8 +18,8 @@ from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.model.harness import DOCUMENT as SESSION_DOCUMENT
-from starpulse.harness_telemetry.model.harness import SESSION_MACHINES
+from starpulse.harness.model.harness import DOCUMENT as SESSION_DOCUMENT
+from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.workflow_names import qualifier
 from starpulse.pulls.model.actor_faults import ACTOR_MACHINES
 from starpulse.pulls.model.actor_faults import DOCUMENT as ACTOR_DOCUMENT

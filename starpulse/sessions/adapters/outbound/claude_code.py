@@ -10,7 +10,7 @@ lazy import psutil
 
 from starpulse.contracts.harness import Harness
 from starpulse.event_log import claude_sessions
-from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
+from starpulse.harness.adapters.outbound.claude import ClaudeHarness
 from starpulse.sessions.adapters.outbound import claude_code_notify
 from starpulse.sessions.adapters.outbound.claude_code_identity import ClaudeCodeIdentity
 from starpulse.sessions.ports.harness import RunningSession

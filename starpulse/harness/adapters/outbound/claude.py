@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from starpulse.contracts.harness import Harness
-from starpulse.harness_telemetry.model.harnesses import Tier
+from starpulse.harness.model.harnesses import Tier
 
 
 @dataclass(frozen=True)

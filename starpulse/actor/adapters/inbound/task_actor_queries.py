@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from starpulse.actor.adapters.inbound.task_actor_shared import _STOPPED
 from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
-from starpulse.harness_telemetry.model.harness import WOKE
+from starpulse.harness.model.harness import WOKE
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

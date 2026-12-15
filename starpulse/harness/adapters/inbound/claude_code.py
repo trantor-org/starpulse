@@ -45,16 +45,16 @@ from starpulse.event_log import claude_sessions, session_tasks, usage_limits
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
-from starpulse.harness_telemetry.adapters.inbound.otlp import (
+from starpulse.harness.adapters.inbound.otlp import (
     SETTLED,
     TOOL_RESULT,
     LogEvent,
 )
-from starpulse.harness_telemetry.adapters.inbound.otlp import (
+from starpulse.harness.adapters.inbound.otlp import (
     routes as otlp_routes,
 )
-from starpulse.harness_telemetry.adapters.outbound.claude import ClaudeHarness
-from starpulse.harness_telemetry.model.harness import HARNESS, ended_id
+from starpulse.harness.adapters.outbound.claude import ClaudeHarness
+from starpulse.harness.model.harness import HARNESS, ended_id
 
 logger = logging.getLogger(__name__)
 

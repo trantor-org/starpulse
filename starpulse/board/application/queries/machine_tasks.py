@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry, EventLog
 
 SESSION_MACHINE = "harness"
-"""The machine a harness session's turns move (`harness_telemetry.model.harness`): a row of it redraws its task's activity."""
+"""The machine a harness session's turns move (`harness.model.harness`): a row of it redraws its task's activity."""
 
 
 class MachineDeltas:

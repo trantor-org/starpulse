@@ -9,7 +9,7 @@ from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
 from starpulse.contracts.signals import QUIETED, trails
-from starpulse.harness_telemetry.model.harness import WOKE
+from starpulse.harness.model.harness import WOKE
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

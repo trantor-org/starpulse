@@ -22,9 +22,9 @@ from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.adapters.inbound.telemetry import TelemetryLog, redactor, signals
-from starpulse.harness_telemetry.adapters.outbound import step_seconds
-from starpulse.harness_telemetry.model.claude_code_config import ClaudeCode
+from starpulse.harness.adapters.inbound.telemetry import TelemetryLog, redactor, signals
+from starpulse.harness.adapters.outbound import step_seconds
+from starpulse.harness.model.claude_code_config import ClaudeCode
 from starpulse.intake import envelope
 from starpulse.intake.consume import dead_letters
 from starpulse.intake.core import consume

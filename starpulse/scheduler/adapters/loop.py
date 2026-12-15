@@ -38,7 +38,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep, load
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.model.harness import HARNESS
+from starpulse.harness.model.harness import HARNESS
 from starpulse.machine_engine.model.phase import phase_machine
 from starpulse.scheduler.adapters.run_metrics import RunMetrics
 from starpulse.scheduler.model.admission import (

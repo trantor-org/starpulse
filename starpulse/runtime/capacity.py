@@ -10,7 +10,7 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.harness_telemetry.model.harness import HARNESS
+from starpulse.harness.model.harness import HARNESS
 from starpulse.scheduler.model.admission import places
 from starpulse.scheduler.model.capacity_limits import CapacityLimitSetting
 from starpulse.scheduler.model.config import Scheduler

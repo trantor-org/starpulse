@@ -8,7 +8,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from starpulse.contracts.analytics import Analytics
-    from starpulse.harness_telemetry.model.harnesses import Harnesses
+    from starpulse.harness.model.harnesses import Harnesses
     from starpulse.pulls.model.pins import Repo
     from starpulse.runs.model.config import Producer
     from starpulse.scheduler.model.config import Scheduler

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from starpulse.github.model.github_config import parse_github
-from starpulse.harness_telemetry.model.claude_code_config import parse_claude_code
+from starpulse.harness.model.claude_code_config import parse_claude_code
 
 __all__ = ["CATALOG", "Kind"]
 
