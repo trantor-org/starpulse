@@ -127,9 +127,9 @@ fields (under 1,500 characters), and a call is one `PATCH /api/tasks/{id}` whose
 writer, under a `request_key`: no route is added for a tool. A session that holds a task names none (a session on no task names
 `task`). `board_check` reads the task's criteria, sends the list with criterion `n` set over them as `base`, and records `evidence` as
 the comment, so another writer's change since the read is a refusal, never a lost write. `board_answer` writes the typed `answer`
-(where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name, by default the words' first word when it
-is `archive`, `redeliver` or `wait`, else `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused.
-`board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the `needsAttention` paragraph the board parses back into the stored ask; a call with one option is refused before it is sent.
+(where the operator wrote as `citation`, a message id or turn that nothing checks, their own `words`, never an agent's, the `choice` they name,
+`archive`, `redeliver`, `wait` or `other`) and the line `Operator answer (<citation>): <words>` as the comment. Words that open with `AUTOMATED_NOTICE` (the resume prompt of an automated restart) are refused.
+`board_ask` takes the ask's four fields (two to five `options`, the recommendation first) and sends them as the typed `ask` object the board stores; a call with one option is refused before it is sent.
 
 ## Migrating the store
 

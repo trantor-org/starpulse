@@ -16,18 +16,17 @@ from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.markdown import (
     DEPENDENCY_REMOVED,
     REOPEN_CLEARED,
-    attention_reason,
+    attention_ask,
 )
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
-from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, parse, render
+from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
 #: The options and ask of every actor park that gives no question of its own: the no-progress escalation among them.
 DEFAULT_OPTIONS = ("resume it by hand", "rescope the task")
 DEFAULT_ASK = "Which?"
-DEFAULT_QUESTION = f"Options: {'; '.join(DEFAULT_OPTIONS)}. {DEFAULT_ASK}"
 DONE_HELD = "Held from Done:"
 #: The opening of the comment the actor writes as it pins a dispatched session.
 DISPATCHED_NOTE = "Dispatched:"
@@ -55,7 +54,7 @@ DAY_S = 86_400.0
 PHOENIX = timezone(timedelta(hours=-7), "MST")
 
 Agent = dict[str, Any]
-Held = tuple[Any, str] | None
+Held = tuple[Any, str | OperatorAsk] | None
 
 
 class Roles(Protocol):
@@ -419,14 +418,14 @@ def pr_merged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     return terminal
 
 
-def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """The closed pull requests and the question when every pull request the task cites has ended and none merged:
     its delivery is gone, and the operator picks a redelivery or the archive."""
     terminal = pr_terminal(facts, agent)
     records = [facts.record(url) for url in proof_prs(facts, agent)]
     if not terminal or any(not record or record["state"] != "CLOSED" for record in records):
         return None
-    return terminal[0], attention_reason(
+    return terminal[0], attention_ask(
         f"Every pull request the task cites closed unmerged: {', '.join(proof_prs(facts, agent))}",
         "its delivery is gone",
         ("redeliver it on a new pull request", "archive the task"),
@@ -455,7 +454,7 @@ def superseded(facts: TaskFacts, agent: Agent) -> bool:
     return bool(urls)
 
 
-def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
     """`closed_unmerged`, the operator's ask, unless the task's pull requests were `superseded` outside Review: it
     then keeps its lane and moves on its dependencies and open criteria."""
     closed = closed_unmerged(facts, agent)
@@ -464,9 +463,21 @@ def pr_closed_unmerged(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None
     return closed
 
 
-def answer_to(agent: Agent, ask: str) -> dict[str, Any] | None:
-    """The operator's answer to `ask`, a Needs attention reason, else None."""
-    return criteria.answer_of(agent["start_criteria"], render(parsed)) if (parsed := parse(ask)) else None
+def answer_to(agent: Agent, ask: OperatorAsk) -> dict[str, Any] | None:
+    """The operator's answer to `ask`, else None."""
+    return criteria.answer_of(agent["start_criteria"], ask)
+
+
+def asked_as(agent: Agent, reason: str) -> list[dict[str, Any]]:
+    """The `operator_answer` criteria whose ask displays as `reason`: a park's request outlives the stored ask, which a
+    later park drops. One written before the ask was stored typed holds that paragraph itself."""
+    words = " ".join(reason.split())
+    return [
+        each
+        for each in agent["start_criteria"]
+        if each["kind"] == criteria.OPERATOR_ANSWER
+        and " ".join((render(ask) if isinstance(ask := each.get("ask"), dict) else ask or "").split()) == words
+    ]
 
 
 def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -494,15 +505,15 @@ def pr_closed_unmerged_complete(facts: TaskFacts, agent: Agent) -> tuple[str, st
     ], f"Every pull request it cites closed unmerged, every criterion is checked: {closed[0]}. {statement}"
 
 
-def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
+def pr_merged_unfinished(facts: TaskFacts, agent: Agent) -> tuple[Any, OperatorAsk] | None:
     """The merge evidence and what is left when the task's pull requests merged and the board reports work
-    unfinished, else None, as the Needs attention reason naming its cause bug. A read that fails reports its
+    unfinished, else None, as the ask naming its cause bug. A read that fails reports its
     error: the task is asked about, never closed."""
     merged = pr_merged(facts, agent)
     if merged is None or not (left := facts.unfinished(agent["id"])):
         return None
     proof, comment = merged
-    return (proof, left), attention_reason(
+    return (proof, left), attention_ask(
         f"{comment} Unfinished: {'; '.join(left)} (cause bug TASK-15922)",
         "its pull request merged with work left",
         ("deliver the rest in a new session", "rescope the task"),
@@ -559,26 +570,29 @@ def no_progress_ask(agent: Agent) -> bool:
     return bool(ask) and ask["blocker"].startswith(NO_PROGRESS)
 
 
-def unanswered(agent: Agent) -> str:
-    """The question of the task's stored ask while the operator has not answered it, else empty."""
-    return text if (text := question(agent)) and answer_to(agent, text) is None else ""
+def unanswered(agent: Agent) -> OperatorAsk | None:
+    """The task's stored ask while the operator has not answered it, else None."""
+    return ask if (ask := agent.get("ask")) and answer_to(agent, ask) is None else None
 
 
-def asking(facts: TaskFacts, agent: Agent) -> str:
-    """The unanswered question a task outside Needs attention owes the operator once its holder's turn ends: the one
-    its pending ask request holds, else empty."""
-    if not (text := unanswered(agent)):
-        return ""
+def asking(facts: TaskFacts, agent: Agent) -> OperatorAsk | None:
+    """The unanswered ask a task outside Needs attention owes the operator once its holder's turn ends: the one its
+    pending ask request holds, else None."""
+    if not (ask := unanswered(agent)):
+        return None
     request = facts.request(agent)
-    return text if request is not None and request.kind == "ask" else ""
+    return ask if request is not None and request.kind == "ask" else None
 
 
 def operator_asked(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether the task puts the operator a question that finished work does not settle: its stored ask in Needs
-    attention, elsewhere the one it owes at its holder's turn end (`asking`). The actor's own failing-checks
-    (`ATTENTION_QUESTION`) and no-progress (`DEFAULT_QUESTION`) questions are settled by it."""
-    reason = question(agent) if agent["state"] == facts.roles.attention else asking(facts, agent)
-    return bool(reason) and not reason.endswith((ATTENTION_QUESTION, DEFAULT_QUESTION))
+    """Whether the task puts the operator an ask that finished work does not settle: its stored ask in Needs attention,
+    elsewhere the one it owes at its holder's turn end (`asking`). The actor's own failing-checks (`ATTENTION_QUESTION`)
+    and no-progress (`DEFAULT_OPTIONS`, `DEFAULT_ASK`) asks are settled by it."""
+    ask = agent.get("ask") if agent["state"] == facts.roles.attention else asking(facts, agent)
+    if not ask:
+        return False
+    stalled = ask["question"] == DEFAULT_ASK and ask["options"] == list(DEFAULT_OPTIONS)
+    return not (ask["question"] == ATTENTION_QUESTION or stalled)
 
 
 def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -590,7 +604,8 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
-    unless its ask ends in the actor's own failing-checks (`ATTENTION_QUESTION`) or default (`DEFAULT_QUESTION`, the no-progress escalation's) question: a ready delivered pull request settles it."""
+    unless its ask is the actor's own failing-checks or no-progress one (`operator_asked`): a ready delivered pull
+    request settles it."""
     if operator_asked(facts, agent):
         return None
     parts = []
@@ -647,12 +662,12 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     )
 
 
-def pr_failing(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
-    """The open pull requests whose required checks failed, with the question the task's reason ends in, else None."""
+def pr_failing(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None:
+    """The open pull requests whose required checks failed, with the ask that says so, else None."""
     failing = pr_checks_failed(facts, agent)
     return failing and (
         failing[0],
-        attention_reason(
+        attention_ask(
             failing[1],
             "its required checks fail on the pull request head",
             ("fix it on the task branch and redeliver", "rescope the task"),
@@ -937,7 +952,7 @@ def moving(facts: TaskFacts, agent: Agent) -> bool:
 
 
 def overdue(facts: TaskFacts, agent: Agent) -> Held:
-    """The deadline and the Needs attention question naming what gates the task, when it is past its service level
+    """The deadline and the ask naming what gates the task, when it is past its service level
     expectation; None when nothing gates it, as `deps_done` releases it."""
     due = deadline(facts, agent)
     now = facts.now()
@@ -949,7 +964,7 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
             return None
         gate = [pinned]
     days = int((now - entered(agent)) // DAY_S)
-    return due[0], attention_reason(
+    return due[0], attention_ask(
         f"Waiting {days} days, past its service level expectation ({due[1]})",
         f"it is still gated on {', '.join(gate)}",
         ("release it", "re-park it on a new wait", "close it"),
@@ -975,7 +990,7 @@ def deps_unresolved(facts: TaskFacts, agent: Agent) -> Held:
     return open_, f"Not done: {', '.join(open_)}."
 
 
-def _keeps_open(agent: Agent, ask: str) -> bool:
+def _keeps_open(agent: Agent, ask: OperatorAsk) -> bool:
     """Whether an answer to the closed-unmerged `ask` leaves work to do: not an archive, and not an answer of another kind
     on a task with every criterion checked, which closes it."""
     if not (answer := answer_to(agent, ask)) or answer["choice"] == "archive":
@@ -1125,11 +1140,11 @@ def session_pinned(facts: TaskFacts, agent: Agent) -> Held:
     return (dispatch.session, dispatch.kind, dispatch.at), ""
 
 
-def park_reason(facts: TaskFacts, agent: Agent, failure: StartFailure) -> str:
-    """The `## Needs attention` text of a task parked for `failure`, which names a conflicting pull request first."""
+def park_ask(facts: TaskFacts, agent: Agent, failure: StartFailure) -> OperatorAsk:
+    """The ask of a task parked for `failure`, which names a conflicting pull request first."""
     conflicting = pr_conflicting(facts, agent)
     why = f"{failure.reason}. {conflicting[1]} Rebase it on origin/main first" if conflicting else failure.reason
-    return attention_reason(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
+    return attention_ask(f"{agent['id']} {failure.what}", why, failure.options, failure.ask)
 
 
 def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
@@ -1143,7 +1158,7 @@ def _failure(facts: TaskFacts, agent: Agent) -> StartFailure | None:
 def failed_start(facts: TaskFacts, agent: Agent) -> Held:
     """A start the task needed could not be made: it is parked in Needs attention with the reason and the question."""
     failure = _failure(facts, agent)
-    return None if failure is None else (failure.reason, park_reason(facts, agent, failure))
+    return None if failure is None else (failure.reason, park_ask(facts, agent, failure))
 
 
 def failed_start_board(facts: TaskFacts, agent: Agent) -> Held:
@@ -1317,7 +1332,7 @@ def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is None:
         return None
-    return (lost.seq, "spent"), park_reason(facts, agent, lost.spent)
+    return (lost.seq, "spent"), park_ask(facts, agent, lost.spent)
 
 
 def session_open(facts: TaskFacts, agent: Agent) -> Held:
@@ -1368,7 +1383,7 @@ def settled_idle_spent(facts: TaskFacts, agent: Agent) -> Held:
             f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}",
             "was nudged with no progress",
         )
-    return (settle.seen.seq, settle.key, settle.seen.at), park_reason(facts, agent, failure)
+    return (settle.seen.seq, settle.key, settle.seen.at), park_ask(facts, agent, failure)
 
 
 #: Each fact kind a lane's `waits` name, and the function that answers it.

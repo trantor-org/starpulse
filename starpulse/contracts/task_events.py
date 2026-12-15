@@ -104,8 +104,8 @@ class StartCriterion(TypedDict):
     session: NotRequired[str]
     words: NotRequired[str]
     choice: NotRequired[AnswerChoice]
-    #: The ask whose question the criterion holds, as `operator_ask.render` words it.
-    ask: NotRequired[str]
+    #: The ask whose question the criterion holds; text on a criterion written before the ask was stored typed.
+    ask: NotRequired[OperatorAsk | str]
     #: The commit whose deploy the event confirms: a SHA, or a task key standing for its merge commit.
     commit: NotRequired[
         Annotated[str, StringConstraints(pattern=re.compile(r"^(?:[0-9a-f]{7,40}|[A-Za-z]+-\d+(?:\.\d+)*)$"))]

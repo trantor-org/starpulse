@@ -51,21 +51,18 @@ def authored(entries: _Entries) -> list[dict[str, Any]]:
 
 def written(held: _Entries, entries: _Entries | None, ask: OperatorAsk | None) -> list[dict[str, Any]]:
     """What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event
-    waits; an `ask` whose paragraph is not already held unmet adds the unmet `operator_answer` criterion that replaces
-    the earlier one."""
-    from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- a native board loads no pydantic model
-
+    waits; an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one."""
     replaced = set() if entries is None else {_scope(each) for each in entries} or {(EVENT, "start")}
     replaced = {scope for scope in replaced if scope[0] != PUSHBACK}
     added = [each for each in entries or [] if each["kind"] != PUSHBACK]
     added += _declared(held, entries or [])
-    if ask and not any(_unmet_answer(each) and each.get("ask") == render(ask) for each in held):
+    if ask and not any(_unmet_answer(each) and each.get("ask") == ask for each in held):
         entry = {
             "id": "operator-answer",
             "kind": OPERATOR_ANSWER,
             "gate": "start",
             "subject": ask["question"],
-            "ask": render(ask),
+            "ask": ask,
             "met": False,
         }
         added = [*(each for each in added if each["kind"] != OPERATOR_ANSWER), entry]
@@ -89,9 +86,9 @@ def _scope(entry: dict[str, Any]) -> tuple[str, str]:
     return entry["kind"], entry.get("gate", "start")
 
 
-def asks(entries: _Entries) -> list[str | None]:
-    """The paragraphs the `operator_answer` criteria ask, whether answered or not: a changed paragraph is another ask even
-    when its question is the same."""
+def asks(entries: _Entries) -> list[OperatorAsk | str | None]:
+    """The asks the `operator_answer` criteria hold, whether answered or not: an ask with any changed field is another
+    one even when its question is the same."""
     return [each.get("ask") for each in entries if each["kind"] == OPERATOR_ANSWER]
 
 
@@ -111,7 +108,7 @@ def meet_answer(held: _Entries, answer: OperatorAnswer) -> None:
             }
 
 
-def answer_of(entries: _Entries, ask: str | None = None) -> dict[str, Any] | None:
+def answer_of(entries: _Entries, ask: OperatorAsk | None = None) -> dict[str, Any] | None:
     """The met `operator_answer` criterion, the one that answered `ask` when it is given; None with none."""
     return next(
         (

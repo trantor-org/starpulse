@@ -17,6 +17,9 @@ from starpulse.event_log import start_requests
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.contracts.operator_ask import OperatorAsk
+
+lazy from starpulse.contracts import operator_ask
 
 #: The touch causes that name a source; any other cause names a task or a subject, so its trigger is the source.
 _TOUCH_SOURCES = frozenset(
@@ -34,14 +37,15 @@ _TOUCH_SOURCES = frozenset(
 )
 #: The facts whose write moves a task because its pull requests ended; the merge-to-move histogram observes them.
 _MERGE_FACTS = frozenset({"pr_terminal", "pr_merged", "pr_merged_unfinished"})
-#: The facts whose event parks a task in Needs attention: the comment is also its stored ask, a question.
+#: The facts whose event parks a task in Needs attention on an ask of their own, which their fact holds typed.
 _ASKS = (
     "overdue",
     "pr_failing",
     "pr_closed_unmerged",
-    "ask_requested",
     "pr_merged_unfinished",
 )
+#: The facts that park a task whose holder or start failed, on an ask typed likewise that an earlier answer never settles.
+_FAILURE_ASKS = ("start_failed", "session_lost_spent", "settled_idle_spent")
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
 #: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
@@ -201,10 +205,21 @@ class DeriveMixin:
                 target = self._moves.get(
                     (agent["state"], f"{event}:{roles.working if self._started(name) else roles.ready}")
                 )
+            ask: OperatorAsk | None = None
             try:
                 held = FACTS.get(fact, lambda *_: None)(self._port, agent)
-                if held is not None and fact in _ASKS and derivation.answer_to(agent, held[1]) is not None:
-                    continue
+                if held is not None and fact in (*_ASKS, *_FAILURE_ASKS):
+                    ask = held[1]
+                    if fact in _ASKS and derivation.answer_to(agent, ask) is not None:
+                        continue
+                    held = (held[0], operator_ask.render(ask))
+                elif held is not None and fact == "ask_requested":
+                    asked = derivation.asked_as(agent, held[1])
+                    if any(each["met"] for each in asked):
+                        continue
+                    ask = next((each["ask"] for each in asked if isinstance(each["ask"], dict)), agent.get("ask"))
+                elif held is not None and fact == "deps_done_asked":
+                    ask = agent.get("ask")
             except Exception as error:
                 return self._fault(agent, f"fact {fact}", error)
             if held is None:
@@ -250,7 +265,7 @@ class DeriveMixin:
             self._tried[name] = sent
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
             if idle:  # the wait replaces the actor's own question: a stored ask would send the task back after it
-                changes = {"needsAttention": "", "ask": None}
+                changes = {"ask": None}
             if fact == "start_failed_board":
                 # one release gate: a dependency that still holds the task gates the park by itself, and one that no
                 # longer does is dropped, or it would release the task at once into the same fault
@@ -299,6 +314,7 @@ class DeriveMixin:
                     if fact == "settled_idle_spent"
                     else ""
                 ),
+                ask=ask if target == self._feed.roles.attention else None,
             ):
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)

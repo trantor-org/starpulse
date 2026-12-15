@@ -257,7 +257,7 @@ its line, so a page can badge a description written before the rules without ref
 A task has four write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes it, `DELETE /api/tasks/{id}`
 archives it and `POST /api/tasks/batch` carries `create`, `patch` and `archive` ops, answering 200 with one result per
 op. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
-`dependencies`, `needsAttention` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
+`dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`
 completes; `retired: true` retires; `assignee` is refused, since `POST /api/tasks/{id}/start` pins the session it starts. A change the board's rules refuse answers 409 with the
