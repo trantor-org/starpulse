@@ -55,6 +55,7 @@ _LIVE = ("created", "pending", "running", "blocked")
 _PULL = re.compile(r"^refs/pull/(\d+)/")
 _STATUS: dict[str, RunStatus] = {
     "running": "running",
+    "created": "queued",
     "pending": "queued",
     "blocked": "queued",
     "success": "succeeded",
