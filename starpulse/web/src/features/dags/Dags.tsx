@@ -94,7 +94,7 @@ const NO_PANES = { processing: NO_ROWS, idle: NO_ROWS };
 
 /** Each pane's column labels after the status and DAG columns, as the mockup heads them. */
 const COLUMNS: Record<Pane, string[]> = { processing: ["Steps", "Elapsed", "Progress"], idle: ["Steps", "Last run", "Runs/week", "Duration"] };
-/** Which way a row glides: a finished DAG down into Just finished, a starting one down to the bottom of Processing. */
+/** Which way a row glides: a finished DAG down into Idle, a starting one down to the bottom of Processing. */
 type Glide = "finish" | "start";
 /** How long a glide's marker holds, a little past its 640ms transition. */
 const GLIDE_MS = 720;

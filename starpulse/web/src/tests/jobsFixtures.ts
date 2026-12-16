@@ -1,5 +1,5 @@
 // A page test's stand-in for the server's `list` view query: the Jobs View model of raw jobs, each row holding the little a test reads of a job
-// (its phase, domain, steps, times and facts) and whatever the test names for the rest. The server's own derivation is tested in Python.
+// (its phase, domain, group, steps, times and facts) and whatever the test names for the rest. The server's own derivation is tested in Python.
 import type { Cue, Dag, Domain, JobRow, JobsModel, Pool } from "../api";
 import type { DagData } from "../features/dags/dagsModel";
 
@@ -24,7 +24,7 @@ function rowOf(job: Dag, homes: Map<string, { domain: string; process: string | 
   const phase: JobRow["phase"] = run || job.status === "running" ? "running" : job.status === "queued" ? "queued" : job.status === "failed" || job.status === "aborted" ? "failed" : job.status === "not_started" ? "idle" : "ok";
   const stats = job.stats;
   return {
-    name: job.name, domain: home?.domain ?? "Other", process: home?.process ?? null, phase, group: home?.domain ?? "Other", note: "",
+    name: job.name, domain: home?.domain ?? "Other", process: home?.process ?? null, phase, group: job.name.split("/")[0], note: "",
     steps: Object.fromEntries(job.steps.map((s) => [s.name, run?.steps[s.name] ?? s.status])),
     startedAt: epoch(run?.startedAt ?? job.startedAt), finishedAt: epoch(job.finishedAt), step: run?.step ?? "",
     facts: { schedule: job.schedule.join(", ") || "manual", runs: stats?.runs ?? null, hours: stats?.hours ?? null, medianSeconds: stats?.medianSeconds ?? null, p95Seconds: stats?.p95Seconds ?? null, failureShare: stats?.failureShare ?? null, rerun: job.rerun },

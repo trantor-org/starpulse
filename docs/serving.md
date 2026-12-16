@@ -382,13 +382,13 @@ POST /graphql      the reads of `starpulse doctor` and of every client: they ask
                    `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
 GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
-                   With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, holding the whole Jobs
-                   View model again (the model's fields below, with no `position`); 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
+                   With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
+                   `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
                    position is no longer held, and 503 when the runs' changes are unavailable
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/views/jobs/model
                    The Jobs view's first load: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
-                   line `note`, `facts`, `runs` and `group` caption already decided, and the job as the list holds it in `job`), the `panes` (the names of
+                   line `note`, `facts`, `runs` and `group` caption (the adapter instance that lists the job) already decided, and the job as the list holds it in `job`), the `panes` (the names of
                    Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
                    `cues`, `pools` and `error` the list carries. The page filters and lays out the rows by its search, its Domain and its width alone;
                    a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a live run's from its own clock

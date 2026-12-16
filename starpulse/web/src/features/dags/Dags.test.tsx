@@ -118,13 +118,12 @@ describe("the DAGs view's panes", () => {
     expect(css).toMatch(/#dg :is\(\.drow, \.phead, \.phint\) \{[^}]*left: calc\(var\(--c\) \* \(var\(--wp\) \+ var\(--gap\)\)\)[^}]*transform: translateY\(calc\(var\(--hs\) \* var\(--H\) \+ var\(--s\) \* var\(--R\) \+ var\(--k\) \* var\(--C\)\)\)/);
   });
 
-  it("captions Just finished over the latest finished DAGs of Idle, and a domain where the domain changes", async () => {
-    // the server names each row's group: the latest finished jobs of Idle share one
-    const fresh = "Just finished · latest 5";
-    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { group: fresh }, "runs/triage": { group: fresh } } }));
+  it("captions the adapter instance of a group of rows wherever the group changes", async () => {
+    // the server names each row's group: the adapter instance that lists it
+    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { group: "github" }, "runs/triage": { group: "github" } } }));
 
-    expect(all(".drow[data-pane=idle] .cap").map((c) => c.textContent)).toEqual(["Just finished · latest 5", "Ops"]);
-    expect(all(".drow[data-pane=processing] .cap").map((c) => c.textContent)).toEqual(["Ops"]);
+    expect(all(".drow[data-pane=idle] .cap").map((c) => c.textContent)).toEqual(["github", "runs"]);
+    expect(all(".drow[data-pane=processing] .cap").map((c) => c.textContent)).toEqual(["runs"]);
   });
 
   it("draws the first snapshot where it lies, and glides a DAG that changes pane, finished down to Idle or starting down to Processing, for as long as the glide lasts", async () => {

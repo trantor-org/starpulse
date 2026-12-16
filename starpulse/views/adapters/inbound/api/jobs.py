@@ -2,8 +2,9 @@
 
 - `GET /api/jobs?offset=&limit=`: a page of the workflows the runs adapters report, each with its runner's start page,
   how many they report, and the stream position the Jobs View model and its stream follow from.
-- The same with `Accept: text/event-stream` and `from`: a `next` event holding the Jobs View model for each change of
-  the workflows after that position; 410 `REREAD` when the position is no longer held.
+- The same with `Accept: text/event-stream` and `from`: a `next` event for each change of the workflows after that
+  position, holding only the rows of the jobs it changed, the pools and the error; 410 `REREAD` when the position is no
+  longer held.
 - `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
 """
 
@@ -16,7 +17,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import ApiError, Gone
 from starpulse.contracts.api.dto.requests import JobStreamRequest
-from starpulse.contracts.api.dto.view_model import JobsModel
+from starpulse.contracts.api.dto.view_model import JobsChange
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
@@ -35,7 +36,9 @@ def listed(request: Request) -> Jobs:
 def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(JobStreamRequest, query(request))
-    return api.streams.summary_changes(request, asked.from_, lambda _, name, data: job_change(api.feed, name, data))
+    return api.streams.summary_changes(
+        request, asked.from_, lambda at, name, data: job_change(api.feed, at, name, data)
+    )
 
 
 @answers("job")
@@ -56,9 +59,9 @@ routes: list[ApiRoute] = [
                 (
                     "200",
                     "text/event-stream",
-                    "The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event holding the Jobs View model "
-                    "for each change of the jobs past that position. `offset` and `limit` are not read",
-                    JobsModel,
+                    "The page as JSON; with `Accept: text/event-stream` and `from`: one `next` event for each change of the jobs "
+                    "past that position, holding the rows of the jobs it changed. `offset` and `limit` are not read",
+                    JobsChange,
                 ),
                 ("410", "application/json", "The `from` position is no longer held: read the jobs again", Gone),
                 (
