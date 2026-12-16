@@ -134,6 +134,13 @@ def _taskless(bindings: list[Binding]) -> None:
 
 def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
     """422 for the first write rule the board cannot load from the policy as `stored`, which would stop its next start."""
+    refusing = [as_stored for binding, as_stored in zip(bindings, stored, strict=True) if binding.refuse is not None]
+    if refusing and all(binding.condition is not None for binding in bindings if binding.refuse is not None):
+        try:
+            rules.load(guards_of(policy_of(refusing)))
+            return  # the rules load together: none needs naming
+        except ValueError:
+            pass  # one or more do not: the loop below names the first
     for binding, as_stored in zip(bindings, stored, strict=True):
         if binding.refuse is None:
             continue
@@ -181,7 +188,8 @@ def put_policy(
     if unknown := next((each for each in request.requires or [] if each not in CATALOG), None):
         raise PolicyUnknownAdapter(adapter=unknown).refused()
     stored = _stored(request)
-    states = bound(request, known_machines(documents, machines), machines, stored)
+    named = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
+    states = bound(request, known_machines(documents, machines, named), machines, stored)
     found = registry.put(stored, states)
     # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
     fields = {

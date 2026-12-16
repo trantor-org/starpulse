@@ -255,6 +255,19 @@ def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
     return select(tasks.c.id, value).where(live(done, since)).order_by(tasks.c.id)
 
 
+def dependents_of(done: str, since: float, ids: Collection[str]) -> Select[Any]:
+    """The live Tasks that list a Task `ids` name, an id of any case, as a dependency, in id order."""
+    target = tasks.alias("target")
+    return (
+        select(tasks.c.id)
+        .join(dependencies, dependencies.c.task_id == tasks.c.uuid)
+        .join(target, target.c.uuid == dependencies.c.depends_on_task_id)
+        .where(live(done, since), func.lower(target.c.id).in_([name.lower() for name in ids]))
+        .distinct()
+        .order_by(tasks.c.id)
+    )
+
+
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:
     """The live Tasks' Acceptance Criteria, in task and number order; `only` limits them to one Task's."""
     query = (

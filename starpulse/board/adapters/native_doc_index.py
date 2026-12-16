@@ -42,6 +42,11 @@ class Entry(NamedTuple):
     milestone: str | None = None
 
 
+#: The highest number a `doc-N` key holds, read in SQL: a key with anything but digits after `doc-` is no number.
+_HIGHEST = (
+    'SELECT max(CAST(substr("key", 5) AS INTEGER)) FROM "documents" WHERE "key" LIKE \'doc-%\''
+    " AND substr(\"key\", 5) != '' AND substr(\"key\", 5) NOT GLOB '*[^0-9]*'"
+)
 _STORED = ("path", "key", "title", "type", "names", "task_id", "milestone_id")
 #: The task read model's key and UUID columns, read without its table, which only the read model imports.
 _TASKS = table("tasks", column("key"), column("id"))
@@ -103,9 +108,7 @@ class DocIndex:
         if self.engine is None:
             return 0
         with connected(self.engine) as db:
-            ids = db.execute(select(documents.c.key)).scalars()
-            numbers = (doc.removeprefix("doc-") for doc in ids)
-            return max((int(number) for number in numbers if number.isdigit()), default=0)
+            return int(db.exec_driver_sql(_HIGHEST).scalar() or 0)
 
     @contextmanager
     def reading(self, tasks: Collection[str]) -> Generator[None]:

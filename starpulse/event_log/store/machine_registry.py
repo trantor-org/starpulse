@@ -12,7 +12,7 @@ that differs from the one kept under that digest gets a hash of the digest and i
 import hashlib
 import json
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -152,10 +152,15 @@ class MachineRegistry:
         with self._engine.connect() as db:
             return self._active(db, machine)
 
-    def active_definitions(self) -> dict[str, Mapping[str, Any]]:
-        """The definition document each machine with an active version runs."""
+    def active_definitions(self, names: Collection[str] | None = None) -> dict[str, Mapping[str, Any]]:
+        """The definition document each machine with an active version runs, those of `names` alone when they are given:
+        a document is parsed only when it is wanted."""
         with self._engine.connect() as db:
-            return {name: json.loads(document) for name, document in db.exec_driver_sql(_ACTIVE_DEFINITIONS)}
+            return {
+                name: json.loads(document)
+                for name, document in db.exec_driver_sql(_ACTIVE_DEFINITIONS)
+                if names is None or name in names
+            }
 
     def retire(self, machine: str) -> None:
         """Drop `machine`'s active version, keeping every version. Raises `MissingMachine` for a name with none, and
