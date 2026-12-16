@@ -354,11 +354,7 @@ class _Shelf(NamedTuple):
 
     def dependents(self, wanted: set[str]) -> list[str]:
         """Ids of the open tasks (unarchived, not Done) that list any of `wanted` as a dependency, in id order."""
-        return [
-            task
-            for task, dependencies in self.view.open_values(self.done, "dependencies")
-            if wanted & {dependency.casefold() for dependency in dependencies or []}
-        ]
+        return self.view.open_dependents(self.done, wanted)
 
     def holders(self, field: str, value: str) -> list[str]:
         """The ids of the open tasks whose front matter `field` holds `value`; inside `_scanned`, each field's values are

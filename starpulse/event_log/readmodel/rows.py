@@ -286,7 +286,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     moved = [
         {"key": row["id"], "uuid": uuid}
         for row, _, uuid in items
-        if uuid != row["id"] and stored.get(row["id"]) != uuid
+        if uuid != row["id"] and stored.get(row["id"], uuid) != uuid  # a key no row holds has nothing to move
     ]
     if moved:  # a row folded under the key before its Task gave a UUID is replaced by the row under that UUID
         db.execute(_DROP_OLD_CRITERIA, moved)
@@ -301,12 +301,14 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     raise_counters(
         db, [name for row, _, _ in items for name in (*row["aliases"], *([] if row["id"] in stored else [row["id"]]))]
     )
-    db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
-    _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items])
+    stored_before = [uuid for row, _, uuid in items if row["id"] in stored]  # a new row has no children to drop
+    if stored_before:
+        db.execute(_DROP_CRITERIA, [{"task": uuid} for uuid in stored_before])
+    _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items], stored_before)
     if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
         db.execute(_INSERT_CRITERIA, numbered)
-    if replacing:
-        db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in replacing])
+    if dropping := replacing.intersection(stored_before):
+        db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
 
 
@@ -323,16 +325,19 @@ def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     """The id of each milestone `keys` name; a key no milestone has is left out, reported by that key, so its Task holds
     none."""
     wanted = {key for key in keys if key}
+    if not wanted:
+        return {}
     found = dict(db.execute(_MILESTONES, {"keys": list(wanted)}).all())
     for key in sorted(wanted - found.keys()):
         log.warning("a Task names milestone %s, which no milestone has: it folds to no milestone", key)
     return found
 
 
-def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]]) -> None:
-    """Replace each Task's dependency rows with the Tasks its list names, each once, in order. A dependency naming no Task
-    is reported and left out, as a milestone no row holds is."""
-    db.execute(_DROP_DEPENDENCIES, [{"task": uuid} for uuid, _ in listed])
+def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]], stored_before: list[str]) -> None:
+    """Replace each Task's dependency rows with the Tasks its list names, each once, in order; `stored_before` names the
+    ones that may hold rows to drop. A dependency naming no Task is reported and left out, as a milestone no row holds is."""
+    if stored_before:
+        db.execute(_DROP_DEPENDENCIES, [{"task": uuid} for uuid in stored_before])
     if not (named := {key.lower() for _, keys in listed for key in keys}):
         return
     found = dict(db.exec_driver_sql(_BY_KEY, {"keys": json.dumps(sorted(named))}).all())

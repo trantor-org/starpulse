@@ -27,7 +27,12 @@ class RowWriter:
         held: dict[str, tuple[Row | None, int]] = {} if row is None else {stream: ({**row, "comments": []}, seq)}
         listed = fold_into(appended, held, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
         rows.save_all(db, held, replaced=listed)
-        saved = [folded["id"] for folded, _ in held.values()]
+        working = self._roles and self._roles.working
+        saved = [  # a new Task outside the working lane has no phase to set
+            folded["id"]
+            for folded, _ in held.values()
+            if folded is not None and (row is not None or folded["state_key"] == working)
+        ]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
 
     @staticmethod

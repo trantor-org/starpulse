@@ -4,7 +4,7 @@ Every version stays in `machine_versions`; a retired machine only loses its acti
 reads a definition file: `starpulse machines import` is the one way a file reaches the store.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 from sqlalchemy import Connection, Engine
@@ -54,8 +54,8 @@ class MachineStore:
     def definition(self, digest: str) -> Mapping[str, Any]:
         return self.registry.definition(digest)
 
-    def active_definitions(self) -> dict[str, Mapping[str, Any]]:
-        return self.registry.active_definitions()
+    def active_definitions(self, names: Collection[str] | None = None) -> dict[str, Mapping[str, Any]]:
+        return self.registry.active_definitions(names)
 
     def read[T](self, query: Callable[[Connection], T]) -> T:
         """What `query` reads from the store's database."""

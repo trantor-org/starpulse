@@ -1,7 +1,7 @@
 """The machines: page the declared ones, read one in the structured shape, and write the store's. Each answers its
 model and raises the `Refusal` of what it will not do."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 
 from starpulse.contracts.api.dto.errors import (
     InvalidMachine,
@@ -29,9 +29,12 @@ from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.machine_shape import Documents, document, parents_of, record
 
 
-def known_machines(documents: Callable[[], Documents] | None, store: MachineStore | None) -> Documents:
-    """The declared documents by file stem, each overlaid by the store's version of the machine of that name."""
-    return {**(documents() if documents else {}), **(store.active_definitions() if store else {})}
+def known_machines(
+    documents: Callable[[], Documents] | None, store: MachineStore | None, names: Collection[str] | None = None
+) -> Documents:
+    """The declared documents by file stem, each overlaid by the store's version of the machine of that name; with
+    `names`, the store's versions of those machines alone."""
+    return {**(documents() if documents else {}), **(store.active_definitions(names) if store else {})}
 
 
 def _stored(store: MachineStore | None) -> Documents:
