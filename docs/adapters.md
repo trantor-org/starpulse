@@ -122,10 +122,14 @@ A runs adapter reports the changes it observes, not whole workflow lists. Its si
 
 `emit` appends the event to the Run History in the transaction that publishes it to `runs:events`, so an event the stream holds is one the history holds. It is true when the store took the event and false when it did not: the adapter then keeps what it last emitted, shows the error with `set_error`, and emits the change again on its next reading of that workflow. Its event id comes from the event's content, so one emitted twice is kept once. The adapter adds no re-poll to catch what it missed.
 
-The systemd and Temporal adapters emit this way. GitHub Actions and Woodpecker still publish whole lists through `set_dags` until their own slices move them.
+The systemd, Temporal, GitHub Actions and Woodpecker adapters emit this way. GitHub Actions and Woodpecker read a workflow as a `Dag` record and emit the run entries `job_rows.report_entries` draws from it that they have not emitted for that workflow (`Emitted`), after a `WorkflowChanged` that carries nothing, so an instance's start page an earlier import gave a workflow stays.
 
 The Temporal adapter diffs each listing against what it last emitted and emits only the runs that changed. A step an active run no longer shows is finished as the run's status once the run is over and as `succeeded` before, since the server does not say how it ended, so a closed run's steps can show more than the whole-list report drew. The completion callback records a run's close under the same instance, workflow and run id, so it is one `runs` row; when the callback and the listing disagree (the callback reports a termination as `failed`, the listing as `aborted`), the one recorded later stands.
 
 `RunEventsAdapterKit` (`starpulse.runtime.adapter_kit`) checks an events adapter: `produce()` returns the events the adapter emitted on a scheduler fixture and `reported()` the whole-list `Dag` records the same fixture shows. The kit folds both to Jobs rows and fails an adapter whose events draw other rows than the report, and one whose scheduler shows a run that no event recorded, naming the run.
 
-A change the adapter does not observe leaves no event, and the kit cannot see it: a `failure` known only on a later reading, or a run that starts and ends between two readings and is replaced by a later run (the systemd adapter reads each timer's latest run only). Each adapter's docs name its gaps.
+A change the adapter does not observe leaves no event, and the kit cannot see it: a `failure` known only on a later reading, or a run that starts and ends between two readings and is replaced by a later run (the systemd and GitHub Actions adapters read each timer's or workflow's latest run only). Known gaps of the in-tree adapters:
+
+- GitHub Actions: a run read while still open and replaced by a newer run of its workflow before it is read ended stays open in the history, since only the latest run of a workflow is read.
+- GitHub Actions and Woodpecker: a workflow first read after the import has no `start_url`, since the adapter is not given the instance's.
+- Woodpecker learns a pipeline's `failure` in the reading that shows it closed, so it has no later-reading gap.
