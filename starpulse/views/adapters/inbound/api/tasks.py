@@ -115,7 +115,9 @@ def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(TaskStreamRequest, query(request))
     return api.streams.summary_changes(
-        request, asked.from_, TaskChanges(asked, api.feed, api.history.worked, api.clock).change
+        request,
+        asked.from_,
+        TaskChanges(asked, api.feed, api.history.worked, api.clock, api.kanban.after if asked.view else None).change,
     )
 
 
@@ -207,7 +209,7 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/tasks",
             or_events(listed, changes),
-            frozenset(TaskListRequest.model_fields) | {"from"},
+            frozenset(TaskListRequest.model_fields) | {"from", "view"},
             op=Op(
                 "A page of the tasks in the Summary shape, or with limit=0 their total",
                 BODIES["tasks"],

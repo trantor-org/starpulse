@@ -156,6 +156,8 @@ export interface Stack {
   members: KanbanTask[];
   /** Each member's neighbours toward the top: the Waiting dependencies it waits on, in the bucket. */
   links: ReadonlyMap<string, string[]>;
+  /** The id of the top the filters hide, when they do: the stack stays whole and `top` is the first member that passes. */
+  hiddenTop?: string;
 }
 export interface Bucket {
   milestone: string;

@@ -1,16 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
-import { boardCount, assigneeOptions, chainOf, chainRole, columnsOf, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, stackOf, whyHidden } from "../../host/derive";
+import { NO_DERIVED, boardCount, chainOf, chainRole, columnsOf, layout, matchingLabels, stackOf, whyHidden } from "../../host/derive";
 import { NO_PREFS, applySuggestion, applyTaskRecord, filtersActive, hideMilestone, hideTask, kanbanTasks, show, showAll, toggleFold, withRecordPulls, type KanbanTask } from "./kanbanModel";
 import { byId, climb, offBoardTask, prReadState, storedPhase } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
 import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";
 import { merge } from "../../render/sky";
-import { LIFECYCLE_COLUMNS, LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
+import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { TaskRecord } from "./taskViewModel";
 import { sessionNickname } from "./nickname";
 import type { Pull, RawTask, Snapshot } from "../../api";
 import { card } from "../../tests/cards";
+import type { KanbanDerived } from "../../api";
 
 const NAMES = { ready: "Ready", waiting: "Waiting", in_progress: "In progress", review: "Review", verifying: "Verifying", needs_attention: "Needs attention", done: "Done" };
 const task = (id: string, lane: string, milestone = "", at = 0, entered = 0): KanbanTask => card(id, lane, { title: id, milestone, live: at ? { machine: "m", state: "s", at } : null, entered });
@@ -64,7 +65,6 @@ describe("the columns", () => {
     expect(columnsOf(roles)).toEqual(["to_do", "in_progress"]);
     expect(v.columns.map((c) => [c.id, c.name, c.count])).toEqual([["to_do", "To Do", 1], ["in_progress", "In Progress", 0]]);
     expect(v.shown).toBe(1);
-    expect(assigneeOptions([task("TASK-1", "to_do")], columnsOf(roles))).toEqual([{ value: "", count: 1 }]);
   });
 
   it("are the lanes the snapshot lists in its order, so a State only the machine names, such as Verifying, is drawn", () => {
@@ -470,28 +470,20 @@ describe("the filters", () => {
     expect(ids({ query: "2482", hiddenTasks: new Set(["PROJ-2482"]) })).toEqual([]);
   });
 
-  it("list the assignees and milestones to choose from, busiest first, with unassigned and No milestone", () => {
-    expect(assigneeOptions(tasks, LIFECYCLE_COLUMNS)).toEqual([
-      { value: "@alice", count: 2 }, { value: "@agent-deep-high", count: 1 }, { value: "", count: 1 },
-    ]);
-    expect(milestoneOptions(tasks, LIFECYCLE_COLUMNS)).toEqual([{ value: "m-12", count: 2 }, { value: "m-9", count: 1 }, { value: "", count: 1 }]);
-  });
 });
 
 describe("label suggestions", () => {
-  const labelled = (id: string, labels: string[]): KanbanTask => ({ ...task(id, "ready"), labels });
-  const tasks = [labelled("PROJ-1", ["needs-review", "size-3"]), labelled("PROJ-2", ["needs-review"]), labelled("PROJ-3", ["adr-needed", "size-3"])];
+  const counts = [{ label: "needs-review", count: 2 }, { label: "size-3", count: 2 }, { label: "adr-needed", count: 1 }];
 
-  it("offer the labels that contain the word being typed, most used first, with their counts", () => {
-    expect(labelSuggestions(tasks, "need", LIFECYCLE_COLUMNS)).toEqual([{ label: "needs-review", count: 2 }, { label: "adr-needed", count: 1 }]);
-    expect(labelSuggestions(tasks, "kanban need", LIFECYCLE_COLUMNS)).toEqual([{ label: "needs-review", count: 2 }, { label: "adr-needed", count: 1 }]);
+  it("offer the server's labels that contain the word being typed, in its order, with their counts", () => {
+    expect(matchingLabels(counts, "need")).toEqual([{ label: "needs-review", count: 2 }, { label: "adr-needed", count: 1 }]);
+    expect(matchingLabels(counts, "kanban label:SIZE")).toEqual([{ label: "size-3", count: 2 }]);
   });
 
   it("read the word after label: and offer nothing for an empty or finished word", () => {
-    expect(labelSuggestions(tasks, "label:size", LIFECYCLE_COLUMNS)).toEqual([{ label: "size-3", count: 2 }]);
-    expect(labelSuggestions(tasks, "", LIFECYCLE_COLUMNS)).toEqual([]);
-    expect(labelSuggestions(tasks, "need ", LIFECYCLE_COLUMNS)).toEqual([]);
-    expect(labelSuggestions(tasks, "zzz", LIFECYCLE_COLUMNS)).toEqual([]);
+    expect(matchingLabels(counts, "")).toEqual([]);
+    expect(matchingLabels(counts, "need ")).toEqual([]);
+    expect(matchingLabels(counts, "label:")).toEqual([]);
   });
 
   it("write label:<name> in place of the word being typed, ready for the next word", () => {
@@ -511,32 +503,6 @@ describe("what holds the Waiting lane", () => {
     dep("SIDE", "ready"), dep("TIMED", "waiting"), dep("FREE", "waiting", "DONE-1"), dep("LATE", "in_progress", "GATE"), task("DONE-1", "done"),
   ];
 
-  it("count every Waiting task behind a task, through other Waiting tasks, once each", () => {
-    const counts = holdCounts(board, LIFECYCLE_ROLES);
-
-    expect(counts.get("GATE")).toBe(3);
-    expect(counts.get("PIVOT")).toBe(2);
-    expect(counts.get("SIDE")).toBe(1);
-    expect(counts.get("S1") ?? 0).toBe(0);
-  });
-
-  it("leave out a dependent that is not Waiting and a dependency that is Done", () => {
-    const counts = holdCounts(board, LIFECYCLE_ROLES);
-
-    expect(counts.get("DONE-1") ?? 0).toBe(0);
-    expect(counts.get("TIMED") ?? 0).toBe(0);
-  });
-
-  it("rank the tasks at the bottom of the chains, most held first, leaving out a Waiting task that waits on open work", () => {
-    expect(holders(board, LIFECYCLE_ROLES).map((h) => [h.task.id, h.holds])).toEqual([["GATE", 3], ["SIDE", 1]]);
-  });
-
-  it("count a Waiting task held only by its own Start Criteria as a holder of the tasks behind it", () => {
-    const timed = [dep("TIMED", "waiting"), dep("AFTER", "waiting", "TIMED")];
-
-    expect(holders(timed, LIFECYCLE_ROLES).map((h) => [h.task.id, h.holds])).toEqual([["TIMED", 1]]);
-  });
-
   it("trace a task's chain: the Waiting tasks it holds and the open tasks it waits on, both transitively", () => {
     expect(chainOf(board, "PIVOT", LIFECYCLE_ROLES)).toEqual({ holds: new Set(["S1", "S2"]), waitsOn: new Set(["GATE"]) });
     expect(chainOf(board, "S2", LIFECYCLE_ROLES)).toEqual({ holds: new Set(), waitsOn: new Set(["PIVOT", "SIDE", "GATE"]) });
@@ -550,8 +516,79 @@ describe("what holds the Waiting lane", () => {
   it("stop at a dependency cycle instead of counting forever", () => {
     const cycle = [dep("A", "waiting", "B"), dep("B", "waiting", "A")];
 
-    expect(holdCounts(cycle, LIFECYCLE_ROLES).get("A")).toBe(1);
-    expect(holders(cycle, LIFECYCLE_ROLES)).toEqual([]);
+    expect(chainOf(cycle, "A", LIFECYCLE_ROLES)).toEqual({ holds: new Set(["B"]), waitsOn: new Set(["B"]) });
+  });
+});
+
+describe("Waiting stacks", () => {
+  const wait = (id: string, milestone: string, ...dependencies: string[]): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies, openDeps: dependencies.length });
+  const stack = (top: string, members: string[], links: Record<string, string[]> = {}) => ({ top, members, links });
+  const drawn = (tasks: KanbanTask[], stacks: KanbanDerived["stacks"], prefs = NO_PREFS) =>
+    layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, [], { ...NO_DERIVED, stacks }).columns.find((c) => c.id === "waiting")!.buckets;
+  const members = (tasks: KanbanTask[], stacks: KanbanDerived["stacks"], prefs = NO_PREFS) => drawn(tasks, stacks, prefs).flatMap((b) => b.stacks.map((s) => s.members.map((t) => t.id))).sort((a, b) => a[0].localeCompare(b[0]));
+  const chain = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1", "T-2")];
+  const server = [stack("T-1", ["T-1", "T-2", "T-3"], { "T-2": ["T-1"], "T-3": ["T-2"] })];
+
+  it("draw the stacks the server grouped, top first, with each member's links", () => {
+    const [bucket] = drawn(chain, server);
+
+    expect(bucket.stacks.map((s) => [s.top.id, s.members.map((t) => t.id), s.hiddenTop])).toEqual([["T-1", ["T-1", "T-2", "T-3"], undefined]]);
+    expect(bucket.stacks[0].links.get("T-3")).toEqual(["T-2"]);
+  });
+
+  it("leave a task the server grouped with none a stack of its own, and the other lanes unstacked", () => {
+    const tasks = [...chain, wait("T-4", "m-1"), { ...task("R-1", "ready", "m-1") }];
+
+    expect(members(tasks, server)).toEqual([["T-1", "T-2", "T-3"], ["T-4"]]);
+    expect(column(layout(tasks, NAMES, LIFECYCLE_ROLES, NO_PREFS, [], { ...NO_DERIVED, stacks: server }), "ready").buckets[0].stacks).toEqual([]);
+  });
+
+  it("keep a stack whole when a filter hides some of it, whichever members pass", () => {
+    expect(members(chain, server, hideTask(NO_PREFS, "T-2"))).toEqual([["T-1", "T-3"]]);
+    expect(members(chain, server, { ...NO_PREFS, query: "T-3" })).toEqual([["T-3"]]);
+  });
+
+  it("draw the stacks in the bucket's order of their tops, however the members come in it", () => {
+    const [bucket] = drawn([chain[2], wait("T-4", "m-1"), chain[0], chain[1]], server);
+
+    expect(bucket.stacks.map((s) => s.top.id)).toEqual(["T-4", "T-1"]);
+  });
+
+  it("keep the members grouped when the filter hides their top, and name the hidden top", () => {
+    const [bucket] = drawn(chain, server, hideTask(NO_PREFS, "T-1"));
+
+    expect(bucket.stacks.map((s) => [s.top.id, s.members.map((t) => t.id), s.hiddenTop])).toEqual([["T-2", ["T-2", "T-3"], "T-1"]]);
+    expect(bucket.stacks[0].links.get("T-3")).toEqual(["T-2"]);
+  });
+
+  it("drop a member that is no longer in the bucket and draw one the server has not grouped yet by itself", () => {
+    const moved = chain.map((t) => (t.id === "T-2" ? { ...t, lane: "ready" } : t));
+
+    expect(members(moved, server)).toEqual([["T-1", "T-3"]]);
+    expect(members([...chain, wait("T-9", "m-1", "T-3")], server)).toEqual([["T-1", "T-2", "T-3"], ["T-9"]]);
+  });
+
+  it("find the stack a task sits in, only when it has company", () => {
+    const l = layout([...chain, wait("T-4", "m-1")], NAMES, LIFECYCLE_ROLES, NO_PREFS, [], { ...NO_DERIVED, stacks: server });
+
+    expect(stackOf(l, "T-2")?.members.map((t) => t.id)).toEqual(["T-1", "T-2", "T-3"]);
+    expect(stackOf(l, "T-4")).toBeUndefined();
+  });
+});
+
+describe("Waiting cards linked to a blocker in another milestone", () => {
+  const wait = (id: string, milestone: string): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies: [], openDeps: 0 });
+  const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2"), wait("T-3", "m-3")];
+  const cross = { "T-2": ["T-1"], "T-3": ["T-1", "T-2"] };
+  const linked = (prefs = NO_PREFS) => [...layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, [], { ...NO_DERIVED, cross }).cross].map(([id, held]) => [id, held.map((t) => t.id)]);
+
+  it("link each Waiting task to the blockers the server named in other milestones", () => {
+    expect(linked()).toEqual([["T-2", ["T-1"]], ["T-3", ["T-1", "T-2"]]]);
+  });
+
+  it("draw only the visible blockers, so a hidden or filtered-out blocker leaves no link", () => {
+    expect(linked(hideTask(NO_PREFS, "T-1"))).toEqual([["T-3", ["T-2"]]]);
+    expect(linked({ ...NO_PREFS, query: "T-2" })).toEqual([]);
   });
 });
 
@@ -574,133 +611,6 @@ describe("why a task the Recent rail points at has no card in view", () => {
   it("says a task off every column, or off the board, has no card", () => {
     expect(why("PROJ-3")).toBe("not on the board");
     expect(why("PROJ-404")).toBe("not on the board");
-  });
-});
-
-describe("Waiting stacks", () => {
-  const wait = (id: string, milestone: string, ...dependencies: string[]): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies, openDeps: dependencies.length });
-  const waiting = (tasks: KanbanTask[], prefs = NO_PREFS) => column(view(tasks, prefs), "waiting").buckets;
-  const stacks = (tasks: KanbanTask[], prefs = NO_PREFS) => waiting(tasks, prefs).flatMap((b) => b.stacks.map((s) => s.members.map((t) => t.id)));
-
-  it("fold a Waiting task under the Waiting dependency in its bucket, the rest in chain depth then id order", () => {
-    // a four-deep chain, entered out of order, with a sibling slice beside the second link
-    const tasks = [wait("T-5", "m-1", "T-3"), wait("T-3", "m-1", "T-2"), wait("T-4", "m-1", "T-2"), wait("T-2", "m-1", "T-1"), wait("T-1", "m-1")];
-
-    expect(stacks(tasks)).toEqual([["T-1", "T-2", "T-3", "T-4", "T-5"]]);
-    expect(waiting(tasks)[0].stacks[0].top.id).toBe("T-1");
-  });
-
-  it("order ids by number, not text", () => {
-    expect(stacks([wait("T-10", "m-1", "T-1"), wait("T-9", "m-1", "T-1"), wait("T-1", "m-1")])).toEqual([["T-1", "T-9", "T-10"]]);
-  });
-
-  it("stack a task with two Waiting blockers under the one that unblocks first, lowest chain depth then id, and name both on its card", () => {
-    // T-4 waits on T-3 (depth 0) and T-2 (depth 1); T-5 waits on T-3 and T-1, both depth 0
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1"), wait("T-4", "m-1", "T-2", "T-3"), wait("T-5", "m-1", "T-3", "T-1")];
-    const bucket = waiting(tasks)[0];
-
-    expect(stacks(tasks)).toEqual([["T-3", "T-4"], ["T-1", "T-2", "T-5"]]);
-    expect(bucket.stacks[0].links.get("T-4")).toEqual(["T-2", "T-3"]);
-    expect(bucket.stacks[1].links.get("T-5")).toEqual(["T-3", "T-1"]);
-  });
-
-  it("leave a task whose only open dependency is not Waiting, or is in another milestone, a stack of its own", () => {
-    const tasks = [wait("T-1", "m-1", "R-1"), { ...task("R-1", "ready", "m-1") }, wait("T-2", "m-2", "T-3"), wait("T-3", "m-3")];
-
-    expect(stacks(tasks)).toEqual([["T-3"], ["T-2"], ["T-1"]]);
-  });
-
-  it("build stacks from the visible cards, so a filtered-out or hidden task leaves its stack", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1", "T-2")];
-
-    expect(stacks(tasks, hideTask(NO_PREFS, "T-2"))).toEqual([["T-3"], ["T-1"]]);
-    expect(stacks(tasks, { ...NO_PREFS, query: "T-3" })).toEqual([["T-3"]]);
-  });
-
-  it("re-form when a member moves out of Waiting, and leave the other lanes unstacked", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1", "T-2")];
-    const moved = tasks.map((t) => (t.id === "T-2" ? { ...t, lane: "ready" } : t));
-
-    expect(stacks(moved)).toEqual([["T-3"], ["T-1"]]);
-    expect(column(view(moved), "ready").buckets[0].stacks).toEqual([]);
-  });
-
-  it("find the stack a task sits in, only when it has company", () => {
-    const l = view([wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1")]);
-
-    expect(stackOf(l, "T-2")?.members.map((t) => t.id)).toEqual(["T-1", "T-2"]);
-    expect(stackOf(l, "T-3")).toBeUndefined();
-  });
-
-  it("stop at a dependency cycle instead of recursing forever", () => {
-    expect(stacks([wait("T-1", "m-1", "T-2"), wait("T-2", "m-1", "T-1")]).flat().sort()).toEqual(["T-1", "T-2"]);
-  });
-});
-
-describe("Waiting cards linked to a blocker in another milestone", () => {
-  const wait = (id: string, milestone: string, ...dependencies: string[]): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies, openDeps: dependencies.length });
-  const cross = (tasks: KanbanTask[], prefs = NO_PREFS) => [...view(tasks, prefs).cross].map(([id, held]) => [id, held.map((t) => t.id)]);
-
-  it("map a Waiting task to its Waiting dependencies in other milestones, which do not stack", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2", "T-1"), wait("T-3", "m-2", "T-1")];
-
-    expect(cross(tasks)).toEqual([["T-2", ["T-1"]], ["T-3", ["T-1"]]]);
-    expect(column(view(tasks), "waiting").buckets.flatMap((b) => b.stacks).every((s) => s.members.length === 1)).toBe(true);
-  });
-
-  it("leave a same-milestone blocker to the stack, and a blocker that is not Waiting to the Held by strip", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), task("T-3", "in_progress", "m-2"), wait("T-4", "m-1", "T-3")];
-
-    expect(cross(tasks)).toEqual([]);
-  });
-
-  it("link a stacked task to its other-milestone blocker too, and list every such blocker", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2"), wait("T-3", "m-2", "T-2", "T-1"), wait("T-4", "m-3", "T-1", "T-2")];
-
-    expect(cross(tasks)).toEqual([["T-3", ["T-1"]], ["T-4", ["T-1", "T-2"]]]);
-    expect(stackOf(view(tasks), "T-3")?.members.map((t) => t.id)).toEqual(["T-2", "T-3"]);
-  });
-
-  it("draw only the visible blockers, so a hidden or filtered-out blocker leaves no link", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2", "T-1")];
-
-    expect(cross(tasks, hideTask(NO_PREFS, "T-1"))).toEqual([]);
-    expect(cross(tasks, { ...NO_PREFS, query: "T-2" })).toEqual([]);
-    expect(cross(tasks, { ...NO_PREFS, query: "T-1" })).toEqual([]);
-  });
-
-  it("follow a blocker that leaves Waiting, which is then no longer linked", () => {
-    const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2", "T-1")];
-
-    expect(cross(tasks.map((t) => (t.id === "T-1" ? { ...t, lane: "ready" } : t)))).toEqual([]);
-  });
-});
-
-describe("the milestone outline", () => {
-  it("lists each open milestone with its done and total by milestone number, and leaves out finished milestones and tasks with none", () => {
-    const tasks = [
-      task("T-1", "done", "m-1"), task("T-2", "ready", "m-1"),
-      task("T-3", "done", "m-2"), task("T-4", "done", "m-2"),
-      task("T-5", "ready", "m-3"), task("T-6", "review", "m-3"), task("T-7", "waiting", "m-3"),
-      task("T-8", "ready", "m-4"), task("T-9", "done", "m-4"),
-      task("T-10", "ready"),
-    ];
-
-    expect(milestoneOutline(tasks, LIFECYCLE_ROLES)).toEqual([
-      { milestone: "m-1", done: 1, total: 2 },
-      { milestone: "m-3", done: 0, total: 3 },
-      { milestone: "m-4", done: 1, total: 2 },
-    ]);
-  });
-
-  it("counts a completed task that has left the Board as done, so finishing one raises the numerator and keeps the total", () => {
-    const tasks = [task("T-1", "ready", "m-10"), task("T-2", "done", "m-10"), task("T-3", "ready", "m-9")];
-    const settled = { "m-10": 2, "m-8": 1 };
-
-    expect(milestoneOutline(tasks, LIFECYCLE_ROLES, settled)).toEqual([
-      { milestone: "m-9", done: 0, total: 1 },
-      { milestone: "m-10", done: 3, total: 4 },
-    ]);
   });
 });
 
@@ -730,9 +640,6 @@ describe("the Done lane", () => {
     expect(boardCount([...done, task("T-7", "proposed")], roles)).toBe(1);
   });
 
-  it("leaves a Done task in its milestone's done and total", () => {
-    expect(milestoneOutline(done, LIFECYCLE_ROLES)).toEqual([{ milestone: "m-1", done: 2, total: 3 }]);
-  });
 });
 
 describe("prReadState", () => {

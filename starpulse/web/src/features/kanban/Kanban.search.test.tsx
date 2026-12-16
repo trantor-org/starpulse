@@ -4,6 +4,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Kanban } from "../../templates/kanban/Kanban";
 import type { HudState } from "../../render/hud";
+import { NO_DERIVED } from "../../host/derive";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
@@ -11,7 +12,7 @@ import { card } from "../../tests/cards";
 import { mount } from "../../tests/mount";
 
 const cards = [card("TASK-1", "ready", { title: "plain", assignee: "@agent-a" }), card("TASK-2", "ready", { title: "needle", assignee: "@agent-a", labels: ["backup"] }), card("TASK-3", "ready", { title: "plain", assignee: "@agent-b" })];
-const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
+const hud = { cards, names: {}, roles: LIFECYCLE_ROLES, derived: { ...NO_DERIVED, options: { ...NO_DERIVED.options, labels: [{ label: "backup", count: 1 }] } } } as unknown as HudState;
 
 let host: HTMLDivElement, slot: HTMLDivElement, root: Root;
 let queries: string[];

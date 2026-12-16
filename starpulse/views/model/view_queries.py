@@ -13,7 +13,7 @@ _ID = re.compile(r"^(.*?)(\d+(?:\.\d+)*)$")
 Card = Mapping[str, Any]
 
 
-def _milestone_order(milestone: str | None) -> int:
+def milestone_order(milestone: str | None) -> int:
     """The number in a key like `m-76`; none sorts below every one."""
     if not milestone:
         return -1
@@ -51,7 +51,7 @@ def group_by_state(tasks: Sequence[Card], states: Sequence[tuple[str, str]]) -> 
                 "count": len(held[state]),
                 "stacks": [
                     {"milestone": milestone, "cards": stacks[milestone]}
-                    for milestone in sorted(stacks, key=_milestone_order, reverse=True)
+                    for milestone in sorted(stacks, key=milestone_order, reverse=True)
                 ],
             }
         )

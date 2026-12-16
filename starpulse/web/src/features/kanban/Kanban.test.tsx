@@ -2,8 +2,8 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Card, HeldBy, StackList, StackView, Stacks } from "../../templates/kanban/Kanban";
-import { layout, stackOf, stacksOf } from "../../host/derive";
-import { CLOSED, NO_PREFS, stackStep, type KanbanTask, type StackEvent } from "./kanbanModel";
+import { NO_DERIVED, layout, stackOf } from "../../host/derive";
+import { CLOSED, NO_PREFS, stackStep, type KanbanTask, type Stack, type StackEvent } from "./kanbanModel";
 import type { Pull } from "../../api/types.gen";
 import { place } from "./move";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
@@ -235,10 +235,14 @@ describe("a Kanban card's start control", () => {
   });
 });
 
+/** The stack the server groups a chain of Waiting tasks in: the first the top, each linked to the one before. */
+const chainStack = (members: KanbanTask[]): Stack => ({ top: members[0], members, links: new Map(members.slice(1).map((t, i) => [t.id, [members[i].id]])) });
+
 describe("a Waiting stack", () => {
   const wait = (id: string, ...dependencies: string[]): KanbanTask => ({ ...task, id, title: `Title of ${id}`, lane: "waiting", dependencies, openDeps: dependencies.length, live: null });
   const chain = [wait("T-1"), wait("T-2", "T-1"), wait("T-3", "T-2")];
-  const stack = stacksOf(chain)[0];
+  const stack = chainStack(chain);
+  const grouped = { ...NO_DERIVED, stacks: [{ top: "T-1", members: ["T-1", "T-2", "T-3"], links: { "T-2": ["T-1"], "T-3": ["T-2"] } }] };
   const cardOf = (t: KanbanTask, extra: { under?: boolean; links?: string[] } = {}) =>
     <Card key={t.id} task={t} holds={t.id === "T-1" ? 2 : undefined} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} {...extra} />;
   type Root = ReactElement<{ onPointerEnter: () => void; onPointerLeave: () => void; onFocus: () => void; onBlur: (e: unknown) => void; onKeyDown: (e: { key: string }) => void }>;
@@ -257,7 +261,7 @@ describe("a Waiting stack", () => {
     expect(html).toMatch(/class="holds"[^>]*>⛓2/);
     expect(html).not.toContain('class="sk');
     expect(html.match(/class="edge"/g)).toHaveLength(2);
-    expect(renderToStaticMarkup(<StackView stack={stacksOf(chain.slice(0, 2))[0]} state={CLOSED} card={cardOf} onEvent={() => {}} />).match(/class="edge"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<StackView stack={chainStack(chain.slice(0, 2))} state={CLOSED} card={cardOf} onEvent={() => {}} />).match(/class="edge"/g)).toHaveLength(1);
     expect(html).not.toContain("waits on");
   });
 
@@ -307,17 +311,16 @@ describe("a Waiting stack", () => {
     expect(html).toMatch(/↳ <button[^>]*>T-3<\/button>/);
   });
 
-  it("re-forms when a drag moves a stacked task out of Waiting, so the badge and its cards go with it", () => {
+  it("takes a dragged task out of its stack at once and leaves the rest grouped until the stream regroups them", () => {
     const draw = (tasks: KanbanTask[]) => renderToStaticMarkup(
-      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={cardOf} enabled />)}</>,
+      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS, [], grouped).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={cardOf} enabled />)}</>,
     );
     const moved = place(chain, { pending: { "T-2": { from: "waiting", to: "ready", saving: true, at: 1 } }, refused: {}, asking: null });
 
     expect(draw(chain)).toContain('class="stack"');
-    expect(stackOf(layout(chain, {}, LIFECYCLE_ROLES, NO_PREFS), "T-3")?.members).toHaveLength(3);
+    expect(stackOf(layout(chain, {}, LIFECYCLE_ROLES, NO_PREFS, [], grouped), "T-3")?.members).toHaveLength(3);
     const after = draw(moved);
-    expect(after).not.toContain('class="stack"');
-    expect(after).not.toContain('class="sk"');
+    expect(after).toContain('class="stack"');
     expect(after).not.toContain("T-2");
     expect(after).toContain('data-id="T-1"');
     expect(after).toContain('data-id="T-3"');
@@ -327,7 +330,7 @@ describe("a Waiting stack", () => {
 describe("a Waiting stack in the task modal", () => {
   it("labels the stack section waiting stack", () => {
     const wait = (id: string, ...dependencies: string[]): KanbanTask => ({ ...task, id, lane: "waiting", dependencies, openDeps: dependencies.length, live: null });
-    const stack = stacksOf([wait("T-1"), wait("T-2", "T-1")])[0];
+    const stack = chainStack([wait("T-1"), wait("T-2", "T-1")]);
     const html = renderToStaticMarkup(
       <TaskView task={{ ...task, lane: "waiting" }} tasks={[]} roles={LIFECYCLE_ROLES} record={null} lane="" now={0} open={() => {}} milestones={[]} refusal={null} startNote={null}
         saving={false} claiming={false} close={() => {}} hide={() => {}} starMap={() => {}} move={() => {}} start={() => {}}

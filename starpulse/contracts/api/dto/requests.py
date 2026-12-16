@@ -355,6 +355,10 @@ class TaskStreamRequest(TaskListRequest):
     """The query of the event stream of `GET /api/tasks`: the list's filters, and the stream position to follow from."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
+    view: Annotated[
+        Literal["kanban"] | None,
+        Field(description="A View whose derived values each change of a Task also carries, whole."),
+    ] = None
 
 
 class PolicyListRequest(_Request):
