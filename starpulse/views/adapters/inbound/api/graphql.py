@@ -566,5 +566,12 @@ _DECLARED = Op(
 routes: list[ApiRoute] = [WriteRoute("/graphql", ("POST",), serve, op=_DECLARED)]
 
 
+def write_sdl() -> None:
+    sdl = print_schema(STRAWBERRY) + "\n"
+    # uv's cache-keys watch this file's mtime: a rewrite of unchanged content makes the installed package stale
+    if not SDL.is_file() or SDL.read_text() != sdl:
+        SDL.write_text(sdl)
+
+
 if __name__ == "__main__":  # python -m starpulse.views.adapters.inbound.api.graphql writes schemas/tasks.graphql
-    SDL.write_text(print_schema(STRAWBERRY) + "\n")
+    write_sdl()
