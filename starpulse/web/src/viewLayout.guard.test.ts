@@ -73,12 +73,12 @@ describe("view layout guard", () => {
     expect(viewViolations(css, views)).toEqual([]);
   });
 
-  it("refuses the pre-TASK-10613 drill-in: a fixed inset:0 overlay at 1440x900 scaled to the window", () => {
-    const old = `<div role="dialog" className="suns-drill" style={{ position: "fixed", inset: 0, zIndex: 50 }}>
+  it("refuses a fixed inset:0 overlay at 1440x900 scaled to the window", () => {
+    const old = `<div role="dialog" className="overlay" style={{ position: "fixed", inset: 0, zIndex: 50 }}>
       <div style={{ width: W, height: H, transform: \`translate(-50%,-50%) scale(\${scale})\` }}>`;
-    const found = viewViolations("", { "SunsDrillIn.tsx": old });
-    expect(found).toContain("SunsDrillIn.tsx: transform scale in a view");
-    expect(found).toContain("SunsDrillIn.tsx: inline position:fixed inset:0 layer that is not a modal");
+    const found = viewViolations("", { "Overlay.tsx": old });
+    expect(found).toContain("Overlay.tsx: transform scale in a view");
+    expect(found).toContain("Overlay.tsx: inline position:fixed inset:0 layer that is not a modal");
   });
 
   it("refuses a full-screen fixed layer with no dialog role, and a scaled rule outside a keyframe", () => {

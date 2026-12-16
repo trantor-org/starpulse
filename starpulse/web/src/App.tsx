@@ -21,7 +21,7 @@ import { useBoardDrawn } from "./shared/boardDrawn";
 import { boardCount } from "./host/derive";
 import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
-import { AdminPage, Dags, Kanban, SunsDrillIn, prefetchViews } from "./lazyViews";
+import { AdminPage, Dags, Kanban, prefetchViews } from "./lazyViews";
 import { boardView, onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
 import { usePhone } from "./shared/usePhone";
 import { renderer as makeRenderer } from "./render/renderer";
@@ -64,8 +64,6 @@ export function App() {
   const [dgSlot, setDgSlot] = useState<HTMLElement | null>(null);
   // and its milestone outline draws in the outline slot below it, where Layers draw on the Star Map
   const [outlineSlot, setOutlineSlot] = useState<HTMLElement | null>(null);
-  // and the drill-in's In Progress task list draws in its own section there while it is open
-  const [drillSlot, setDrillSlot] = useState<HTMLElement | null>(null);
   const prefs = useSyncExternalStore(admin.subscribe, admin.get);
   // a bare address opens the view the Admin chose; one that names a view opens that
   const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn));
@@ -74,19 +72,6 @@ export function App() {
   const view = shownView(chosen, phone);
   // the Jobs page draws the jobs the board's stream holds once the page has asked for them
   const jobsData = hud.jobsRead ? hud.dagData : null;
-  const [drill, setDrill] = useState(() => new URLSearchParams(location.search).get("drill"));
-  const openDrill = useCallback((id: string) => {
-    const q = new URLSearchParams(location.search);
-    q.set("drill", id);
-    history.replaceState(null, "", `${location.pathname}?${q}${location.hash}`);
-    setDrill(id);
-  }, []);
-  const closeDrill = () => {
-    const q = new URLSearchParams(location.search);
-    q.delete("drill");
-    history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
-    setDrill(null);
-  };
   // the Star Map's renderer is built the first time it is wanted: a page that opened on another view holds none, and a page without a boot builds it on mounting
   const star = useCallback((): Renderer => {
     let r = renderer.current;
@@ -94,10 +79,8 @@ export function App() {
       r = renderer.current = held ? held.star() : makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, undefined, board.keeps);
       if (!held) r.start();
     }
-    // the In Progress sun is the Suns lenses drill-in of its first task, never the machine ledger: the renderer refuses that level and asks here
-    r.onDrill(openDrill);
     return r;
-  }, [held, store, admin, board, openDrill]);
+  }, [held, store, admin, board]);
   const showStar = useCallback((on: boolean) => void (on ? star().show(true) : renderer.current?.show(false)), [star]);
   const pendingView = useRef(0), moved = useRef(false);
   const reveal = useCallback((next: ViewName, settled = false) => {
@@ -120,13 +103,10 @@ export function App() {
     let frames = REVEAL_SETTLE_FRAMES;
     const frame = () => {
       if (frames-- > 1) return void (pendingView.current = requestAnimationFrame(frame));
-      // the address was built before this frame; a drill-in opened since (a lane click lands here) keeps its `?drill`
-      const drill = new URLSearchParams(location.search).get("drill"), [path, query = ""] = url.split("?"), q = new URLSearchParams(query);
-      if (drill) q.set("drill", drill);
-      history.replaceState(null, "", q.size ? `${path}?${q}` : path);
+      history.replaceState(null, "", url);
       // a view opened and left inside the window leaves the page's view as it was, so its effects do not run: restore the settled chrome and the Star Map's frames here
       reveal(next, true);
-      showStar(next === "constellation" && !drill);
+      showStar(next === "constellation");
       setView(next);
     };
     pendingView.current = requestAnimationFrame(frame);
@@ -165,7 +145,6 @@ export function App() {
     const unsubscribe = [admin.subscribe(refresh), board.subscribe(refresh)];
     return () => {
       unsubscribe.forEach((off) => off());
-      renderer.current?.onDrill(null);
       if (!held) {
         renderer.current?.stop();
         renderer.current = null;
@@ -176,20 +155,17 @@ export function App() {
   useEffect(() => {
     reveal(view, true);
   }, [view, reveal]);
-  // the drill-in is opaque over the canvas, so the Star Map draws no frame behind it
   useEffect(() => {
-    showStar(view === "constellation" && !drill);
-  }, [view, drill, showStar]);
-  // the drill-in draws the machines' tasks too, so the Star Map's view stays read beneath it
+    showStar(view === "constellation");
+  }, [view, showStar]);
   useEffect(() => (renderer.current ?? held?.feed)?.follow(boardView(view)), [view, held]);
   // the Jobs view's jobs are read when it is first selected, by the stream a page without the Star Map runs; the renderer's stream reads them from the start
   useEffect(() => {
     if (view === "jobs" && !renderer.current) held?.feed?.wantJobs();
   }, [view, held]);
 
-  // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, out of the drill-in, refitted when it is already the one shown
+  // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {
-    if (drill) closeDrill();
     choose("constellation");
     if (pathKey(p) === pathKey(hud.path)) star().fitView();
     else star().go(p);
@@ -198,7 +174,7 @@ export function App() {
   return (
     <>
       {!held && <canvas ref={canvas} id="c" />}
-      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} drillSlot={drill ? setDrillSlot : null} choose={choose} open={open}
+      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} choose={choose} open={open}
         spot={(t) => renderer.current?.spot(t)} selectTask={(id) => renderer.current?.selectTask(id)} />
       <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "constellation"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
@@ -231,7 +207,6 @@ export function App() {
         }} />
       {!held && <div ref={tip} id="tip" />}
       {!held && <div ref={panel} id="panel" />}
-      {drill && <Suspense fallback={null}><SunsDrillIn tasks={hud.cards} roles={hud.roles} task={drill} onClose={closeDrill} navSlot={drillSlot} /></Suspense>}
     </>
   );
 }
@@ -289,11 +264,9 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
   );
 }
 
-function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, drillSlot, choose, open, spot, selectTask }: {
+function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, choose, open, spot, selectTask }: {
   hud: HudState; jobsData: DagData | null; view: ViewName; phone: boolean; slot: (el: HTMLElement | null) => void; dgSlot: (el: HTMLElement | null) => void; outlineSlot: (el: HTMLElement | null) => void; choose: (v: ViewName) => void; open: (p: Path) => void;
   spot: (target: Target | null) => void; selectTask: (id: string) => void;
-  /** While the drill-in is open, the section its In Progress task list draws in, in place of the view's own lower sections. */
-  drillSlot?: ((el: HTMLElement | null) => void) | null;
 }) {
   const [{ query }, keep] = useFilters(STARMAP_PREFS_KEY, NO_STARMAP_FILTERS), setQuery = (v: string) => keep({ query: v });
   // the Leaderboard's ages move by the minute
@@ -378,10 +351,9 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
           </>}
         </section>
       )}
-      {drillSlot && <section className="away drill-tasks" ref={drillSlot} />}
-      {!drillSlot && view === "kanban" && <section className="away outline" ref={outlineSlot} />}
-      {!drillSlot && view === "jobs" && <><Queues pools={hud.pools} /><DagPressure data={jobsData} /></>}
-      {!drillSlot && view === "constellation" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
+      {view === "kanban" && <section className="away outline" ref={outlineSlot} />}
+      {view === "jobs" && <><Queues pools={hud.pools} /><DagPressure data={jobsData} /></>}
+      {view === "constellation" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
       <section className="views admin-sec">
         <button className={`node${view === "admin" ? " on here" : ""}`} title="Admin" onClick={() => choose("admin")}>
           <svg className="g admin-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="1.8" /><path d="M6 .9v1.6M6 9.5v1.6M.9 6h1.6M9.5 6h1.6M2.4 2.4l1.1 1.1M8.5 8.5l1.1 1.1M2.4 9.6l1.1-1.1M8.5 3.5l1.1-1.1" /></svg>

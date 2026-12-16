@@ -1222,6 +1222,19 @@ class NeverFires(Conflict):
         return self.reason
 
 
+class UnknownMilestone(Conflict):
+    """A create naming `milestone`, which is no open milestone's m-N id."""
+
+    code: Literal["unknown_milestone"] = "unknown_milestone"
+    milestone: str
+
+    def _message(self) -> str:
+        return (
+            f"no open milestone has the id {self.milestone!r}: name an open milestone by its m-N id "
+            "(`board_milestones` lists them), or leave the milestone out"
+        )
+
+
 class WaitsOnOpen(Conflict):
     """A wait on events by a `task` that still waits on the open tasks `waits`: one reason gates it, never both."""
 
@@ -1428,6 +1441,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoCriterion,
         CriterionChecked,
         NeverFires,
+        UnknownMilestone,
         WaitsOnOpen,
         NotParkable,
         CriterionWaitLane,

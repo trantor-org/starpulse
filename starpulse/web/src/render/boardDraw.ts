@@ -8,7 +8,7 @@ import { ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import {
   BOARD_COLOR, SUN_R, TAU, bez, clip, curveOf, dotR, stateR, taskSlot, terminal, textW,
-  type BEdge, type Curve, type GNode, type MEdge, type MState, type Planet, type Scene,
+  type BEdge, type Curve, type GNode, type MEdge, type MState, type Planet, type Pt, type Scene,
 } from "./scene";
 import { FLARE, PULSE, RING, TRAVEL, hosted, type Move, type Moves, type Sky } from "./sky";
 
@@ -45,7 +45,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("galaxy", g);
       body(g, hot);
       drawTrackRings(g, g.color);
-      sunLabel(g.text, g.x, g.y, hot, terminal(g));
+      sunLabel(g.text, g.x, g.y, hot, terminal(g) || !!io.scene!.progress); // a phase sun's name and count read as plainly as a hot state's
     }
   }
   // lifecycle moons: still, named bodies on their state's dashed outer ring, brighter while they have sessions, ringed in amber while one moves.
@@ -186,18 +186,31 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     if (hot) circle(s.x, s.y, r + 5, rgba(s.color, 0.9), 1.5);
     drawTrackRings(s, s.color);
   }
+  // the head of a path on the In Progress level: a filled triangle at `end`, pointing along the way in from `from`
+  function arrowhead(from: Pt, end: Pt, color: string, alpha: number) {
+    const t = Math.atan2(end.y - from.y, end.x - from.x), s = 9 / dc.K;
+    cx.fillStyle = rgba(color, alpha);
+    cx.beginPath();
+    cx.moveTo(end.x, end.y);
+    cx.lineTo(end.x - s * Math.cos(t - 0.45), end.y - s * Math.sin(t - 0.45));
+    cx.lineTo(end.x - s * Math.cos(t + 0.45), end.y - s * Math.sin(t + 0.45));
+    cx.closePath();
+    cx.fill();
+  }
   // action lines as on the current board: a dashed stroke that streams toward its target, a gradient from source colour to target colour,
   // brighter and thicker while a writer DAG has just run (or is running)
   function drawBoardEdges() {
     const sc = io.scene!;
     for (const e of sc.bEdges) {
       const lit = isHot("bedge", e) || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)), col = sc.galaxies[e.source].color, heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
-      flowLine({ ...e.p0!, color: col }, { ...e.p1!, color: sc.galaxies[e.target].color }, lit ? 0.95 : (e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0));
+      // the In Progress level's lines are its phases' only joins, so they are drawn firmer than the Board's, each ending in an arrowhead
+      flowLine({ ...e.p0!, color: col }, { ...e.p1!, color: sc.galaxies[e.target].color }, lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0));
       cx.beginPath();
       cx.moveTo(e.p0!.x, e.p0!.y);
       cx.quadraticCurveTo(e.c!.x, e.c!.y, e.p1!.x, e.p1!.y);
       cx.stroke();
       cx.setLineDash([]);
+      if (sc.progress) arrowhead(e.c!, e.p1!, sc.galaxies[e.target].color, lit ? 0.95 : 0.75);
     }
   }
   // state level: the paths between machines and the Board paths off the edges, drawn as the Board draws its transitions
@@ -219,6 +232,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const lit = isHot("bedge", l), heat = l.busy ? 1 : 0;
       flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), l.reach ? [3.3, 2.5] : undefined);
       stroke(l as Curve);
+      if (sc.progress && l.reach && !l.reach.into) arrowhead((l as Curve).c, l.p1!, BOARD_COLOR[l.target] ?? MUTED, lit ? 0.95 : 0.6); // a way out ends in a head, as the design's do
       if (l.lab!.align) text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
       else label(l.lab!.name, l.lab!.x, l.lab!.y - 12 / dc.K, lit, null, 10.5);
     }

@@ -71,7 +71,6 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);
   if (renamed !== null) history.replaceState(null, "", `${location.pathname}${renamed}${location.hash}`);
-  const drill = new URLSearchParams(location.search).get("drill");
   const mine: Booted = { store, admin, board, theme, records, renderer: null, feed: null, star: () => build(), canvas, tip, panel };
   held = mine;
   const build = (onDrawn?: () => void): Renderer => {
@@ -99,8 +98,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;
     // a phone width has no Star Map, so it opens the Kanban whatever the address or the Admin chose
     const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn);
-    // the drill-in is opaque over the Star Map, so an address that opens it draws no Star Map frame beneath
-    const shown = shownView(wanted, onPhone()), star = shown === "constellation" && !drill;
+    const shown = shownView(wanted, onPhone()), star = shown === "constellation";
     if (star) return void build(drawn);
     // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
     // feed reads: their fetches run beside it, not a round trip behind it
@@ -125,7 +123,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     setTimeout(reveal, NO_BOARD_MS);
   };
   // the view a bare address opens is the Admin's choice, which the server holds: the Star Map is not built, and no read made, until it answers
-  const bare = new URLSearchParams(location.search).get("view") === null && !retired(location.pathname, location.hash) && !onPhone() && !drill;
+  const bare = new URLSearchParams(location.search).get("view") === null && !retired(location.pathname, location.hash) && !onPhone();
   if (bare) void Promise.race([admin.loaded, new Promise((resolve) => setTimeout(resolve, NO_BOARD_MS))]).then(run);
   else run();
   setTimeout(open, NO_BOARD_MS);

@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, ProgressModel, ProgressViewModel, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -10,7 +10,7 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { foldTaskChange, readOfModel, VIEW_MODEL_URL } from "./viewModel";
+import { foldTaskChange, PROGRESS_URL, readOfModel, VIEW_MODEL_URL } from "./viewModel";
 
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale";
@@ -116,6 +116,8 @@ export interface Held {
   machines: GraphMachine[];
   layout: BoardLevel[];
   review: ReviewLevel | null;
+  /** The In Progress level's View model; null until the page asked for it and it answered. */
+  progress: ProgressModel | null;
   /** The Jobs View model as the server built it; null until the jobs are read. */
   jobs: JobsModel | null;
   dags: Dag[];
@@ -132,7 +134,7 @@ export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
+    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
     jobsRead: false, columns: read.columns ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
@@ -196,6 +198,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     roles: held.roles,
     layout: held.layout,
     review: held.review,
+    progress: held.progress,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     jobsRead: held.jobsRead, reading, now, columns: held.columns,
@@ -231,7 +234,7 @@ export function openStream(
   post: Post = apiFetch,
   watch: Watch = (on) => openHealth(on, post),
   view: BoardView = "star-map",
-): { close(): void; view(next: BoardView): void; wantJobs(): void } {
+): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void } {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
@@ -239,6 +242,9 @@ export function openStream(
   /** Reads and follows the jobs on the connection that is open; null until a connection holds the board. */
   let readJobsNow: (() => void) | null = null;
   let jobsWanted = false;
+  /** Reads the In Progress level on the connection that is open, once; null until a connection holds the board. */
+  let readProgressNow: (() => Promise<void>) | null = null;
+  let progressWanted = false;
   let skew = 0;
   /** What is open now: closed when the connection ends, whichever of its streams ended it. */
   let open: { close(): void } | null = null;
@@ -350,7 +356,7 @@ export function openStream(
     open = { close: () => ((over = true), streams.forEach((s) => s.close())) };
     [reading, connected, fresh] = [true, false, false];
     streams.push(watch({ health: onHealth, end }));
-    readJobsNow = null;
+    readJobsNow = readProgressNow = null;
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
@@ -398,12 +404,27 @@ export function openStream(
       fold(foldJobs(held!, list.model));
       followJobsFrom(list.position);
     };
+    let progressAsked = false;
+    readProgressNow = async () => {
+      if (progressAsked || over) return;
+      progressAsked = true;
+      const resp = await post(PROGRESS_URL, { signal: stop.signal }).catch(() => null);
+      if (over) return;
+      if (!resp?.ok) return end();
+      held!.progress = ((await resp.json()) as ProgressViewModel).model;
+      hand();
+    };
     hand();
     if (jobsWanted) void readJobsNow();
+    if (progressWanted) void readProgressNow();
   }
 
   void connect();
   return {
+    wantProgress() {
+      progressWanted = true;
+      void readProgressNow?.();
+    },
     wantJobs() {
       jobsWanted = true;
       void readJobsNow?.();

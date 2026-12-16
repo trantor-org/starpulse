@@ -204,18 +204,6 @@ describe("the page's boot", () => {
     expect(made.calls).toHaveLength(1);
   });
 
-  it("draws no Star Map frame when the address opens the drill-in over it, and mounts the page without waiting for one", async () => {
-    history.replaceState(null, "", "/?view=constellation&drill=TASK-1");
-    const mount = vi.fn();
-    const { boot } = await import("./boot");
-    boot(mount);
-
-    expect(made.calls, "no Star Map is built beneath the drill-in").toEqual([]);
-    expect(feeds.spy.start).toHaveBeenCalledTimes(1);
-    expect(feeds.calls[0][4], "the drill-in draws the machines' tasks, so the Star Map's view is read beneath it").toBe("star-map");
-    expect(mount).toHaveBeenCalledTimes(1);
-  });
-
   it("asks for the page, the view's chunk and the card models before the feed is built, so their fetches run beside it", async () => {
     history.replaceState(null, "", "/?view=kanban");
     const built: number[] = [], note = () => built.push(feeds.calls.length);

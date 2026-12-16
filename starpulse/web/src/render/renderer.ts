@@ -73,19 +73,15 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const fans: Record<string, Fan> = {};
   const moves = new Moves();
   /** The feed's lines for the runs of every DAG that start, queue, change step or end. */
-  // the Board's working state is the page's drill-in of its first task, never a level; a drill asked for before the page registers waits for it
-  let drillTo: ((task: string) => void) | null = null, heldDrill: string | null = null;
   // the page builds this renderer when the Star Map is selected, often with a level to open before the first snapshot has come: that level is the first one
   let heldGo: Path | null = null;
-  /** Whether a path ends on the Board's working state: the page is asked to drill into the lane's first task, and with none the level stays shut. */
-  function drilled(p: Path, zoomAt?: Pt): boolean {
-    const last = p[p.length - 1], lane = latest?.roles.working;
-    if (!lane || last?.kind !== "state" || last.id !== lane) return false;
-    const first = latest!.board.agents.find((a) => a.state === lane)?.id;
-    if (first && drillTo && zoomAt && scene && !trans && !away) zoomInto(zoomAt, () => drillTo?.(first));
-    else if (first && drillTo) drillTo(first);
-    else if (first) heldDrill = first;
-    return true;
+  /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
+  let progressAsked = false;
+  function askProgress(p: Path) {
+    const last = p[p.length - 1];
+    if (last?.kind !== "state" || last.id !== latest?.roles.working) return;
+    progressAsked = true;
+    stream?.wantProgress();
   }
   function snapshot() {
     const shot = document.createElement("canvas");
@@ -93,12 +89,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     shot.height = cv.height;
     shot.getContext("2d")!.drawImage(cv, 0, 0);
     return shot;
-  }
-  /** A click on the working state's sun zooms the level through the point, then opens the drill-in; the new level never draws, and the map stays undrawn once the drill-in hides it. */
-  function zoomInto(f: Pt, open: () => void) {
-    setHover(null);
-    trans = { snap: snapshot(), inward: true, f, t0: performance.now(), open };
-    loop.wake();
   }
   let path: Path = BOARD, W = 0, H = 0, view: View = { k: 1, x: 0, y: 0 }, fit: View = view;
   // the task whose path a click pinned, kept by id so each frame finds it again in the rebuilt scene
@@ -114,7 +104,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   // what a navigator search result under the pointer stands for, lit while the pointer is off the canvas
   let spotted: Target | null = null, spotNear = false;
   let hover: Hover | null = null, mouse: { ox: number; oy: number; cx: number; cy: number } | null = null;
-  let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number; open?: () => void } | null = null, anim: ((now: number) => void) | null = null;
+  let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number } | null = null, anim: ((now: number) => void) | null = null;
   let drag: { fixed: boolean; x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
   // ZS: zoom beyond the fit size; K: absolute zoom. Text, pulses and dashes divide by these so they never balloon.
   const grown = sizes();
@@ -201,7 +191,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
     fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
-    if (scene.pivot) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
+    if (scene.pivot || scene.progress) edgePaths(scene, { k: fit.k, x: fit.x }, FW, stateName);
     if (scene.top) view = fit;
     else if (keepView) view = refitView(view, was, fit); // a view at the old fit follows the new one, so the sky zooms out smoothly as a state grows
     else {
@@ -255,7 +245,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // go to another level: the old level zooms through the clicked point (in) or shrinks away (out)
   function go(next: Path, fx?: number, fy?: number, then?: () => View) {
-    if (drilled(next, fx === undefined || fy === undefined ? undefined : { x: fx, y: fy })) return;
+    askProgress(next);
     fx ??= W / 2;
     fy ??= H / 2;
     const shot = snapshot();
@@ -440,7 +430,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       const at = levelParams(location.search);
       path = heldGo ?? startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
       heldGo = null;
-      if (drilled(path)) path = BOARD;
+      askProgress(path);
       if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
       keep("fv.path", path);
     }
@@ -476,7 +466,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // ---- motion: every orbiting body is placed from the clock each frame ----
   function update(t: number) {
-    const sc = scene!, board = level().kind === "board";
+    const sc = scene!, board = level().kind === "board" || !!sc.progress;
     for (const l of [...sc.hops, ...sc.entries, ...sc.exits]) l.busy = false; // a path glows while a task travels it
     hotEdge = new Set(EVENTS().filter((e) => e.from && e.at <= T && T - e.at < TRAVEL).map((e) => `${e.machine}:${e.from}>${e.to}`));
     for (const k of sc.tasks) {
@@ -489,7 +479,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       k.gone = false;
       k.via = null;
       k.hop = undefined;
-      if (level().kind === "state" && !k.today && stateHop(k, t)) continue;
+      if (level().kind === "state" && !sc.progress && !k.today && stateHop(k, t)) continue;
       // a task whose machine is changing its state leaves its orbit, rides the machine's chord like the current board's hop (ease-out, comet tail),
       // rings the state it lands on, then drops back into orbit
       const st = k.host.states, ev = st && EVENTS().findLast((e) => e.task === k.id && e.machine === k.host.name && e.from && st[e.from] && st[e.to] && e.from !== e.to && e.at <= T && T - e.at < TRAVEL + PULSE);
@@ -681,8 +671,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** A task's run. */
   function runFor(s: Subject): Run | "unavailable" {
     // a state with no lifecycle machine (a small sun) has only the Board's history
-    if (s.kind === "task" && level().kind === "state" && !scene!.sun) {
-      const flow = scene!.pivot!.name, rows = stepsOn(s.id, flow);
+    if (s.kind === "task" && level().kind === "state" && !scene!.sun && scene!.pivot) {
+      const flow = scene!.pivot.name, rows = stepsOn(s.id, flow);
       // the lane change that brought it here starts the run, so a task with no moves on this level still holds the body it orbits
       const last = laneStepsOf(s.id).at(-1);
       const host = scene!.tasks.find((t) => t.id === s.id && !t.gone)?.host;
@@ -721,6 +711,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         return `<div class="k">DAG · ${esc(o.group)} · ${esc(o.active?.some((r) => r.status === "running") ? "running" : o.status)}</div><div class="n">${esc(o.name)}</div>${fanTip(o, S?.pools)}${crit ? `<div class="k">${crit}</div>` : ""}${l.length ? `<div class="k">launches ${l.map(esc).join(", ")}</div>` : ""}${o.steps.length} step${o.steps.length === 1 ? "" : "s"}: ${o.steps.map((s) => esc(s.name)).join(" → ")}${o.finishedAt ? `<div class="k">last run ${hhmm(finished(o.finishedAt))} MST</div>` : ""}`;
       }
       case "galaxy":
+        if (scene!.progress) return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "moon": {
         const o = h.o, mv = moving(o.name).length, nAgents = hosted(sky, o.name, o.parent.id).length;
@@ -761,6 +752,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       case "tie":
         return tieTip(h.o, { sky, stateName, last: (d) => `last run ${hhmm(finished(d.finishedAt))} MST` });
       case "bedge":
+        if (scene!.progress && !h.o.events.length) return `<div class="k">phase flow</div><div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
         return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
     }
   }
@@ -853,7 +845,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     pin = null;
     if (h.kind === "ltask") return openLedgerTask(h.o);
     pinLedger(null);
-    if (h.kind === "galaxy") return push({ kind: "state", id: h.o.id }, fx, fy);
+    if (h.kind === "galaxy") return scene!.progress ? closePanel() : push({ kind: "state", id: h.o.id }, fx, fy);
     // a hangar drills into its DAGs, one level down like a state, so a right-click comes back
     if (h.kind === "pivot") return push(hangarLevel(h.o.orbs), fx, fy);
     if (h.kind === "moon" && h.o.pager) return changePage(h.o.pager);
@@ -1028,22 +1020,15 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       if (!trans) drawScene(view.k, view.x, view.y);
       else {
         // in: the old level blows up through the clicked point and fades; the new one grows out of it. out: the reverse.
-        // The working state's sun (trans.open) grows no new level: the drill-in opens at the end over a map that draws no more.
         const q = Math.min(1, (now - trans.t0) / 520), e = ease(q), f = trans.f;
         const sNew = trans.inward ? 0.3 + 0.7 * e : 2.6 - 1.6 * e, sOld = trans.inward ? 1 + 2.5 * e : 1 - 0.7 * e;
-        if (!trans.open) {
-          cx.globalAlpha = e;
-          drawScene(view.k * sNew, f.x + sNew * (view.x - f.x), f.y + sNew * (view.y - f.y));
-        }
+        cx.globalAlpha = e;
+        drawScene(view.k * sNew, f.x + sNew * (view.x - f.x), f.y + sNew * (view.y - f.y));
         cx.globalAlpha = 1 - e;
         cx.setTransform(dpr, 0, 0, dpr, 0, 0);
         cx.drawImage(trans.snap, f.x * (1 - sOld), f.y * (1 - sOld), W * sOld, H * sOld);
         cx.globalAlpha = 1;
-        if (q >= 1 && trans.open) {
-          const open = trans.open;
-          trans.open = () => {}; // held on the bare sky until the drill-in hides the canvas
-          open();
-        } else if (q >= 1) trans = null;
+        if (q >= 1) trans = null;
       }
     }
     if (scene && !trans && shown < 2 && ++shown === 1 && onDrawn) {
@@ -1089,7 +1074,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const sc = scene, l = level(), canvas = { w: W, h: H }, open = panel.classList.contains("open");
     if (!sc) return { path: pathKey(path), ready: false, canvas, panel: open, centre: { x: 0, y: 0 }, zoomed: false, targets: [], fit: fit.k, states: [] };
     const [x0, y0, x1, y1] = sc.box ?? [0, 0, sc.w, sc.h], at = (name: string, p: Pt, opens: Probe["targets"][number]["opens"] = "level") => ({ name, opens, ...toScreen(view, p) });
-    const targets = l.kind === "board"
+    const board = l.kind === "board" || !!sc.progress;
+    const targets = board
       ? [
           ...Object.values(sc.galaxies).map((g) => at(g.id, g)),
           ...sc.moons.map((m) => at(m.name, m)),
@@ -1101,7 +1087,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
           ...sc.planets.filter((p) => l.kind === "state" || p.anchor).map((p) => at(p.name, p)),
           ...(l.kind === "machine" ? sc.machineTasks.filter((t) => t._x !== undefined).map((t) => at(t.id, { x: t._x!, y: t._y! }, "panel")) : []),
         ];
-    const board = l.kind === "board";
     const states = board ? Object.values(sc.galaxies).map((g) => ({ id: g.id, ...toScreen(view, g), r: g.R * view.k, sun: g.r * view.k, edge: g.edge * view.k })) : [];
     const edges = board ? sc.bEdges.filter((e) => e.p0 && e.c && e.p1).map((e) => ({ s: e.source, t: e.target, pts: Array.from({ length: 21 }, (_, i) => toScreen(view, bez(e.p0!, e.c!, e.p1!, i / 20))) })) : [];
     return { path: pathKey(path), ready: !trans && !anim, canvas, panel: open, centre: toScreen(view, { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }), zoomed: zoomedIn(view, fit), targets, fit: fit.k, states, edges, branches: board ? branchLines().map((b) => ({ ...b, pts: b.pts.map((p) => toScreen(view, p)) })) : [], off: board ? offLine(sc, 2) : [], tasks: sc.tasks.filter((t) => !t.gone).map((t) => ({ id: t.id, moving: t.moving, ...toScreen(view, t) })) };
@@ -1131,6 +1116,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         stream = openStream(connection, undefined, undefined, reads);
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
+        if (progressAsked) stream.wantProgress();
       });
       fanTimer = window.setInterval(paintFan, 1000);
     },
@@ -1157,13 +1143,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       cv.removeEventListener("mouseleave", onLeave);
       cv.removeEventListener("contextmenu", onContext);
       cv.removeEventListener("wheel", onWheel);
-    },
-    onDrill: (fn) => {
-      drillTo = fn;
-      const held = heldDrill;
-      if (!fn || !held) return;
-      heldDrill = null;
-      fn(held);
     },
     go: (p, fx, fy, then) => {
       relay.settle();

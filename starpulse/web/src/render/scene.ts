@@ -12,8 +12,8 @@ import { rankRows } from "../features/level/machineRows";
 import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
-import { BOARD_COLOR, MUTED, RAMP } from "./palette";
-import type { BoardPlace, Dag, DagStep, RawTask, ReviewLevel, Transition, Writer } from "../api";
+import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
+import type { BoardLevel, BoardPlace, Dag, DagStep, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
 export { BOARD_COLOR, RAMP } from "./palette";
@@ -309,6 +309,8 @@ export interface Scene {
   moonLH?: number;
   /** A state level that opens a primary machine: that machine drawn across the top in screen pixels, over `mStates`, `mEdges` and `machineTasks`. */
   top?: MachineTop;
+  /** The In Progress level: the working state's phases as `galaxies`, drawn as the Board draws its states. */
+  progress?: boolean;
 }
 /** The machine across a level's top: where each state and name sits, how tall it is, and the states some other machine is entered from. */
 export interface MachineTop extends LedgerTop {
@@ -439,6 +441,14 @@ const rimOf = (g: Galaxy) => (c: Pt) => {
   const t = Math.atan2(c.y - g.y, c.x - g.x);
   return { x: g.x + Math.cos(t) * g.edge, y: g.y + Math.sin(t) * g.edge };
 };
+
+/** A path between two suns, bent in the frame of their layout positions (u along a to b, v across it), so it rides the suns as they ease and its ends stay on the rims facing the bend. */
+const bentPath = (ease: (key: string, to: number) => number, key: string, a: Galaxy, b: Galaxy, ta: Pt, tb: Pt, bend: Pt) => {
+  const dx0 = tb.x - ta.x, dy0 = tb.y - ta.y, bx = bend.x - ta.x, by = bend.y - ta.y, L2 = dx0 ** 2 + dy0 ** 2, dx = b.x - a.x, dy = b.y - a.y;
+  const u = ease(`${key}.u`, (bx * dx0 + by * dy0) / L2), v = ease(`${key}.v`, (by * dx0 - bx * dy0) / L2), c = { x: a.x + u * dx - v * dy, y: a.y + u * dy + v * dx };
+  return { p0: rimOf(a)(c), c, p1: rimOf(b)(c) };
+};
+
 /** Steps layered by dependency depth; a step caught in a dependency cycle counts from where the cycle was entered. */
 function depths(steps: DagStep[]): Record<string, number> {
   const by = Object.fromEntries(steps.map((s) => [s.name, s])), depth: Record<string, number> = {};
@@ -521,6 +531,13 @@ export function pickRows(zooms: number[]): number {
     }
   });
   return rows;
+}
+
+/** The server's layout nearest the canvas's shape, at the line count whose zoom best fits the canvas: the level and its zoom. */
+function fitted<T extends BoardLevel>(layouts: T[], W: number, H: number): { level: T; zoom: number } | null {
+  const shapes = [...new Set(layouts.map((lv) => lv.shape))], near = (k: number) => Math.abs(Math.log(k / (W / H))), shape = shapes.reduce((a, b) => (near(b) < near(a) ? b : a), shapes[0]);
+  const levels = layouts.filter((lv) => lv.shape === shape), zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
+  return level ? { level, zoom: zooms[levels.indexOf(level)] } : null;
 }
 
 export const PAGE_SIZE = 12;
@@ -634,10 +651,9 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     );
     // The server laid the Board out once per machine version at several canvas shapes: the page takes the shape nearest its canvas's, then the line
     // count whose zoom best fits the canvas, and places on it.
-    const shapes = [...new Set(S.layout.map((lv) => lv.shape))], near = (k: number) => Math.abs(Math.log(k / (W / H))), shape = shapes.reduce((a, b) => (near(b) < near(a) ? b : a), shapes[0]);
-    const levels = S.layout.filter((lv) => lv.shape === shape), zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
-    if (!level) return;
-    const zoom = zooms[levels.indexOf(level)], at = new Map(level.states.map((q) => [q.id, q])), target = new Map<string, Pt>(), sw = (0.94 * W) / zoom;
+    const fit = fitted(S.layout, W, H);
+    if (!fit) return;
+    const { level, zoom } = fit, at = new Map(level.states.map((q) => [q.id, q])), target = new Map<string, Pt>(), sw = (0.94 * W) / zoom;
     // the sky's width eases toward its target, so a canvas changing shape moves the Board smoothly
     const w = ease("sky.w", sw);
     scene.w = w;
@@ -693,12 +709,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       }
       const key = `${tr.source}>${tr.target}`, bend = bendOf.get(key), ta = target.get(a.id)!, tb = target.get(b.id)!;
       if (!bend) continue;
-      // a bend is kept in the frame of its two states (u along a→b, v across it), so the path rides its states as they ease and its ends stay
-      // on the rims facing the bend
-      const dx0 = tb.x - ta.x, dy0 = tb.y - ta.y, bx = bend.x + ox - ta.x, by = bend.y + oy - ta.y, L2 = dx0 ** 2 + dy0 ** 2;
-      const dx = b.x - a.x, dy = b.y - a.y, u = ease(`${key}.u`, (bx * dx0 + by * dy0) / L2), v = ease(`${key}.v`, (by * dx0 - bx * dy0) / L2);
-      const c = { x: a.x + u * dx - v * dy, y: a.y + u * dy + v * dx };
-      scene.bEdges.push({ ...tr, p0: rimOf(a)(c), c, p1: rimOf(b)(c) });
+      scene.bEdges.push({ ...tr, ...bentPath(ease, key, a, b, ta, tb, { x: bend.x + ox, y: bend.y + oy }) });
     }
   }
 
@@ -740,7 +751,74 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     scene.entries = paths.filter((p) => p.reach!.into);
     scene.exits = paths.filter((p) => !p.reach!.into);
   }
+  // The In Progress level: the phases of the working state's machine as suns the Board's way, joined by the model's flow lines, each working task
+  // round the sun of its phase or on the branch of the side machine it runs, and the Board states that enter or leave the lane as paths off the edges.
+  function buildProgress(sid: string) {
+    scene.sid = sid;
+    scene.progress = true;
+    const fit = fitted(S.progress?.layout ?? [], W, H);
+    if (!fit) {
+      scene.w = 1000;
+      scene.h = Math.round(scene.w / (W / H));
+      return;
+    }
+    const { level, zoom } = fit, sw = (0.94 * W) / zoom, w = ease("sky.w", sw), ids = level.states.map((q) => q.id);
+    scene.w = w;
+    scene.h = Math.round(w / (W / H));
+    scene.clipped = true;
+    scene.labelScale = labelScale(zoom);
+    scene.px = (ctx.scale ?? 100) / 100 / zoom;
+    const ox = (sw - level.width) / 2, oy = (sw * (H / W) - level.height) / 2, unit = (labelScale(level.zoom) * (SCALE.max / 100)) / level.zoom;
+    const flow = S.flows[SUBS[sid]?.[0] ?? ""]?.machine, first = flow?.states.find((s) => s.initial)?.id ?? ids[0];
+    const storedOf = (a: RawTask) => (a.stored ?? {}) as { phase?: string | null; substate?: string | null };
+    const phaseOf = (a: RawTask) => {
+      const phase = storedOf(a).phase;
+      return phase && ids.includes(phase) ? phase : first;
+    };
+    // a task running a side machine the level branches stands on that branch's station, off the sun of the phase the branch grows from
+    const rides = (a: RawTask) => {
+      const branch = level.branches.find((b) => b.machine === a.skill?.name), steps = branch && S.flows[branch.machine]?.machine.states.map((x) => x.id), station = storedOf(a).substate;
+      return branch && steps?.length ? { phase: branch.phase, h: { machine: branch.machine, steps, j: Math.max(0, steps.indexOf(station ?? "")), config: station ? [station] : undefined, ring1: true, skill: skillOf(S.flows, branch.machine) } } : null;
+    };
+    const working = board.agents.filter((a) => a.state === S.roles.working && !stale(S, a)), by: Record<string, RawTask[]> = {}, riding = new Map<RawTask, NonNullable<ReturnType<typeof rides>>>();
+    for (const a of working) {
+      const ride = rides(a);
+      if (ride) riding.set(a, ride);
+      (by[ride?.phase ?? phaseOf(a)] ||= []).push(a);
+    }
+    const target = new Map<string, Pt>();
+    for (const q of level.states) {
+      const x = ease(`${q.id}.x`, q.x + ox), y = ease(`${q.id}.y`, q.y + oy), r = ease(`${q.id}.r`, q.r), R = ease(`${q.id}.R`, q.R), d = q.r - SUN_R, outer = FOOT.task1 + d, here = by[q.id] ?? [];
+      target.set(q.id, { x: q.x + ox, y: q.y + oy });
+      // the layout reserves the Board's count lines under the name; a phase has one count, so the first holds it and the rest stay empty
+      let counted = false;
+      const text = q.lines.map((l) => ({ text: l.sub ? (counted ? "" : ((counted = true), countText(here.length))) : l.text, size: l.size / unit, y: l.y / unit, sub: l.sub }));
+      const g: Galaxy = { id: q.id, name: q.lines.filter((l) => !l.sub).map((l) => l.text).join(" "), x, y, r, n: here.length, color: PHASE, final: false, subs: [], R, moonR: 0, visR: outer + 7, edge: R, text, reach: [R, R], loops: [] };
+      const free = here.filter((a) => !riding.has(a)), packed = pack(free.length, FOOT.task0 + d, outer, 11, 12), ring = free.length ? attach(free, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r;
+      g.edge = ease(`${q.id}.edge`, here.length > free.length ? Math.max(52 + d, ring + 10) : ring + 10);
+      g.moonR = ease(`${q.id}.moonR`, outer + 16);
+      scene.galaxies[q.id] = g;
+      for (const a of here) if (riding.has(a)) scene.tasks.push({ ...a, host: g, R: 0, a0: 0, w: 0, big: false, s: 1, x, y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [], h: riding.get(a)!.h });
+    }
+    const bendOf = new Map(level.paths.map((q) => [`${q.source}>${q.target}`, q.bends[1]]));
+    for (const [key, bend] of bendOf) {
+      const [from, to] = key.split(">"), a = scene.galaxies[from], b = scene.galaxies[to], ta = target.get(from), tb = target.get(to);
+      if (!a || !b || !ta || !tb) continue;
+      scene.bEdges.push({ source: from, target: to, event: "", events: [], writers: [], ...bentPath(ease, key, a, b, ta, tb, { x: bend.x + ox, y: bend.y + oy }) });
+    }
+    // each way in and out runs from the dock the server gave on its sun to the edge of the canvas, where its name sits
+    for (const e of level.edges) {
+      const into = e.side === "entry", [a, , z] = e.bends, dock = into ? z : a, end = into ? a : z;
+      const events = board.machine.transitions.filter((t) => (into ? t.source === e.state && t.target === sid : t.source === sid && t.target === e.state)).map((t) => t.event);
+      const path: BEdge = {
+        source: into ? e.state : sid, target: into ? sid : e.state, event: events.join(" · "), events, writers: [],
+        lab: { name: e.name, x: 0, y: 0, align: into ? "left" : "right" }, reach: { dock: { x: dock.x + ox, y: dock.y + oy }, y: end.y + oy, side: into ? -1 : 1, bend: 0, into },
+      };
+      (into ? scene.entries : scene.exits).push(path);
+    }
+  }
   function buildState(sid: string) {
+    if (sid === S.roles.working) return buildProgress(sid);
     if (S.review?.state === sid) return buildReview(S.review);
     const subs = (SUBS[sid] || []).filter((f) => S.flows[f]), bevOf = (id: string) => EVENTS.filter((e) => e.machine === "board" && e.task === id);
     // a task in the state or passing through it is drawn once, and on a terminal state a day's arrival there only when it is neither; a starting
@@ -933,7 +1011,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
   else if (l.kind === "state") {
     buildState(l.id);
     const top = topOf(SUBS, l);
-    if (top) buildTop(top);
+    if (top && !scene.progress) buildTop(top);
   } else if (l.kind === "fold") buildFold(l);
   else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
   return scene;
