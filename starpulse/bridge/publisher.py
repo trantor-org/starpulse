@@ -81,6 +81,7 @@ class Publisher:
         self._js: Any = None
         self._one = asyncio.Lock()
         self._listening: list[tuple[str, Callable[[], None]]] = []
+        self._subscribed = 0  # how many of `_listening` the open connection has subscribed
         #: What a pull request waits on: set when the connection was lost or replaced, since the server forgot its requests.
         self._renewals: set[asyncio.Event] = set()
         #: The messages readers have acknowledged and the loop has not yet sent: one wake of the loop sends them all.
@@ -118,14 +119,31 @@ class Publisher:
         """Call `callback` for each message on the core `subject` once connected; set before the first call to `run`."""
         self._listening.append((subject, callback))
 
-    def signal(self, subject: str) -> None:
-        """Publish an empty core message on `subject` (outside any stream) to whoever listens."""
+    async def attach(self, _js: Any = None) -> None:
+        """Subscribe each `listen` the open connection has not subscribed yet; `run` it to connect first."""
+        for subject, callback in self._listening[self._subscribed :]:
+            await self._client.subscribe(subject, cb=_calling(callback))
+            self._subscribed += 1
+
+    def signal(self, subject: str, *, wait: bool = True) -> None:
+        """Publish an empty core message on `subject` (outside any stream) to whoever listens.
+
+        Without `wait` it is sent from the loop and a failure is logged, not raised: for a caller that must not stall on
+        the server."""
 
         async def send(_js: Any) -> None:
             await self._client.publish(subject)
             await self._client.flush(timeout=_TIMEOUT_S)
 
-        self.run(send)
+        if wait:
+            self.run(send)
+            return
+
+        def failed(sent: concurrent.futures.Future[None]) -> None:
+            if not sent.cancelled() and (exc := sent.exception()):
+                logger.warning("signal %s not sent: %s: %s", subject, type(exc).__name__, exc)
+
+        self.spawn(self.within(send)).add_done_callback(failed)
 
     def run(
         self, operation: Callable[[Any], Awaitable[T]], give_up: concurrent.futures.Future[float] | None = None
@@ -167,8 +185,7 @@ class Publisher:
                         reconnected_cb=self._renewed,
                     )
                     self._js = self._client.jetstream()
-                    for subject, callback in self._listening:
-                        await self._client.subscribe(subject, cb=_calling(callback))
+                    await self.attach()
                     # once per connection: declaring costs a JetStream API call per consumer, too dear before every publish
                     await self._declare()
                 try:
@@ -235,7 +252,7 @@ class Publisher:
         await delete_consumers(self._js, str(self._config.name), self._retired)
 
     async def _drop(self) -> None:
-        client, self._client, self._js = self._client, None, None
+        client, self._client, self._js, self._subscribed = self._client, None, None, 0
         await self._renewed()
         if client is not None:
             try:

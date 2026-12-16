@@ -75,6 +75,7 @@ class MemoryStream:
         self.attempts = 0
         self.max_body = 1 << 20
         self.arrived = threading.Condition()
+        self.listeners: dict[str, list[Callable[[], None]]] = {}
         self._live = itertools.count(1)
         self._last = 0
 
@@ -108,6 +109,13 @@ class MemoryStream:
                 failed = failed or exc
         if failed:
             raise failed
+
+    def signal(self, topic: str) -> None:
+        for callback in list(self.listeners.get(topic, ())):
+            callback()
+
+    def listen(self, topic: str, callback: Callable[[], None]) -> None:
+        self.listeners.setdefault(topic, []).append(callback)
 
     def declare(self, consumer: str, filters: Sequence[str]) -> None:
         """Create a durable consumer, as `nats consumer add` does, before the entries it is to hold are published."""

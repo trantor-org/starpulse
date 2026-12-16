@@ -23,6 +23,7 @@ from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, Header, Retent
 from nats.js.errors import NotFoundError
 
 from starpulse.bridge.publisher import Publisher, Unavailable, delete_consumers
+from starpulse.event_log.incident_scope import token
 from starpulse.event_log.readers import DURABLE, RETIRED
 from starpulse.event_log.stream import SUBJECT_PREFIX, Inbox, Lag, Received, Rejected, subject_of
 from starpulse.event_log.wake import RETRY_DELAY
@@ -163,6 +164,17 @@ class JetStreamStream:
             self._link.publish_all(messages, lambda n, ack: acked(n, not ack.duplicate))
         except MaxPayloadError as exc:
             raise Rejected(str(exc)) from exc
+
+    def signal(self, topic: str) -> None:
+        self._link.signal(self._core(topic), wait=False)
+
+    def listen(self, topic: str, callback: Callable[[], None]) -> None:
+        self._link.listen(self._core(topic), callback)
+        self._link.run(self._link.attach)  # connects now, and subscribes on a connection already open
+
+    def _core(self, topic: str) -> str:
+        """The core subject of `topic`: under the stream's name, which no stream subject (`events.>`) covers."""
+        return f"{self._name}.{token(topic)}"
 
     def add(self, configs: Sequence[ConsumerConfig]) -> None:
         """Create `configs` now and again whenever the stream is declared; raises `Unavailable` when the server does not answer."""

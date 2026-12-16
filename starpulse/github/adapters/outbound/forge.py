@@ -14,6 +14,8 @@ class GitHubForge:
 
     def __init__(self, transport: Transport, merger: Callable[[str], Transport] | None = None) -> None:
         self._send, self._merger = transport, merger
+        # a repository's default branch, read once: each read spends the shared GitHub budget
+        self._default: dict[str, str] = {}
 
     def _call(self, method: str, path: str, body: dict | None = None, send: Transport | None = None) -> dict:
         status, answer = (send or self._send)(method, path, body)
@@ -37,7 +39,9 @@ class GitHubForge:
         self._call("PUT", path, {"merge_method": "squash"}, self._merger(repo))
 
     def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
-        default = self._call("GET", f"/repos/{repo}")["default_branch"]
+        if repo not in self._default:
+            self._default[repo] = self._call("GET", f"/repos/{repo}")["default_branch"]
+        default = self._default[repo]
         refs = self._call("GET", f"/repos/{repo}/git/matching-refs/heads/{prefix}?per_page=100").get("items", [])
         branches = [each["ref"].removeprefix("refs/heads/") for each in refs]
         return [

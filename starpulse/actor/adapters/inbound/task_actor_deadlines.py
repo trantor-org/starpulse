@@ -1,10 +1,19 @@
 """The deadlines the task actor arms and what falls due at them."""
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import _REAP, _RESTARTED, _RETRY, _ROOM, _STARTED
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    _FREEZE_ZONE,
+    _PHASE,
+    _REAP,
+    _RESTARTED,
+    _RETRY,
+    _ROOM,
+    _STARTED,
+)
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import criteria
@@ -44,6 +53,10 @@ class DeadlinesMixin:
                 lane, again = self._retries.later.pop(name, ("", None))
             if again is not None:
                 self._queue(lane, again)
+            return
+        if name.startswith(_PHASE):
+            with self._lock:
+                self._park_stalled_phase(name.removeprefix(_PHASE))
             return
         if name.startswith(_RETRY):
             task = name.removeprefix(_RETRY)
@@ -88,6 +101,25 @@ class DeadlinesMixin:
                 return
         self._send_restart(name)
 
+    def _park_stalled_phase(self: TaskActor, name: str) -> None:
+        """The phase deadline fell: a task still working, unfrozen, with no phase-final event for `PHASE_IDLE_S` is parked
+        in Needs attention whatever its holder does, unless the holder's own park is in flight; a phase that moved on
+        since the deadline was armed arms it again."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None or agent["state"] != self._feed.roles.working or agent.get("frozen") or self._asking(name):
+            return
+        phase, since = self._phase_entry(agent)
+        if (due := since + shared.PHASE_IDLE_S) > self._wall():
+            self._deadlines.arm(_PHASE + name, due)
+            return
+        hours = round(shared.PHASE_IDLE_S / 3600)
+        entered = datetime.fromtimestamp(since, _FREEZE_ZONE).strftime("%Y-%m-%d %H:%M %Z")
+        self._fail_start(
+            name,
+            f"no phase-final event in {hours} h since it entered its {phase} phase at {entered}",
+            "stalled in its phase",
+        )
+
     def _rearm(self: TaskActor, name: str, memory: Mapping[str, Any] | None) -> None:
         """Arm a task's deadline from its row at start, with no derive. One that passed while the actor was down fires at
         once; one a derivation already read as passed (`overdue` in the task's memory) is no new fact."""
@@ -105,6 +137,10 @@ class DeadlinesMixin:
         from the wait otherwise. Every derivation re-arms, so a re-park, a new `expect_by` or a dependency's lane
         change moves the deadline."""
         self._deadlines.cancel(name)
+        if agent["state"] != self._feed.roles.working or not self._feed.phase_machine or not derivation.entered(agent):
+            self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
+        else:
+            self._deadlines.arm(_PHASE + name, self._phase_entry(agent)[1] + shared.PHASE_IDLE_S)
         if agent["state"] != self._feed.roles.working:
             self._deadlines.cancel(_STARTED + name)  # a resume's start bound ends with its working visit
         if agent["state"] not in self._timed_lanes:

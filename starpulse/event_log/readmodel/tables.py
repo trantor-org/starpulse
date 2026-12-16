@@ -250,3 +250,12 @@ dependencies = Table(
     UniqueConstraint("task_id", "depends_on_task_id"),
     Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
 )
+
+#: The highest number each task key prefix has issued, the prefix in lower case: a new task takes the next, so a number a
+#: dropped or pruned task held is never issued again. A stored key or alias above it raises it (`rows.raise_counters`).
+task_counters = Table(
+    "task_counters",
+    metadata,
+    Column("prefix", String, primary_key=True),
+    Column("last_number", Integer, nullable=False),
+)

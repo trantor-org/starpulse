@@ -352,8 +352,8 @@ def _failure_of(events: list[dict]) -> dict:
 
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
-    """Show the workflows of the server at `url` on `runs`: listed once now, then again for each `runs:resync` entry
-    naming the instance (`follow_resync`), which every run event pushed under the instance's name writes
+    """Show the workflows of the server at `url` on `runs`: listed once now, then again for each resync signal
+    naming the instance (`follow_resync`), which every run event pushed under the instance's name sends
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
     poller = Poller(runs, get, url, keys_of(runs))
     one_read = threading.Lock()

@@ -359,7 +359,7 @@ class Stream:
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the pipelines of the repository at `url` on `runs`, and hold the server's event stream (`Stream`): listed
-    once now, then again for each ask the stream makes in this process and each `runs:resync` entry naming the instance
+    once now, then again for each ask the stream makes in this process and each resync signal naming the instance
     (`follow_resync`)."""
     instance = getattr(runs, "instance", None) or ""
     stop = stop or StopEvent()

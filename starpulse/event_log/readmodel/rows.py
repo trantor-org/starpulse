@@ -2,12 +2,13 @@
 
 import json
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from functools import cache
 from typing import Any
 
-from sqlalchemy import Connection, Integer, bindparam, cast, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
@@ -25,6 +26,16 @@ from starpulse.event_log.tables import stored as stored_time
 log = logging.getLogger(__name__)
 
 
+#: A key or alias that ends in a number of at most 15 digits, as `task_counters` counts them.
+_NUMBERED = re.compile(r"(.+)-(\d{1,15})")
+_NEXT_NUMBER = (
+    "INSERT INTO task_counters (prefix, last_number) VALUES (:prefix, 1) "
+    "ON CONFLICT (prefix) DO UPDATE SET last_number = last_number + 1 RETURNING last_number"
+)
+_RAISE = (
+    "INSERT INTO task_counters (prefix, last_number) VALUES (:prefix, :last) "
+    "ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)"
+)
 _ID = f'"{tasks.name}"."id"'
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
@@ -140,14 +151,21 @@ def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:
     return db.execute(select(tasks.c.lane_request).where(or_(tasks.c.id == task_id, tasks.c.uuid == task_id))).scalar()
 
 
-def highest_number(db: Connection, prefix: str) -> int:
-    """The highest N of a `<prefix>-N` any Task is keyed by, in any case, 0 when none."""
-    low = f"{prefix.lower()}-"
-    cut = len(low) + 1
-    suffix = func.substr(func.lower(tasks.c.id), cut)  # read from `ix_tasks_lower_id` alone, never a task's row
-    named = (func.lower(tasks.c.id) >= low, func.lower(tasks.c.id) < f"{low[:-1]}.", suffix.op("NOT GLOB")("*[^0-9]*"))
-    found = select(func.max(cast(suffix, Integer))).where(*named, suffix != "")
-    return int(db.execute(found).scalar() or 0)
+def next_number(db: Connection, prefix: str) -> int:
+    """The number a new `<prefix>-N` takes: the prefix's counter raised by one, in the caller's transaction."""
+    return db.exec_driver_sql(_NEXT_NUMBER, {"prefix": prefix.lower()}).scalar_one()
+
+
+def raise_counters(db: Connection, names: Iterable[str]) -> None:
+    """Raise each prefix's counter to the highest `<prefix>-N` among `names`, in any case, and lower none; a name of any
+    other shape counts for none."""
+    highest: dict[str, int] = {}
+    for name in names:
+        if numbered := _NUMBERED.fullmatch(name):
+            prefix = numbered[1].lower()
+            highest[prefix] = max(highest.get(prefix, 0), int(numbered[2]))
+    if highest:
+        db.exec_driver_sql(_RAISE, [{"prefix": prefix, "last": number} for prefix, number in highest.items()])
 
 
 def facts(db: Connection, ids: Collection[str], *names: str) -> dict[str, dict[str, Any]]:
@@ -280,6 +298,9 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         db.execute(_DROP_OLD_ROW, moved)
     db.execute(_upsert(tuple(values[0])), [value | {"comments": []} for value in values])
     task_uuid.adopt(db, [{"key": row["id"], "uuid": uuid} for row, _, uuid in items if row["id"] not in stored])
+    raise_counters(
+        db, [name for row, _, _ in items for name in (*row["aliases"], *([] if row["id"] in stored else [row["id"]]))]
+    )
     db.execute(_DROP_CRITERIA, [{"task": uuid} for _, _, uuid in items])
     _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items])
     if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:

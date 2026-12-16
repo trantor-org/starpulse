@@ -134,6 +134,7 @@ def stored_jobs(engine: Engine, now: float) -> list[dict[str, Any]]:
     floor = _text_of(now - job_rows.WINDOW_S)
     marks = ",".join("?" * len(UNSETTLED))
     with engine.connect() as db:
+        week = db.exec_driver_sql(_SPANS, (_text_of(now - job_rows.STATS_WINDOW_S),)).fetchall()
         flows = db.exec_driver_sql(f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows ORDER BY rowid").fetchall()
         held = db.exec_driver_sql(
             f"SELECT {','.join('r.' + column for column in _RUN_COLUMNS)} FROM runs r LEFT JOIN "
@@ -148,9 +149,16 @@ def stored_jobs(engine: Engine, now: float) -> list[dict[str, Any]]:
             workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
         ),
         now,
+        job_rows.stats_of(week),
     )
 
 
+#: What the statistics read of each run that began in the week: its workflow, its status and how long it lasted when it is over
+#: (a Julian day is a day to the microsecond; the seconds are rounded to the millisecond).
+_SPANS = (
+    "SELECT instance, workflow, status, round((julianday(finished_at) - julianday(started_at)) * 86400.0, 3) "
+    "FROM runs WHERE started_at >= ?"
+)
 _RUN_COLUMNS = [
     "instance", "workflow", "run_id", "status", "started_at", "finished_at", "task", "pr", "commit_sha", "attempt",
     "failure", "url", "raw", "params", "steps",

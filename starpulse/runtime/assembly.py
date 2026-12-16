@@ -168,6 +168,7 @@ def assemble(
         processes=config.qualified_processes(),
         phase_machine=phase_machine,
         delivery_phase=delivery_phase,
+        sequences=config.sequences,
         cues=board.cues(qualify),
         source=board.source,
         start_urls={instance.name: instance.start_url for instance in config.runs if instance.start_url},

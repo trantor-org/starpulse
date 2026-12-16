@@ -8,7 +8,7 @@ starts and ends between two readings, and is replaced by a later run before the 
 the latest run only. `listing` is the whole-list reading of the same timers, which the adapter's kit test compares the
 events to. `follow` reads the allowlist once, then re-reads only the timer
 whose unit systemd reports as changed (a D-Bus `PropertiesChanged` signal, watched through one `gdbus monitor` per
-manager, with `Manager.Subscribe` held beside it, which systemd needs before it sends them); a monitor that exits is started again and its timers read again. A `runs:resync` entry naming the instance
+manager, with `Manager.Subscribe` held beside it, which systemd needs before it sends them); a monitor that exits is started again and its timers read again. A resync signal naming the instance
 reads them all again. A timer has no runner start page.
 """
 
@@ -326,7 +326,7 @@ def monitor(user: bool) -> Iterator[str]:
 
 def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the timers `url` allowlists on `runs`, moved by the signals of their units. A monitor that exits is started
-    again at once and its timers read again, since a signal may have fallen in the gap; a `runs:resync` entry naming the
+    again at once and its timers read again, since a signal may have fallen in the gap; a resync signal naming the
     instance reads them all again. The threads end when `stop` is set; the server passes none."""
     stop = stop or StopEvent()
     timers = Timers(runs, systemctl, url)

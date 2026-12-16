@@ -11,6 +11,7 @@ matter lines and the body it is given, so any other line, and a doc nobody chang
 import os
 import re
 import threading
+import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -252,17 +253,40 @@ def _rel(root: Path, path: Path) -> str:
     return str(path.relative_to(root))
 
 
-def _on_disk(root: Path) -> int:
-    """The highest doc number any file under `docs/` or `archive/docs/` carries, indexed or not."""
-    # `os.walk` over names: `rglob` builds a Path per doc file, 25 ms against 7 ms on a board holding 3,600.
-    numbers = (
-        int(found[1])
-        for folder in (root / "docs", root / "archive" / "docs")
-        for _, folders, files in os.walk(folder)
-        for name in (*folders, *files)
-        if (found := re.match(r"doc-(\d+) - ", name))
-    )
-    return max(numbers, default=0)
+_SETTLED_NS = 2_000_000_000  # a folder changed within this long may change again inside one timestamp tick
+
+
+class _Scan(NamedTuple):
+    mtime_ns: int
+    top: int
+    folders: tuple[str, ...]
+
+
+def _on_disk(root: Path, seen: dict[str, _Scan]) -> int:
+    """The highest doc number any file under `docs/` or `archive/docs/` carries, indexed or not. `seen` holds each folder's
+    last scan: a folder whose modification time is unchanged and older than `_SETTLED_NS` is not listed again."""
+    top, pending, now = 0, [str(root / "docs"), str(root / "archive" / "docs")], time.time_ns()
+    while pending:
+        folder = pending.pop()
+        try:
+            mtime = os.stat(folder).st_mtime_ns
+        except OSError:
+            seen.pop(folder, None)
+            continue
+        if (scan := seen.get(folder)) is None or scan.mtime_ns != mtime:
+            names, folders = [], []
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    names.append(entry.name)
+                    if entry.is_dir():
+                        folders.append(entry.path)
+            highest = max((int(found[1]) for name in names if (found := re.match(r"doc-(\d+) - ", name))), default=0)
+            scan = seen[folder] = _Scan(mtime, highest, tuple(folders))
+            if now - mtime < _SETTLED_NS:
+                del seen[folder]
+        top = max(top, scan.top)
+        pending.extend(scan.folders)
+    return top
 
 
 def _owner(index: DocIndex, details: Mapping[str, Any]) -> tuple[str | None, str | None]:
@@ -281,6 +305,7 @@ def creator(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], W
     """A board writer that files a doc: the next id, `<id> - <title as a slug>.<extension>`, in the folder it names under
     `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone."""
     lock = threading.Lock()  # two creates must not both read the same highest id
+    seen: dict[str, _Scan] = {}
 
     def create(title: str, details: Mapping[str, Any], /) -> Written:
         if not title.strip():
@@ -300,7 +325,7 @@ def creator(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], W
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock:
-            doc, now = f"doc-{max(index.highest(), _on_disk(root)) + 1}", _stamp()
+            doc, now = f"doc-{max(index.highest(), _on_disk(root, seen)) + 1}", _stamp()
             owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
             path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
             minted = item_uuid.mint()

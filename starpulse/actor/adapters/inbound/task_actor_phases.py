@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import BOARD, logger
 from starpulse.actor.model import derivation
 from starpulse.actor.model.effects import effects_of
+from starpulse.board.model.board_feed import sequence_of
 from starpulse.event_log.wake import StopEvent
 
 if TYPE_CHECKING:  # annotation only
@@ -139,9 +140,7 @@ class PhasesMixin:
         if parent != self._feed.phase_machine or not (opening := self._feed.delivery_phase):
             return None
         run = self._feed.machine_task(opening, task)
-        # a placement names no entry time: its trail's unbroken last steps in this state do
-        stayed = takewhile(lambda step: step["state"] == phase["state"], reversed(phase.get("trail") or ()))
-        since = phase["since"] if "since" in phase else min((step["at"] for step in stayed), default=0.0)
+        since = _entered_state(phase)
         steps = (run or {}).get("trail") or ()
         if not any(step["event"] == "DELIVER_STARTED" and step["at"] >= since for step in steps):
             return None
@@ -154,6 +153,14 @@ class PhasesMixin:
             None,
         )
 
+    def _phase_entry(self: TaskActor, agent: dict[str, Any]) -> tuple[str, float]:
+        """The phase a working `agent` is in and when its last phase-final event moved it there, or its work visit began:
+        a wake's self-loop on the phase machine (`HOLDER_RESUME`, `FEEDBACK`) is none."""
+        machine = self._feed.phase_machine
+        phase = self._phase(machine, agent["id"], agent) if machine and machine in self._feed.machines else None
+        entered = derivation.entered(agent)
+        return (phase["state"], max(entered, _entered_state(phase))) if phase else ("", entered)
+
     def _exit_event(
         self: TaskActor, links: Sequence[Mapping[str, Any]], phase: Mapping[str, Any], task: str
     ) -> str | None:
@@ -164,16 +171,20 @@ class PhasesMixin:
         return None
 
     def _sequence(self: TaskActor, agent: Mapping[str, Any]) -> Sequence[str]:
-        """The phases of `agent`: the row its `kind` field names (`decide`, `one-off`, `docs`), else its type's row, else
-        `default`; the same lookup as `temporal_runner.sequences.phases`, which this package cannot import."""
-        return (
-            self._sequences.get(agent.get("kind") or "")
-            or self._sequences.get(agent.get("type", "").lower())
-            or self._sequences.get("default", ())
-        )
+        """The phases of `agent` (`sequence_of`)."""
+        return sequence_of(self._sequences, agent)
 
     def _route(self: TaskActor, link: Mapping[str, Any], task: str) -> str | None:
         """The event of the link's route to the phase after it in the sequence of `task` (its kind's row, else its type's), when the link draws one."""
         sequence = self._sequence(self._feed.task(task, lean=True) or {})
         following = sequence[sequence.index(link["state"]) + 1 :][:1] if link["state"] in sequence else ()
         return link.get("routes", {}).get(following[0]) if following else None
+
+
+def _entered_state(phase: Mapping[str, Any]) -> float:
+    """When a placement entered the state it is in: a placement names no entry time, so its trail's unbroken last steps
+    in that state do; an unplaced phase names its `since`."""
+    if "since" in phase:
+        return phase["since"]
+    stayed = takewhile(lambda step: step.get("state") == phase["state"], reversed(phase.get("trail") or ()))
+    return min((step["at"] for step in stayed), default=0.0)

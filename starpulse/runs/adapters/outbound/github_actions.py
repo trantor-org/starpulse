@@ -341,8 +341,8 @@ def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = Non
     """Read the repository at `url` into `runs`: its listing, then each run entry appended since the log's head.
 
     The head is read before the listing, so an entry the listing may not hold is still read and the retained ones,
-    already in it, are not replayed; an entry stamped before the listing is dropped (`GitHubRuns`). A `runs:resync`
-    entry naming the instance lists the repository again (`follow_resync`). Reads are signed in with `GITHUB_TOKEN` or
+    already in it, are not replayed; an entry stamped before the listing is dropped (`GitHubRuns`). A resync
+    signal naming the instance lists the repository again (`follow_resync`). Reads are signed in with `GITHUB_TOKEN` or
     `GH_TOKEN` when one is set; without, GitHub's lower unauthenticated rate limit applies. The thread ends when `stop`
     is set; the server passes none and it runs for the process's life.
     """

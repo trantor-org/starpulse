@@ -258,6 +258,11 @@ class ActorFacts:
     def resumes(self, name: str, key: tuple[Any, ...]) -> int:
         return self._actor._memory.resumes(name, key)[1]
 
+    def phase_resumes(self, agent: dict[str, Any]) -> tuple[str, int]:
+        phase, since = self._actor._phase_entry(agent)
+        mark = self._actor._memory.of(agent["id"]).get("phase_resumes") or (None, 0)
+        return phase, mark[1] if mark[0] == since else 0
+
     def wait_ended(self, name: str) -> bool:
         return self._actor._memory.has(name, "awaited")
 

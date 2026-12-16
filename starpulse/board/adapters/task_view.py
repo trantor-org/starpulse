@@ -1,7 +1,6 @@
 """The task rows the native board serves its reads and writes from: a task's row, the alias a task answers to, and the
 dependency graph. A task is held nowhere else: no file of it is written (D2)."""
 
-import re
 import threading
 from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
@@ -74,18 +73,14 @@ class TaskView:
         """The ids of the unarchived tasks in the `done` lane, of any age, as the read model has folded them."""
         return [] if self._model is None or not done else self._model.held_done(done)
 
-    def highest(self, prefix: str) -> int:
-        """The highest N of a `<prefix>-N` any task is keyed or aliased under in any case, 0 when none."""
-        model, engine = self._model, self._engine
-        if model is None or engine is None:
-            return 0
-        number = re.compile(rf"{re.escape(prefix)}-(\d+)", re.IGNORECASE)
-        with self._lock:
-            aliases = list(self._aliases)
-        found = (number.fullmatch(alias) for alias in [*aliases, *model.alias_names()])
-        with connected(engine) as db:
-            keyed = rows.highest_number(db, prefix)
-        return max([keyed, *(int(match[1]) for match in found if match)])
+    def allocate(self, prefix: str) -> int:
+        """The N a new `<prefix>-N` takes: the prefix's counter raised by one, in a write transaction of its own, so no
+        number is issued twice, whatever happens to the task that took it. 1 before the view is attached."""
+        engine = self._engine
+        if engine is None:
+            return 1
+        with engine.begin() as db:
+            return rows.next_number(db, prefix)
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         return self._model.dependencies_of(ids) if self._model is not None else {}

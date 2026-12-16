@@ -404,7 +404,7 @@ url = "systemd-tmpfiles-clean, apt-daily.timer, user/claude-sessions-snapshot"
 - **Events.** The allowlist is read once at start. After that a `gdbus monitor` per manager (system, and user when an
   entry has `user/`) streams the D-Bus `PropertiesChanged` signals of the units, and a change to a timer or its service
   re-reads only that timer, a third of a second after the signals settle. A monitor that exits is started again and its
-  timers are read again; a `runs:resync` entry naming the instance reads them all again. Idle, the adapter starts no
+  timers are read again; a resync signal naming the instance reads them all again. Idle, the adapter starts no
   `systemctl`. systemd sends those signals only while a client holds `Manager.Subscribe` and `gdbus monitor` never
   subscribes (the system manager has other subscribers, the user manager none), so each monitor also holds that
   subscription on a socket of its own for as long as it runs. Each `gdbus` child ends with the stream that reads it
@@ -487,8 +487,8 @@ url = "http://ci.internal:8004/acme/app"
   lists its pipelines as before.
 - **Reading.** The adapter holds the server's event stream (`/api/stream/events`), opening it again 5 s after it ends,
   fails or stays silent for 120 s. Each instance holds its own stream and logs every repository's changes, so a second
-  instance on one server logs each change twice. It lists the repository at start and again for each `runs:resync` entry
-  naming the instance, which the stream writes for a change of that repository: one listing, and one detail read for each
+  instance on one server logs each change twice. It lists the repository at start and again for each resync signal
+  naming the instance, which the stream asks for on a change of that repository: one listing, and one detail read for each
   running pipeline and for the drawn one (a closed pipeline's detail is read once; a pipeline with more than one workflow
   also reads its config once, for the workflows' `depends_on`). A server it cannot reach shows as the instance's error,
   with the last reading kept, and the other instances keep drawing.
