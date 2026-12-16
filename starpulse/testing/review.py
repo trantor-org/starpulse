@@ -7,14 +7,13 @@ from typing import Any
 from unittest import mock
 
 import yaml
-from sqlalchemy import create_engine
 
 from starpulse.board.adapters import native, native_scan
 from starpulse.board.adapters.task_files import import_task_files
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.writes import Written
-from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.tables import pull_requests
@@ -76,7 +75,7 @@ def review_after_push(
         f"references: [https://github.com/acme/app/pull/5]\n---\n\n"
         f"<!-- SECTION:DESCRIPTION:BEGIN -->\n{description}\n<!-- SECTION:DESCRIPTION:END -->\n{checked}"
     )
-    engine = create_engine(database_url(None, base))
+    engine = store_engine(database_url(None, base))
     migrate(engine)
     with engine.begin() as db:
         db.execute(
