@@ -5,10 +5,8 @@
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import create_engine
-
 from starpulse.event_log import events
-from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.event_log import Entry, EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.testing.memory_stream import appended
 
@@ -17,7 +15,7 @@ __all__ = ["migrated", "publish_machine_event", "scratch_log"]
 
 def migrated(url: str) -> str:
     """Migrate the store at `url` to the current schema, and return `url`."""
-    engine = create_engine(url)
+    engine = store_engine(url)
     migrate(engine)
     engine.dispose()
     return url
