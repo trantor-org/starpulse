@@ -9,7 +9,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import SUMMARY_FIELDS, Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
-from starpulse.contracts.api.dto.view_model import ClustersModel, JobsModel
+from starpulse.contracts.api.dto.view_model import ClustersModel, JobsChange, JobsModel
 from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.board_layout import board_layout
@@ -18,7 +18,7 @@ from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
 from starpulse.views.model.progress_level import progress_model
 from starpulse.views.model.review_level import review_level
-from starpulse.views.model.view_queries import group_by_state, list_jobs
+from starpulse.views.model.view_queries import group_by_state, job_rows, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the view query that Template names.
 BUILT_IN = {
@@ -104,12 +104,15 @@ def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
     return JobsModel.model_validate({**built, **beside})
 
 
-def job_change(feed: BoardFeed, name: str, data: Mapping[str, Any]) -> bytes | None:
-    """The Jobs View model after the change `name` of the runs the stream carries, none for any other change."""
+def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> bytes | None:
+    """The `JobsChange` the change `name` of the runs makes at stream position `at`: the rows of the jobs it names in
+    `changed`, read from the Run read model, and the pools and error it carries; none for any other change."""
     if name != "dags":
         return None
-    listed = {**read_jobs(feed), "pools": data["pools"], "error": data["error"]}
-    return to_json(jobs_model(listed), by_alias=True)
+    listed = read_jobs(feed, names=data.get("changed", ()))
+    rows = job_rows(listed["dags"], listed["domains"])
+    change = JobsChange.model_validate({"position": at, "rows": rows, "pools": data["pools"], "error": data["error"]})
+    return to_json(change, by_alias=True)
 
 
 def _card(task: dict[str, Any]) -> dict[str, Any]:

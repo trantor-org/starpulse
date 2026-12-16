@@ -189,7 +189,7 @@ class JobRow(_Api):
     """One job as the Jobs view draws it. `phase` is `running` for a job with a run in flight, `queued`, `failed`,
     `idle` before any run and `ok`; `note` the line its row carries in place of its schedule; `steps` each step's
     status in the run the row shows; `startedAt` and `finishedAt` epoch seconds, 0 for a job that has not run; `group`
-    the caption its pane opens its group with."""
+    the adapter instance that lists the job, the caption its pane opens its group with."""
 
     name: str
     domain: str
@@ -230,6 +230,16 @@ class JobsModel(_Api):
     runHours: list[RunHours]
     domains: list[Domain]
     cues: list[Cue]
+    pools: list[Pool]
+    error: str | None
+
+
+class JobsChange(_Api):
+    """One change of the jobs: the rows of the jobs it changed, whole, the pools and the scheduler's error as they now are,
+    and the stream position it is at. A page holds the rest of the Jobs View model and folds these into it."""
+
+    position: int
+    rows: list[JobRow]
     pools: list[Pool]
     error: str | None
 

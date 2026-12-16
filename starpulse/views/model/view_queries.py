@@ -58,9 +58,6 @@ def group_by_state(tasks: Sequence[Card], states: Sequence[tuple[str, str]]) -> 
     return columns, off
 
 
-#: How many of the jobs that finished last the Just finished group holds, and its caption.
-_FRESH = 5
-_FRESH_GROUP = f"Just finished · latest {_FRESH}"
 _SHORT_COMMIT = 7
 _PHASES = {"queued": "queued", "failed": "failed", "aborted": "failed", "not_started": "idle"}
 _STATS = ("runs", "hours", "medianSeconds", "p95Seconds", "failureShare")
@@ -141,30 +138,30 @@ def _runs(job: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | None, int]]:
-    """Each job's domain, the process package of its domain it belongs to (`Other` when the domain packages processes but
-    omits it, none when it has none) and its rank: domain order, then process order, then list order."""
-    homes: dict[str, tuple[str, str | None, int]] = {}
+def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | None]]:
+    """Each job's domain and the process package of its domain it belongs to (`Other` when the domain packages processes
+    but omits it, none when it has none)."""
+    homes: dict[str, tuple[str, str | None]] = {}
     for domain in domains:
         processes = domain.get("processes") or []
         for process in processes:
             for job in process["dags"]:
-                homes[job["name"]] = (domain["name"], process["name"], len(homes))
+                homes[job["name"]] = (domain["name"], process["name"])
         for job in domain["dags"]:
             if not processes or job["name"] not in homes:
-                homes[job["name"]] = (domain["name"], "Other" if processes else None, len(homes))
+                homes[job["name"]] = (domain["name"], "Other" if processes else None)
     return homes
 
 
-def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None, int]]) -> dict[str, Any]:
-    domain, process, rank = homes.get(job["name"], ("Other", None, 10**9))
+def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]]) -> dict[str, Any]:
+    domain, process = homes.get(job["name"], ("Other", None))
     run = (job.get("active") or [None])[0]
     stats = job["stats"] or {}
     return {
         "name": job["name"],
         "domain": domain,
         "process": process,
-        "rank": rank,
+        "group": job["name"].partition("/")[0],
         "phase": "running" if run or job["status"] == "running" else _PHASES.get(job["status"], "ok"),
         "note": _run_note(job),
         "steps": {
@@ -183,35 +180,38 @@ def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None, int]
     }
 
 
-def list_jobs(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """`jobs` as one row each, in the order given, with their two panes: Processing holds the jobs with a run in flight, the
-    one that began first on top and a queued job last, and Idle every other job, the latest `_FRESH` to finish first
-    (newest first, under their own group) and then the catalog order (domain, process, name). A row names its
-    group, which a pane draws a caption for wherever it changes."""
+def job_rows(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """`jobs` as one row each, in the order given. A row holds only what its own job says, its group being the adapter
+    instance that lists it (the name's part before the `/`), so a change of one job changes no other row."""
     homes = _homes(domains)
-    rows = [_row(job, homes) for job in jobs]
-    catalog = lambda row: (row["rank"], row["name"].casefold(), row["name"])  # noqa: E731 - a sort key
+    return [_row(job, homes) for job in jobs]
+
+
+def jobs_derived(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """What the Jobs model derives from every row: the two panes, each ordered by group then name (Processing holds the
+    jobs with a run in flight, the one that began first on top of its group and a queued job last, and Idle every other
+    job; a pane draws a caption for its group wherever it changes), the jobs in each domain in the order each first shows,
+    and the run hours, most first. The page derives them again from the rows a change leaves it (`jobsDerived`)."""
+    by_name = lambda row: (row["group"], row["name"].casefold(), row["name"])  # noqa: E731 - a sort key
     live = sorted(
         (row for row in rows if row["phase"] in _LIVE),
-        key=lambda row: (row["phase"] == "queued", row["startedAt"], *catalog(row)),
+        key=lambda row: (row["group"], row["phase"] == "queued", row["startedAt"], row["name"].casefold(), row["name"]),
     )
-    rest = sorted((row for row in rows if row["phase"] not in _LIVE), key=catalog)
-    fresh = sorted((row for row in rest if row["finishedAt"] > 0), key=lambda row: (-row["finishedAt"], *catalog(row)))[
-        :_FRESH
-    ]
-    latest = {row["name"] for row in fresh}
-    idle = [*fresh, *(row for row in rest if row["name"] not in latest)]
-    for row in rows:
-        row["group"] = _FRESH_GROUP if row["name"] in latest else row["domain"]
+    idle = sorted((row for row in rows if row["phase"] not in _LIVE), key=by_name)
     hours = sorted(
         ((row["name"], row["facts"]["hours"]) for row in rows if row["facts"]["hours"]),
         key=lambda spent: (-spent[1], spent[0]),
     )
     return {
-        "rows": [{name: value for name, value in row.items() if name != "rank"} for row in rows],
         "panes": {"processing": [row["name"] for row in live], "idle": [row["name"] for row in idle]},
         "domainCounts": [
             {"domain": domain, "count": count} for domain, count in Counter(row["domain"] for row in rows).items()
         ],
         "runHours": [{"name": name, "hours": spent} for name, spent in hours],
     }
+
+
+def list_jobs(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """`jobs` as `job_rows` with what `jobs_derived` makes of them."""
+    rows = job_rows(jobs, domains)
+    return {"rows": rows, **jobs_derived(rows)}

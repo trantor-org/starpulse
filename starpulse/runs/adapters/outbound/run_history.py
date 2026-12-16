@@ -8,7 +8,7 @@ the read model from the history alone, reading no stream.
 import json
 import logging
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -127,21 +127,40 @@ def import_state(engine: Engine, bucket: Bucket, start_urls: Mapping[str, str], 
     return imported
 
 
-def stored_jobs(engine: Engine, now: float) -> list[dict[str, Any]]:
-    """Every workflow the Run read model holds as the page draws it at `now` (`job_rows.dags_of`): the rows are read
-    in the order they were written, and of the runs only those unsettled, those within the last day and each
-    workflow's newest. The page reads this on each request, so the rows are read as the driver gives them."""
+def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None) -> list[dict[str, Any]]:
+    """Every workflow the Run read model holds as the page draws it at `now` (`job_rows.dags_of`), or only those named
+    `<instance>/<workflow>` in `names`: the rows are read in the order they were written, and of the runs only those
+    unsettled, those within the last day and each workflow's newest. The page reads this on each request, so the rows
+    are read as the driver gives them."""
+    if names is not None and not names:
+        return []
     floor = _text_of(now - job_rows.WINDOW_S)
     marks = ",".join("?" * len(UNSETTLED))
+    asked = tuple(names or ())
+    among = ",".join("?" * len(asked))
+    only_flows, only_runs, only_spans = (
+        ("", "", "")
+        if names is None
+        else (
+            f"WHERE instance || '/' || workflow IN ({among})",
+            f"AND r.instance || '/' || r.workflow IN ({among})",
+            f"AND instance || '/' || workflow IN ({among})",
+        )
+    )
     with engine.connect() as db:
-        week = db.exec_driver_sql(_SPANS, (_text_of(now - job_rows.STATS_WINDOW_S),)).fetchall()
-        flows = db.exec_driver_sql(f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows ORDER BY rowid").fetchall()
+        week = db.exec_driver_sql(
+            f"{_SPANS} {only_spans}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)
+        ).fetchall()
+        flows = db.exec_driver_sql(
+            f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows {only_flows} ORDER BY rowid", asked
+        ).fetchall()
         held = db.exec_driver_sql(
             f"SELECT {','.join('r.' + column for column in _RUN_COLUMNS)} FROM runs r LEFT JOIN "
             "(SELECT instance, workflow, max(started_at) AS at FROM runs GROUP BY instance, workflow) n "
             "ON n.instance = r.instance AND n.workflow = r.workflow AND n.at = r.started_at "
-            f"WHERE r.status IN ({marks}) OR r.started_at >= ? OR r.finished_at >= ? OR n.at IS NOT NULL ORDER BY r.rowid",
-            (*sorted(UNSETTLED), floor, floor),
+            f"WHERE (r.status IN ({marks}) OR r.started_at >= ? OR r.finished_at >= ? OR n.at IS NOT NULL) "
+            f"{only_runs} ORDER BY r.rowid",
+            (*sorted(UNSETTLED), floor, floor, *asked),
         ).fetchall()
     return job_rows.dags_of(
         Rows(

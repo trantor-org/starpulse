@@ -40,9 +40,9 @@ export function filterRows(all: Row[], f: { q?: string; dom?: string | null }): 
 }
 
 export interface Panes {
-  /** The jobs with a run in flight, as the server ordered them: the one that began first on top and a queued job last. */
+  /** The jobs with a run in flight, ordered by group, the one that began first on top of its group and a queued job last. */
   processing: Row[];
-  /** Just finished, then every other job in catalog order, as the server ordered them. */
+  /** Every other job, ordered by group then name. */
   idle: Row[];
 }
 

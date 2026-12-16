@@ -16,6 +16,11 @@ CLOSED_SHOWN = 8
 _ACTIVE = frozenset({"not_started", "queued", "running"})
 
 
+def _job_name(instance: str, workflow: str) -> str:
+    """The Run read model's name for `workflow` of `instance`: a pushed workflow is already named `<producer>/<workflow>`."""
+    return workflow if instance == PUSHED_INSTANCE else f"{instance}/{workflow}"
+
+
 def _failed(dag: dict) -> dict:
     """`{"failed": [...]}` with the newest failed runs of `dag`'s recent runs (listed newest first), else nothing."""
     failed = [run for run in dag.get("recent") or [] if run.get("status") == "failed"][:FAILED_SHOWN]
@@ -41,18 +46,22 @@ class RunMethods:
         pools: list | None = None,
     ) -> None:
         """Take the latest workflows and concurrency pools of `instance` (None keeps the last of each) and publish
-        them when they differ from before; an empty `pools` says the instance now reports none.
+        them when they differ from before, with the names of the jobs (`<instance>/<workflow>`, as the Run read model
+        names them) whose workflow is new or differs; an empty `pools` says the instance now reports none.
         """
         with self._lock:
-            dags = self._dags.get(instance, []) if dags is None else dags
+            held = self._dags.get(instance)
+            dags = (held or []) if dags is None else dags
             pools = self._pools.get(instance, []) if pools is None else pools
             moved = (dags, error, pools) != (
-                self._dags.get(instance),
+                held,
                 self._runs_errors.get(instance),
                 self._pools.get(instance, []),
             )
             if not moved:
                 return
+            before = {dag["name"]: dag for dag in held or []}
+            changed = [_job_name(instance, dag["name"]) for dag in dags if before.get(dag["name"]) != dag]
             self._dags[instance] = dags
             self._pools[instance] = pools
             if error is None:
@@ -60,7 +69,15 @@ class RunMethods:
             else:
                 self._runs_errors[instance] = error
             self._workflow_rows = self._workflows()
-            self._publish("dags", {"dags": self._workflow_rows, "pools": self._drawn_pools(), "error": self._error()})
+            self._publish(
+                "dags",
+                {
+                    "dags": self._workflow_rows,
+                    "pools": self._drawn_pools(),
+                    "error": self._error(),
+                    "changed": changed,
+                },
+            )
 
     def _workflows(self) -> list[dict]:
         """Every instance's workflows, each named `<instance>/<workflow>`; a pushed one an adapter lists, by its bare name

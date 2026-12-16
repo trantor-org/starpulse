@@ -4,7 +4,7 @@ import type { BoardLevel, Column as ViewColumn, ReviewLevel, TaskChange, ViewMod
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
+import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
@@ -385,7 +385,7 @@ export function openStream(
     held = hold(read, jobs);
     [fresh, attempts] = [true, 0];
     const fold = (changed: boolean) => void (changed && hand());
-    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (model) => fold(foldJobs(held!, model)), end }, post));
+    const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end }, post));
     streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
     if (jobs) followJobsFrom(jobs.position);
     let jobsStarted = !!jobs;

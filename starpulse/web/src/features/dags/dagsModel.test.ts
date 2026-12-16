@@ -39,8 +39,11 @@ const data: DagData = jobsData({
   ],
   cues: [{ dag: "runs/reaper", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
-  // what the server's list view query decides: the latest finished jobs lead Idle under their own group
-  rows: { "runs/triage": { group: "Just finished · latest 5" }, "runs/pr-watch": { group: "Just finished · latest 5" } },
+  // the group of a row is the adapter instance that lists it
+  rows: {
+    "runs/triage": { group: "github" }, "runs/pr-watch": { group: "github" }, "runs/reaper": { group: "temporal" },
+    "runs/lost": { group: "woodpecker" }, "runs/stray": { group: "woodpecker" }, "runs/deploy": { group: "woodpecker" }, "runs/backup": { group: "woodpecker" },
+  },
   panes: { processing: ["runs/deploy", "runs/backup"], idle: ["runs/triage", "runs/pr-watch", "runs/reaper", "runs/lost", "runs/stray"] },
 });
 
@@ -97,9 +100,9 @@ describe("the server's panes under a filter", () => {
   it("caption the first row of a group: its group where the group changes", () => {
     const p = panesOf(data.model, data.model.rows);
 
-    expect(captions(p.idle)).toEqual(["Just finished · latest 5", null, "Board", "Ops", "Other"]);
-    expect(captions(p.processing)).toEqual(["Ops", null]);
-    expect(captions(panesOf(data.model, filterRows(data.model.rows, { q: "triage" })).idle)).toEqual(["Just finished · latest 5"]);
+    expect(captions(p.idle)).toEqual(["github", null, "temporal", "woodpecker", null]);
+    expect(captions(p.processing)).toEqual(["woodpecker", null]);
+    expect(captions(panesOf(data.model, filterRows(data.model.rows, { q: "triage" })).idle)).toEqual(["github"]);
   });
 });
 
