@@ -479,7 +479,8 @@ class TaskHistory:
                 db.exec_driver_sql(
                     "BEGIN IMMEDIATE"
                 )  # the head, the row and the append are read and written under one lock
-                held = store.head_in(db, KIND, task)
+                standing = rows.head(db, task)  # the store's write reads it no more
+                held = standing[1] if standing else 0
                 if head is not None and held != head:
                     raise StaleVersion(f"{task} moved from {head} to {held}")
                 row, seq, kind = None, 0, ""
@@ -505,7 +506,7 @@ class TaskHistory:
                 new = [self._new(name, payload, actor) for name, payload in batch]
                 at = time.time()
                 record = None if moved is None or recorder is None else recorder(task, moved, at, kind)
-                appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False)
+                appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False, standing=standing)
                 self._writer.write(db, appended, row, seq)
                 if record is not None:
                     record(db)  # the move and its lane row land together, or neither does

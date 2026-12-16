@@ -7,7 +7,10 @@ message published to a subject no consumer filters is dropped. A refused publish
 receiver answers as a 503. The consumers listed for `/metrics` are the server's, so any instance reads them all.
 """
 
+import logging
+import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 
 from starpulse.bridge.consumers import all_consumers
@@ -16,6 +19,8 @@ from starpulse.event_log.stream import Unavailable
 
 STREAM = "intake"
 SUBJECTS = "intake.>"
+
+logger = logging.getLogger(__name__)
 
 
 def subject(adapter: str, event_type: str) -> str:
@@ -43,6 +48,14 @@ class Intake(JetStreamStream):
         self._open.pop(adapter, None)
         prefix = subject(adapter, "")
         held = self._link.run(lambda js: _filtering(js, prefix))
+        if held:  # a message published while its consumers are gone is dropped, so a deletion names who made it
+            logger.warning(
+                "intake: pid %d (%s) retires %s, deleting %s",
+                os.getpid(),
+                " ".join(sys.argv),
+                adapter,
+                ", ".join(sorted(held)),
+            )
         self.remove(held)
 
     def publish(self, subject: str, body: bytes, msg_id: str) -> bool:

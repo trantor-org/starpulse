@@ -302,7 +302,8 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         for row, seq, uuid in items
     ]
     stored = dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps([row["id"] for row, _, _ in items])}).all())
-    held = {found for (found,) in db.exec_driver_sql(_HELD, {"keys": json.dumps([uuid for _, _, uuid in items])})}
+    unstored = [uuid for row, _, uuid in items if row["id"] not in stored]  # a stored key's row is held by definition
+    held = {found for (found,) in db.exec_driver_sql(_HELD, {"keys": json.dumps(unstored)})} if unstored else set()
     moved = [
         {"key": row["id"], "uuid": uuid}
         for row, _, uuid in items
