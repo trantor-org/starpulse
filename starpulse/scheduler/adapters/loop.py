@@ -97,11 +97,11 @@ _HOST = ("cpu", "memory")
 _SETTLED = "SESSION_SETTLED"
 
 
-def _overlaid(seen: Mapping[str, Any] | None, at: float) -> Mapping[str, Any] | None:
+def _overlaid(seen: Mapping[str, Any] | None, at: float, now: float) -> Mapping[str, Any] | None:
     """`seen`, a session's harness row, read with the time of its last OTel record: a record newer than the row's last event
-    shows the session at work, whatever a mid-turn reply set it to, and moves its time up. A settled turn is not at work:
-    its last records are older than its settle."""
-    if seen is None or at <= seen["active"]:
+    and inside `STALE_S` of `now` shows the session at work, whatever a mid-turn reply set it to, and moves its time up. A
+    settled turn is not at work: its last records are older than its settle."""
+    if seen is None or at <= seen["active"] or now - at > STALE_S:
         return seen
     last = seen["trail"][-1]["event"] if seen["trail"] else ""
     if seen["state"] == "active" or (seen["state"] == "stopped" and last != _SETTLED):
@@ -265,7 +265,9 @@ class Loop:
 
     def _session(self, task: str) -> Mapping[str, Any] | None:
         """The harness row of `task`'s session, read with its last OTel record (`_overlaid`)."""
-        return _overlaid(self._feed.machine_task(HARNESS.name, task), session_activity.entry(self._bucket, task)["at"])
+        return _overlaid(
+            self._feed.machine_task(HARNESS.name, task), session_activity.entry(self._bucket, task)["at"], self._clock()
+        )
 
     def _heard(self, task: str, seen: Mapping[str, Any] | None) -> float:
         """When `task`'s session last moved the harness machine (`seen` is its row) or sent an OTel record."""
@@ -315,7 +317,7 @@ class Loop:
             seen = recent.get(task) or (
                 self._feed.machine_task(HARNESS.name, task) if at and now - at <= STALE_S else None
             )
-            seen = _overlaid(seen, at)
+            seen = _overlaid(seen, at, now)
             if seen is not None and seen["state"] in states and now - seen["active"] <= STALE_S:
                 found[task] = {"agent": agent, "seen": seen}
         return found
