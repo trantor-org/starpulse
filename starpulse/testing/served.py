@@ -9,12 +9,14 @@ import yaml
 
 from starpulse.board.adapters import native
 from starpulse.board.adapters.task_files import import_task_files
+from starpulse.event_log import latest
 from starpulse.event_log.store.policy_registry import PolicyRegistry
 from starpulse.harness.model.harness import DOCUMENT as HARNESS
 from starpulse.machine_engine.model.board_lanes import board_machine
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.runtime.adapter_kit import serve, url
 from starpulse.runtime.placed import Placed
+from starpulse.testing.bucket import FakeBucket
 
 __all__ = ["LANES", "Served", "served_board", "served_policies"]
 
@@ -41,8 +43,10 @@ def _task_file(base: Path, front: Mapping[str, Any]) -> None:
 def served_board(base: Path, tasks: Iterable[Mapping[str, Any]] = ()) -> Generator[Served]:
     """Serve a native board in `base` that holds a task for each of `tasks`, each its front matter (`id`, `status`, `assignee`, ...).
 
-    The machine has the lanes in `LANES`. The caller points its client at `address`.
+    The machine has the lanes in `LANES`. The caller points its client at `address`. The server keeps the latest session rows
+    in memory, as a process that never reached NATS has no bucket for them.
     """
+    latest.use(FakeBucket)
     built = native.NativeBoard({}, base)
     for front in tasks:
         _task_file(base, front)
