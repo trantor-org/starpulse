@@ -149,10 +149,9 @@ class WriteMixin:
         )  # no session reads the refusal: name what is left
         return self._fault(agent, f"move {source} to {target}", f"{written.output}{named}")
 
-    def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
+    def _bars(self: TaskActor, name: str, source: str, target: str, event: str) -> bool:
         """Whether a guard of the Board machine on the edge refuses the move: its `ask_unanswered` fact holds while the
-        parked question's `operator_answer` criterion is unmet. A refused exit is a bug of its caller, so it is logged as
-        an error naming the caller and raised as an incident, and the task keeps its lane."""
+        parked question's `operator_answer` criterion is unmet."""
         if target == source:
             return False
         edge = (event or self._event_into(source, target, "") or "").partition(":")[0]
@@ -163,8 +162,14 @@ class WriteMixin:
         facts = {"ask_unanswered": agent is not None and criteria.unanswered(agent.get("start_criteria") or [])}
         # only this fact's `unless` clause is judged here: an `if` on `reviewable` is the board rules' own
         barred = {key: match for key, match in (guard["unless"] or {}).items() if key in facts}
-        if not barred or not field_matches(barred, facts):
+        return bool(barred) and field_matches(barred, facts)
+
+    def _barred(self: TaskActor, name: str, source: str, target: str, event: str, session: str) -> bool:
+        """Whether the guard refuses the move (`_bars`). A refused exit is a bug of its caller, so it is logged as an
+        error naming the caller and raised as an incident, and the task keeps its lane."""
+        if not self._bars(name, source, target, event):
             return False
+        edge = (event or self._event_into(source, target, "") or "").partition(":")[0]
         frame = sys._getframe(2)  # the caller of `_write`
         caller = f"{frame.f_code.co_filename.rpartition('/')[2]}:{frame.f_lineno} {frame.f_code.co_name}"
         logger.error(
