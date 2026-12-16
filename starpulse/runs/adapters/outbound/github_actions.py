@@ -1,9 +1,12 @@
-"""The GitHub Actions adapter: each workflow's job and step graph and latest run, as the `runs` contract's `Dag` records.
+"""The GitHub Actions adapter: each workflow's job and step graph and latest run, as the run and workflow events it adds.
 
-`listing` reads one repository (`owner/name`) into those records: a workflow per active workflow file, its jobs (and, for
+`listing` reads one repository (`owner/name`) into `Dag` records: a workflow per active workflow file, its jobs (and, for
 a job the latest run took once, that job's steps) as the step graph. `follow` is what a runs adapter module
 offers the server for one configured instance. It lists the repository, then reads a workflow again when a run entry reports it (`Repository` reads only the
-workflows whose latest run changed or has not ended).
+workflows whose latest run changed or has not ended), and emits only the events a reading adds to those emitted for its
+workflow (`Emitted`). A workflow's latest run is all a reading shows: a run that starts and ends between two readings and
+is replaced by a later run before the next leaves no event, and one read open and replaced before it is read ended stays
+open in the Run History.
 """
 
 import base64
@@ -17,10 +20,11 @@ from urllib.parse import quote
 
 import yaml
 
-from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.rest import GitHubError, Transport, connect, get, repo_of
+from starpulse.runs.adapters.outbound import Emitted
 from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import run_events
 from starpulse.yaml_load import load_yaml
@@ -247,7 +251,6 @@ class Repository:
             "finishedAt": run["updated_at"] if run and run["status"] == "completed" else "",
             "steps": _graph(definition, ran),
             "schedule": [],
-            "stats": None,
             "rerun": None,
         }
         ended = run is None or run["status"] == "completed"
@@ -273,72 +276,72 @@ def _decode(fields: dict) -> tuple[str, float] | None:
 
 
 class GitHubRuns:
-    """The workflows as the page draws them, from `fetch` (one listing of the repository, or of the named workflows) and
-    then run entries.
+    """The workflows' events, from `fetch` (one listing of the repository, or of the named workflows) and then run entries.
 
     The listing is the truth: an entry for a listed workflow reads that workflow again rather than patching it, and an
-    unreachable GitHub keeps the workflows last read. Entries and reconnects arrive on the consumer thread and the
-    periodic reconcile runs on its own, so the workflows are held under a lock; the sink holds the page-facing state.
+    unreachable GitHub keeps what was last emitted. Entries and reconnects arrive on the consumer thread and the
+    periodic reconcile runs on its own, so the emitting is held under a lock.
     """
 
     def __init__(
         self,
-        sink: RunsSink,
+        sink: RunEventsSink,
         fetch: Callable[[Collection[str] | None], list[dict]],
         *,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._sink = sink
         self._fetch = fetch
+        self._emitted = Emitted(sink, clock)
         self._clock = clock
         self._lock = threading.RLock()
-        self._dags: dict[str, dict] = {}
+        self._names: set[str] = set()
         #: When the last listing began; an entry stamped before it is already in that listing.
         self._listed_at = 0.0
 
     def reconcile(self) -> None:
-        """Read the repository once and hand it to the page; when it cannot be read the last reading stays and the error shows."""
+        """Read the repository once and emit what its workflows changed; when it cannot be read, or the Run History
+        takes no event, what was emitted stays, the error shows, and the next reading emits the change again."""
         listed_at = self._clock()
         try:
             dags = self._fetch(None)
+            with self._lock:
+                for dag in dags:
+                    self._emitted.emit(dag)
+                self._listed_at = listed_at
+                self._names = {dag["name"] for dag in dags}
+            self._sink.set_error(None)
         except OSError as exc:
-            self._sink.set_dags(None, str(exc))
-            return
+            self._sink.set_error(str(exc))
         except (
             ValueError,
             KeyError,
             TypeError,
             yaml.YAMLError,
         ) as exc:  # an answer or a file not in the shape `listing` reads
-            self._sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
-            return
-        with self._lock:
-            self._listed_at = listed_at
-            self._dags = {dag["name"]: dag for dag in dags}
-            self._sink.set_dags(dags, None)
+            self._sink.set_error(f"unreadable response ({type(exc).__name__}: {exc})")
 
     def handle_entry(self, entry_id: str, fields: dict) -> None:
         """Read the workflow an entry reports again; a malformed entry, one the last listing already holds, or one for a
         workflow the repository did not list is dropped, and a workflow GitHub cannot be asked about keeps its state."""
         decoded = _decode(fields)
         with self._lock:
-            if decoded is None or decoded[1] < self._listed_at or decoded[0] not in self._dags:
+            if decoded is None or decoded[1] < self._listed_at or decoded[0] not in self._names:
                 return
-            name = decoded[0]
             try:
-                dags = self._fetch({name})
+                for dag in self._fetch({decoded[0]}):
+                    self._emitted.emit(dag)
             except OSError, ValueError, KeyError, TypeError, yaml.YAMLError:
                 return  # the next reconcile corrects it
-            self._dags = {n: next((d for d in dags if d["name"] == n), d) for n, d in self._dags.items()}
-            self._sink.set_dags(list(self._dags.values()), None)
+            self._sink.set_error(None)
 
 
 #: The worker that runs this adapter (`starpulse.runs.model.opt_in`): `serve` supervises it as a child.
 WORKER = "github-actions"
 
 
-def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
-    """Read the repository at `url` into `runs`: its listing, then each run entry appended since the log's head.
+def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
+    """Emit the changes of the repository at `url` to `runs`: its listing, then each run entry appended since the log's head.
 
     The head is read before the listing, so an entry the listing may not hold is still read and the retained ones,
     already in it, are not replayed; an entry stamped before the listing is dropped (`GitHubRuns`). A resync

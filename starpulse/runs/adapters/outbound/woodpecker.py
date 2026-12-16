@@ -1,4 +1,4 @@
-"""The Woodpecker adapter: each pipeline event of a repository as a workflow, its running pipelines as active runs and its closed ones as recent runs.
+"""The Woodpecker adapter: each pipeline event of a repository as a workflow, its running pipelines as active runs and its closed ones as recent runs, emitted as the run and workflow events each reading adds (`Emitted`).
 
 It holds the server's event stream (`Stream`), the one reader of it: each pipeline state change is logged on
 `runs:pipelines` for other consumers, and the listing is read again for a change of its own repository.
@@ -23,11 +23,11 @@ from typing import Any
 
 import yaml
 
-from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import keys_of, node
+from starpulse.runs.adapters.outbound import Emitted, keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model.run_events import PIPELINES
 from starpulse.yaml_load import load_yaml
@@ -134,10 +134,18 @@ def _nodes(workflows: list[dict], needs: dict[str, list[str]]) -> list[dict]:
 
 
 class Poller:
-    """Reads the server into `Dag` records, remembering what a closed pipeline's detail said."""
+    """Reads the server into `Dag` records and emits what each adds, remembering what a closed pipeline's detail said."""
 
-    def __init__(self, sink: RunsSink, fetch: Callable[[str], object], url: str, keys: TaskKeys) -> None:
+    def __init__(
+        self,
+        sink: RunEventsSink,
+        fetch: Callable[[str], object],
+        url: str,
+        keys: TaskKeys,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self.sink, self.fetch, self.keys = sink, fetch, keys
+        self.emitted = Emitted(sink, clock)
         self.server, self.repo = _split(url)
         self.repo_id: int | None = None
         self._reading = threading.Lock()
@@ -260,21 +268,23 @@ class Poller:
             "finishedAt": "" if active or not latest else latest["finishedAt"],
             "steps": self._graph(drawn),
             "schedule": [],
-            "stats": None,
             "rerun": None,
             "active": active,
             "recent": recent,
         }
 
     def read(self) -> None:
-        """List the server and hand the workflows to the page; when it cannot be read the last reading stays and the error shows."""
-        with self._reading:  # the start's read and a resync's never overlap, so the older listing never publishes last
+        """List the server and emit what its workflows changed; when it cannot be read, or the Run History takes no event,
+        what was emitted stays, the error shows, and the next reading emits the change again."""
+        with self._reading:  # the start's read and a resync's never overlap, so the older listing never emits last
             try:
-                self.sink.set_dags(self.listing(), None)
+                for dag in self.listing():
+                    self.emitted.emit(dag)
+                self.sink.set_error(None)
             except OSError as exc:
-                self.sink.set_dags(None, str(exc))
+                self.sink.set_error(str(exc))
             except (ValueError, KeyError, TypeError) as exc:  # an answer not in the shape `listing` reads
-                self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
+                self.sink.set_error(f"unreadable response ({type(exc).__name__}: {exc})")
 
 
 class Stream:
@@ -357,7 +367,7 @@ class Stream:
             stop.wait(RECONNECT_S)  # adr-exempt: retry
 
 
-def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
+def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the pipelines of the repository at `url` on `runs`, and hold the server's event stream (`Stream`): listed
     once now, then again for each ask the stream makes in this process and each resync signal naming the instance
     (`follow_resync`)."""
