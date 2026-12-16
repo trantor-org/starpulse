@@ -32,7 +32,17 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
-__all__ = ["CALL_BOUND_S", "HARNESS", "Waits", "WorkingStay", "liveness", "work_machines", "working_stays"]
+__all__ = [
+    "CALL_BOUND_S",
+    "HARNESS",
+    "SILENCE_S",
+    "Waits",
+    "WorkingStay",
+    "held",
+    "liveness",
+    "work_machines",
+    "working_stays",
+]
 
 #: The machine a session's own events move, and what its events mean here.
 HARNESS = "harness"
@@ -45,6 +55,9 @@ _HOUR_S = 3600.0
 #: one host over 7 days to 2026-12-15 (`starpulse_step_seconds{kind="tool"}`): 346,401 calls, p95 42 s, p99 224 s, and 99.5 %
 #: finished inside 300 s, the histogram's last bucket.
 CALL_BOUND_S = 300.0
+#: How long a working task's session may send no OTel record before the task actor nudges it, unless a wait holds the
+#: nudge off: twice `CALL_BOUND_S`, so a call at its bound still leaves the session as long again to be heard.
+SILENCE_S = 600.0
 
 
 class Waits(NamedTuple):
@@ -252,11 +265,14 @@ def _explained(
     """Whether a known wait, still inside its bound, explains a stalled task's silence."""
     if _outside(seen, work, now, stalled_s):
         return True
+    return held(wait if cause == "waiting_checks" else wait._replace(pipeline_at=None), now, stalled_s)
+
+
+def held(wait: Waits, now: float, stalled_s: float) -> bool:
+    """Whether a wait in `wait`, still inside its bound, holds off the nudge of a session silent past `stalled_s`."""
     if wait.call_since is not None and now - wait.call_since <= CALL_BOUND_S:
         return True
-    if wait.background_at is not None and now - wait.background_at <= stalled_s:
-        return True
-    return cause == "waiting_checks" and wait.pipeline_at is not None and now - wait.pipeline_at <= stalled_s
+    return any(at is not None and now - at <= stalled_s for at in (wait.background_at, wait.pipeline_at))
 
 
 def _stage(stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str]) -> str:

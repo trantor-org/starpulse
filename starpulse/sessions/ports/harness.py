@@ -41,8 +41,8 @@ class SessionHarness(Protocol):
         """What the session holding a task is doing, `{"state": "unknown"}` when the holder is no running session."""
         ...
 
-    def background_running(self, assignee: str) -> bool:
-        """Whether the session holding a task still runs a command it moved to the background."""
+    def background_active_at(self, assignee: str) -> float | None:
+        """When the background command the session holding a task runs last wrote its output; None when it runs none."""
         ...
 
     def transcript_written(self, session: str) -> float | None:

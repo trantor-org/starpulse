@@ -220,7 +220,7 @@ class TaskActor(
         end: Callable[[str, str], bool] | None = None,
         end_lanes: Collection[str] = frozenset(),
         session_gone: Callable[[str], bool] = lambda _session: False,
-        background: Callable[[str], bool] = lambda _task: False,
+        background_at: Callable[[str], float | None] = lambda _task: None,
         sequences: Mapping[str, Sequence[str]] = MappingProxyType({}),
         awaits: Sequence[str] = (),
         unfinished: Callable[[str], Sequence[str]] = lambda _task: (),
@@ -280,7 +280,7 @@ class TaskActor(
         self._open = Index(store.rev)
         self._init_pull_reads(store, awaits, owner_source, live_pull)
         self._init_derive(started, deployed)
-        self._init_holder_idle(resume, background, log, requests)
+        self._init_holder_idle(resume, background_at, log, requests)
         self._init_start(alive)
         self._init_dispatch(answer_link, answer_start, answered)
         self._init_incident(cite, publish, create)

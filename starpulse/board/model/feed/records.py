@@ -74,7 +74,7 @@ class RecordsMixin:
 
     @contextlib.contextmanager
     def recording_moves(self, who: tuple[str, str, str]) -> Iterator[set[tuple[str, str]]]:
-        """Record each move a write inside appends to a Task's History in that append's transaction, naming `who`, so
+        """Record each move, create and archive a write inside appends to a Task's History in that append's transaction, naming `who`, so
         the move and its lane row land together: a process that ends before `record_written` still left the row.
         Yields the `(task, lane)` of each move so recorded, which `record_written` then has no need to record again."""
         recorded: set[tuple[str, str]] = set()

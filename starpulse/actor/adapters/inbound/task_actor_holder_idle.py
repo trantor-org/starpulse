@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import (
     _FREEZE_ZONE,
     _ONE_TRY,
+    _SILENT,
     ACTOR,
     BOARD,
     HOLDER_RESUME,
@@ -20,10 +21,11 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import start_requests
+from starpulse.event_log import session_activity, start_requests
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.machine_engine.model.phase import phase_machine
+from starpulse.metrics.model.liveness import SILENCE_S, Waits, held
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -46,6 +48,8 @@ def _parked_wait(name: str, ask: object) -> str:
 
 
 _CRITERION_CHARS = 200
+#: The machine a pull request's check rollup moves, and its state while a required check has not reported.
+_CHECKS, _PENDING = "pr-checks", "pending"
 START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
 
 
@@ -53,14 +57,14 @@ class HolderIdleMixin:
     def _init_holder_idle(
         self,
         resume: Callable[..., None] | None,
-        background: Callable[[str], bool],
+        background_at: Callable[[str], float | None],
         log: EventLog | None,
         requests: LaneRequests | None,
     ) -> None:
         #: Starts, or reuses, the session a task resumes on; the actor's own resume and release wake call it.
         self._resumer = resume
-        #: Whether the session holding a task still runs a command it moved to the background, given the task's id.
-        self._background = background
+        #: When the background command the session holding a task runs last wrote its output, None when it runs none.
+        self._background_at = background_at
         #: The request each task asks the actor to carry out, read from its History.
         self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
 
@@ -129,6 +133,32 @@ class HolderIdleMixin:
         self._send_nudge(name, lambda: self._count_nudge(name, key))
         return True
 
+    def _hear_silence(self: TaskActor, name: str) -> None:
+        """A working task's silence check fell due. Its session, silent for `SILENCE_S` since it was last heard or the task
+        entered the lane, with no wait holding the nudge off (`liveness.held`) and no delivery or lens running, is nudged
+        once at the task's progress, on the settle's count. The check is armed again one threshold after the session was
+        last heard, or from now once it is silent."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            if agent is None or agent["state"] != self._feed.roles.working or self._state is None:
+                return
+            heard = session_activity.entry(self._state, name)
+            quiet, now = max(heard["at"], derivation.entered(agent)), self._wall()
+            silent = now - quiet > SILENCE_S
+            self._deadlines.arm(_SILENT + name, (now if silent else quiet) + SILENCE_S)
+            if not silent or agent.get("frozen") or self._awaits(agent):
+                return
+            key = self._nudge_key(agent)
+            if self._memory.resumes(name, key)[1] >= _ONE_TRY:
+                return
+            checks = self._feed.machine_task(_CHECKS, name) or {}
+            pipeline = checks.get("active") if checks.get("state") == _PENDING else None
+            call = heard["since"] if heard["calls"] else None
+        if not held(
+            Waits(call, self._background_at(name), pipeline), now, SILENCE_S
+        ):  # off the lock: it reads the transcript
+            self._send_nudge(name, lambda: self._count_nudge(name, key))
+
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.
         While a criterion is open the key also names the nudge and which criteria are resolved, so the nudge and the
@@ -171,7 +201,7 @@ class HolderIdleMixin:
         """Whether a settled holder is idle: it runs no background command (a settle's own list of them may be lost, or
         never sent) and `idle` confirms it."""
         try:
-            if self._background(name):  # off the lock: it reads the transcript
+            if self._background_at(name) is not None:  # off the lock: it reads the transcript
                 raise ValueError(f"{name} has a background command running")
             self._idle(name, "confirm")
         except Exception as error:

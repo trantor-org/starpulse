@@ -34,6 +34,11 @@ class Deadlines:
             self._due[key] = at
             self._changed.notify()
 
+    def due(self, key: str) -> float | None:
+        """When `key` fires, None when it is not armed."""
+        with self._changed:
+            return self._due.get(key)
+
     def cancel(self, key: str) -> None:
         with self._changed:
             self._due.pop(key, None)

@@ -1247,7 +1247,14 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
             if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
                 return unlinked
         held = shelf.view.row(task)
-        appended(str(row["id"]), None, actor, note=reason.strip(), head=None if held is None else held["version"])
+        appended(
+            str(row["id"]),
+            None,
+            actor,
+            note=reason.strip(),
+            head=None if held is None else held["version"],
+            lane=shelf.final or "",
+        )
         unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
         return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
 
