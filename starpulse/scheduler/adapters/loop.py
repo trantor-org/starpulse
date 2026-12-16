@@ -33,7 +33,7 @@ from starpulse.board.adapters.flow_aggregates import BOARD
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.legacy_lanes import PARKED_PHASE
-from starpulse.event_log import start_requests
+from starpulse.event_log import session_activity, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep, load
@@ -94,6 +94,19 @@ START_LIMIT = "start-limit"
 DELIVERED = "delivered, awaiting criteria"
 #: The dimensions a host reading measures, so a run's peak is how far they rose while it ran.
 _HOST = ("cpu", "memory")
+_SETTLED = "SESSION_SETTLED"
+
+
+def _overlaid(seen: Mapping[str, Any] | None, at: float) -> Mapping[str, Any] | None:
+    """`seen`, a session's harness row, read with the time of its last OTel record: a record newer than the row's last event
+    shows the session at work, whatever a mid-turn reply set it to, and moves its time up. A settled turn is not at work:
+    its last records are older than its settle."""
+    if seen is None or at <= seen["active"]:
+        return seen
+    last = seen["trail"][-1]["event"] if seen["trail"] else ""
+    if seen["state"] == "active" or (seen["state"] == "stopped" and last != _SETTLED):
+        return {**seen, "state": "active", "active": at}
+    return seen
 
 
 def _run_from(fields: Mapping[str, Any]) -> _Run | None:
@@ -234,7 +247,7 @@ class Loop:
 
     def _at_work(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
         """Whether a run's session holds a slot: its task is held In Progress, or still in the eligible lane with its start
-        or last harness event inside `STALE_S`. A task in any other lane holds none: its session is reaped or about to be.
+        or last harness event or OTel record inside `STALE_S`. A task in any other lane holds none: its session is reaped or about to be.
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
@@ -245,10 +258,18 @@ class Loop:
             return True
         if state != self._lane or run.claimed:
             return False
-        seen = self._feed.machine_task(HARNESS.name, task)
+        seen = self._session(task)
         if run.handed and not (seen and seen["active"] > run.started_at):
             return False  # its pick left the waiting starts and no session moved: the pick was withdrawn, not sent
-        return now - max(run.started_at, seen["active"] if seen else 0.0) <= STALE_S
+        return now - max(run.started_at, self._heard(task, seen)) <= STALE_S
+
+    def _session(self, task: str) -> Mapping[str, Any] | None:
+        """The harness row of `task`'s session, read with its last OTel record (`_overlaid`)."""
+        return _overlaid(self._feed.machine_task(HARNESS.name, task), session_activity.entry(self._bucket, task)["at"])
+
+    def _heard(self, task: str, seen: Mapping[str, Any] | None) -> float:
+        """When `task`'s session last moved the harness machine (`seen` is its row) or sent an OTel record."""
+        return max(seen["active"] if seen else 0.0, session_activity.entry(self._bucket, task)["at"])
 
     def _gone(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
         """Whether a run's task sits in a lane the loop admits from and its session has made no move inside `STALE_S`: the
@@ -290,7 +311,11 @@ class Loop:
             task = agent["id"]
             if agent["state"] != self._working or task in self._running:
                 continue
-            seen = recent.get(task)
+            at = session_activity.entry(self._bucket, task)["at"]
+            seen = recent.get(task) or (
+                self._feed.machine_task(HARNESS.name, task) if at and now - at <= STALE_S else None
+            )
+            seen = _overlaid(seen, at)
             if seen is not None and seen["state"] in states and now - seen["active"] <= STALE_S:
                 found[task] = {"agent": agent, "seen": seen}
         return found
@@ -461,15 +486,15 @@ class Loop:
     def _next_due(self, now: float) -> float | None:
         """Seconds to the earliest deadline the loop must wake for with no event, or None: the end of a
         sessions-full wait, a credit pause, or a started session's `STALE_S` without a move
-        (`_gone` closes its run on that tick; a tool use is no wanted event, so a session that died unclaimed wakes none).
+        (`_gone` closes its run on that tick; an OTel record is no wanted event, so a session that died unclaimed wakes none).
         A move since the deadline was read only makes that tick find the run still at work, and the next call re-reads.
         A stale deadline that fell between two calls is due now when `_gone` would close its run, so the tick is not lost."""
         due = [self._full[1]] if self._full[1] > now else []
         due += [row["until"] for row in self._paused.values() if row["until"] > now]
         for task, run in list(self._running.items()):
             if not run.claimed:
-                seen = self._feed.machine_task(HARNESS.name, task)
-                stale = max(run.started_at, seen["active"] if seen else 0.0) + STALE_S + 1
+                seen = self._session(task)
+                stale = max(run.started_at, self._heard(task, seen)) + STALE_S + 1
                 if stale > now:
                     due.append(stale)
                 elif self._gone(task, run, self._open_agents(), now):
@@ -612,7 +637,7 @@ class Loop:
                     self._end(task)
                 self._close(task, run, SESSION_GONE, now)
                 continue
-            seen = self._feed.machine_task(HARNESS.name, task)
+            seen = self._session(task)
             if seen is not None and seen["state"] == "stopped":
                 self._hold(task)
                 self._close(task, run, SESSION_ENDED, now)
@@ -628,7 +653,7 @@ class Loop:
 
     def _counted(self, task: str) -> bool:
         """Whether the sampler already counts the task's session: its harness machine is active."""
-        seen = self._feed.machine_task(HARNESS.name, task)
+        seen = self._session(task)
         return seen is not None and seen["state"] == "active"
 
     def readings(self) -> list[Reading]:
@@ -890,7 +915,7 @@ class Loop:
         """A held task whose harness is active again is the same run, not a new admission."""
         revived = False
         for task in list(self._held):
-            seen = self._feed.machine_task(HARNESS.name, task)
+            seen = self._session(task)
             if seen is None or seen["state"] != "active":
                 continue
             self._held.discard(task)

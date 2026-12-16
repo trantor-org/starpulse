@@ -5,7 +5,7 @@ the moves along each transition a machine declares (the board's lanes and every 
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
 run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
 each task reaching done, per phase. `starpulse_harness_active_no_event_seconds` is the seconds
-since the last lane move, work event or tool call of each working task whose harness reads `active` or whose holder a
+since the last lane move, work event or OTel record of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
 at scrape. The `contexts` worker runs `start`; under `serve` prometheus_client keeps the counters in multiprocess mode, and
 the last activity in the `state` bucket, so the Page API serves both on `/metrics`. A replaced worker's counts stay in
@@ -23,7 +23,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.contracts.classification import TaskType
-from starpulse.event_log import events, kept, lane_events, readers
+from starpulse.event_log import events, kept, lane_events, readers, session_activity
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
@@ -50,7 +50,7 @@ PHASE_SECONDS_HELP = (
 )
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
 NO_EVENT_HELP = (
-    "Seconds since the last lane move, work event or tool call of a working task, per task, whose harness reads active "
+    "Seconds since the last lane move, work event or OTel record of a working task, per task, whose harness reads active "
     "or whose settled holder a running shell keeps busy; no series when none."
 )
 #: Upper bounds, in seconds, of a lane stay (a minute to a week), of a job run (a second to four hours) and of a task's
@@ -60,7 +60,7 @@ JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
 PHASE_BOUNDS_S = (60, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400)
 #: The `type` label of a done task whose type the task type enum does not name.
 OTHER_TYPE = "other"
-_HARNESS, _COMMAND = "harness", "TOOL_USED"
+_HARNESS = "harness"
 
 
 class FlowAggregates:
@@ -120,7 +120,7 @@ class FlowAggregates:
         self._lane_since: dict[str, float] = {}
         self._where: dict[tuple[str, str], frozenset[str]] = {}
         self._run_start: dict[tuple[str, str], float] = {}
-        #: When each task in the working lane last moved or took a work event or tool call.
+        #: When each task in the working lane last moved or took a work event; its OTel records are read at the scrape.
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
 
@@ -159,7 +159,7 @@ class FlowAggregates:
         if not key or not event:
             return
         with self._lock:
-            if key in self._last and (machine in self._work or (machine == _HARNESS and event == _COMMAND)):
+            if key in self._last and machine in self._work:
                 self._last[key] = max(self._last[key], entry.at)
             table = self._tables.get(machine) if isinstance(machine, str) else None
             if table is None:
@@ -265,11 +265,15 @@ def no_event_exposition(active: Mapping[str, float], now: float) -> str:
 
 
 def metrics_of(state: Bucket, clock: Callable[[], float] = time.time) -> Callable[[], str]:
-    """The no-event gauge counted at `clock` from the last activity `start` kept; empty before it kept any."""
+    """The no-event gauge counted at `clock` from the last activity `start` kept, each task's later OTel record read at the
+    scrape; empty before it kept any."""
 
     def read() -> str:
         try:
             active = kept.load(state, ACTIVE)
+            active = active and {
+                task: max(last, session_activity.entry(state, task)["at"]) for task, last in active.items()
+            }
         except Exception:  # the bucket is unreachable: the gauge has no series this scrape
             logger.warning("flow-aggregates: the last activity was not read", exc_info=True)
             return ""

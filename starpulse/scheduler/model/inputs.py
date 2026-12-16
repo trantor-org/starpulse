@@ -8,7 +8,7 @@ from typing import Any
 
 from starpulse.scheduler.model.harness_setting import DEFAULT
 
-# A tool call runs at most ten minutes before its TOOL_USED event; thrice that with no event is a dead session.
+# A tool call runs at most ten minutes before its OTel result (p99 224 s over a week on one host); thrice that with no OTel record or harness event is a dead session.
 STALE_S = 1800.0
 
 

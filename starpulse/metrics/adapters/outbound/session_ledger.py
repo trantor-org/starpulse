@@ -16,6 +16,8 @@ steps are given to their Stays again. A crash between the key's write and the se
 export's growth, for good: the delivery again folds against the new key and counts nothing, and a series that only rises
 is not rewound.
 
+It also notes the session's last record time and open tool calls under its task (`event_log.session_activity`), once its key is put.
+
 The same write observes each case the export ended (`metrics.adapters.outbound.skill_cases`) once its key is put;
 an `ended` export settles the whole tail and observes the case still open, as unfinished. It also adds each Model step
 the export brought, and each compaction of a bound session, to its task's Trajectory points
@@ -37,6 +39,7 @@ from starpulse.event_log import session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep_entry, load_map, swap_entry
+from starpulse.event_log.session_activity import Activity
 from starpulse.metrics.adapters.outbound import skill_cases, stays
 from starpulse.metrics.model import ledger
 from starpulse.metrics.model.steps import session_totals
@@ -89,6 +92,7 @@ class SessionLedger:
         self._state = state
         self._counting = counting
         self._spent_at: dict[str, float] | None = None  # the `SPENT` entries, read at the first fold
+        self._activity = Activity(state)
 
     def apply(self, found: Iterable[Signal]) -> list[dict[str, Any]]:
         """Fold `found` into the ledger of each session it names, adding each Model step new to them to its task's
@@ -130,6 +134,11 @@ class SessionLedger:
         with self._events.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
             stays.spend(db, fold.taken, [(bound, at) for at in fold.compacted] if bound else [])
         self._ledgers.put(key, encode(fold.held))
+        if bound:
+            try:
+                self._activity.note(bound, batch)
+            except Exception:
+                log.exception("the activity of %s session %s was not noted", harness, session)
         compacted = {bound} if bound and fold.compacted else set()
         try:
             self._spent({step["task"] for step in fold.taken} | compacted)
