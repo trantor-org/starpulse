@@ -1,6 +1,57 @@
 {
+  "$defs": {
+    "Rerun": {
+      "additionalProperties": false,
+      "description": "What a DAG declares about a rerun of it: safe (all None), once per `key`, or repeating its effects.",
+      "properties": {
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the DAG keys its effects by, so a rerun for the same key repeats none; None when it declares no key.",
+          "title": "Key"
+        },
+        "repeats": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why a rerun repeats the DAG's effects; None when the DAG declares it does not.",
+          "title": "Repeats"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step whose effects repeat; None when the DAG names none.",
+          "title": "Step"
+        }
+      },
+      "required": [
+        "key",
+        "repeats",
+        "step"
+      ],
+      "title": "Rerun",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
-  "description": "One workflow run, or one step of it, starting or ending; the `runs:events` entry's fields.",
+  "description": "One workflow run, or one step of it, starting or ending, or a workflow declared or changed; the `runs:events`\nentry's fields. A run's or step's entry may add the facts a Jobs row draws, each when known; a workflow's entry names\nno run and adds the facts of the workflow.",
   "properties": {
     "time": {
       "description": "When it happened, in epoch seconds.",
@@ -9,10 +60,12 @@
       "type": "number"
     },
     "event": {
-      "description": "Whether the run or step started or finished.",
+      "description": "Whether the run or step started or finished, or the workflow was declared (it resets what it does not carry) or changed (it sets only what it carries).",
       "enum": [
         "StepStarted",
-        "StepFinished"
+        "StepFinished",
+        "WorkflowDeclared",
+        "WorkflowChanged"
       ],
       "title": "Event",
       "type": "string"
@@ -24,24 +77,32 @@
       "type": "string"
     },
     "run_id": {
-      "description": "The run's id.",
-      "minLength": 1,
+      "default": "",
+      "description": "The run's id; empty for a workflow's entry, which names no run.",
       "title": "Run Id",
       "type": "string"
     },
     "status": {
-      "description": "The run's status, or the step's when `step` is set.",
-      "enum": [
-        "not_started",
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "aborted",
-        "skipped"
+      "anyOf": [
+        {
+          "enum": [
+            "not_started",
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "aborted",
+            "skipped"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "title": "Status",
-      "type": "string"
+      "default": null,
+      "description": "The run's status, or the step's when `step` is set; absent for a workflow's entry.",
+      "title": "Status"
     },
     "step": {
       "default": "",
@@ -63,14 +124,189 @@
       "description": "The runs adapter instance whose token pushed the entry over HTTP; empty for an entry a hook emitted.",
       "title": "Instance",
       "type": "string"
+    },
+    "task": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The task key the run works on.",
+      "title": "Task"
+    },
+    "pr": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The pull request number the run was started for.",
+      "title": "Pr"
+    },
+    "commit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The commit the run built.",
+      "title": "Commit"
+    },
+    "attempt": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Which attempt of its trigger the run is.",
+      "title": "Attempt"
+    },
+    "failure": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Why the run failed, in the engine's words.",
+      "title": "Failure"
+    },
+    "url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where the engine shows the run.",
+      "title": "Url"
+    },
+    "raw": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The engine's own status of the run, or of the step when `step` is set; an entry without one leaves none.",
+      "title": "Raw"
+    },
+    "params": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The run's `KEY=value` parameters, by name.",
+      "title": "Params"
+    },
+    "started": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "When the step started, in epoch seconds; a step's entry only.",
+      "title": "Started"
+    },
+    "schedule": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The cron expressions that start the workflow.",
+      "title": "Schedule"
+    },
+    "pool": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The concurrency pool the workflow runs on.",
+      "title": "Pool"
+    },
+    "rerun": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Rerun"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the workflow declares about a rerun repeating its effects."
+    },
+    "start_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The page where a run of the workflow starts.",
+      "title": "Start Url"
     }
   },
   "required": [
     "time",
     "event",
-    "workflow",
-    "run_id",
-    "status"
+    "workflow"
   ],
   "title": "RunEvent",
   "type": "object"

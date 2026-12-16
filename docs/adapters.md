@@ -112,3 +112,18 @@ and task, and a restart resumes that Board and re-reads only the files added, ch
 files are never read again. The save is keyed by the project alone and records a hash of the projection code, the
 project's `config.yml` and the machine file; a deploy that changes any of them keeps the saved Board, reads every file
 again and publishes only the tasks that project differently. A save that cannot be read starts from a full scan.
+
+## Run and workflow events
+
+A runs adapter reports the changes it observes, not whole workflow lists. Its sink (`RunEventsSink`) takes two kinds of event through `emit`, each a `RunEvent` without its `instance`, which the sink adds:
+
+- A run event (`StepStarted` or `StepFinished`, with `run_id` and `status`, and `step` and `depends` when it is a step's) carries each fact a Jobs row draws that the adapter knows: `task`, `pr`, `commit`, `attempt`, `failure`, `url`, `raw` (the engine's own status), `params` and, for a step, `started`.
+- A workflow event (`WorkflowDeclared`, which sets what it carries and resets the rest, or `WorkflowChanged`, which sets only what it carries) names the workflow, no run, and carries `schedule`, `pool`, `rerun` and `start_url`.
+
+`emit` appends the event to the Run History in the transaction that publishes it to `runs:events`, so an event the stream holds is one the history holds. It is true when the store took the event and false when it did not: the adapter then keeps what it last emitted, shows the error with `set_error`, and emits the change again on its next reading of that workflow. Its event id comes from the event's content, so one emitted twice is kept once. The adapter adds no re-poll to catch what it missed.
+
+The systemd adapter emits this way. Temporal, GitHub Actions and Woodpecker still publish whole lists through `set_dags` until their own slices move them.
+
+`RunEventsAdapterKit` (`starpulse.runtime.adapter_kit`) checks an events adapter: `produce()` returns the events the adapter emitted on a scheduler fixture and `reported()` the whole-list `Dag` records the same fixture shows. The kit folds both to Jobs rows and fails an adapter whose events draw other rows than the report, and one whose scheduler shows a run that no event recorded, naming the run.
+
+A change the adapter does not observe leaves no event, and the kit cannot see it: a `failure` known only on a later reading, or a run that starts and ends between two readings and is replaced by a later run (the systemd adapter reads each timer's latest run only). Each adapter's docs name its gaps.

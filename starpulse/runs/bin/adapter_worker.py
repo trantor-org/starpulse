@@ -15,6 +15,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
+from starpulse.runs.adapters.outbound.run_history import record
 from starpulse.runs.application.queries.projection import Publisher
 from starpulse.runs.bin.blocks import RunsConfig
 from starpulse.runs.bin.runs_worker import reload
@@ -45,7 +46,7 @@ def start(
     """Follow each `(instance, adapter)` of `adapters` over `log`, announce this process for it, and return the
     reload. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    publisher = Publisher(state)
+    publisher = Publisher(state, partial(record, log))
     for instance, adapter in adapters:
         adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
         opt_in.announce(state, instance.name)

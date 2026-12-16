@@ -2,7 +2,11 @@
 
 `url` is the allowlist: comma-separated timer units, a bare name read from the system manager and a `user/` prefix from
 `systemctl --user`; a name without `.timer` means `<name>.timer`. `Timers.read` reads each timer and its service with
-`systemctl show` into the `runs` contract's `Dag` records. `follow` reads the allowlist once, then re-reads only the timer
+`systemctl show` and emits only what changed since it last emitted that timer, as run and workflow events (`changes`):
+a timer seen first is declared, and a service run seen first or moved starts, moves its one step and ends. A run that
+starts and ends between two readings, and is replaced by a later run before the next, leaves no event: a reading shows
+the latest run only. `listing` is the whole-list reading of the same timers, which the adapter's kit test compares the
+events to. `follow` reads the allowlist once, then re-reads only the timer
 whose unit systemd reports as changed (a D-Bus `PropertiesChanged` signal, watched through one `gdbus monitor` per
 manager, with `Manager.Subscribe` held beside it, which systemd needs before it sends them); a monitor that exits is started again and its timers read again. A `runs:resync` entry naming the instance
 reads them all again. A timer has no runner start page.
@@ -20,10 +24,13 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.adapters import RunEventsSink, RunStatus
+from starpulse.contracts.stamps import epoch_of
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound.resync import follow_resync
+from starpulse.runs.model import run_events
+from starpulse.runs.model.run_fold import UNSETTLED
 
 #: `systemctl`'s arguments (`--user` first for the user manager) to its standard output; a failing call raises `OSError`.
 Systemctl = Callable[[list[str]], str]
@@ -107,7 +114,6 @@ def _workflow(run: Systemctl, user: bool, unit: str) -> dict:
             }
         ],
         "schedule": [],
-        "stats": None,
         "rerun": None,
     }
 
@@ -117,12 +123,40 @@ def listing(run: Systemctl, url: str) -> list[dict]:
     return [_workflow(run, user, unit) for user, unit in units(url)]
 
 
-class Timers:
-    """The allowlist's workflows as last read, and the units whose change means one of them moved."""
+def changes(last: dict | None, dag: dict, now: float) -> Iterator[dict]:
+    """The events a timer's reading `dag` adds to those emitted for its reading `last` (None when none was): the
+    workflow's declaration when it is new, then, when its latest run or that run's status or engine status moved, the
+    run's start (a run first seen, or one still going), its step's start or end, and the run's end."""
+    name, run, status, raw = dag["name"], dag["runId"], dag["status"], dag["raw"]
+    if last is None:
+        yield run_events.entry("WorkflowDeclared", name, None, None, now=now)
+    if not run or (last and (last["runId"], last["status"], last["raw"]) == (run, status, raw)):
+        return
+    over = status not in UNSETTLED
+    started = epoch_of(dag["startedAt"])
+    ended = epoch_of(dag["finishedAt"]) if dag["finishedAt"] else started
+    if not (over and last and last["runId"] == run):
+        yield run_events.entry("StepStarted", name, run, "running" if over else status, now=started, facts={"raw": raw})
+    yield run_events.entry(
+        "StepFinished" if over else "StepStarted",
+        name,
+        run,
+        status,
+        now=ended if over else started,
+        step=dag["steps"][0]["name"],
+        facts={"raw": raw},
+    )
+    if over:
+        yield run_events.entry("StepFinished", name, run, status, now=ended, facts={"raw": raw})
 
-    def __init__(self, sink: RunsSink, run: Systemctl, url: str) -> None:
-        self.sink, self.run, self.entries = sink, run, units(url)
+
+class Timers:
+    """The allowlist's workflows as last emitted, and the units whose change means one of them moved."""
+
+    def __init__(self, sink: RunEventsSink, run: Systemctl, url: str, clock: Callable[[], float] = time.time) -> None:
+        self.sink, self.run, self.entries, self.clock = sink, run, units(url), clock
         self.dags: dict[tuple[bool, str], dict] = {}
+        self.declared: dict[tuple[bool, str], float] = {}
         self.owners: dict[tuple[bool, str], tuple[bool, str]] = {}
 
     def owner(self, user: bool, unit: str) -> tuple[bool, str] | None:
@@ -130,19 +164,24 @@ class Timers:
         return self.owners.get((user, unit)) or ((user, unit) if (user, unit) in self.entries else None)
 
     def read(self, changed: set[tuple[bool, str]] | None = None) -> None:
-        """Read the `changed` timers (all of them by default, and while any has not been read yet) and hand the allowlist
-        to the page; when it cannot be read the last reading stays and the error shows."""
+        """Read the `changed` timers (all of them by default, and while any has not been emitted yet) and emit what each
+        changed; when one cannot be read, or the Run History does not take an event, the last emitted reading stays,
+        the error shows, and the next reading of that timer emits the change again."""
         try:
             for entry_ in changed if changed and self.dags.keys() >= set(self.entries) else self.entries:
                 dag = _workflow(self.run, *entry_)
+                self.owners.update({(entry_[0], entry_[1]): entry_, (entry_[0], dag["steps"][0]["name"]): entry_})
+                # a declaration refused and tried again keeps its time, so it keeps its event id
+                declared = self.declared.setdefault(entry_, self.clock())
+                for event in changes(self.dags.get(entry_), dag, declared):
+                    if not self.sink.emit(event):
+                        raise OSError("the Run History did not take the event")
                 self.dags[entry_] = dag
-                service = dag["steps"][0]["name"]
-                self.owners.update({(entry_[0], entry_[1]): entry_, (entry_[0], service): entry_})
-            self.sink.set_dags([self.dags[e] for e in self.entries if e in self.dags], None)
+            self.sink.set_error(None)
         except OSError as exc:
-            self.sink.set_dags(None, str(exc))
+            self.sink.set_error(str(exc))
         except (ValueError, KeyError) as exc:  # a timestamp or an answer not in the shape `_workflow` reads
-            self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
+            self.sink.set_error(f"unreadable response ({type(exc).__name__}: {exc})")
 
 
 def systemctl(args: list[str]) -> str:
@@ -285,7 +324,7 @@ def monitor(user: bool) -> Iterator[str]:
     raise OSError(f"gdbus monitor {bus} exited with {process.returncode}")
 
 
-def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
+def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the timers `url` allowlists on `runs`, moved by the signals of their units. A monitor that exits is started
     again at once and its timers read again, since a signal may have fallen in the gap; a `runs:resync` entry naming the
     instance reads them all again. The threads end when `stop` is set; the server passes none."""
