@@ -187,8 +187,6 @@ class WriteMixin:
                     "key": key,
                     "owner": "",
                     "finder": ACTOR,
-                    "failingPull": True,
-                    "kinds": ["execute"],
                 },
             )
         return True

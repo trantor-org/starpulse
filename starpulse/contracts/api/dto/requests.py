@@ -593,10 +593,10 @@ RefText = Annotated[str, StringConstraints(pattern=REF_PATTERN)]
 
 
 class IncidentRequest(_Writer):
-    """`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token) through the task actor,
-    with `session` the finder's. The actor files the incident's owner task, or joins the one it has; `owner` names an open
-    task to be that owner instead. With `failingPull`, the incident holds only the tasks whose open pull request's checks
-    read failing. `kinds` and `areas` are the incident's scope; with neither, the type's `[bridge.incidents.<type>]`.
+    """`PUT /api/incidents`: open the incident `incident.<type>.<key>` (each a NATS subject token, `type` the topic) through
+    the task actor, with `session` the finder's. The actor files the incident's owner task, or joins the one it has, and
+    parks the finder's task on it; `owner` names an open task to be that owner instead. With `failingPull`, the finder's
+    task is parked only while its open pull request's checks read failing.
     `cites` names the failure the finder observed, `pipeline:woodpecker:<owner/repo>:<n>` for a pipeline run and
     `test:pytest:<owner/repo>:<module path>` for a test module: the owner task holds each as a `cites` link, and a join
     adds those it lacks."""
@@ -605,8 +605,6 @@ class IncidentRequest(_Writer):
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
     owner: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     failing_pull: bool = Field(False, alias="failingPull")
-    kinds: list[str] = []
-    areas: list[str] = []
     cites: list[RefText] = Field([], max_length=MAX_CITES)
 
 

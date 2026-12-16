@@ -24,12 +24,11 @@ task's red check rather than waiting on the task actor's Review move, which only
 event reporting the head and failed check (`data.sha`, `data.check`) the holder last heard on that subject is acked with
 no line: each check-run update re-emits it with only its unfinished list changed.
 
-An `incident.<type>.<key>` event, which the task actor publishes when it opens one (the board-down type, `starpulse
-incident open` itself), is one line naming its owner task and finder; one older than `INCIDENT_FRESH_S`, one whose owner
-task is done or archived, and one that names the
-`parked` holders it woke (`--failing-pull`, or any join's republish) for another consumer are acked with no line. A
-consumer hears an incident once, known by its subject and owner task (a board-down one by its `INCIDENT_FRESH_S`
-window), and again only from a later publish naming it `parked`.
+An `incident.<topic>.<key>` event, which the task actor publishes when it opens one (the board-down topic, `starpulse
+incident open` itself), is one line naming its owner task and finder and asking the session to judge whether it touches
+its own work, parking on the owner at the step that needs the broken thing; one older than `INCIDENT_FRESH_S` and one
+whose owner task is done or archived are acked with no line. A consumer hears an incident once, known by its subject and
+owner task (a board-down one by its `INCIDENT_FRESH_S` window).
 
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the
 store holds a different head for that pull request: a push already answered it, and the bridge's lag or a consumer's
@@ -105,12 +104,6 @@ def _stale(event: Event) -> bool:
     return isinstance(at, (int, float)) and time.time() - at > INCIDENT_FRESH_S
 
 
-def _unaddressed(event: Event, name: str) -> bool:
-    body = _incident(event)
-    parked = body.get("parked") if body else None
-    return isinstance(parked, list) and name not in parked
-
-
 def _closed(event: Event, closed: Callable[[str], bool] | None) -> bool:
     body = _incident(event)
     owner = body.get("task") if body else None
@@ -120,12 +113,15 @@ def _closed(event: Event, closed: Callable[[str], bool] | None) -> bool:
 def _incident_line(event: Event, body: dict) -> Line:
     pairs = [f"{key}={_value(body[key])}" for key in ("task", "finder") if body.get(key)]
     parts = pairs + [f"({_value(body.get('at', ''))})"]
-    return Line(event.subject, f"{event.subject}: {' '.join(parts)}")
+    owner = f"board_park until {_value(body['task'])}" if body.get("task") else "board_park until its owner task"
+    judge = f"judge whether it touches your work; if it does, work on to the step that needs it, then {owner}"
+    return Line(event.subject, f"{event.subject}: {' '.join(parts)}: {judge}")
 
 
 def line_for(event: Event) -> Line:
     """`<subject>: <event> <task> <data> (<event id>)`, from the entry the bridge published; an incident, which
-    `board_incident` publishes to NATS directly, reads `<subject>: task=<owner task> finder=<session> (<at>)`."""
+    `board_incident` publishes to NATS directly, reads `<subject>: task=<owner task> finder=<session> (<at>): judge …`,
+    asking the session to judge its own hold."""
     if (incident := _incident(event)) is not None:
         return _incident_line(event, incident)
     try:
@@ -203,12 +199,9 @@ def _held(event: Event, frozen: Callable[[str], bool] | None) -> bool:
 
 def _seen_keys(event: Event) -> list[tuple[str, str]]:
     """What hearing `event` records, the first being what a repeat of it is known by. An incident carries no event id:
-    it is one per owner task (a board-down one, naming none, is keyed by its time), and a publish naming `parked`
-    holders is its own, so it reaches a holder that heard the incident before."""
+    it is one per owner task (a board-down one, naming none, is keyed by its time)."""
     if (body := _incident(event)) is not None:
-        at = body.get("at")
-        once = (event.subject, str(body.get("task") or at))
-        return [(event.subject, f"{once[1]}@{at}"), once] if "parked" in body else [once]
+        return [(event.subject, str(body.get("task") or body.get("at")))]
     try:
         return [(event.subject, str(json.loads(event.body)["event_id"]))]
     except ValueError, KeyError, TypeError:
@@ -356,8 +349,7 @@ def route(
                 event
                 # a stale incident goes first, or it records the key a fresh one of this batch is known by
                 for event in _new([event for event in events if not _stale(event)], received)
-                if not _unaddressed(event, name)
-                and not _unasked(event)
+                if not _unasked(event)
                 and not _closed(event, closed)
                 and not _passed(event, head)
                 and not _parked(event, lane_of, stated.working)

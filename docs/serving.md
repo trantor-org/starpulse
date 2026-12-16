@@ -187,12 +187,13 @@ keeps no table of them. Four things add subjects:
 - A `PR_OPENED` machine event naming a task and a pull request: the holder gets the kind's `pr_opened` subjects, with
   `{task}` and `{pr}`.
 - A session registering its inbox (`register_session`, run by the `session_register` hook at session start, each prompt
-  and stop): the bridge adds `incident.>` under the `default` origin, so a session started before an incident opens
-  receives it (an incident is published once, and a consumer made afterwards never sees it). The bridge drops it on the
+  and stop): the bridge adds `incident.global.>` under the `default` origin, so a session started before a board-wide
+  incident opens receives it (an incident is published once, and a consumer made afterwards never sees it). The bridge drops it on the
   session's `SESSION_ENDED` machine event, and at its start and each `reconcile` for a session not running, so an ended
   session is never resumed for an incident. A bridge that is off or not answering skips it; the next registration adds it.
 - `board_subscribe`, which asks the bridge to add full subjects in one consumer write under the `explicit` origin until `board_unsubscribe
-  <subject>`; a task change leaves it alone. A subject written `incident.<type>.<key>` (or `incident.<type>.>`) is taken whole, not relative to the board.
+  <subject>`; a task change leaves it alone. A subject written `incident.<topic>.<key>` (or `incident.<topic>.>`) is taken whole, not relative to the board;
+  a skill step that starts using a shared thing subscribes to its topic this way (`incident.preview.>` before a preview starts).
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
   names the event; the bridge publishes one only when a subscription names it, so a wildcard such as `task.<id>.>` never sees it (delivery still acks one a wildcard reached with no line).
 
@@ -205,61 +206,60 @@ alone writes a session's consumer; with no bridge running they exit unavailable.
 
 #### Incidents
 
-`board_incident` tells the sessions of a shared fault through the task actor. The tool asks the
-actor to open the incident (`PUT /api/incidents`, kept in the event log's `incidents.requested` state until the actor
-makes it, so an open asked while the actor is down is made when it returns) and touches no task itself. The actor holds
-the owner task: it joins the open one recorded for source `incident.<type>.<key>` (each token as `board_subscribe` writes
-one), else files one, so two finders never make two; `owner` names an existing open task instead. It records
-the incident and its scope on the owner task's memory, labels it `incident`, parks the tasks the scope covers on it and
-publishes
-`incident.<type>.<key>` to the NATS server as a plain message, which the bridge's one stream also keeps (it takes
-`incident.>` beside the board's own subjects, an existing stream gaining it at the bridge's start). A second open of the
-same type and key joins the recorded owner: it parks only a task not yet waiting on it, and publishes only when it parked
-one, naming those holders as `parked` so only their sessions are woken. A server whose task actor is off answers 501, and the verb fails.
+`board_incident` posts a shared fault to its topic through the task actor. A topic names a shared thing tasks use,
+declared as `[bridge.topics.<topic>]`; an open of an undeclared topic is refused (exit 1 from the verb, 400
+`incident_topic_undeclared` from the API) before any owner is filed.
+The tool asks the actor to open the incident (`PUT /api/incidents`, `type` the topic, kept in the event log's
+`incidents.requested` state until the actor makes it, so an open asked while the actor is down is made when it returns)
+and touches no task itself. The actor holds the owner task: it joins the open one recorded for source
+`incident.<topic>.<key>` (each token as `board_subscribe` writes one), else files one, so two finders never make two;
+`owner` names an existing open task instead. It records the incident on the owner task's memory, labels it `incident`,
+parks the finder's own task on it and publishes `incident.<topic>.<key>` to the NATS server as a plain message, which the
+bridge's one stream also keeps (it takes `incident.>` beside the board's own subjects, an existing stream gaining it at
+the bridge's start). A second open of the same topic and key joins the recorded owner, parking the joining finder's task
+and publishing nothing. A server whose task actor is off answers 501, and the verb fails.
 
-`requires` in a type's `[bridge.incidents.<type>]` table lists the ref kinds each open of it must cite
-(`requires = ["pipeline"]`): an open whose `cites` names no ref of one answers 400 naming the kind, the verb fails with
-that reason and nothing is filed. It is no reach selector, so the table still names `kinds` or `areas`. A board-down
-publish the board never received is not checked, so declare none for `starpulse`.
+The board parks no other task. Each session subscribed to the topic hears the incident as one line naming the owner and
+finder, judges whether it touches its own work, and if it does works on to the step that needs the broken thing, then
+parks itself on the owner (`board_park` `until`). A session subscribes to `incident.global.>` always, to the topics
+its task kind's `[bridge.subscriptions.<kind>] topics` name while it holds the task, and to a topic it starts using
+(`board_subscribe`). The scheduler refuses every Ready task while a `global` incident is open, and admits while an
+incident of any other topic is.
 
-Only the board-down type, `starpulse`, publishes straight to NATS from the verb, so it works while the board's API is
+`requires` in a topic's table lists the ref kinds each open of it must cite (`requires = ["pipeline"]`): an open whose
+`cites` names no ref of one answers 400 naming the kind, the verb fails with that reason and nothing is filed. A
+board-down publish the board never received is not checked, so declare none for `global`.
+
+Only the board-down topic, `global`, publishes straight to NATS from the verb, so it works while the board's API is
 down: the publish goes out with `task` null and the finder's rerun once the board returns has the actor file the owner and
-park; with the board up the actor still records and parks for it but does not publish it. When NATS does not answer (the
-server is `serve`'s child, so a stopped `serve` takes it down too) that verb still succeeds with `published` false once
-the actor was asked, and exits 3 only when the board did not answer either. The verb prints
-`requested` (the task actor was asked) and `published` (the verb itself published). A task in the done state no longer
-holds the incident. `--failing-pull` narrows the tasks that wait to those with an open pull request whose checks read
-failing, and the incident's body names their holders as `parked`, so only their sessions are woken by it, never the rest
-of the reach.
-
-The incident's type declares in `[bridge.incidents.<type>]` which sessions it reaches: the held tasks with any listed
-`kinds` (`kind-*` label) and any listed `areas` (`area-*` label).
-A table must name at least one selector. The open's own `--kinds` and `--areas` (comma-separated) replace the table as
-the incident's scope when either is passed, so a fault in one area holds only that area; the actor records the scope on
-the owner, a join keeps the first open's, and an open whose scope selects nothing (no flag and no table for its type) is
-refused with exit 1 before any owner is filed. A board-wide incident passes every kind. The actor parks each task in reach
-in the Ready, Waiting or In Progress lane on the owner (adding it to the task's dependencies), with a comment naming the
-incident: a holder is told by the task's move on its consumer and by the comment, and a Ready or Waiting task learns of
-the incident without being dispatched. A Waiting task in reach that enters after the open is given the owner when its own
-wait clears, before it moves to In Progress. The actor releases each when the owner task is Done, as for any dependency.
+park the finder; with the board up the actor still records and parks for it but does not publish it. The bridge reads
+`incident.global.>` through its durable consumer `bridge-global-incidents` and asks the actor to record each one it
+missed. When NATS does not answer (the server is `serve`'s child, so a stopped `serve` takes it down too) that verb still
+succeeds with `published` false once the actor was asked, and exits 3 only when the board did not answer either. The
+verb prints `requested` (the task actor was asked) and `published` (the verb itself published). A task in the done state
+no longer holds the incident. `--failing-pull` parks the finder's task only while its open pull request's checks read
+failing. The parked task waits on the owner as on any dependency, with a comment naming the incident, and is released
+when the owner task is Done.
 Each such dependency is marked with the kind `incident` and the incident's source (`dependencyKinds` on the task's
 record, `Dependency.kind` `INCIDENT` and `source` in the API), and the owner's record lists the tasks it parked;
 `Task.incident` answers that record with the owner's fix pull requests. The card and the task view name the owner from the
 mark, which stays after the owner is archived and is dropped when an edit drops the dependency.
-The owner, a task the owner depends on, a task a finder holds (unless the open is `failing_pull` and that task's own pull request fails), an In Progress task no session holds and a task in Review
-or Needs attention never wait, except a Needs attention task the actor parked itself for a holder idle after its nudge:
-a join, or any unfinished dependency, moves it to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open incidents whose scope
-selects a task, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
+The owner, a task the owner depends on and a finder's task in Review or Needs attention never wait, except a Needs
+attention task the actor parked itself for a holder idle after its nudge: a join, or any unfinished dependency, moves it
+to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open `global` incidents, which
+hold every task but their owner and the tasks it depends on, whatever its lane. A raw publish to the subject, with no verb, has no owner task.
 
 A fix shipped by hand closes an incident as a delivered one does, once the owner's holder attaches it with a `delivers`
 Link: no title or branch pairs a pull request with the owner.
 
-The same reach subscribes the sessions to the incident: the bridge gives the holder of a working-lane task in a type's
-reach the subject `incident.<type>.>` beside the task's own, and drops it when the task leaves the working lane or
-finishes, so a session told of one incident is not woken by the next after it has moved on. The notifier posts one line
-per incident (known by its subject and owner task, a board-down one for six hours from the one heard) and another only when a later
-publish names the session `parked`. The line reads
-`incident.<type>.<key>: task=<owner task> finder=<session> (<time>)`, and a session may also `board_subscribe` to one by hand. A consumer created after an incident was published, and a session of an incident whose owner task is done or archived, are delivered none.
+A topic subscribes the sessions to its incidents: the bridge gives every registered session `incident.global.>`, and the
+holder of a claimed task each `incident.<topic>.>` its kind's rules name beside the task's own subjects, dropping them
+when the task leaves the working lane or finishes, so a session told of one incident is not woken by the next after it
+has moved on. The notifier posts one line per incident (known by its subject and owner task, a board-down one for six
+hours from the one heard). The line reads `incident.<topic>.<key>: task=<owner task> finder=<session> (<time>): judge
+whether it touches your work; if it does, work on to the step that needs it, then board_park until <owner task>`. A
+consumer created after an incident was published, and a session of an incident whose owner task is done or archived,
+are delivered none.
 An incident older than six hours is acked with no line, so a consumer first granted the subject is not woken by every
 old key the stream still holds. The publish needs no API, but the line needs the bridge and the session's registration,
 so a stopped `serve` delivers nothing and the finder's owner task is the record.
@@ -890,16 +890,15 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `board_fault_deploy` (text): The deploy component whose `applied` event releases a task whose session start failed on a board fault (the session-start service refused the board's request with 400, or answered 5xx): the task actor parks it in Waiting on `starpulse.<board>.deploy.<component>.applied`; unset, it asks the operator in Needs attention.
 - `bridge` (`[bridge]` table): The NATS server `serve` supervises, which it requires (see The NATS server).
 
-#### IncidentReachFile
+#### IncidentTopicFile
 
-- `kinds` (list of text): Reach a held task whose `kind` field is any of these (`execute`).
-- `areas` (list of text): Reach a held task with any of these `area-*` labels (`starpulse`).
 - `requires` (list of `"change"` or `"commit"` or `"session"` or `"repository"` or `"check"` or `"pipeline"` or `"test"`): Refuse an open whose `cites` names no ref of one of these kinds (`pipeline`).
 
 #### SubscriptionRulesFile
 
 - `claim` (list of text): Subjects a session subscribes to when it claims a task of this kind, relative to the board and with the task as `{task}`: `task.{task}.>`.
 - `pr_opened` (list of text): Subjects the session holding the task adds when a pull request of the task opens, with `{task}` and the number `{pr}`: `pr.{pr}.>`.
+- `topics` (list of text): Incident topics the session holding a task of this kind subscribes to, `incident.<topic>.>` for each, beside `incident.global.>` every session holds: `ci`. Each is a `[bridge.topics.<topic>]` table.
 
 #### [bridge]
 
@@ -908,7 +907,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `sessions_dir` (text): Where `board_subscribe` and `register_session` record each session's inbox socket and token, and where `serve` reads them. Default: `starpulse-sessions` beside the config, which a CLI run from another checkout than the served one does not share; name a state path when they differ.
 - `board` (text, default `"trantor"`): The `<board>` token of the subjects the bridge publishes, `starpulse.<board>.<entity>.<id>.<event>`.
 - `subscriptions` (table of `SubscriptionRulesFile` table): The subjects a session subscribes to, by the `kind` field of the task it holds, `[bridge.subscriptions.<kind>]`. A task whose kind has no table, or that names no kind, takes the `default` table's, or nothing without one; a session leaving the task drops the task's subjects.
-- `incidents` (table of `IncidentReachFile` table): The sessions `board_incident` makes wait on its owner task, by incident type, `[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task must match every one declared; a type with no table reaches none.
+- `topics` (table of `IncidentTopicFile` table): The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the one whose finder publishes straight to NATS and the one that pauses admission.
 - `quiet_moves` (table of list of text): The lane moves a session's consumer acks without notifying the session, by destination lane: `review = ["starpulse/task-actor"]` quiets the task actor's moves into Review. Each value names writers as the move's `actor` records them, or `self` for a move the receiving session wrote itself: the task actor's In Progress move for a recorded answer is written under the answering session, so a holder's own answer matches it. A lane with no entry notifies every move, and the published subjects are unchanged.
 - `resume` (list of text): The command that resumes a session that has ended when an event on its subjects arrives, ending in the flag that takes the session id; the id and the events follow it as arguments. `{session}` and `{cwd}` in an element are replaced by the session's id and working directory, and the command runs in that directory. `{why}` is replaced by `restart` for `POST /api/tasks/{id}/restart`, else `event`.
 - `end` (list of text): The command the task actor runs when a task enters a lane `end_lanes` names, and again each time the task's holder settles or ends while the task still sits in one; `{task}` in an element is replaced by the task id. It ends the task's idle session, so it should return at once rather than wait on the end. Up to four of these run at once, and one task's run in turn. Empty runs none.

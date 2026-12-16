@@ -3,7 +3,7 @@
 Any move of a task, and any claim that lands (which writes no lane entry when the task is already in the working lane,
 such as a new session adopting it, and names that session as the holder; a refused claim changes nothing), re-reads its holder from the board: every session that took subjects from the task and no longer holds
 it drops them, and the holder gets the subjects its task kind's `claim` rule names, with the `pr_opened` subjects of
-each pull request the task already cites. A pull request opening adds its `pr_opened` subjects to the holder, and a session dispatched to a task no other session holds, or replacing the one that does, gets the `claim` subjects, since a dispatch to a task already in the working lane writes no lane entry (a lane move drops them if the dispatch is refused). A holder whose task is in the working lane and in an incident type's reach (`bridge.reach`) also holds `incident.<type>.>`, dropped when the task leaves the lane. A kind with no rules, or a rule with no subject, subscribes the session to nothing.
+each pull request the task already cites. A pull request opening adds its `pr_opened` subjects to the holder, and a session dispatched to a task no other session holds, or replacing the one that does, gets the `claim` subjects, since a dispatch to a task already in the working lane writes no lane entry (a lane move drops them if the dispatch is refused). A holder also holds `incident.<topic>.>` for each topic its kind's rules name, dropped with the task's other subjects; every registered session holds `incident.global.>`. A kind with no rules, or a rule with no subject, subscribes the session to nothing.
 Both are idempotent, so the bridge replaying an entry after a restart changes nothing. A task in a finished lane has no
 holder though its file keeps the assignee, so its move to one drops the session's subjects; `reconcile` does the same for
 every task a session's subscription holds and the session no longer does, such as those an older release left (a task
@@ -20,8 +20,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any, Protocol
 
 from starpulse.bridge.delivery import session_event
-from starpulse.bridge.reach import Reach
-from starpulse.bridge.subjects import CLAIMS, INCIDENT, INCIDENTS, LANES, MACHINE, pull_number, pull_of, token
+from starpulse.bridge.subjects import CLAIMS, GLOBAL_INCIDENTS, INCIDENT, LANES, MACHINE, pull_number, pull_of, token
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT, Rules, Subscription, covers, expand
 from starpulse.event_log.event_log import Entry
 
@@ -56,12 +55,10 @@ class Subscriber:
         store: Store,
         feed: Callable[[], Any],
         settle: Callable[[Collection[str]], None] | None = None,
-        reach: Mapping[str, Reach] | None = None,
         running: Callable[[str], bool] | None = None,
     ) -> None:
         self._board, self._rules, self._store, self._feed = board, rules, store, feed
         self._running = running
-        self._reach = reach or {}
         self._settle = settle
         self._lock = threading.Lock()
         #: The session events each session's subscription names, by session: replaced whole, never changed in place, so
@@ -125,11 +122,11 @@ class Subscriber:
             return changed, subscription.filters
 
     def register(self, session: str) -> bool:
-        """Subscribe `session` to every incident (`incident.>`) whatever task it holds, so one started before an incident
-        opens receives it; whether that changed. It lasts until the session ends or a reconcile finds it not running."""
+        """Subscribe `session` to every `global` incident (`incident.global.>`) whatever task it holds, so one started
+        before a board-wide incident opens receives it; whether that changed. It lasts until the session ends or a reconcile finds it not running."""
         with self._lock:
             subscription = self._store.get(session := token(session))
-            changed = bool(session) and subscription.add(DEFAULT, [INCIDENTS])
+            changed = bool(session) and subscription.add(DEFAULT, [GLOBAL_INCIDENTS])
             if changed:
                 self._put(session, subscription)
             return changed
@@ -148,14 +145,11 @@ class Subscriber:
 
     def _holder(self, agent: dict[str, Any] | None) -> tuple[str, Rules, list[str]]:
         """The session holding the task the read model's row `agent` shows (empty when there is no open row or it has no
-        holder), its kind's rules (else the `default` table's), and the subjects of the incident types whose reach the task
-        is in: a working task matching a type's kinds and areas."""
+        holder), its kind's rules (else the `default` table's), and the subjects of the incident topics those rules name."""
         if not agent or self._feed().roles.finished(agent.get("state")):
             return "", Rules(), []
-        working = self._feed().roles.working if self._reach else ""
-        incidents = [f"{INCIDENT}{kind}.>" for kind, reach in self._reach.items() if reach.covers(agent, working)]
         rules = self._rules.get(agent.get("kind") or "", self._rules.get("default", Rules()))
-        return token(agent.get("assignee") or ""), rules, incidents
+        return token(agent.get("assignee") or ""), rules, [f"{INCIDENT}{topic}.>" for topic in rules.topics]
 
     def reconcile(self) -> None:
         """Drop each task's subjects from every session that does not hold the task now (an open task showing no holder is left, as the claim may not be folded), and give each holder the
@@ -246,7 +240,7 @@ class Subscriber:
 
     def _grant(self, session: str, task: str, subjects: list[str], incidents: list[str] | None = None) -> None:
         """Add `subjects` to the session's subscription under `task`; with `incidents`, they are also the only incident
-        subjects it holds there, so a task that left its types' reach stops receiving them."""
+        subjects it holds there, so a topic dropped from its kind's rules stops reaching it."""
         if not session:
             return
         subscription = self._store.get(session)

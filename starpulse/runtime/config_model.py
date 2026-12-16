@@ -22,7 +22,6 @@ from pydantic import (
 )
 
 from starpulse.board.model.adapter_types import ADAPTER_CONTEXTS
-from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subjects import token
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.contracts.adapters import RefKind
@@ -248,17 +247,18 @@ class SubscriptionRulesFile(_Table):
             "number `{pr}`: `pr.{pr}.>`."
         ),
     )
-
-
-class IncidentReachFile(_Table):
-    """The `[bridge.incidents.<type>]` table."""
-
-    kinds: list[str] = Field(
-        default_factory=list, description="Reach a held task whose `kind` field is any of these (`execute`)."
+    topics: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Incident topics the session holding a task of this kind subscribes to, `incident.<topic>.>` for each, "
+            "beside `incident.global.>` every session holds: `ci`. Each is a `[bridge.topics.<topic>]` table."
+        ),
     )
-    areas: list[str] = Field(
-        default_factory=list, description="Reach a held task with any of these `area-*` labels (`starpulse`)."
-    )
+
+
+class IncidentTopicFile(_Table):
+    """The `[bridge.topics.<topic>]` table."""
+
     requires: list[RefKind] = Field(
         default_factory=list,
         description="Refuse an open whose `cites` names no ref of one of these kinds (`pipeline`).",
@@ -297,12 +297,13 @@ class BridgeFile(_Table):
         ),
     )
 
-    incidents: dict[str, IncidentReachFile] = Field(
+    topics: dict[str, IncidentTopicFile] = Field(
         default_factory=dict,
         description=(
-            "The sessions `board_incident` makes wait on its owner task, by incident type, "
-            "`[bridge.incidents.<type>]`. Each table declares at least one of `kinds` and `areas`, and a task "
-            "must match every one declared; a type with no table reaches none."
+            "The topics `board_incident` posts an incident to, `incident.<topic>.<key>`, each naming a shared thing "
+            "tasks use, `[bridge.topics.<topic>]`: an open of an undeclared topic is refused. The board parks only the "
+            "finder's task on the owner; a subscribed session judges its own hold. `global` (the board itself) is the "
+            "one whose finder publishes straight to NATS and the one that pauses admission."
         ),
     )
 
@@ -375,16 +376,6 @@ class BridgeFile(_Table):
         ),
     )
 
-    @field_validator("incidents")
-    @classmethod
-    def _incidents_declare_a_reach(cls, value: dict[str, IncidentReachFile]) -> dict[str, IncidentReachFile]:
-        if unmatchable := [kind for kind in value if kind != token(kind)]:
-            raise ValueError(
-                f"incidents {unmatchable} are not subject tokens, so the CLI's normalized type never matches them"
-            )
-        parse_reach({kind: reach.model_dump() for kind, reach in value.items()})
-        return value
-
     @field_validator("subscriptions")
     @classmethod
     def _rules_name_known_values(cls, value: dict[str, SubscriptionRulesFile]) -> dict[str, SubscriptionRulesFile]:
@@ -434,6 +425,16 @@ class CiFile(_Table):
             "kept in the event log (`machine:events`)."
         ),
     )
+
+
+def _topics_agree(bridge: BridgeFile) -> None:
+    if unmatchable := [topic for topic in bridge.topics if topic != token(topic)]:
+        raise ValueError(
+            f"topics {unmatchable} are not subject tokens, so the CLI's normalized topic never matches them"
+        )
+    for kind, rules in bridge.subscriptions.items():
+        if undeclared := sorted(set(rules.topics) - set(bridge.topics)):
+            raise ValueError(f"subscriptions.{kind}.topics {undeclared} name no [bridge.topics.<topic>] table")
 
 
 class ConfigFile(_Table):
@@ -670,6 +671,7 @@ class ConfigFile(_Table):
 
     @model_validator(mode="after")
     def _tables_agree(self) -> ConfigFile:
+        _topics_agree(self.bridge)
         if self.webhook_producer and not self.webhook_token_env:
             raise ValueError("webhook_producer needs webhook_token_env, the variable holding the bearer token")
         if self.webhook_producer and self.webhook_producer not in {p.name for p in self.producers}:

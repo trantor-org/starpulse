@@ -1,7 +1,7 @@
 """The incident opens an agent asked for and the task actor has not yet made: a map of the `state` bucket (`kept`).
 
-The API keeps a request per incident source (`incident.<type>.<key>`); the task actor records the incident on its owner
-task, parks the tasks its scope covers and publishes it, then takes the request back. The two meet only here, so an
+The API keeps a request per incident source (`incident.<topic>.<key>`); the task actor records the incident on its owner
+task, parks its finder on it and publishes it, then takes the request back. The two meet only here, so an
 open asked while the actor was down is made when it returns.
 """
 
@@ -18,9 +18,6 @@ if TYPE_CHECKING:  # annotation only
 REQUESTED = "incidents.requested"
 #: The lists of a request asked again that keep the items of both asks.
 _UNION = ("cites", "finders")
-BOARD_DOWN = "starpulse"
-"""The incident type its finder's CLI publishes itself, since it must reach the sessions while the board is down; the task
-actor publishes every other type, and records and parks for this one without publishing it."""
 
 
 def requested(state: Bucket) -> dict[str, dict[str, Any]]:
@@ -31,7 +28,7 @@ def requested(state: Bucket) -> dict[str, dict[str, Any]]:
 
 def request(state: Bucket, source: str, row: dict[str, Any]) -> None:
     """Ask the task actor to open the incident `source` names. A request it has not yet taken keeps the first open's
-    fields, adding the refs both cite and both finders, so its scope is the first's, as a join's is once recorded."""
+    fields, adding the refs both cite and both finders, as a join's are once recorded."""
     asked: dict[str, Any] = {**row, "finders": [row["finder"]], "at": time.time()}
 
     def joined(held: Any) -> dict[str, Any]:

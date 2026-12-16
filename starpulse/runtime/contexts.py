@@ -365,7 +365,6 @@ def default_starters(
                 state=state,
             ),
             forget_ended(registry, harness),
-            config.bridge.incidents,
             exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
             running(harness),

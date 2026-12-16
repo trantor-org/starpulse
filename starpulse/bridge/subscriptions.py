@@ -45,6 +45,7 @@ def covers(wide: str, narrow: str) -> bool:
 class Rules:
     claim: tuple[str, ...] = ()
     pr_opened: tuple[str, ...] = ()
+    topics: tuple[str, ...] = ()
 
 
 @dataclass
@@ -114,7 +115,7 @@ def expand(board: str, templates: tuple[str, ...], **values: str) -> list[str]:
 
 
 def explicit_subject(board: str, subject: str) -> str:
-    """`subject` when it is a subject of `board`'s stream or an incident (`incident.<type>.<key>`), else `ValueError`."""
+    """`subject` when it is a subject of `board`'s stream or an incident (`incident.<topic>.<key>`), else `ValueError`."""
     prefix = f"starpulse.{board}."
     relative = subject.removeprefix(prefix)
     if relative == subject:
@@ -152,5 +153,6 @@ def parse_rules(table: dict[str, Any]) -> dict[str, Rules]:
         rules[kind] = Rules(
             claim=_checked(kind, "claim", tables.get("claim", ()), CLAIM_VALUES),
             pr_opened=_checked(kind, "pr_opened", tables.get("pr_opened", ()), PR_OPENED_VALUES),
+            topics=tuple(tables.get("topics", ())),
         )
     return rules

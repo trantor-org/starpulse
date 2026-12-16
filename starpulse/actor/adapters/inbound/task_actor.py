@@ -87,7 +87,6 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import Written
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.deadlines import Deadlines
-from starpulse.event_log.incident_scope import Reach
 from starpulse.event_log.wake import StopEvent
 from starpulse.pulls.adapters.inbound.pull_reader import PullReader
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
@@ -244,7 +243,6 @@ class TaskActor(
         conflicts: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
-        incidents: Mapping[str, Reach] = MappingProxyType({}),
         create: Callable[[str, str], str | None] | None = None,
         remember: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]] | None = None,
         policy: PolicyActions | None = None,
@@ -285,7 +283,7 @@ class TaskActor(
         self._init_holder_idle(resume, background, log, requests)
         self._init_start(alive)
         self._init_dispatch(answer_link, answer_start, answered)
-        self._init_incident(cite, publish, incidents, create)
+        self._init_incident(cite, publish, create)
         attention = (
             feed.roles.attention
         )  # the guards of the exits the actor judges before it writes are those of its lane

@@ -322,8 +322,8 @@ class ReadMethods:
         return self._open_index.tasks()
 
     def open_incidents(self) -> list[dict]:
-        """Each open task recording an incident that is not Done, as the scheduler reads it with the incident's scope
-        under `incident`: the task actor keeps the scope in the owner's memory, and the owner's Done closes the incident."""
+        """Each open task recording an incident that is not Done, as the scheduler reads it with the incident's record
+        under `incident`: the task actor keeps the record in the owner's memory, and the owner's Done closes the incident."""
         return [
             {**card, "incident": scope}
             for card in self.scheduled_tasks()

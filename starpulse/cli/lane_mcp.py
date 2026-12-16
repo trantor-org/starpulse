@@ -68,7 +68,7 @@ _SKILL = re.compile(r"^[A-Za-z0-9_-]+$")
 # What a session is told while the board cannot be read: the incident parks its task on the fault's owner, released at its fix.
 BOARD_DOWN = (
     "The board cannot be read, so only board_incident is served. Open the board-down incident now: board_incident with "
-    "type `starpulse` and a key such as `board-unreadable`. Your task is then parked on its owner task and released when "
+    "type `global` and a key such as `board-unreadable`. Your task is then parked on its owner task and released when "
     "that is fixed. End your turn and do not ask the operator."
 )
 _CWD = "the checkout to run in, as an absolute path (default: the session's worktree)"

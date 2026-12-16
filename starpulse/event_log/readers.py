@@ -64,4 +64,4 @@ DURABLE: dict[str, tuple[str, ...]] = {
 
 #: The consumers of readers that no longer run, deleted as the stream is declared: one left on the server is never acked,
 #: so it holds every message it filters and counts as lagging.
-RETIRED = ("projector", "conformance-board:lanes", "conformance-machine:events")
+RETIRED = ("projector", "conformance-board:lanes", "conformance-machine:events", "bridge-down-incidents")

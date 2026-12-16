@@ -269,16 +269,14 @@ class _Subscription(BaseModel):
 
 
 class _Incident(BaseModel):
-    type: Text = Field(description="the kind of fault (`ci`)")
+    type: Text = Field(description="the topic: the shared thing that is broken (`ci`, `preview`, `global`)")
     key: Text = Field(description="which one")
     owner: Text | SkipJsonSchema[None] = Field(
         None, description="an open task that owns the fault, instead of a filed one"
     )
     failing_pull: bool | SkipJsonSchema[None] = Field(
-        None, description="hold only tasks whose pull request checks fail"
+        None, description="park your task only while its pull request checks fail"
     )
-    kinds: list[Text] | SkipJsonSchema[None] = Field(None, description="task kinds held, instead of the type's")
-    areas: list[Text] | SkipJsonSchema[None] = Field(None, description="`area-*` labels held, instead of the type's")
     cites: Annotated[list[Text], Field(max_length=MAX_CITES)] | SkipJsonSchema[None] = Field(
         None,
         description="refs of the failure observed, linked to the owner task "
@@ -338,8 +336,6 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             key=a["key"],
             owner=a.get("owner"),
             failing_pull=a.get("failing_pull", False),
-            kinds=a.get("kinds"),
-            areas=a.get("areas"),
             cites=a.get("cites"),
             server=base,
             config=None,
@@ -382,8 +378,9 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
             subscription("unsubscribe"),
         ),
         "board_incident": _tool(
-            "Open `incident.<type>.<key>`, a fault several sessions share: the task actor files its owner task, or joins "
-            "the one it has, and parks the working tasks its scope covers on it.",
+            "Post `incident.<type>.<key>` to its topic, a fault several sessions share: the task actor files its owner "
+            "task, or joins the one it has, and parks your task on it; each session subscribed to the topic judges its "
+            "own hold.",
             _Incident,
             incident,
         ),
