@@ -14,9 +14,6 @@ from starpulse.board.model.writes import Written
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
 
-#: Seconds the exposition waits for the actor lock before it leaves out the series that need it.
-_LOCK_WAIT_S = 2.0
-
 
 class MetricsMixin:
     def exposition(self: TaskActor) -> str:
@@ -26,31 +23,17 @@ class MetricsMixin:
 
     def publish(self: TaskActor) -> None:
         """Set the gauges from the actor's state: whether start recovery finished, the tasks held for a pin, the merged
-        Review tasks, the idle holders and the Ready tasks (kept as they were while another thread holds the lock past
-        `_LOCK_WAIT_S`), and the oldest queued hook call."""
+        Review tasks, the idle holders and the Ready tasks, all read without the actor lock, and the oldest queued hook call."""
         metrics = self.metrics
         metrics.recovery_finished.set(int(self.ready.is_set()))
-        if (held := self._held_counts()) is not None:
-            pin_held, waiting, (idle, idle_since, ready) = held
-            metrics.pin_held.set(pin_held)
-            metrics.merged_waiting.set(waiting)
-            metrics.idle_holders.set(idle)
-            metrics.idle_since.set(int(idle_since))
-            metrics.ready.set(ready)
+        waiting, (idle, idle_since, ready) = self._counts()
+        metrics.pin_held.set(len(self._holding("pin_held")))
+        metrics.merged_waiting.set(waiting)
+        metrics.idle_holders.set(idle)
+        metrics.idle_since.set(int(idle_since))
+        metrics.ready.set(ready)
         with self._hooks.lock:
             metrics.hook_since.set(round(min((lane[0][0] for lane in self._hooks.lanes.values()), default=0)))
-
-    def _held_counts(self: TaskActor) -> tuple[int, int, tuple[int, float, int]] | None:
-        """The series that read the actor's state under its lock (the tasks held for a pin) and the merged Review tasks,
-        read after it is released. None when another thread holds the lock past `_LOCK_WAIT_S`: a scrape must answer
-        then, since a held lock is what the start gauge reports."""
-        if not self._lock.acquire(timeout=_LOCK_WAIT_S):
-            return None
-        try:
-            pin_held = len(self._holding("pin_held"))
-        finally:
-            self._lock.release()
-        return pin_held, *self._counts()  # the feed reads hold no lock
 
     def _counts(self: TaskActor) -> tuple[int, tuple[int, float, int]]:
         """The merged Review and idle holder counts, read again only after a task or machine row delta, a pull request

@@ -48,4 +48,6 @@ class MemosMixin:
     def _holding(self: TaskActor, flag: str) -> set[str]:
         """The open tasks whose memory holds `flag`, from one read of every memory when the board gives one."""
         kept = self._memories() if self._memories else {}
-        return {name for name in self._open.seen if flag in (kept[name] if name in kept else self._memory.of(name))}
+        return {
+            name for name in list(self._open.seen) if flag in (kept[name] if name in kept else self._memory.of(name))
+        }

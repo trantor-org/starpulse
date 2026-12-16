@@ -377,6 +377,10 @@ class ReadMethods:
         """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
         return self._read_model.machine_agents(flow, tasks)
 
+    def event_counts(self, flow: str, event: str, tasks: Collection[str]) -> dict[str, int]:
+        """How many `event` steps `flow`'s machine has recorded for each of `tasks` that has any, by key, however many its row's trail still holds."""
+        return self._read_model.event_counts(flow, event, tasks)
+
     def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict]:
         """The Tasks of `among` in the (kind, size) `cell`, by id, each with that `kind` and `size`."""
         return self._read_model.in_cell(cell, among)

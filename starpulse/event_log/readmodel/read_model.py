@@ -30,7 +30,7 @@ from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, t
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
-from starpulse.event_log.tables import epoch, epoch_sql, stored
+from starpulse.event_log.tables import epoch, epoch_sql, machine_events, stored
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
@@ -455,6 +455,26 @@ class ReadModel:
             for row in placed:
                 for key in keyed[row.uuid]:
                     found[key] = agent_of(machine, key, row)
+        return found
+
+    def event_counts(self, machine: str, event: str, tasks: Collection[str]) -> dict[str, int]:
+        """How many `event`s `machine` recorded for each of `tasks` that has any, by key, from the event rows a trail's cap
+        never rotates out: a batch of tasks to one read per 500 of them."""
+        found: dict[str, int] = {}
+        for at in range(0, len(tasks := list(tasks)), 500):
+            with self._reading() as db:
+                keyed = task_uuid.tokens(db, tasks[at : at + 500])
+                counted = db.execute(
+                    select(machine_events.c.task_id, func.count())
+                    .where(
+                        machine_events.c.machine_id == machine_refs.id_of(machine),
+                        machine_events.c.event == event,
+                        machine_events.c.task_id.in_(list(keyed)),
+                    )
+                    .group_by(machine_events.c.task_id)
+                ).all()
+            for uuid, count in counted:
+                found.update(dict.fromkeys(keyed[uuid], count))
         return found
 
     def machine_lanes(

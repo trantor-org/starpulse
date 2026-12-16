@@ -16,6 +16,7 @@ from starpulse.views.model.board_route import Body, rim
 
 #: The phase, and the machine of its own, whose lenses review a Task.
 QA = "qa"
+ROUND_STARTED = "ROUND_STARTED"
 #: How far a branch's first station stands off its sun's rim, and the gap between its stations, in sky units.
 BRANCH_GAP = 26
 STATION_GAP = 22
@@ -52,17 +53,24 @@ def progress_model(feed: BoardFeed, cards: Sequence[Mapping[str, Any]]) -> dict[
         else first  # an unknown phase orbits the entry, as on the Board
         for card in working
     }
-    rows = feed.machine_rows(QA, [task for task, phase in phases.items() if phase == QA])
+    in_qa = [task for task, phase in phases.items() if phase == QA]
+    rows = feed.machine_rows(QA, in_qa)
+    rounds = feed.event_counts(QA, ROUND_STARTED, in_qa)  # a row's trail keeps twelve steps, a round records eleven
     tasks = []
     for card in working:
         task = card["id"]
         running = (card.get("skill") or {}).get("name")  # the machine the Task runs: a side machine is a branch
         branch, station = (running, card.get("substate")) if running in branches else (None, None)
-        round_, states = (
-            lens_states(rows[task]["trail"] if task in rows else (), lenses) if phases[task] == QA else (None, None)
-        )
+        in_round = phases[task] == QA
         tasks.append(
-            {"id": task, "phase": phases[task], "branch": branch, "station": station, "round": round_, "lenses": states}
+            {
+                "id": task,
+                "phase": phases[task],
+                "branch": branch,
+                "station": station,
+                "round": max(rounds.get(task, 0), 1) if in_round else None,
+                "lenses": lens_states(rows[task]["trail"] if task in rows else (), lenses) if in_round else None,
+            }
         )
     return {"layout": _layout(inputs), "lenses": lenses, "tasks": tasks}
 
@@ -73,10 +81,10 @@ def warm(machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], ph
         _layout(inputs)
 
 
-def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str]) -> tuple[int, dict[str, str]]:
-    """A qa row's round, the count of its `ROUND_STARTED` steps, and each lens's state in the last round: the verdict a step
+def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str]) -> dict[str, str]:
+    """Each lens's state in a qa row's last round: the verdict a step
     recorded for the lens its row stood at, else running once its `<LENS>_STARTED` step is recorded, else queued."""
-    starts = [i for i, step in enumerate(trail) if step["event"] == "ROUND_STARTED"]
+    starts = [i for i, step in enumerate(trail) if step["event"] == ROUND_STARTED]
     states = dict.fromkeys(lenses, "queued")
     started = {f"{lens.upper()}_STARTED": lens for lens in lenses}
     for before, step in itertools.pairwise(trail[starts[-1] :] if starts else ()):
@@ -85,7 +93,7 @@ def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str]) -> tu
         lens = before["state"].removesuffix("_dirty")  # the lens a verdict is for is the one the round stood at
         if step["event"] in _VERDICT and lens in states:
             states[lens] = _VERDICT[step["event"]]
-    return max(len(starts), 1), states
+    return states
 
 
 def _lenses(machines: Mapping[str, Mapping[str, Any]]) -> list[str]:
