@@ -1,11 +1,10 @@
-"""`starpulse worker runs`: the Runs context (the run adapters no opt-in worker runs, and the pushed-runs follower) as its own process, beside
-`serve`.
+"""`starpulse worker runs`: the Runs context (the run adapters no opt-in worker runs) as its own process, beside `serve`.
 
-It reads the config and the history database `serve` does and meets `serve` only in the event log: the workflows each
-adapter reports are kept there (`starpulse.runs.application.queries.projection`) for the page. What a restart must keep is in
-that log and the event log (the pushed runs and their step graphs), so a new process resumes where the last
-stopped and drops or repeats no run entry. `SIGTERM` stops it; `SIGHUP` re-reads the config and, as the adapters are
-built once, only says whether a restart is needed.
+It reads the config and the history database `serve` does and meets `serve` only there: the run events each adapter
+emits are kept in the Run History, and why an instance cannot be read in the `state` bucket
+(`starpulse.runs.application.queries.projection`), for the page. What a restart must keep is in the history, so a new
+process resumes where the last stopped and drops or repeats no run entry. `SIGTERM` stops it; `SIGHUP` re-reads the
+config and, as the adapters are built once, only says whether a restart is needed.
 """
 
 import argparse
@@ -17,17 +16,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from starpulse.board.model.board_feed import follow
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound.run_history import import_state, record
-from starpulse.runs.adapters.outbound.run_history import pushed as kept_pushed
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
-from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
 from starpulse.runs.bin.blocks import RunsConfig, runs_built_blocks
-from starpulse.runs.model import opt_in, run_events
+from starpulse.runs.model import opt_in
 
 logger = logging.getLogger(__name__)
 
@@ -61,20 +57,14 @@ def start(
     `adapters` are the `(instance, adapter)` pairs this context follows. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
     publisher = Publisher(state, partial(record, log))
-    # An instance the config no longer names keeps its last report in the bucket until dropped here.
-    for instance in drop_unnamed(state, {PUSHED_INSTANCE, *(i.name for i in config.runs)}):
-        logger.warning("runs: dropped the kept workflows of %s: the config no longer names it", instance)
-    # each instance's current report enters the Run History once, before an adapter reports again; no later report does
+    # An instance the config no longer names keeps its last error in the bucket until dropped here.
+    for instance in drop_unnamed(state, {i.name for i in config.runs}):
+        logger.warning("runs: dropped the kept error of %s: the config no longer names it", instance)
+    # each report a worker kept before the bucket stopped holding them enters the Run History once, and is deleted
     for instance in import_state(log.engine, state, {i.name: i.start_url or "" for i in config.runs}, time.time()):
         logger.info("runs: imported the kept workflows of %s into the Run History", instance)
-    pushed = PushRuns(
-        publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), RETENTION, kept=kept_pushed(log.engine)
-    )
-    pushed.drop_unconfigured({*(p.name for p in config.producers), *(i.name for i in config.runs)})
-    publisher.on_listing(pushed.prune)
     for instance, adapter in adapters:
         adapter.follow(instance.url, publisher.runs(instance.name, feed.runs(instance.name)), log)
-    follow(pushed, log, run_events.STREAM, pushed.handle_entry, stop=stop)
     return lambda: reload(path, config, load)
 
 

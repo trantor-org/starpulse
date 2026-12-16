@@ -16,8 +16,8 @@ __all__ = [
     "Changes",
 ]
 
-#: The bucket holding the state workers keep: `pulls.<task>`, `pulls.answers` and `runs.<instance>`, and the scheduler's,
-#: the task actor's and every other worker's state (`kept`), none of it under `pulls.` or `runs.`.
+#: The bucket holding the state workers keep: `pulls.<task>`, `pulls.answers` and `errors.<instance>`, and the scheduler's,
+#: the task actor's and every other worker's state (`kept`), none of it under `pulls.` or `errors.`.
 STATE = "state"
 #: The bucket holding the `repo.number` key of each pull request save; a key expires after `SAVED_TTL_S`.
 SAVED = "saved"

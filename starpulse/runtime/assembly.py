@@ -172,7 +172,6 @@ def assemble(
         sequences=config.sequences,
         cues=board.cues(qualify),
         source=board.source,
-        start_urls={instance.name: instance.start_url for instance in config.runs if instance.start_url},
         standing=board.standing,
         readable=board.readable,
         alert_rules=config.alert_rules,

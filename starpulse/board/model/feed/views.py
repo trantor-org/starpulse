@@ -290,18 +290,10 @@ class ViewMethods:
         return self._read_model.archived_count(milestone, label)
 
     def jobs_beside(self) -> dict[str, Any]:
-        """What the Jobs view draws beside the workflows of the Run read model: the `domains`, `cues`, `pools` and `error`, with no board read."""
+        """What the Jobs view draws beside the workflows of the Run read model: the `domains`, `cues`, `pools` and `error`, with no board read.
+        No adapter reports a pool now, so `pools` is empty."""
         with self._lock:
-            return {
-                **declared(self._domains, self._cues, self._processes),
-                "pools": self._drawn_pools(),
-                "error": self._error(),
-            }
-
-    def contract_inputs(self) -> dict[str, Any]:
-        """The `dags` and `cues` of the snapshot, the only two fields the doctor's contract checks read, with no board read."""
-        with self._lock:
-            return {"dags": self._workflow_rows, "cues": list(self._cues)}
+            return {**declared(self._domains, self._cues, self._processes), "pools": [], "error": self._error()}
 
     def actor_memories(self) -> dict[str, dict]:
         """The memory the task actor keeps on each open Task, by id, in one read."""
@@ -525,12 +517,6 @@ class ViewMethods:
         ]
         return flows, derive(flows, now)
 
-    def _drawn_pools(self) -> list[dict]:
-        """Every instance's concurrency pools, each named `<instance>/<pool>` like the `pool` a workflow names."""
-        return [
-            {**pool, "name": f"{instance}/{pool['name']}"} for instance, pools in self._pools.items() for pool in pools
-        ]
-
     def _replaying(self) -> bool:
         return self._awaiting and not self.ready.is_set()
 
@@ -600,8 +586,6 @@ class ViewMethods:
         return {
             "graphs": [*self._drawn, "runs"],
             **modelled,
-            "dags": self._workflow_rows,
-            "pools": self._drawn_pools(),
             "pulls": self._pulls,
             "roles": self._roles.wire(),
             "delivery_phase": self._delivery_phase,

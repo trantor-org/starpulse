@@ -29,7 +29,6 @@ from pydantic import BaseModel
 from starpulse.contracts.adapters import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
 from starpulse.event_log.readmodel.machine_fold import Placer
 from starpulse.runs.model import job_rows, run_fold
-from starpulse.runtime.placed import Placed
 from starpulse.runtime.serve_kit import assembled, next_event, serve, subscribe, url
 from starpulse.runtime.task_kit import task
 
@@ -148,18 +147,6 @@ class RunsAdapterKit(_AdapterKit):
         names = [pool.name for pool in pools]
         assert len(names) == len(set(names)), "a pool is reported twice"
         assert [dag.name for dag in self.records() if dag.pool and dag.pool not in names] == []
-
-    def test_starpulse_draws_every_dag_and_pool(self) -> None:
-        feed = Placed().draw()
-        dags, pools = self.produce(), self.produce_pools()
-        feed.runs("kit").set_dags(dags, None, pools)
-        snapshot = feed.snapshot()
-        assert snapshot["dags"] == [
-            {**dag, "name": f"kit/{dag['name']}", "startUrl": ""}
-            | ({"pool": f"kit/{dag['pool']}"} if dag.get("pool") else {})
-            for dag in dags
-        ]
-        assert snapshot["pools"] == [{**pool, "name": f"kit/{pool['name']}"} for pool in pools]
 
 
 class RunEventsAdapterKit(_AdapterKit):

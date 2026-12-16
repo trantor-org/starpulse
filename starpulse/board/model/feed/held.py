@@ -36,7 +36,7 @@ _TAKE_OVER = "take-over"
 _STARTED: tuple[str, dict] = ("snapshot", {})
 
 #: The kinds of change the fold takes; `tick` is the writer's clock.
-FOLDS = frozenset({"task", "move", "pulls", "dags", "snapshot", "tick"})
+FOLDS = frozenset({"task", "move", "pulls", "error", "snapshot", "tick"})
 #: The change that updates each snapshot key; `build` is a key the writer's whole build holds, which no change moves.
 RULES: dict[str, tuple[str, ...]] = {
     "flows": ("task", "move", "snapshot", "tick"),
@@ -44,11 +44,9 @@ RULES: dict[str, tuple[str, ...]] = {
     "cold_done": ("task", "snapshot"),
     "milestone_done": ("task", "snapshot", "tick"),
     "archived_today": ("task", "snapshot", "tick"),
-    "now": ("task", "move", "pulls", "dags", "tick"),
+    "now": ("task", "move", "pulls", "error", "tick"),
     "pulls": ("pulls", "snapshot"),
-    "dags": ("dags", "snapshot"),
-    "pools": ("dags", "snapshot"),
-    "error": ("dags", "snapshot"),
+    "error": ("error", "snapshot"),
     "domains": ("snapshot",),
     "cues": ("snapshot",),
     "reading": ("snapshot",),
@@ -224,8 +222,8 @@ class HeldSnapshot:
                 self._lanes[data["machine"]][data["id"]] = data["agent"]
         elif kind == "pulls":
             fields["pulls"] = data["pulls"]
-        elif kind == "dags":
-            fields.update({key: data[key] for key in ("dags", "pools", "error")})
+        elif kind == "error":
+            fields["error"] = data["error"]
         else:
             self._age()
 

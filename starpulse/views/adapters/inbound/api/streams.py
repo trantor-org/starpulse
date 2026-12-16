@@ -259,7 +259,7 @@ class Streams:
             yield _frame("next", render({"id": data["id"], "machine": data["machine"], "machineTask": machine_task}))
 
     def _job_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
-        if name == "dags":
+        if name == "error":
             held = read_jobs(self._feed)
             yield _frame(
                 "next",
@@ -267,7 +267,7 @@ class Streams:
                     {
                         "jobs": held["dags"],
                         "error": data["error"],
-                        "pools": data["pools"],
+                        "pools": held["pools"],
                         "domains": held["domains"],
                         "cues": held["cues"],
                     }

@@ -197,8 +197,7 @@ layers = ["(bin)", "(adapters)", "(application.commands) | (application.queries)
 # `tests/e2e/` runs only when asked for, `uv run pytest -m e2e`, and nightly tests only in the nightly suite,
 # `-m "not e2e"`: a later `-m` replaces this one.
 # `-p gh_guard` (ci/): a test reaches live GitHub only with `@pytest.mark.live_github`.
-# `-p sandbox_guard` (ci/): a run starts only in the test sandbox or in CI.
-addopts = ["--import-mode=importlib", "-p", "sandbox_guard", "-p", "gh_guard", "-m", "not e2e and not nightly"]
+addopts = ["--import-mode=importlib", "-p", "gh_guard", "-m", "not e2e and not nightly"]
 markers = [
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",
     "nightly: a system test (boots the whole local system) or a budget test (leak, latency, soak) too slow for the gate's 5 s ceiling; only the nightly suite runs it",

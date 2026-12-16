@@ -88,9 +88,11 @@ async def _runs(info: strawberry.Info) -> dict:
     return await info.context["runs"]
 
 
-@board("dags")
 async def _dags(info: strawberry.Info) -> list[dict]:
     return (await _runs(info))["dags"]
+
+
+board("dags")(_dags)
 
 
 @board("error")

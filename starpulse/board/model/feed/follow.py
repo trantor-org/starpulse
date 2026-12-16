@@ -15,7 +15,7 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 
 
 class InstanceRuns:
-    """The feed as one runs adapter instance sees it: it publishes its workflows and errors under its own name."""
+    """The feed as one runs adapter instance sees it: it publishes its errors under its own name."""
 
     def __init__(self, feed: BoardFeed, instance: str) -> None:
         self._feed = feed
@@ -26,13 +26,8 @@ class InstanceRuns:
         """How the board names its tasks, which the adapter reads out of a workflow id, branch or title; None takes every key."""
         return self._feed.keys
 
-    def set_dags(
-        self,
-        dags: list | None,
-        error: str | None,
-        pools: list | None = None,
-    ) -> None:
-        self._feed.set_dags(self._instance, dags, error, pools)
+    def set_error(self, error: str | None) -> None:
+        self._feed.set_error(self._instance, error)
 
 
 class Followed(Protocol):
@@ -43,7 +38,7 @@ class Followed(Protocol):
 
 @runtime_checkable
 class Resumable(Protocol):
-    """A feed that draws its state from the Run read model at start (`PushRuns`), before it reads its stream."""
+    """A feed that draws its state from the Run read model at start, before it reads its stream."""
 
     def resume(self) -> None: ...
 

@@ -33,7 +33,6 @@ from starpulse.board.model.feed.records import RecordsMixin
 from starpulse.board.model.feed.runs import RunMethods
 from starpulse.board.model.feed.shared import (
     FEED_EVENT_RESEND,
-    PUSHED_INSTANCE,
     LaneRecorder,
     entry_position,
     logger,
@@ -46,7 +45,6 @@ __all__ = [
     "Followed",
     "InstanceRuns",
     "LaneRecorder",
-    "PUSHED_INSTANCE",
     "Resumable",
     "entry_position",
     "follow",
@@ -84,7 +82,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     is never left out, however old). `machines` are the machines the page draws, the Board's as `board` (None: a Board of
     Backlog.md's default statuses alone), and `cues` the board adapter's workflow cues. `domains`
     is the config's, each workflow as `<instance>/<workflow>`. `source` names what the Board is read from, for the
-    page to show until the board adapter has read it. `change_url` turns a task link's reference into the page of its pull request. `start_urls` is each instance's runner start page, by instance name: each of its jobs carries it. `alert_rules` is `[board] alert_rules`.
+    page to show until the board adapter has read it. `change_url` turns a task link's reference into the page of its pull request. `alert_rules` is `[board] alert_rules`.
     """
 
     def __init__(
@@ -96,7 +94,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         domains: Mapping[str, Sequence[str]] | None = None,
         cues: Sequence[dict] = (),
         source: str = "the board",
-        start_urls: Mapping[str, str] | None = None,
         processes: Mapping[str, Sequence[tuple[str, Sequence[str]]]] | None = None,
         clock: Callable[[], float] = time.time,
         roles: StateRoles | None = None,
@@ -160,7 +157,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._change_url = change_url
         #: The file declaring the alert rules a park may wait on (`[board] alert_rules`); None: any rule.
         self.alert_rules = alert_rules
-        self._start_urls = start_urls or {}
         self._lock = threading.RLock()
         #: Each task's `recording_of`, made on first use.
         self._recording_of: dict[str, threading.RLock] = {}
@@ -171,10 +167,6 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._keeps = keeps or (lambda: (Keep(),))
         #: Each key a task was known by before, to the key it holds now.
         self._aliases: dict[str, str] = {}
-        self._dags: dict[str, list] = {}
-        #: The workflows as the page draws them (`RunMethods._workflows`), redrawn only when `set_dags` takes new ones.
-        self._workflow_rows: list[dict] = []
-        self._pools: dict[str, list] = {}
         self._runs_errors: dict[str, str] = {}
         self._pulls: dict[str, list[dict]] = {}
         #: What `relinked` tells after a task's link is written or removed (`on_relinked`).

@@ -12,7 +12,6 @@ Schema under `starpulse/schemas/`. Unknown fields are an error, so a misspelt on
 |---|---|---|
 | `machine-events` | `MachineEvent`: `machine`, `event`, exactly one of `task` or `run`, `actor`, `time` (epoch seconds), optionally `source` and `data` (set by a producer sending through `starpulse event emit`, see docs/sources.md) | the CloudEvents ingest; an adapter in the server process appends to `machine:events` |
 | `run-events` | `RunEvent`: `event`, `workflow`, `time`, and for a run `run_id` and `status`; the facts of a Jobs row or of a workflow | a runs adapter's `RunEventsSink.emit`, or a run or workflow CloudEvent posted to the ingest |
-| `runs` | `Dag`: `name`, `status`, `runId`, `startedAt`, `finishedAt`, `steps` | an adapter that still reports whole lists through `RunsSink.set_dags` |
 
 Pick the contract first: a hook that says a task moved is machine events, a scheduler is runs. The board is not a
 contract: StarPulse serves its native Markdown board directly, and pluggable boards are withdrawn until a second tracker is
@@ -66,11 +65,9 @@ A scheduler worth a full adapter is a `[[runs]]` instance (`name`, `type`, `url`
 `RunEventsSink.emit(event)` (a `RunEvent` without its `instance`; each run event carries the facts of a Jobs row it knows, and a
 workflow event, `WorkflowDeclared` or `WorkflowChanged`, its `schedule`, `pool`, `rerun` and `start_url`), and shows why it cannot read
 its scheduler with `RunEventsSink.set_error(error)`. `emit` answers false when the Run History did not take the event: keep what
-you last emitted, so the next reading emits the change again. An adapter that still reports whole lists calls
-`RunsSink.set_dags(dags, error, pools, cpu)` (a `Dag` lists its running and queued runs in `active`,
-`pools` is the list of concurrency pools, empty when the scheduler has none, and `cpu` is
-`{"share": 0..1, "cores": N}`, the share of all the host's cores the scheduler's units used since the last reading, or `None`);
-its workflows are drawn as `<name>/<workflow>`. A `Dag` also carries its `schedule` (cron expressions, empty when it is
+you last emitted, so the next reading emits the change again. StarPulse reads no whole-list report. A `Dag`, the record the adapter kit's `reported` returns (`name`, `status`, `runId`,
+`startedAt`, `finishedAt`, `steps`), lists its running and queued runs in `active`; an instance's workflows are drawn as
+`<name>/<workflow>`. A `Dag` also carries its `schedule` (cron expressions, empty when it is
 started by hand), no `stats` (a `Dag` that sends one is refused: StarPulse computes the runs, hours, median, p95 and failure share
 of the last seven days from the Run History), `rerun` (`key`, `repeats`, `step`: what the workflow declares about a rerun
 repeating its effects; `None` when it declares nothing), and each `Step` its `precondition`, its `lock` and its `last` outcomes

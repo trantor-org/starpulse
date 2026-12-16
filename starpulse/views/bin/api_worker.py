@@ -84,6 +84,7 @@ from starpulse.views.adapters.outbound.storage_metrics import (
     storage_exposition,
 )
 from starpulse.views.application.commands import guard
+from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.progress_level import warm
@@ -312,7 +313,7 @@ def serve_page(
         events=cloudevents,
         scheduler=scheduler,
         display=DisplaySettings(log),
-        contract=lambda: host.contract(feed.contract_inputs(), config, host.probes),
+        contract=lambda: host.contract(read_jobs(feed), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,
         telemetry=signal_folds,
