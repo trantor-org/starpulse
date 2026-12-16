@@ -124,7 +124,7 @@ class ProgressTask(_Api):
     round: int | None = Field(
         ..., description="In qa, the count of the Task's `ROUND_STARTED` steps, at least one; none out of qa."
     )
-    lenses: dict[str, Literal["queued", "PASS", "CHANGES", "TIMED_OUT", "skipped"]] | None = Field(
+    lenses: dict[str, Literal["queued", "running", "PASS", "CHANGES", "TIMED_OUT", "skipped"]] | None = Field(
         ..., description="In qa, each lens's state in the last round, by lens; none out of qa."
     )
 

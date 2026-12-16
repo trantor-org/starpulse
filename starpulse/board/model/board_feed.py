@@ -65,6 +65,16 @@ def read_model_lane_moves(machine: dict) -> dict[str, dict[str, dict]]:
     }
 
 
+def sequence_of(sequences: Mapping[str, Sequence[str]], agent: Mapping[str, Any]) -> Sequence[str]:
+    """The phases of `agent`: the row its `kind` field names, else its type's row, else `default`; the same lookup as
+    `temporal_runner.sequences.phases`, which this package cannot import."""
+    return (
+        sequences.get(agent.get("kind") or "")
+        or sequences.get(str(agent.get("type", "")).lower())
+        or sequences.get("default", ())
+    )
+
+
 class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMethods, SummaryMethods):
     """Each task's latest projected state, as the page's Board snapshot and the deltas after it.
 
@@ -98,6 +108,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         alert_rules: Path | None = None,
         phase_machine: str | None = None,
         delivery_phase: str | None = None,
+        sequences: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         #: Set by `stop`: every thread an adapter runs for this feed (`spawn`) waits on it.
         self.stopped = StopEvent()
@@ -123,6 +134,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         #: request (`phase_machine`, `delivery_phase`); None: the board has none, and what reads them is off.
         self._phase_machine = phase_machine
         self._delivery_phase = delivery_phase
+        #: The phases a task of each kind or type goes through (`[sequences]`); none: no task is judged to ship no pull request.
+        self._sequences = sequences or {}
         #: The profile a Task with none of its own draws, by its `kind` then `size` field (`[board.default_profiles]`).
         self._default_profiles = default_profiles or {}
         #: Where a lane change the feed applies is kept (`HistoryStore`); None records nothing.
@@ -206,6 +219,11 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     def delivery_phase(self) -> str | None:
         """The phase, and machine of its own, that opens a Task's pull request; None when the board declares none."""
         return self._delivery_phase
+
+    def ships_no_pr(self, agent: Mapping[str, Any]) -> bool:
+        """Whether the phases of `agent` hold no delivery phase."""
+        phases = sequence_of(self._sequences, agent)
+        return bool(phases and self._delivery_phase and self._delivery_phase not in phases)
 
     @property
     def roles(self) -> StateRoles:

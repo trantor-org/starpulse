@@ -402,6 +402,19 @@ class AskRepeated(Conflict):
         return f"this ask is already recorded on the task; act on its answer: {self.evidence}"
 
 
+class FinalSummaryMissing(Conflict):
+    """A check of the last open criterion of a task that ships no pull request, which closes it Done, before it has a final summary."""
+
+    code: Literal["final_summary_missing"] = "final_summary_missing"
+    task: str
+
+    def _message(self) -> str:
+        return (
+            f"{self.task} ships no pull request, so checking its last criterion closes it Done: "
+            "record its final summary first (`board_edit` `finalSummary`), then check"
+        )
+
+
 class StartedNotReady(Conflict):
     """A move into Ready of a task that was started."""
 
@@ -1383,6 +1396,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         StaleEdit,
         NotLive,
         AskRepeated,
+        FinalSummaryMissing,
         StartedNotReady,
         NoSuchMove,
         CloseNotAllowed,

@@ -159,7 +159,7 @@ def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | N
 def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None, int]]) -> dict[str, Any]:
     domain, process, rank = homes.get(job["name"], ("Other", None, 10**9))
     run = (job.get("active") or [None])[0]
-    stats = job.get("stats") or {}
+    stats = job["stats"] or {}
     return {
         "name": job["name"],
         "domain": domain,

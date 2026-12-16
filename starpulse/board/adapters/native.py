@@ -6,7 +6,6 @@ creates the board, empty, when its directory is absent. `NativeBoard` is the onl
 """
 
 import copy
-import fcntl
 import hashlib
 import json
 import logging
@@ -1419,8 +1418,8 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
 
 
 def _next_id(view: TaskView, prefix: str) -> str:
-    """`<prefix>-N` with N one past the highest on the board, its completed and archived tasks included."""
-    return f"{prefix}-{view.highest(prefix) + 1}"
+    """`<prefix>-N` with N the prefix's next number, one no task, archived or pruned, ever held."""
+    return f"{prefix}-{view.allocate(prefix)}"
 
 
 #: The details `_new_task` writes itself; any other detail is set as `edit` sets that field.
@@ -1469,18 +1468,6 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     return text
 
 
-@contextmanager
-def _allocating(root: Path) -> Iterator[None]:
-    """Lock the board directory itself: a create in another process on the same board waits until this one has
-    written, and no lock file lands among the board's files."""
-    held = os.open(root, os.O_RDONLY)
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(held)
-
-
 def _creator(
     shelf: _Shelf,
     config: BacklogConfig,
@@ -1492,10 +1479,9 @@ def _creator(
 
     It starts in the first lane; any detail beyond the ones the page fills (a `status`, `type`, `references`,
     `documentation`, `definitionOfDone`, `plan`, `notes` or other field `edit` sets) is set as `edit` sets it, so a
-    detail it cannot set refuses the create and nothing is written. A refused create leaves its id to the next one.
+    detail it cannot set refuses the create and nothing is written. A refused create keeps the number it took: a counter only rises.
     With `cohort_milestone`, a task created as one of a batch of two or more (`cohort`) must name a `milestone`.
     """
-    lock = threading.Lock()  # two creates, in this process or another, must not both read the same highest id
     spelled = shelf.spelled
 
     def create(title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
@@ -1503,24 +1489,22 @@ def _creator(
             return Written(
                 False, f"{title}: a batch of two or more tasks is a cohort and needs a `milestone` on each spec"
             )
-        with lock, _allocating(shelf.root):
-            write_steps.step("lock")
-            task = _next_id(shelf.view, config.prefix)
-            write_steps.step("allocate")
-            rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
-            try:
-                _check_new_task(details)
-                frontmatter, body = _split(_new_task(task, title, config.statuses[0], details))
-                body = _apply(task, frontmatter, body, link(rest), spelled)
-                write_steps.step("apply")
-                stamped = _stamped(shelf, frontmatter, created=True)
-                landed = _land(shelf, task, None, 0, stamped, body, guard, actor)
-                if not landed.ok:
-                    return landed
-            except ValueError as refusal:
-                return Written(False, f"{title}: {refusal}")
-            except OSError as error:
-                return Written(False, f"{shelf.root}: {error}")
+        task = _next_id(shelf.view, config.prefix)
+        write_steps.step("allocate")
+        rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
+        try:
+            _check_new_task(details)
+            frontmatter, body = _split(_new_task(task, title, config.statuses[0], details))
+            body = _apply(task, frontmatter, body, link(rest), spelled)
+            write_steps.step("apply")
+            stamped = _stamped(shelf, frontmatter, created=True)
+            landed = _land(shelf, task, None, 0, stamped, body, guard, actor)
+            if not landed.ok:
+                return landed
+        except ValueError as refusal:
+            return Written(False, f"{title}: {refusal}")
+        except OSError as error:
+            return Written(False, f"{shelf.root}: {error}")
         return _moved(
             Written(True, task, warnings=landed.warnings), str(frontmatter.get("status") or config.statuses[0])
         )
@@ -1682,7 +1666,6 @@ class NativeBoard:
         )
         self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
         self._machines, self._cues = project.machines, project.cues
-        self._prime = lambda: _next_id(view, config.prefix)
         self._standing = _standing(replace(guard, key_of=roles.key_of), view)
         self._reading = _reading(view, docs_index)
         self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
@@ -1738,7 +1721,6 @@ class NativeBoard:
                 log, dict(watched), lambda held: waits_of(held) if held is not None else {}
             )
         self._view.attach(log.engine)
-        self._prime()  # the first id read searches every task id: no create waits on it
         if self._settings.get("complete_done"):
             for done_task in self._view.finished(self.roles.done):
                 self._complete(done_task)  # a Done task left on the board before a move completed it on landing

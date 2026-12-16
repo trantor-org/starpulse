@@ -2,6 +2,7 @@
 `Refusal` of what it will not do."""
 
 from collections.abc import Callable, Iterator, Mapping
+from typing import Any
 
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
 from starpulse.board.model import rules
@@ -57,6 +58,10 @@ def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
     if registry is None:
         raise NoPolicyStore().refused()
     return registry
+
+
+def _stored(request: PolicyDocument) -> dict[str, Any]:
+    return request.model_dump(mode="json", by_alias=True, exclude_unset=True)
 
 
 def _policy(found: PolicyVersion, registry: PolicyRegistry) -> Policy:
@@ -127,29 +132,35 @@ def _taskless(bindings: list[Binding]) -> None:
             raise BindingNeedsTask(binding=binding.name, machine=hook.machine).refused()
 
 
-def _loaded(bindings: list[Binding]) -> None:
-    """422 for the first write rule the board cannot load from the policy as stored, which would stop its next start."""
-    for binding in bindings:
+def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
+    """422 for the first write rule the board cannot load from the policy as `stored`, which would stop its next start."""
+    for binding, as_stored in zip(bindings, stored, strict=True):
         if binding.refuse is None:
             continue
         if binding.condition is None:
             raise BindingNeedsCondition(binding=binding.name).refused()
-        held = policy_of([binding.model_dump(mode="json", by_alias=True, exclude_unset=True)])
+        held = policy_of([as_stored])
         try:
             rules.load(guards_of(held))
         except ValueError as error:
             raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
 
 
-def bound(request: PolicyDocument, known: Documents, machines: MachineStore | None = None) -> list[StateRef]:
+def bound(
+    request: PolicyDocument,
+    known: Documents,
+    machines: MachineStore | None = None,
+    stored: Mapping[str, Any] | None = None,
+) -> list[StateRef]:
     """The state ids the bindings of `request` name among the machines `known` draws beside those StarPulse ships; 422
     for a binding listed twice, naming a machine, event or state key they lack, holding a write rule the board cannot
     load, or needing a task on a machine whose moves name none. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
-    with no server."""
+    with no server. `stored` is the document `request` dumps to, which a caller that holds it has already made."""
+    stored = stored or _stored(request)
     names = [binding.name for binding in request.bindings]
     if twice := next((given for given in names if names.count(given) > 1), None):
         raise BindingTwice(binding=twice).refused()
-    _loaded(request.bindings)
+    _loaded(request.bindings, stored["bindings"])
     _taskless(request.bindings)
     return _resolved(request.bindings, {**_SHIPPED, **known}, machines)
 
@@ -169,8 +180,15 @@ def put_policy(
         raise PolicyNameMismatch(named=request.name, path=name).refused()
     if unknown := next((each for each in request.requires or [] if each not in CATALOG), None):
         raise PolicyUnknownAdapter(adapter=unknown).refused()
-    states = bound(request, known_machines(documents, machines), machines)
-    return _policy(registry.put(request.model_dump(mode="json", by_alias=True, exclude_unset=True), states), registry)
+    stored = _stored(request)
+    states = bound(request, known_machines(documents, machines), machines, stored)
+    found = registry.put(stored, states)
+    # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
+    fields = {
+        key: getattr(request, key) for key in ("name", "on", "requires", "bindings") if key in request.model_fields_set
+    }
+    missing = {"missing": registry.missing(stored)} if "requires" in stored else {}
+    return Policy.model_construct(**fields, **missing, id=found.id, version=found.version)
 
 
 def delete_policy(name: str, registry: PolicyRegistry | None) -> PolicyRetired:

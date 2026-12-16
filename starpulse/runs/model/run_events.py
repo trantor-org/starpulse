@@ -20,8 +20,6 @@ from collections.abc import Mapping
 from typing import Any
 
 STREAM = "runs:events"
-#: The stream that names an instance (`instance`) whose source differs from the projection.
-RESYNC = "runs:resync"
 #: The stream the Woodpecker adapter writes, one entry per pipeline state change of any repository its token lists:
 #: `repository`, `number`, `event`, `status`, `commit` and `workflows` (each `name` and `state`), in the server's words.
 PIPELINES = "runs:pipelines"
@@ -33,6 +31,12 @@ WORKFLOW_EVENTS = ("WorkflowDeclared", "WorkflowChanged")
 RUN_FACTS = ("task", "pr", "commit", "attempt", "failure", "url", "raw", "params")
 #: The facts a workflow's entries carry.
 WORKFLOW_FACTS = ("schedule", "pool", "rerun", "start_url")
+
+
+def resync_topic(instance: str) -> str:
+    """The core topic that asks `instance`'s adapter to list its source again: a signal outside the event log, which a
+    producer in any process sends and the adapter's follower hears."""
+    return f"runs-resync-{instance}"
 
 
 def entry(

@@ -1,14 +1,13 @@
 """Follows the asks that name an instance, so its adapter lists its source again: an in-process call from a producer in the
-adapter's own process, and the `runs:resync` entries a producer in another process writes."""
+adapter's own process, and the stream signal (`resync_topic`) a producer in another process sends."""
 
 import logging
 import threading
 from collections.abc import Callable
-from typing import Any
 
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.model.run_events import RESYNC
+from starpulse.runs.model.run_events import resync_topic
 
 logger = logging.getLogger(__name__)
 
@@ -21,17 +20,14 @@ def follow_resync(
     log: EventLog, instance: str, relist: Callable[[], object], stop: StopEvent, gap: float = RELIST_GAP
 ) -> Callable[[], None]:
     """Call `relist` once for each batch of asks naming `instance`, then wait `gap`; the asks that arrive meanwhile fold
-    into the next call, and a failed call asks again. Returns the in-process ask; a `RESYNC` entry naming `instance` is
-    one too. Runs on threads until `stop`; entries before this call are not read."""
-    tail = log.read(f"resync-{instance}", [RESYNC], live=True)
+    into the next call, and a failed call asks again. Returns the in-process ask; a signal on the instance's
+    `resync_topic` is one too. Runs on a thread until `stop`; signals before this call are not heard."""
+    if log.stream is None:
+        raise RuntimeError(f"resync {instance}: the event log has no stream attached")
     asked = threading.Event()
     stop.listen(asked.set)
     if stop.is_set():
         asked.set()
-
-    def on_entry(entry: Any) -> None:
-        if entry.fields.get("instance") == instance:
-            asked.set()
 
     def relist_when_asked() -> None:
         while asked.wait() and not stop.is_set():
@@ -43,6 +39,6 @@ def follow_resync(
                 asked.set()  # asks again, held back by the gap below
             stop.wait(gap)  # adr-exempt: debounce
 
-    threading.Thread(target=tail.run, args=(on_entry, stop), name=f"{instance}-resync-log", daemon=True).start()
+    log.stream.listen(resync_topic(instance), asked.set)
     threading.Thread(target=relist_when_asked, name=f"{instance}-resync", daemon=True).start()
     return asked.set

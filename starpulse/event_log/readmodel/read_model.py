@@ -243,14 +243,6 @@ class ReadModel:
         with self._reading() as db:
             return {alias: task for task, alias in db.execute(listed)}
 
-    def alias_names(self) -> list[str]:
-        """Every alias a Task lists, archived Tasks included, from `ix_tasks_aliased`: reading them off the wide
-        task rows scanned every one of them, minutes when the pages were not cached. They come back as one row: sqlite3
-        retakes the GIL for each row it hands over."""
-        joined = select(func.group_concat(_ALIASES.c.value, "\n")).where(_ALIASED)
-        with self._reading() as db:
-            return str(db.execute(joined).scalar() or "").splitlines()
-
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
         """Every Task's `title`, `labels`, `kind`, `size`, `milestone` and `members` by id, archived Tasks
         included, or those of `ids` alone; an unset kind, size or milestone is None."""

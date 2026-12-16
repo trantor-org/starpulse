@@ -75,10 +75,13 @@ def warm(machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], ph
 
 def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str]) -> tuple[int, dict[str, str]]:
     """A qa row's round, the count of its `ROUND_STARTED` steps, and each lens's state in the last round: the verdict a step
-    recorded for the lens its row stood at, else queued (no per-lens start is recorded, so none reads as running)."""
+    recorded for the lens its row stood at, else running once its `<LENS>_STARTED` step is recorded, else queued."""
     starts = [i for i, step in enumerate(trail) if step["event"] == "ROUND_STARTED"]
     states = dict.fromkeys(lenses, "queued")
+    started = {f"{lens.upper()}_STARTED": lens for lens in lenses}
     for before, step in itertools.pairwise(trail[starts[-1] :] if starts else ()):
+        if (running := started.get(step["event"])) and states[running] == "queued":
+            states[running] = "running"
         lens = before["state"].removesuffix("_dirty")  # the lens a verdict is for is the one the round stood at
         if step["event"] in _VERDICT and lens in states:
             states[lens] = _VERDICT[step["event"]]

@@ -131,8 +131,10 @@ class CloudEventsIngest:
             )
             if not kept:
                 return 503, {"error": "the event log did not take the event; send it again"}
-        if any(stream == run_events.STREAM for stream, _, _ in entries):
-            self._log.publish(run_events.RESYNC, {"instance": name})
+        if (stream := self._log.stream) is not None and any(s == run_events.STREAM for s, _, _ in entries):
+            stream.signal(
+                run_events.resync_topic(name)
+            )  # the instance's follower lists its source again, in any process
         write_steps.step("publish")
         return 201, {"accepted": True}
 

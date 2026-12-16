@@ -64,6 +64,16 @@ class Stream(Protocol):
         across subscriptions and delivers again what it did not ack; a `live` one starts at the newest message and is gone with its inbox."""
         ...
 
+    def signal(self, topic: str) -> None:
+        """Tell every `listen` on `topic`, in any process of the board, without storing anything: a listener not yet
+        listening, or a server that is down, loses it. Never waits on the server; a send that fails is logged."""
+        ...
+
+    def listen(self, topic: str, callback: Callable[[], None]) -> None:
+        """Call `callback` on a thread of the stream's for each `signal` of `topic`, until the process ends. Raises
+        `Unavailable` when the server does not answer."""
+        ...
+
     def lag(self, consumer: str) -> Lag: ...
 
     def consumers(self) -> Sequence[str]: ...

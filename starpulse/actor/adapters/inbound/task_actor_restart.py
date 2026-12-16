@@ -81,6 +81,15 @@ class RestartMixin:
             with self._lock:
                 self._memory.count(name, lost.key, lost.count + 1)
                 self._memory.keep(name, revive=None)
+                if not (lost.operators or lost.boot):  # a host boot is no fault of the task's
+                    self._count_phase_resume(name)
+
+    def _count_phase_resume(self: TaskActor, name: str) -> None:
+        """Count a working holder's resume against the phase it is in: a phase-final event since starts the count anew."""
+        if (agent := self._feed.task(name, lean=True)) is None:
+            return
+        _, resumes = self._port.phase_resumes(agent)
+        self._memory.keep(name, phase_resumes=[self._phase_entry(agent)[1], resumes + 1])
 
     def _restart_checkpoint(self: TaskActor, name: str, agent: dict[str, Any]) -> str | None:
         """The restart checkpoint when the end heard is the stop of that restart: the task's latest comment, not yet spent

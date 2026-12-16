@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model import criteria, readable, write_steps
+from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
@@ -16,6 +17,7 @@ from starpulse.board.model.writes import AGENT, OPERATOR, TASK_ACTOR, LaneReques
 from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
     EmptyPatch,
+    FinalSummaryMissing,
     MoveRequestRefused,
     NoBase,
     NoBlocks,
@@ -230,6 +232,19 @@ def _answer_refusal(task: str, answer: Mapping[str, Any] | None, current: Mappin
     return None
 
 
+def _summary_refusal(
+    feed: BoardFeed, agent: Mapping[str, Any], task: str, todo: Mapping[str, Any], current: Mapping[str, Any]
+) -> Refusal | None:
+    """The refusal of the check that resolves the last open criterion of a task that ships no pull request, which the
+    task actor then closes Done, while it holds no final summary."""
+    if "acceptanceCriteria" not in todo or not feed.ships_no_pr(agent) or (current.get("finalSummary") or "").strip():
+        return None
+    now, before = todo["acceptanceCriteria"], current["acceptanceCriteria"]
+    if all(map(resolved, now)) and not all(map(resolved, before)):
+        return FinalSummaryMissing(task=task).refused()
+    return None
+
+
 def _changed(
     fields: Mapping[str, Any],
     changes: Mapping[str, Any],
@@ -361,6 +376,8 @@ def _edited(
         if _ANSWER in todo and who.session:  # the actor wakes no session about the answer it recorded itself
             todo[_ANSWER] = {**todo[_ANSWER], "writer": who.session}
         if "dependencies" in todo and (refused := dependency_refusal(feed, todo["dependencies"])):
+            raise refused
+        if refused := _summary_refusal(feed, agent, task, todo, current):
             raise refused
         comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if asked is None and request_to is not None:

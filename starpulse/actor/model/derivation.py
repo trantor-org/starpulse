@@ -76,6 +76,9 @@ SESSION_DISPATCHED = "SESSION_DISPATCHED"
 SESSION_SETTLED = "SESSION_SETTLED"
 #: The nudges a task's holder is owed at one progress: after it, an idle settle with no progress parks the task.
 ONE_NUDGE = 1
+#: Resumes a working holder gets in one phase with no phase-final event before its next loss parks the task, however
+#: much progress each session made, so a holder that keeps ending mid-phase is bounded.
+PHASE_RESUMES = 3
 
 
 class SessionEvent(NamedTuple):
@@ -186,6 +189,7 @@ class TaskFacts(Protocol):
     def ended_unproved(self, agent: Agent) -> bool | None: ...
     def nudge_key(self, agent: Agent) -> tuple[Any, ...]: ...
     def resumes(self, name: str, key: tuple[Any, ...]) -> int: ...
+    def phase_resumes(self, agent: Agent) -> tuple[str, int]: ...
     def wait_ended(self, name: str) -> bool: ...
     def refusal(self, name: str) -> str: ...
     def asking(self, name: str) -> bool: ...
@@ -1324,12 +1328,25 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     progress = facts.progress(agent)
     key = (lane, progress) if operators else (tuple(resolved(item) for item in items), progress) if opened else progress
     count = 0 if rebooted else facts.resumes(name, key)
-    spent = None
+    spent = _phase_spent(facts, agent, operators or reentered or rebooted)
     if count >= ONE_NUDGE and not (reentered or parked):
         if operators:
             return None
         spent = StartFailure(SPENT_RESUME, "keeps ending")
     return Lost(seq, operators, parked, reentered, owed, unreachable, key, count, spent, boot)
+
+
+def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure | None:
+    """The failure of a working holder resumed `PHASE_RESUMES` times in its phase with no phase-final event; None before,
+    or when `exempt` (an operator's lane, a re-entry, a host boot)."""
+    if exempt:
+        return None
+    phase, resumes = facts.phase_resumes(agent)
+    if resumes < PHASE_RESUMES:
+        return None
+    return StartFailure(
+        f"its holder was resumed {resumes} times in its {phase} phase with no phase-final event", "keeps ending"
+    )
 
 
 def session_lost(facts: TaskFacts, agent: Agent) -> Held:

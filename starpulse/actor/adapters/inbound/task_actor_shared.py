@@ -63,6 +63,11 @@ _ONE_TRY = 1
 _START_BOUND_S = 300.0
 #: The prefix of the deadline key that checks a resume's start, apart from a task's own overdue deadline.
 _STARTED = "started:"
+#: How long a working task may stay in one phase with no phase-final event before it is parked in Needs attention,
+#: whatever its holder does, so a holder that neither finishes nor parks its phase is bounded.
+PHASE_IDLE_S = 6 * 3600.0
+#: The prefix of the deadline key that parks a task stalled in its phase, apart from its own overdue deadline.
+_PHASE = "phase:"
 #: The prefix of the deadline key that checks the session a restart resumes started.
 _RESTARTED = "restarted:"
 #: The prefix of the deadline key that runs again a resume the board or the session-start service did not answer.
