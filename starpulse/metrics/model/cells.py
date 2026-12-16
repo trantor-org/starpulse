@@ -1,6 +1,6 @@
 """The kind x size cell of a board task, and what a session's cost fold adds to the skill-cost series.
 
-A cell is the tasks of one `kind` and `size` field. A `batch-umbrella` is in none, and its norm sums its members' cells. A cost row (`ledger.cost_of`) charges the agent seconds of a task's steps to the skill in force on
+A cell is the tasks of one `kind` and `size` field. A finished `batch-umbrella` (a label no task is given now) is in none, so its fixed size label never skews its size's norms. A cost row (`ledger.cost_of`) charges the agent seconds of a task's steps to the skill in force on
 them; a task with no kind or no size is in no cell.
 `cost_increase` is what the skill-cost worker adds to its series from one fold to the next.
 """
@@ -8,7 +8,7 @@ them; a task with no kind or no size is in no cell.
 from collections.abc import Mapping
 from typing import Any
 
-__all__ = ["MIN_N", "cell_of", "cost_increase", "is_umbrella", "norm_cells", "profile_of"]
+__all__ = ["MIN_N", "cell_of", "cost_increase", "profile_of"]
 
 #: Clean completions a cell needs to report.
 MIN_N = 5
@@ -17,26 +17,9 @@ MIN_N = 5
 def cell_of(tasks: Mapping[str, Mapping[str, Any]], task: str | None) -> tuple[str, int] | None:
     entry = tasks.get(task or "", {})
     kind, size = entry.get("kind"), str(entry.get("size"))
-    return (kind, int(size)) if kind and size.isdigit() else None
-
-
-def is_umbrella(tasks: Mapping[str, Mapping[str, Any]], task: str | None) -> bool:
-    return "batch-umbrella" in (tasks.get(task or "", {}).get("labels") or ())
-
-
-def norm_cells(tasks: Mapping[str, Mapping[str, Any]], task: str) -> list[tuple[str, int] | None]:
-    """The cells `task`'s norm sums: its own, or a `batch-umbrella`'s one per stored member (`members`, kind and size
-    by key), None for a member the record holds no kind or size for; none for an umbrella with no record. A member split
-    out (`split`) is its own task now, so it is no part of the sum."""
-    if not is_umbrella(tasks, task):
-        return [cell_of(tasks, task)]
-    return [
-        (member["kind"], int(member["size"]))
-        if member.get("kind") and str(member.get("size")).isdigit()
-        else None
-        for member in (tasks[task].get("members") or {}).values()
-        if "split" not in member
-    ]
+    return (
+        (kind, int(size)) if kind and size.isdigit() and "batch-umbrella" not in (entry.get("labels") or ()) else None
+    )
 
 
 def profile_of(model: str, effort: str) -> str:

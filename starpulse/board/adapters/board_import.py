@@ -52,7 +52,6 @@ class _Record(TypedDict, total=False):
     dependencyKinds: dict[str, JsonValue]
     actorMemory: dict[str, JsonValue]
     frozen: dict[str, JsonValue]
-    members: dict[str, JsonValue]
     references: list[str]
     documentation: list[str]
     modifiedFiles: list[str]

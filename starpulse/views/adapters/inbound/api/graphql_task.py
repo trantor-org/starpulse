@@ -44,14 +44,12 @@ async def _own_machine_tasks(agent: strawberry.Parent[dict], info: strawberry.In
     return await _worker(info, machine_rows, info.context["feed"], agent["id"])
 
 
-#: The fields the task's id alone answers: its spend reads its Stays by that id, its split-out members the read
-#: model's members records, its creation, lane path, machine path, stays, events, sessions and plan revisions
+#: The fields the task's id alone answers: its spend reads its Stays by that id, its creation, lane path, machine path, stays, events, sessions and plan revisions
 #: the History, its machine tasks the machines' agents, its moves the board's rules over its stub row, its pull requests the stored row's.
 _ID_ONLY = frozenset(
     {
         "id",
         "spend",
-        "spendSplits",
         "creation",
         "lanePath",
         "machinePath",
@@ -419,11 +417,6 @@ async def _spend(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[
         return reports
 
     return await _listed(agent, info, "spend", week, _worker)  # its own thread, as History reads are
-
-
-@task("spendSplits")
-async def _spend_splits(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    return await _worker(info, info.context["feed"].spend_splits, agent["id"])
 
 
 @task("prs")

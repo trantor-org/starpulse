@@ -2,7 +2,7 @@
 import type { CreateRequest, DependencyMark } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import type { Incident, SpendPhase, SpendSplit } from "../../api";
+import type { Incident, SpendPhase } from "../../api";
 import type { Judged } from "./move";
 import type { KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -293,7 +293,6 @@ export interface TaskDetail {
   moves: Judged[];
   machineTasks: MachineRow[];
   spend: SpendPhase[] | null;
-  spendSplits: SpendSplit[];
   incident: Incident | null;
 }
 

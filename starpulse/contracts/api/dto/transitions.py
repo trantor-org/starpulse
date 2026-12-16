@@ -42,7 +42,7 @@ class SpendPhase(_Api):
         "size cell pooling every one; null when there is no norm."
     )
     no_norm_reason: str | None = Field(
-        description="Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; "
+        description="Why `phase_norm_wte` is null: `no kind or size`, or `under 5 peers in kind × size`; "
         "null when there is a norm."
     )
     phase_above_norm: bool = Field(description="`wte` is over three times `phase_norm_wte`.")

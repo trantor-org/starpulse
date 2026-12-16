@@ -249,7 +249,7 @@ class ReadModel:
             return {alias: task for task, alias in db.execute(listed)}
 
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
-        """Every Task's `title`, `labels`, `kind`, `size`, `milestone` and `members` by id, archived Tasks
+        """Every Task's `title`, `labels`, `kind`, `size` and `milestone` by id, archived Tasks
         included, or those of `ids` alone; an unset kind, size or milestone is None."""
         return {
             item["id"]: {
@@ -258,7 +258,6 @@ class ReadModel:
                 "kind": item["kind"],
                 "size": item["size"],
                 "milestone": item["milestone"] or None,
-                "members": item["members"],
             }
             for item in self._summaries(queries.titled(ids))
         }
@@ -268,11 +267,6 @@ class ReadModel:
         with self._reading() as db:
             found = from_json(db.exec_driver_sql(*queries.in_cell(*cell, among)).scalar_one())
         return {id_: {"kind": cell[0], "size": cell[1]} for id_ in found}
-
-    def spend_splits(self, task_id: str) -> list[dict[str, str]]:
-        """The `umbrella`, `member` and `task` of each split-out member `task_id` is the umbrella or the new task of."""
-        with self._reading() as db:
-            return [dict(row) for row in db.execute(queries.spend_splits(task_id)).mappings()]
 
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""

@@ -32,7 +32,6 @@ IDENTITY_KEYS = {
     "dependencyNeeds": "dependency_needs",
     "dependencyKinds": "dependency_kinds",
     "actorMemory": "actor_memory",
-    "members": "members",
     "aliases": "aliases",
     "uuid": "uuid",
 }
@@ -41,7 +40,6 @@ IDENTITY_FIELDS: dict[str, Any] = dict.fromkeys(IDENTITY_KEYS.values(), "") | {
     "dependency_needs": [],
     "dependency_kinds": {},
     "actor_memory": {},
-    "members": {},
     "aliases": [],
 }
 #: The keys an older Event's `meta` bag held that are fields now, each with its field.
@@ -121,7 +119,10 @@ def _upcast(fields: Mapping[str, Any], meta: Mapping[str, Any]) -> dict[str, Any
     """`fields` with each field an older Event recorded only as a key of its `meta` bag; the bag itself is gone, and the
     stored Event is as it was written. A key set to None clears its field, and a routing value its field refuses is none. A
     `profile` an older Event set, in its payload or its `meta`, is the `model` and `effort` it names."""
-    held, routed = {name: value for name, value in fields.items() if name != "meta"}, routing.held(meta)
+    held, routed = (
+        {name: value for name, value in fields.items() if name not in ("meta", "members")},
+        routing.held(meta),
+    )
     for key, name in _LEGACY_META.items():
         if key in meta and name not in held:
             held[name] = routed[name] if name in routed else meta[key]

@@ -3,8 +3,7 @@
 settle (its first lane change into a settled lane) with what it had spent by then, and never revised. Nothing settled
 before the follower first started is counted. Each task with a norm also counts into `starpulse_slice_norm_ratio` (its WTE over its norm, by the same labels) and is
 kept for the per-task gauges (`slice_outliers`); each task of a size with a goal counts into `starpulse_slice_goal_ratio`
-(its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them, and a
-`batch-umbrella` to no goal ratio. The `signal-folds` worker follows the lane stream; under `serve`
+(its WTE over that goal, by `size`). An overcounted task or a task with no spend report adds to none of them. The `signal-folds` worker follows the lane stream; under `serve`
 prometheus_client keeps the series in multiprocess mode, so the Page API serves them on `/metrics`. The totals live in the process, so a restart starts them at zero and
 counts a task once more only if it settles again. No series of the histograms and the counter has a task id label; the per-task gauges (`slice_outliers`) do."""
 
@@ -19,7 +18,6 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.metrics.adapters.outbound.history import HistoryStore
-from starpulse.metrics.model.cells import is_umbrella
 from starpulse.metrics.model.spend import Weight
 from starpulse.views.adapters.outbound import slice_outliers
 
@@ -153,5 +151,5 @@ class SliceMetrics:
                 },
             )
             slice_outliers.forget_before(self._state, at - slice_outliers.WINDOW_S)
-        if (goal := self._goals.get(int(size) if size.isdigit() else 0)) and not is_umbrella({task: facts}, task):
+        if goal := self._goals.get(int(size) if size.isdigit() else 0):
             self._goal.labels(size).observe(weight.wte / goal)

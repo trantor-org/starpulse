@@ -287,14 +287,6 @@ class MachineTask(_Api):
     trail: list[TrailStep]
 
 
-class SpendSplit(_Api):
-    """One member split out of a batch umbrella, whose spend up to the split stays billed to the umbrella."""
-
-    umbrella: ID = Field(..., description="The batch umbrella that was billed.")
-    member: str = Field(..., description="The key the member had in the umbrella, such as `M1`.")
-    task: ID = Field(..., description="The task the member became.")
-
-
 class GraphTask(_Api):
     """One open task as a card draws it."""
 
@@ -449,11 +441,6 @@ class GraphTask(_Api):
     runs: list[TaskRun] = Field(..., description="The scheduler runs that name the task, each once, newest first.")
     sessions: list[TaskSession] = Field(
         ..., description="The sessions pinned to the task, each once, in the order they were first pinned."
-    )
-    spendSplits: list[SpendSplit] = Field(
-        ...,
-        description="The members split out of this batch umbrella, and the split this task came from: the umbrella's "
-        "`spend` still holds their work from before the split.",
     )
 
 
