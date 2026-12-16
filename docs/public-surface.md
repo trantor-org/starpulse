@@ -273,8 +273,12 @@ score passes. Each board task also carries the rules' standing verdict as `reada
 its line, so a page can badge a description written before the rules without refusing it until its next edit.
 
 A task has four write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes it, `DELETE /api/tasks/{id}`
-archives it and `POST /api/tasks/batch` carries `create`, `patch` and `archive` ops, answering 200 with one result per
-op. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
+archives it and `POST /api/tasks/batch` carries `{creates, patches, request_key}`, at most 25 of each and at least one in
+all, answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
+transaction under one write lock with a savepoint each, so a refused one leaves the others filed; a create's
+`dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
+whose create was refused. Each `blocks` and `claim` runs after that commit, then each patch runs as its own
+`PATCH /api/tasks/{id}`. A single `POST /api/tasks` is filed the same way, as a list of one. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
 `dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`

@@ -1842,6 +1842,11 @@ class NativeBoard:
         one of a batch of two or more. A successful `Written.output` is the new task's id."""
         return self._create(title, details, actor=actor, cohort=cohort)
 
+    def one_write(self) -> AbstractContextManager[Any]:
+        """A block whose creates and edits on this thread land in one write transaction under one write lock, each in a
+        savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone."""
+        return self._history.writing()
+
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
         """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's
         `read` and `edit` of the task answer from it until the edit writes, and a write gives the feed the row to judge by."""

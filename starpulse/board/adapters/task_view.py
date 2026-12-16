@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine
 
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import Row
 
@@ -83,7 +83,7 @@ class TaskView:
         engine = self._engine
         if engine is None:
             return 1
-        with engine.begin() as db:
+        with writing(engine) as db:
             return rows.next_number(db, prefix)
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:

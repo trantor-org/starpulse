@@ -4,10 +4,12 @@ A write reads its base from the row, folds the Events that take it to the state 
 compare-and-swap on the row's version it read. A write that fails or loses the swap writes nothing; a Task with no row
 refuses every write."""
 
+import contextlib
 import json
 import time
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
@@ -21,6 +23,7 @@ from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import OPERATOR, Written, chain_depth, lane_request, moving_event, request_settled
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row
@@ -354,6 +357,11 @@ class TaskHistory:
 
         return run
 
+    def writing(self) -> AbstractContextManager[Any]:
+        """A block whose History writes on this thread land in one write transaction (`pinned.writing`); none before the
+        History is attached."""
+        return contextlib.nullcontext() if self._engine is None else writing(self._engine)
+
     def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
         """Append to each task's History a `FieldsEdited` of its `actor_memory`, every one in one transaction, and the rows
         with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (it
@@ -475,10 +483,7 @@ class TaskHistory:
             return
         recorder = lane_writes.recorder()
         try:
-            with engine.begin() as db:
-                db.exec_driver_sql(
-                    "BEGIN IMMEDIATE"
-                )  # the head, the row and the append are read and written under one lock
+            with writing(engine) as db:  # the head, the row and the append are read and written under one lock
                 standing = rows.head(db, task)  # the store's write reads it no more
                 held = standing[1] if standing else 0
                 if head is not None and held != head:
