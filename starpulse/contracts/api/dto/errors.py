@@ -627,14 +627,15 @@ class UnclaimableLane(Conflict):
         return "a claim takes a task filed Ready, Needs attention or In Progress, on a board with a Ready lane"
 
 
-class UncreatedRef(Conflict):
-    """A batch create depending on a label no earlier op created."""
+class RefusedPosition(Conflict):
+    """A batch create waiting on an earlier create of the batch that was refused."""
 
-    code: Literal["uncreated_ref"] = "uncreated_ref"
-    missing: list[str]
+    code: Literal["refused_position"] = "refused_position"
+    at: int
+    position: int
 
     def _message(self) -> str:
-        return f"depends on {', '.join(self.missing)}, which no earlier task in the batch created"
+        return f"dependsOnNew[{self.at}]: creates[{self.position}] was refused"
 
 
 class NoBlocks(Conflict):
@@ -1438,7 +1439,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         UnfreezeRefused,
         WorkShipped,
         UnclaimableLane,
-        UncreatedRef,
+        RefusedPosition,
         NoBlocks,
         SessionClaimed,
         OnlyDoneReopens,

@@ -119,7 +119,7 @@ Claude Code names its session to the server as `CLAUDE_CODE_SESSION_ID`, so the 
 the harness's own environment instead, which does not hold the session's ID.
 
 The server reads that variable once, at launch. `/clear` gives the session a new ID that the running server does not see,
-so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
+so after it pass `session` on `board_create`, `board_edit`, `board_start` and each create and patch of a `board_batch`. Every other
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
 The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field

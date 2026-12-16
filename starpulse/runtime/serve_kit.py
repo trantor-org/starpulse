@@ -81,6 +81,9 @@ class NullBoard(NativeBoard):
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
         return nullcontext()
 
+    def one_write(self) -> AbstractContextManager[Any]:
+        return nullcontext()
+
     def reading(self, tasks: Collection[str]) -> AbstractContextManager[Any]:
         return nullcontext()
 

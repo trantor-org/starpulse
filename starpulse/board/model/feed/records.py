@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from starpulse.board.model import lane_writes, write_steps
 from starpulse.event_log import lane_events
+from starpulse.event_log.pinned import after_write
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from sqlalchemy import Connection
@@ -96,7 +97,7 @@ class RecordsMixin:
         with lane_writes.recording(recorder):
             yield recorded
         if any(logged):
-            self._lane_log.committed()
+            after_write(self._lane_log.committed)
 
     def _lane_key(self, task_id: str, lane: str) -> tuple[str, str]:
         return (self._keys.canonical(task_id) if self._keys else task_id), self._roles.key_of(lane) or lane

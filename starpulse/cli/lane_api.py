@@ -215,9 +215,12 @@ def api_request(
     writer = writer_of(environ)
     # a start's `harness` is the one to launch, which the server defaults, never the caller's own
     signed = {field: value for field, value in writer.items() if tool.name != _START or field != "harness"}
-    if isinstance(rest.get("ops"), list):  # a batch names its writer on each op
-        item = tool.schema["properties"]["ops"].get("items", {})
-        rest["ops"] = [_signed(_op_schema(item, op), op, signed) if isinstance(op, dict) else op for op in rest["ops"]]
+    for listed in ("ops", "creates", "patches"):  # a batch names its writer on each item
+        if isinstance(rest.get(listed), list):
+            item = tool.schema["properties"][listed].get("items", {})
+            rest[listed] = [
+                _signed(_op_schema(item, op), op, signed) if isinstance(op, dict) else op for op in rest[listed]
+            ]
     if tool.body:
         body = {
             **signed,

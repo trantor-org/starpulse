@@ -81,13 +81,13 @@ class Created(_Api):
 
 
 class TasksBatched(_Api):
-    """A task batch's answer: for each op, in order, what its single route would answer."""
+    """A task batch's answer: for each create and each patch, in order, what its single route would answer."""
 
-    # `SerializeAsAny`: an op refused by a cause class keeps that cause's fields
-    results: list[
+    # `SerializeAsAny`: an item refused by a cause class keeps that cause's fields
+    creates: list[SerializeAsAny[Created | ApiError]]
+    patches: list[
         SerializeAsAny[
-            Created
-            | Edited
+            Edited
             | Archived
             | Dispatched
             | Parked

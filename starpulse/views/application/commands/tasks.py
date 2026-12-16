@@ -1,8 +1,8 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
-from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel
@@ -27,12 +27,12 @@ from starpulse.contracts.api.dto.errors import (
     OnlyDoneReopens,
     ReasonWithoutDone,
     Refusal,
+    RefusedPosition,
     ReopenWithOthers,
     SessionClaimed,
     SkillConflict,
     StaleEdit,
     UnclaimableLane,
-    UncreatedRef,
     UnfreezeRefused,
     UnknownMilestone,
     WorkShipped,
@@ -42,11 +42,8 @@ from starpulse.contracts.api.dto.requests import (
     CREATE_TEXT,
     CreateRequest,
     CreateSpec,
-    TaskArchiveOp,
     TaskBatchRequest,
-    TaskCreateOp,
     TaskDeleteRequest,
-    TaskPatchOp,
     TaskPatchRequest,
 )
 from starpulse.contracts.api.dto.results import (
@@ -100,9 +97,6 @@ if TYPE_CHECKING:
     from starpulse.board import NativeBoard
 
 logger = logging.getLogger(__name__)
-
-
-_REF = "ref:"  # a dependency naming a sibling in the same batch create by its `ref`
 
 
 def task_record(
@@ -550,11 +544,21 @@ def _claim_refusal(session: str, status: str | None, into: _Into) -> Refusal | N
     )
 
 
-def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohort: bool = False) -> Created:
-    """Create the task `spec` names, in the lane its `status` names or else the board's starting lane, with each
-    `ref:<label>` dependency replaced by the id `siblings` holds for the label, then add it to the dependencies of each
-    task its `blocks` names, and publish its `claim`; what could not be done once the task was filed is named under
-    `unblocked` and `unheld`."""
+def _locked(error: OperationalError) -> Refusal:
+    """The 503 for a write the database lock outlasted, naming a migrate holding it (`lock_holders`); any other error raises."""
+    if "database is locked" not in str(error):
+        raise error
+    return DatabaseLocked(holders=list(error.detail)).refused()
+
+
+def _one_write(board: NativeBoard | None) -> AbstractContextManager[Any]:
+    return nullcontext() if board is None else board.one_write()
+
+
+def _filed(spec: CreateRequest, into: _Into, new: list[str], reach: list[str], cohort: bool) -> str:
+    """File the task `spec` names, in the lane its `status` names or else the board's starting lane, also waiting on the
+    tasks `new` names, filed earlier in the same write, and return its id. `reach` is every task those new ones wait
+    on, through which a `blocks` must close no cycle."""
     who = who_of(spec)
     feed, board = into.feed, into.board
     if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
@@ -566,73 +570,112 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
         if held is None or held["archived"] or held["id"] != named:  # open, and named by its id
             raise UnknownMilestone(milestone=named).refused()
     write_steps.step("check")
-    if "dependencies" in details:
-        dependencies = [
-            siblings.get(item[len(_REF) :], item) if item.startswith(_REF) else item for item in details["dependencies"]
-        ]
-        if unresolved := [item for item in dependencies if item.startswith(_REF)]:
-            raise UncreatedRef(missing=unresolved).refused()
-        details["dependencies"] = dependencies
-        if feed is not None and (refused := dependency_refusal(feed, dependencies)):
-            raise refused
+    existing = details.get("dependencies", [])
+    if existing and feed is not None and (refused := dependency_refusal(feed, existing)):
+        raise refused
+    if new:
+        details["dependencies"] = [*existing, *new]
     if spec.blocks:
         if feed is None or board is None:
             raise NoBlocks().refused()
-        if refused := blocks_refusal(feed, spec.blocks, details.get("dependencies", [])):
+        if refused := blocks_refusal(feed, spec.blocks, [*existing, *reach]):
             raise refused
     write_steps.step("dependencies")
     # the id is the writer's to choose, so the lane is recorded under the id the write returns
     extra = {"cohort": True} if cohort else {}
     try:
-        written = record_written(
-            feed,
-            None,
-            who,
-            lambda: into.create(spec.title, {**details, "created_by": who.created_by}, actor=who.actor, **extra),
-        )
+        with _one_write(board):  # a refused write takes back the number it drew
+            written = record_written(
+                feed,
+                None,
+                who,
+                lambda: into.create(spec.title, {**details, "created_by": who.created_by}, actor=who.actor, **extra),
+            )
+            if not written.ok:
+                raise SkillConflict(error=written.output, skill=written.skill).refused()
     except OperationalError as error:
-        if "database is locked" not in str(error):
-            raise
-        # `lock_holders` names a migrate holding it
-        raise DatabaseLocked(holders=list(error.detail)).refused() from error
-    if not written.ok:
-        raise SkillConflict(error=written.output, skill=written.skill).refused()
+        raise _locked(error) from error
+    return written.output
+
+
+def _settled(spec: CreateRequest, task: str, into: _Into) -> Created:
+    """`task`, filed for `spec`, added to the dependencies of each task its `blocks` names, and its `claim` published;
+    what could not be done is named under `unblocked` and `unheld`."""
+    who, feed, board = who_of(spec), into.feed, into.board
     left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
-    blocks = spec.blocks if feed is not None and board is not None else None
-    if blocks:
-        if unblocked := block_tasks(feed, written.output, blocks, who, board.read, board.edit):
+    if spec.blocks and feed is not None and board is not None:
+        if unblocked := block_tasks(feed, task, spec.blocks, who, board.read, board.edit):
             left["unblocked"] = unblocked
         write_steps.step("blocks")
     if spec.claim and feed is not None:
         try:
-            dispatch_task(written.output, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live)
+            dispatch_task(task, who.session, "", feed, into.dispatch, False, into.entrypoint, into.live)
         except Refusal as refused:
             left["unheld"] = refused.model.error
         write_steps.step("dispatch")
-    return Created(task=written.output, **left)
+    return Created(task=task, **left)
 
 
-def _batched(ops: list[TaskCreateOp | TaskPatchOp | TaskArchiveOp], into: _Into, onto: Onto) -> TasksBatched:
-    siblings: dict[str, str] = {}
+def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | None) -> list[Created | Refusal]:
+    """File `specs` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
+    others filed, then do each filed one's `blocks` and `claim` once it commits: per spec, in order, its answer or its
+    refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
+
+    With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more."""
+    cohort = len(specs) > 1
+    filed: list[str | Refusal] = []
+    reach: list[list[str]] = []  # per spec, every task its new task waits on, through the earlier new ones too
+    replayed: set[int] = set()
     claimed: set[str] = set()
-    cohort = sum(isinstance(op, TaskCreateOp) for op in ops) > 1
+    try:
+        with _one_write(into.board):
+            for at, spec in enumerate(specs):
+                positions: list[int] = getattr(spec, "dependsOnNew", [])
+                new = [made for p in positions if isinstance(made := filed[p], str)]
+                through = [task for p in positions for task in reach[p]]
+                reach.append([*new, *through, *(spec.dependencies or [])])
+                ran: list[bool] = []
+                try:
+                    if spec.claim and spec.session in claimed:
+                        raise SessionClaimed(session=str(spec.session)).refused()
+                    if gone := [(place, p) for place, p in enumerate(positions) if not isinstance(filed[p], str)]:
+                        raise RefusedPosition(at=gone[0][0], position=gone[0][1]).refused()
 
-    def applied(op: TaskCreateOp | TaskPatchOp | TaskArchiveOp) -> BaseModel:
-        if isinstance(op, TaskPatchOp):
-            return _patch(op, onto.feed.locate(op.task)[0], onto)
-        if isinstance(op, TaskArchiveOp):
-            task = onto.feed.locate(op.task)[0]
-            return _archived(op, task, onto.feed, onto.board)
-        if op.claim and op.session in claimed:
-            raise SessionClaimed(session=str(op.session)).refused()
-        made = _REPLAYS.run(op.request_key, lambda: _create(op, into, siblings, cohort=cohort))
-        if op.ref:
-            siblings[op.ref] = made.task
-        if op.claim and made.unheld is None:
-            claimed.add(str(op.session))
-        return made
+                    def file_one(
+                        spec: CreateRequest = spec,
+                        new: list[str] = new,
+                        through: list[str] = through,
+                        ran: list[bool] = ran,
+                    ) -> str:
+                        ran.append(True)
+                        return _filed(spec, into, new, through, cohort)
 
-    return TasksBatched(results=batched(ops, applied))
+                    filed.append(file_one() if replays is None else replays.run(spec.request_key, file_one))
+                except Refusal as refused:
+                    filed.append(refused)
+                    continue
+                if not ran:
+                    replayed.add(at)
+                if spec.claim:
+                    claimed.add(str(spec.session))
+    except OperationalError as error:
+        raise _locked(error) from error
+    return [
+        made if isinstance(made, Refusal) else Created(task=made) if at in replayed else _settled(spec, made, into)
+        for at, (spec, made) in enumerate(zip(specs, filed, strict=True))
+    ]
+
+
+def _created(made: Created | Refusal) -> Created:
+    if isinstance(made, Refusal):
+        raise made
+    return made
+
+
+def _batched(request: TaskBatchRequest, into: _Into, onto: Onto) -> TasksBatched:
+    creates = [made.model if isinstance(made, Refusal) else made for made in _creates(request.creates, into, _REPLAYS)]
+    patches = batched(request.patches, lambda patch: _patch(patch, onto.feed.locate(patch.task)[0], onto))
+    return TasksBatched(creates=creates, patches=patches)
 
 
 def _board_keys(
@@ -671,7 +714,7 @@ def create_task(
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
     into = _Into(create, feed, board, dispatch, entrypoint, live)
-    return _REPLAYS.run(request.request_key, lambda: _create(request, into, {}))
+    return _REPLAYS.run(request.request_key, lambda: _created(_creates([request], into, None)[0]))
 
 
 class Onto(NamedTuple):
@@ -794,15 +837,15 @@ def write_tasks(
     onto: Onto,
     create: Callable[..., Written],
 ) -> TasksBatched:
-    """Run each op of `request.ops` as its own route does: one result per op, in order, that route's body or
-    the `error` that refused it. One refusal leaves the others written.
+    """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does: per
+    item, in order, its route's body or the `error` that refused it. One refusal leaves the others written.
 
-    A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create naming
-    a `ref:<label>` dependency on an earlier create's `ref` gets that one's new id, and is refused when that one was. A
-    session claims one task of a batch.
+    A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create's
+    `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those
+    was. A session claims one task of a batch.
     """
     into = _Into(create, onto.feed, onto.board, onto.dispatch, onto.entrypoint, onto.live)
-    return _BATCHES.run(request.request_key, lambda: _batched(request.ops, into, onto))
+    return _BATCHES.run(request.request_key, lambda: _batched(request, into, onto))
 
 
 @with_request(

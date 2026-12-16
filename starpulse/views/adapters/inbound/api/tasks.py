@@ -5,7 +5,7 @@
   position to a Task the filters keep; 410 `REREAD` when the position is no longer held.
 - `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
-  `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` runs creates, patches and archives: the task writes.
+  `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` files its creates in one write, then runs its patches: the task writes.
 - `POST /api/tasks/{id}/start` hands a task's session start to the task actor, which launches it and pins it as the holder.
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
@@ -290,7 +290,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "/tasks/batch",
             ("POST",),
             returned("task_batch", whole_body(lambda client, raw: write_tasks(client, raw, onto, create))),
-            op=Op("Create, patch and archive many tasks, in order", BODIES["task_batch"], TaskBatchRequest),
+            op=Op("Create many tasks in one write, then patch many, in order", BODIES["task_batch"], TaskBatchRequest),
         ),
         WriteRoute(
             "/tasks/{id:path}",

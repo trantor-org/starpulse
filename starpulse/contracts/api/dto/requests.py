@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import (
     AfterValidator,
     Field,
+    NonNegativeInt,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -170,14 +171,12 @@ class TaskDeleteRequest(_Writer):
 
 
 class CreateSpec(_Request):
-    """One task a create files: its `title` and details, and an optional `ref` that a sibling in the same batch names
-    as `ref:<label>` in its `dependencies`.
+    """One task a create files: its `title` and details.
 
     Text is trimmed; list items are trimmed and blank ones dropped, or refused where the list must hold only text.
     `task` and `skill` are read and left unused by a create.
     """
 
-    ref: str | None = None
     title: Title
     description: str = Field(
         description="The task's description as Markdown. The board's guard policy refuses one off its description "
@@ -273,30 +272,47 @@ class CreateRequest(_Writer, CreateSpec):
         return self
 
 
-class TaskCreateOp(CreateRequest):
-    """One create of a batch: what `POST /api/tasks` takes, named by `op`."""
-
-    op: Literal["create"]
+#: The most items a batch list holds: its list holds the write lock while every item is judged and written.
+BATCH_MAX = 25
 
 
-class TaskPatchOp(TaskPatchRequest):
-    """One change of a batch: what `PATCH /api/tasks/{id}` takes, named by `op`, for the task `task` names."""
+class BatchCreate(CreateRequest):
+    """One create of a batch: what `POST /api/tasks` takes, and the earlier creates of the batch it waits on."""
 
-    op: Literal["patch"]
+    dependsOnNew: list[NonNegativeInt] = Field(
+        [],
+        description="The positions in `creates` of the earlier new tasks this one waits on, each below its own.",
+    )
+
+
+class BatchPatch(TaskPatchRequest):
+    """One change of a batch: what `PATCH /api/tasks/{id}` takes, for the task `task` names."""
+
     task: NonBlank
 
 
-class TaskArchiveOp(TaskDeleteRequest):
-    """One archive of a batch: what `DELETE /api/tasks/{id}` takes, named by `op`, for the task `task` names."""
+def _linked_backwards(creates: list[BatchCreate]) -> list[BatchCreate]:
+    for at, create in enumerate(creates):
+        if any(position >= at for position in create.dependsOnNew):
+            raise ValueError(f"creates[{at}].dependsOnNew names a position not below its own, {at}")
+        if len(set(create.dependsOnNew)) != len(create.dependsOnNew):
+            raise ValueError(f"creates[{at}].dependsOnNew names a position twice")
+    return creates
 
-    op: Literal["archive"]
-    task: NonBlank
+
+def _some_write(patches: list[BatchPatch], info: ValidationInfo) -> list[BatchPatch]:
+    if not (patches or info.data.get("creates", [None])):
+        raise ValueError("a batch names at least one of `creates` and `patches`")
+    return patches
 
 
 class TaskBatchRequest(_Request):
-    """`POST /api/tasks/batch`: several writes in one send, each answered on its own."""
+    """`POST /api/tasks/batch`: the `creates`, filed first in one write, then the `patches`, each answered on its own."""
 
-    ops: list[Annotated[TaskCreateOp | TaskPatchOp | TaskArchiveOp, Field(discriminator="op")]] = Field(min_length=1)
+    creates: Annotated[list[BatchCreate], AfterValidator(_linked_backwards)] = Field([], max_length=BATCH_MAX)
+    patches: Annotated[list[BatchPatch], AfterValidator(_some_write)] = Field(
+        [], max_length=BATCH_MAX, validate_default=True
+    )
     request_key: str | None = Field(
         None,
         min_length=1,
