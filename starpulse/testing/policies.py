@@ -1,0 +1,42 @@
+"""A project's policy documents written to a fresh store that holds its machine files, as its apply step writes them."""
+
+import dataclasses
+from collections.abc import Iterable, Mapping
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from starpulse.contracts.api.dto.policy_definition import PolicyDocument
+from starpulse.event_log.event_log import EventLog
+from starpulse.event_log.machine_store import MachineStore
+from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.runtime import machine_files
+from starpulse.runtime.assembly import documents
+from starpulse.runtime.config import Config, load
+from starpulse.testing.event_log import migrated
+from starpulse.views.application.commands.policies import put_policy
+
+__all__ = ["fresh_config", "written"]
+
+
+def fresh_config(base: Path, host: Path, name: str = "store.sqlite") -> Config:
+    """The config `host/starpulse.toml` declares, over a new migrated store in `base`."""
+    url = migrated(f"sqlite:///{base / name}")
+    return dataclasses.replace(load(host / "starpulse.toml", adapters=False), database_url=url)
+
+
+def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]]) -> int:
+    """Import the machine files of `host` into a fresh store in `base` and write each of `policies` over them; the count written.
+
+    Raises the server's refusal of the first policy it would not take.
+    """
+    config = fresh_config(base, host)
+    machine_files.import_definitions(config, host)
+    engine = EventLog(str(config.database_url)).engine
+    count = 0
+    for policy in policies:
+        request = PolicyDocument.model_validate(dict(policy))
+        files = partial(documents, config, host)
+        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine))
+        count += 1
+    return count

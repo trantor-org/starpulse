@@ -383,7 +383,7 @@ POST /graphql      the reads of `starpulse doctor` and of every client: they ask
 GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
-                   `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
+                   `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for the job it names; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
                    position is no longer held, and 503 when the runs' changes are unavailable
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/views/jobs/model
