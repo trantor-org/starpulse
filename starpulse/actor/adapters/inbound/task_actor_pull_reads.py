@@ -53,6 +53,8 @@ class PullReadsMixin:
         """Re-derive the tasks whose pull requests read differently since the last call; the server calls it after each
         projection of the pull request store."""
         observed = self._clock()
+        if self._store.rev == self._open.store_rev and not self._pulls_unread():  # no lock: nothing a task cites moved
+            return
         with self._pressing(), self._lock:
             touched = self._read_pulls()
             if self._store.rev != self._open.store_rev:  # a pin bump is no pull request any task cites
@@ -89,6 +91,9 @@ class PullReadsMixin:
     def _reads_main(self: TaskActor, name: str) -> bool:
         """Whether the task owns a failure or waits on a task that does: the two checks that read main's health."""
         return self._owns_failure(name) or any(map(self._owns_failure, self._open.seen[name][1]))
+
+    def _pulls_unread(self: TaskActor) -> bool:
+        return any(self._open.pull_states.get(url) != self._pull_state(url) for url in tuple(self._open.by_pr))
 
     def _read_pulls(self: TaskActor) -> set[str]:
         """The tasks linking a pull request whose state changed since it was last read."""

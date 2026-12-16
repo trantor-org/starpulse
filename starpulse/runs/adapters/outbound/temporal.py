@@ -5,7 +5,10 @@
 the `runs` contract's `Dag` records: a running execution is an `ActiveRun` with the activity it is on, that activity's
 attempt and the failure its last attempt ended in; a closed one is a `RecentRun`, and a failed one carries the activity
 it failed on, that activity's attempt and the failure. A closed execution never changes, so its history is read once.
-A start reaches the page as a `StepStarted` event its starter posts, a close as a completion callback (`POST /intake/temporal-completion`), and each asks `follow` to list the server again. A workflow
+Each listing is diffed against what the adapter last emitted, and only the run and workflow events of what changed reach the sink: a workflow's declaration, a run's start, its new
+attempt or failure, the activities it enters and leaves, and its end. A step an active run no longer shows is finished (as the run's status once the run is over, else as succeeded): the server does not say how it ended.
+A start reaches the page as a `StepStarted` event its starter posts, a close as a completion callback (`POST /intake/temporal-completion`), and each asks `follow` to list the server again; the callback's close and the
+listing's are the one run's (`instance`, workflow, run id), so the later one's status and finish time stand. A workflow
 is not started from the page: these workflows start from the Board's lifecycle.
 """
 
@@ -18,12 +21,14 @@ import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from starpulse.contracts.adapters import RunsSink, RunStatus
+from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
+from starpulse.runs.model import job_rows, run_events
+from starpulse.runs.model.run_fold import UNSETTLED
 
 #: How many closed runs, failed and of any status, each listing asks for; the server answers newest first.
 RECENT_LIMIT = 100
@@ -185,14 +190,30 @@ def _nodes(events: list[dict], started: set[str]) -> list[dict]:
 
 
 class Poller:
-    """Reads the server into `Dag` records, remembering what a closed run's history said."""
+    """Reads the server into `Dag` records, remembering what a closed run's history said, and emits what each reading changed."""
 
-    def __init__(self, sink: RunsSink, fetch: Callable[[str], dict], url: str, keys: TaskKeys) -> None:
-        self.sink, self.fetch, self.base, self.keys = sink, fetch, url.rstrip("/"), keys
+    def __init__(
+        self,
+        sink: RunEventsSink,
+        fetch: Callable[[str], dict],
+        url: str,
+        keys: TaskKeys,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.sink, self.fetch, self.base, self.keys, self.clock = sink, fetch, url.rstrip("/"), keys, clock
+        self.emitted: dict[
+            tuple[str, str, str, str], dict
+        ] = {}  # (event, workflow, run id, step) -> the entry the sink last took
+        self.running: set[tuple[str, str, str]] = set()  # (workflow, run id, step) the sink last took as not over
+        self.declared: dict[
+            str, float
+        ] = {}  # workflow -> when it was first seen, so a declaration refused and tried again is the same event
         self.closed: dict[str, dict] = {}  # run id -> the failure details of a closed run, which never change
         self.drawn: dict[str, list[dict]] = {}  # run id -> the nodes of a closed run, which never change
         self.started: dict[str, set[str]] = {}  # run id -> the ids of the activities a running run has executing now
-        self.ended: dict[str, dict] = {}  # run id -> its closed execution, from the last listing of the day's closed runs
+        self.ended: dict[
+            str, dict
+        ] = {}  # run id -> its closed execution, from the last listing of the day's closed runs
 
     def _list(self, query: str, limit: int) -> list[dict]:
         params = urllib.parse.urlencode({"query": query, "pageSize": limit})
@@ -298,7 +319,9 @@ class Poller:
         newest = {e["execution"]["runId"]: e for e in self._closed(now - timedelta(days=1))}
         self.ended = newest
         names = sorted({e["type"]["name"] for e in [*running, *newest.values()]})
-        dags = [self._workflow(name, [e for e in running if e["type"]["name"] == name], newest.values()) for name in names]
+        dags = [
+            self._workflow(name, [e for e in running if e["type"]["name"] == name], newest.values()) for name in names
+        ]
         self.closed = {run: seen for run, seen in self.closed.items() if run in newest}
         self.drawn = {run: seen for run, seen in self.drawn.items() if run in newest}
         return dags
@@ -321,20 +344,58 @@ class Poller:
             "finishedAt": "" if active or not latest else latest["finishedAt"],
             "steps": self._graph(by_run[latest["runId"]], live=bool(active)) if latest else [],
             "schedule": [],
-            "stats": None,
             "rerun": None,
             "active": active,
             "recent": recent,
         }
 
+    def _entries(self, dag: dict, now: float) -> list[dict]:
+        """The events of the workflow `dag` that differ from those the sink last took, and the finish of each step the
+        runs it lists no longer have running."""
+        name = dag["name"]
+        entries = job_rows.report_entries("", [dag], "", self.declared.setdefault(name, now))
+        stepping = {(name, e["run_id"], e["step"]) for e in entries if e.get("step") and e["status"] in UNSETTLED}
+        ended = {e["run_id"]: e["status"] for e in entries if e["event"] == "StepFinished" and "step" not in e}
+        listed = {e["run_id"] for e in entries if "run_id" in e}
+        left = [
+            (flow, run, step) for flow, run, step in sorted(self.running - stepping) if flow == name and run in listed
+        ]
+        finished = [
+            run_events.entry("StepFinished", flow, run, ended.get(run, "succeeded"), now=now, step=step)
+            for flow, run, step in left
+        ]
+        return [e for e in [*entries, *finished] if self.emitted.get(_key(e)) != e]
+
+    def _emit(self, dags: list[dict], now: float) -> None:
+        """Emit what `dags` changed since the last emit; the first entry the sink refuses raises `OSError` and leaves it, and
+        every entry after it, to the next reading."""
+        for dag in dags:
+            for entry in self._entries(dag, now):
+                if not self.sink.emit(entry):
+                    raise OSError("the Run History did not take the event")
+                self.emitted[_key(entry)] = entry
+                if step := entry.get("step"):
+                    spot = (entry["workflow"], entry["run_id"], step)
+                    (self.running.add if entry["status"] in UNSETTLED else self.running.discard)(spot)
+        live = {(dag["name"], run["runId"]) for dag in dags for run in [*dag["active"], *dag["recent"]]}
+        self.emitted = {k: v for k, v in self.emitted.items() if not k[2] or k[1:3] in live}
+        self.running = {spot for spot in self.running if spot[:2] in live}
+
     def read(self) -> None:
-        """List the server and hand the workflows to the page; when it cannot be read the last reading stays and the error shows."""
+        """List the server and emit what changed; when it cannot be read, or the Run History does not take an event, the last
+        emitted reading stays, the error shows, and the next reading emits the change again."""
         try:
-            self.sink.set_dags(self.listing(datetime.now(UTC)), None)
+            now = self.clock()
+            self._emit(self.listing(now), now.timestamp())
+            self.sink.set_error(None)
         except OSError as exc:
-            self.sink.set_dags(None, str(exc))
+            self.sink.set_error(str(exc))
         except (ValueError, KeyError, TypeError) as exc:  # an answer not in the shape `listing` reads
-            self.sink.set_dags(None, f"unreadable response ({type(exc).__name__}: {exc})")
+            self.sink.set_error(f"unreadable response ({type(exc).__name__}: {exc})")
+
+
+def _key(entry: dict) -> tuple[str, str, str, str]:
+    return entry["event"], entry["workflow"], entry.get("run_id", ""), entry.get("step", "")
 
 
 def _failure_of(events: list[dict]) -> dict:
@@ -351,7 +412,7 @@ def _failure_of(events: list[dict]) -> dict:
     return details
 
 
-def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
+def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the workflows of the server at `url` on `runs`: listed once now, then again for each resync signal
     naming the instance (`follow_resync`), which every run event pushed under the instance's name sends
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
