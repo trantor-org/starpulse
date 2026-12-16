@@ -25,7 +25,7 @@ from starpulse.contracts.adapters import RunEventsSink, RunStatus
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound import keys_of, node
+from starpulse.runs.adapters.outbound import keys_of, node, run_history
 from starpulse.runs.adapters.outbound.resync import follow_resync
 from starpulse.runs.model import job_rows, run_events
 from starpulse.runs.model.run_fold import UNSETTLED
@@ -37,6 +37,8 @@ ACTIVE_LIMIT = 200
 #: How far before its newest closed run a listing looks for runs closed since, which a visibility store can show late.
 _CLOSED_OVERLAP = timedelta(minutes=2)
 _HISTORY_EVENTS = 20
+#: The most run ids one query by id names.
+_BY_ID = 50
 #: The most events one graph reads and the most nodes it draws; a longer history is listed, not drawn.
 _GRAPH_EVENTS = 500
 _GRAPH_NODES = 60
@@ -199,8 +201,10 @@ class Poller:
         url: str,
         keys: TaskKeys,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        held: Callable[[], set[str]] = set,
     ) -> None:
         self.sink, self.fetch, self.base, self.keys, self.clock = sink, fetch, url.rstrip("/"), keys, clock
+        self.held = held  # the ids of the runs the Run History holds as not over, whatever this poller emitted
         self.emitted: dict[
             tuple[str, str, str, str], dict
         ] = {}  # (event, workflow, run id, step) -> the entry the sink last took
@@ -313,17 +317,28 @@ class Poller:
         closed = self._list(f'ExecutionStatus!="Running" AND {window}', RECENT_LIMIT)
         return [*closed, *failed]
 
+    def _settled(self, listed: set[str]) -> dict[str, dict]:
+        """The runs the Run History holds as not over that the listing omits and the server has closed, by run id."""
+        asked = sorted(run for run in self.held() - listed if re.fullmatch(_UUID, run))
+        found = [
+            e
+            for at in range(0, len(asked), _BY_ID)
+            for e in self._list(" OR ".join(f'RunId="{run}"' for run in asked[at : at + _BY_ID]), _BY_ID)
+        ]
+        return {e["execution"]["runId"]: e for e in found if _status(e) != "running"}
+
     def listing(self, now: datetime) -> list[dict]:
         """One workflow per type the server runs or ran in the day, with its running executions and its closed ones of the day before `now`."""
         running = self._list('ExecutionStatus="Running"', ACTIVE_LIMIT)
         newest = {e["execution"]["runId"]: e for e in self._closed(now - timedelta(days=1))}
         self.ended = newest
-        names = sorted({e["type"]["name"] for e in [*running, *newest.values()]})
+        closed = newest | self._settled({e["execution"]["runId"] for e in running} | newest.keys())
+        names = sorted({e["type"]["name"] for e in [*running, *closed.values()]})
         dags = [
-            self._workflow(name, [e for e in running if e["type"]["name"] == name], newest.values()) for name in names
+            self._workflow(name, [e for e in running if e["type"]["name"] == name], closed.values()) for name in names
         ]
-        self.closed = {run: seen for run, seen in self.closed.items() if run in newest}
-        self.drawn = {run: seen for run, seen in self.drawn.items() if run in newest}
+        self.closed = {run: seen for run, seen in self.closed.items() if run in closed}
+        self.drawn = {run: seen for run, seen in self.drawn.items() if run in closed}
         return dags
 
     def _workflow(self, name: str, running: list[dict], closed) -> dict:
@@ -418,12 +433,13 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     """Show the workflows of the server at `url` on `runs`: listed once now, then again for each resync signal
     naming the instance (`follow_resync`), which every run event pushed under the instance's name sends
     (`CloudEventsIngest.write`): a start its starter posts, a close the server's completion callback."""
-    poller = Poller(runs, get, url, keys_of(runs))
+    instance = getattr(runs, "instance", None) or ""
+    poller = Poller(runs, get, url, keys_of(runs), held=lambda: run_history.unsettled(log.engine, instance))
     one_read = threading.Lock()
 
     def relist() -> None:
         with one_read:
             poller.read()
 
-    follow_resync(log, getattr(runs, "instance", None) or "", relist, stop or StopEvent())
+    follow_resync(log, instance, relist, stop or StopEvent())
     threading.Thread(target=relist, name="temporal-runs", daemon=True).start()
