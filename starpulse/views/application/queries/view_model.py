@@ -6,7 +6,7 @@ from typing import Any
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.feed.summaries import Worked
+from starpulse.board.model.feed.summaries import SUMMARY_FIELDS, Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsModel
@@ -16,6 +16,7 @@ from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
+from starpulse.views.model.progress_level import progress_model
 from starpulse.views.model.review_level import review_level
 from starpulse.views.model.view_queries import group_by_state, list_jobs
 
@@ -25,6 +26,7 @@ BUILT_IN = {
     "constellation": ("constellation", "layout"),
     "jobs": ("jobs", "list"),
     "clusters": ("clusters", "clusters"),
+    "in-progress": ("constellation", "in-progress"),  # lane-rule: the key of a view's URL, no lane
 }
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
@@ -35,6 +37,10 @@ _ROW = (
 )
 #: More Tasks than a Board holds: a view draws every Task the list keeps.
 _EVERY = 1_000_000
+#: The Summary's fields the In Progress level reads of a Task.
+_READ = frozenset({"id", "state", "phase", "substate", "skill"})
+#: The Summary's fields it does not, which SQL then does not write.
+_UNREAD = frozenset(name for _, name, _ in SUMMARY_FIELDS) - _READ
 #: The Summary's fields no Card draws.
 _UNDRAWN = frozenset({"uuid", "key", "updatedAt", "finishedDependencies", "profile", "kind"})
 
@@ -50,6 +56,8 @@ def view_model(
     if query == "list":
         head = {"view": key, "template": template, "position": at}
         return to_json({**head, "model": jobs_model(read_jobs(feed, now))}, by_alias=True)
+    if query == "in-progress":  # lane-rule: the view query's name, no lane
+        return _progress(key, template, at, feed, now)
     selection = selection_of(TaskListRequest(), feed, now)
     listed, _ = feed.summaries(
         selection, _EVERY, worked, skip={"finishedDependencies", "criteria"}
@@ -74,6 +82,19 @@ def view_model(
         rows = _rows(feed, _ROW_MACHINES, _TRAIL)
     head = to_json({"view": key, "template": template, "position": at})
     return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], rows)
+
+
+def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> bytes:
+    """The In Progress level's model: the working Tasks' phase, skill and substate are all it reads of a Task."""
+    working = feed.roles.working
+    cards = []
+    if working:
+        selection = selection_of(TaskListRequest(state=working), feed, now)
+        listed, _ = feed.summaries(selection, _EVERY, lambda *_: {}, skip=_UNREAD)
+        cards = from_json(listed)
+    return to_json(
+        {"view": key, "template": template, "position": at, "model": progress_model(feed, cards)}, by_alias=True
+    )
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:

@@ -377,6 +377,10 @@ class ReadMethods:
         """The `umbrella`, `member` and `task` of each split-out member the task is the umbrella or the new task of."""
         return self._read_model.spend_splits(task_id)
 
+    def machine_rows(self, flow: str, tasks: Collection[str]) -> dict[str, dict]:
+        """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
+        return self._read_model.machine_agents(flow, tasks)
+
     def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict]:
         """The Tasks of `among` in the (kind, size) `cell`, by id, each with that `kind` and `size`."""
         return self._read_model.in_cell(cell, among)
