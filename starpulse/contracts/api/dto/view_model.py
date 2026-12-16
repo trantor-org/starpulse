@@ -262,7 +262,8 @@ class ClusterCell(_Api):
     """One linked open task, drawn once under the blocker it waits on that holds the most. `count` is the tasks in its
     group, itself included; `held` those under it, `heldDirect` the ones drawn directly under it. `waitsOn` are its open
     blockers, `alternates` those among them it is not drawn under, `upstream` and `downstream` every task it waits on
-    or that waits on it through any depth. `blockers` ranks the tasks of its group, empty for a task holding none."""
+    or that waits on it through any depth. `blockers` ranks the tasks of its group, empty for a task holding none. `polygon` is its
+    outline on the unit circle."""
 
     id: str
     title: str
@@ -279,18 +280,21 @@ class ClusterCell(_Api):
     upstream: list[str]
     downstream: list[str]
     blockers: list[ClusterBlocker]
+    polygon: list[tuple[float, float]]
     children: list[ClusterCell]
 
 
 class ClusterSector(_Api):
     """One connected group of linked open work: `id` its largest root, `name` the milestone most of it shares else that
-    root, `count` its tasks, `incident` set when a root owns an incident a task is parked on."""
+    root, `count` its tasks, `incident` set when a root owns an incident a task is parked on, `polygon` its outline on the
+    unit circle."""
 
     id: str
     name: str
     count: int
     incident: bool
     blockers: list[ClusterBlocker]
+    polygon: list[tuple[float, float]]
     roots: list[ClusterCell]
 
 

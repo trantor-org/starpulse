@@ -5,7 +5,6 @@ The files use the front matter Backlog.md's tasks use, and `starpulse.board.adap
 creates the board, empty, when its directory is absent. `NativeBoard` is the only board StarPulse has.
 """
 
-import copy
 import hashlib
 import json
 import logging
@@ -345,6 +344,15 @@ class _Shelf(NamedTuple):
         front, body = _file_of(_record_from(row, self.spelled))
         return f"---\n{_dump(front)}---{body}"
 
+    def drawn(self, row: Row) -> tuple[dict, str]:
+        """The front matter and body of `row`'s file as the board rules read it: what `text` parses back to, built with no YAML."""
+        front, body = _file_of(_record_from(row, self.spelled))
+        return _plain(front), body.replace("\r\n", "\n")
+
+    def front(self, row: Row) -> dict:
+        """The front matter of `row`'s file as the board rules read it."""
+        return _plain(_front_of(_record_from(row, self.spelled)))
+
     def names(self, task: str) -> set[str]:
         """`task` and, when it is on the board, its `id` and `aliases`, casefolded: every spelling a dependency may use."""
         names = {task.casefold()}
@@ -392,6 +400,15 @@ def _aliases(frontmatter: Mapping[str, Any]) -> list[str]:
     """The ids a task answers to besides its own `id`, as its `aliases` front matter lists them."""
     aliases = frontmatter.get("aliases")
     return [str(alias).strip() for alias in aliases] if isinstance(aliases, list) else []
+
+
+def _plain(value: Any) -> Any:
+    """`value` as a YAML dump and parse hands it back: a tuple is a list; each other value is its own."""
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item) for item in value]
+    return value
 
 
 def _split_record(text: str) -> tuple[dict, str]:
@@ -442,8 +459,7 @@ def _land(
         was = _record_in(*before)
         earlier = rules.Record(before[0] | _typed(was), before[1], key_of=guard.key_of)
     frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
-    text = f"---\n{_dump(frontmatter)}---{body}"
-    record = _record_of(text)
+    record = _record_in(_plain(frontmatter), body.replace("\r\n", "\n"))
     with _scanned():
         judged = guard.verdict(
             earlier,
@@ -505,12 +521,11 @@ def _update(
     for _ in range(_ATTEMPTS):
         if (row := shelf.row(task)) is None:
             return shelf.absent(task)
-        before = shelf.text(row)
-        version = hashlib.sha256(before.encode()).hexdigest()
+        was = shelf.drawn(row)
+        version = hashlib.sha256(json.dumps(was, default=str).encode()).hexdigest() if audit or over else ""
         if over and version != over:
             return _CHANGED
-        was = _split_record(before)
-        frontmatter = copy.deepcopy(was[0])
+        frontmatter = _plain(was[0])
         body = edit(frontmatter, was[1])
         landed = _land(
             shelf, str(row["id"]), was, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
@@ -1228,7 +1243,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
             return shelf.absent(task)
         if row["archived"]:
             return Written(False, f"{task} is already archived")
-        front = _split(shelf.text(row))[0]
+        front = shelf.front(row)
         if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": shelf.final}, actor):
             return Written(False, refusal)
         noted = Written(True, "")
@@ -1401,7 +1416,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
             return shelf.absent(task)
         if row["archived_at"] is not None:
             return Written(False, f"{task} is already completed")
-        frontmatter = _split(shelf.text(row))[0]
+        frontmatter = shelf.front(row)
         status = str(frontmatter.get("status") or "")
         if not roles.has("done", shelf.spelled.key_of(status)):
             return Written(False, f"{task} is {status or 'without a status'}, not Done")
@@ -1450,15 +1465,16 @@ def _check_new_task(details: Mapping[str, Any]) -> None:
         (_text if field not in _NEW_TASK_LISTS else _texts)(field, value)
 
 
-def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) -> str:
-    """A new task file as Backlog.md writes one: its front matter, then its Description and Acceptance Criteria."""
+def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) -> tuple[dict, str]:
+    """The front matter and body of a new task file as Backlog.md writes one: after the front matter, its Description and
+    Acceptance Criteria."""
     frontmatter: dict[str, Any] = {"id": task, "uuid": item_uuid.mint(), "title": title, "status": status}
     keys = ("labels", "milestone", "dependencies", "priority", "impact", "urgency", "created_by")
     frontmatter |= {key: details[key] for key in keys if key in details}
     if tier := _tier(str(details.get("tier") or "")):
         frontmatter["tier"] = tier
     frontmatter |= {_FRONT_KEYS[field]: details[field] for field in _FRONT_KEYS if field in details}
-    text = f"---\n{_dump(frontmatter)}---\n"
+    text = "\n"
     if description := details.get("description"):
         text += (
             f"\n## Description\n\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{description}\n<!-- SECTION:DESCRIPTION:END -->\n"
@@ -1466,7 +1482,7 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     if criteria := details.get("acceptanceCriteria"):
         items = "".join(f"- [ ] #{n} {item}\n" for n, item in enumerate(criteria, 1))
         text += f"\n## Acceptance Criteria\n<!-- AC:BEGIN -->\n{items}<!-- AC:END -->\n"
-    return text
+    return _plain(frontmatter), text.replace("\r\n", "\n")
 
 
 def _creator(
@@ -1495,7 +1511,7 @@ def _creator(
         rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
         try:
             _check_new_task(details)
-            frontmatter, body = _split(_new_task(task, title, config.statuses[0], details))
+            frontmatter, body = _new_task(task, title, config.statuses[0], details)
             body = _apply(task, frontmatter, body, link(rest), spelled)
             write_steps.step("apply")
             stamped = _stamped(shelf, frontmatter, created=True)

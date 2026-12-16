@@ -18,6 +18,7 @@ from starpulse.views.model.encoding import milestone_done, recent_settled
 from starpulse.views.model.machine_shape import drawn
 from starpulse.views.model.progress_level import progress_model
 from starpulse.views.model.review_level import review_level
+from starpulse.views.model.treemap import outline
 from starpulse.views.model.view_queries import group_by_state, job_rows, list_jobs
 
 #: The built-in Views by key, each with the Template that draws it and the view query that Template names.
@@ -68,7 +69,9 @@ def view_model(
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
     if query == "clusters":
         closed = frozenset(role for role in (feed.roles.done, feed.roles.final) if role)
-        model = ClustersModel.model_validate(fold_clusters(from_json(listed), names, closed))
+        folded = fold_clusters(from_json(listed), names, closed)
+        outline(folded)
+        model = ClustersModel.model_validate(folded)
         return to_json({"view": key, "template": template, "position": at, "model": model}, by_alias=True)
     roles = feed.roles.wire()
     cards = [_card(task) for task in from_json(listed)]
