@@ -83,6 +83,7 @@ from starpulse.views.adapters.outbound.storage_metrics import (
 from starpulse.views.application.commands import guard
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.model.board_layout import board_layout
+from starpulse.views.model.progress_level import warm
 from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
@@ -205,9 +206,12 @@ def serve_page(
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
-    # the Board is laid out once at start, so the first read of the board finds it held
+    # the Board and its In Progress level are laid out once at start, so the first read of either finds it held
     threading.Thread(
         target=board_layout, args=(feed.machines, feed.roles.wire().get("lanes")), name="board-layout", daemon=True
+    ).start()
+    threading.Thread(
+        target=warm, args=(feed.machines, feed.roles.wire(), feed.phase_machine), name="progress-layout", daemon=True
     ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none

@@ -82,12 +82,76 @@ class ReviewLevel(_Api):
     lines: list[ReviewLine]
 
 
+class ProgressBranch(_Api):
+    """A side machine's stations, in a row off the sun of the phase it runs beside."""
+
+    machine: str
+    phase: str
+    stations: list[BoardPoint] = Field(
+        ..., description="One for each state of the machine, in the order of its states."
+    )
+
+
+class ProgressEdge(_Api):
+    """A Board state that enters the working state (`entry`, joined to the first phase) or is left for (`exit`, joined to the last), as a path to the pane's edge."""
+
+    side: Literal["entry", "exit"]
+    state: str = Field(..., description="The Board state's id.")
+    name: str
+    phase: str
+    bends: list[BoardPoint] = Field(
+        ...,
+        description="The path's bends: from the pane's edge to the sun for an entry, from the sun to the edge for an exit.",
+    )
+
+
+class ProgressLayout(BoardLevel):
+    """The phases laid out as the Board's states are: `states` are the phase suns and `paths` the flow lines between them."""
+
+    branches: list[ProgressBranch]
+    edges: list[ProgressEdge]
+
+
+class ProgressTask(_Api):
+    id: str
+    phase: str = Field(
+        ..., description="The phase machine's state the Task is in; a Task in none it draws is in its first."
+    )
+    branch: str | None = Field(
+        ..., description="The side machine the Task is in, none when it is in no unfinished one."
+    )
+    station: str | None = Field(..., description="The state of `branch` the Task stands at.")
+    round: int | None = Field(
+        ..., description="In qa, the count of the Task's `ROUND_STARTED` steps, at least one; none out of qa."
+    )
+    lenses: dict[str, Literal["queued", "PASS", "CHANGES", "TIMED_OUT", "skipped"]] | None = Field(
+        ..., description="In qa, each lens's state in the last round, by lens; none out of qa."
+    )
+
+
+class ProgressModel(_Api):
+    """The In Progress level: empty when the Board declares no phase machine."""
+
+    layout: list[ProgressLayout]
+    lenses: list[str] = Field(..., description="The qa machine's lenses, in the order it awaits them.")
+    tasks: list[ProgressTask]
+
+
 class ConstellationModel(_Model):
     layout: list[BoardLevel]
     review: ReviewLevel | None = Field(
         default=None, description="The Review level: none where the board has no Review state."
     )
     stars: list[JsonValue]
+
+
+class ProgressViewModel(_Api):
+    """`GET /api/views/in-progress/model`: the Star Map's In Progress level, drawn beside the Star Map's own model and read when the level opens."""
+
+    view: str
+    template: str
+    position: int
+    model: ProgressModel
 
 
 class ViewModel(_Api):
