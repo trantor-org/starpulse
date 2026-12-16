@@ -42,8 +42,9 @@ class TaskMemory:
             return None
 
     def of(self, name: str) -> dict[str, Any]:
-        if self._held is not None and name in self._held:
-            return copy.deepcopy(self._held[name])
+        held = self._held  # read once: a batch another thread ends sets it to None between a check and its use
+        if held is not None and name in held:
+            return copy.deepcopy(held[name])
         return copy.deepcopy((self._record(name) or {}).get("actorMemory") or {})
 
     def has(self, name: str, flag: str) -> bool:
@@ -84,13 +85,14 @@ class TaskMemory:
         try:
             yield
         finally:
-            held, before, self._held, self._before = self._held, self._before, None, {}
-            held = {name: memory for name, memory in held.items() if memory != before[name]}
-            if held:
-                written_all = self._write_batch(held)
-                for name, written in written_all.items():
-                    if not written.ok:
-                        logger.warning("task actor: the memory of %s was not kept: %s", name, written.output)
+            try:  # the batch stays held through its write, so a read made off the lock sees what the record is about to
+                held = {name: memory for name, memory in self._held.items() if memory != self._before[name]}
+                if held:
+                    for name, written in self._write_batch(held).items():
+                        if not written.ok:
+                            logger.warning("task actor: the memory of %s was not kept: %s", name, written.output)
+            finally:
+                self._held, self._before = None, {}
 
     def _write_batch(self, held: Mapping[str, dict[str, Any]]) -> Mapping[str, Written]:
         """`held` in one call, or task by task when the board has no batch write or the batch raised (a locked store),

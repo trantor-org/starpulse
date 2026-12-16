@@ -149,6 +149,8 @@ class RecordsMixin:
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
     def _moved(self: TaskActor, data: dict[str, Any]) -> None:
+        if not self._listens(data["id"]):
+            return
         with self._lock, self._feed.pinned_rows():
             self._exit_phase(data["id"])
             name = data["id"]
@@ -162,6 +164,19 @@ class RecordsMixin:
             agent = self._feed.task(data["id"], lean=True)
             if agent and "phase_resumed" in self._waits.get(agent["state"], {}):
                 self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, "phase_resumed")])
+
+    def _listens(self: TaskActor, name: str) -> bool:
+        """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the
+        moves nothing waits on never queue behind it: a wait on an event it ends, a busy hold it settles, a lane whose
+        fact it raises, or a phase exit it owes."""
+        memory = self._memory.of(name)
+        if "awaited" in memory or "busy" in memory or name in self._unread_settles:
+            return True
+        with self._feed.pinned_rows():
+            agent = self._feed.task(name, lean=True)
+            return bool(agent and "phase_resumed" in self._waits.get(agent["state"], {})) or self._exit_owed(
+                name, memory, agent
+            )
 
     def _unsettle(self: TaskActor, names: Iterable[str]) -> None:
         """Drop the tasks' settled digests, so the next touch derives each."""

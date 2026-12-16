@@ -25,6 +25,7 @@ _ROW_EVENTS = frozenset(
 )
 _PROMPTED = frozenset({STARTED, "SESSION_DISPATCHED", "SESSION_ENDED"})  # each begins or closes a turn
 _TURN_OVER = frozenset({_SETTLED, "SESSION_ENDED"})  # a stop alone is none: a reply exported mid-turn stops too
+_RESTATING = _AT_WORK - {STARTED}  # a tool or skill use: of a session at work in an open turn, it says nothing new
 
 
 class SessionRowsMixin:
@@ -33,6 +34,8 @@ class SessionRowsMixin:
         wake and until it stops, settles or ends. A tool or skill event older than its newest stop, settle or end was
         exported late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
         at = self._wall() if at is None else at
+        if self._unheard(name, event, at):
+            return
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
             if trails(event, at, kept.get("quiet")):
@@ -71,6 +74,17 @@ class SessionRowsMixin:
             self._memory.keep(name, **changes)
             if event in _AT_WORK:
                 self._lift_start_ask(name)
+
+    def _unheard(self: TaskActor, name: str, event: str, at: float) -> bool:
+        """Whether harness `event` changes nothing of `name`'s session, read without the lock so the many that do not never
+        queue behind it: one exported late, or a tool or skill use of a session already at work in an open turn that
+        holds no slot wanted and no failed start. The first use after a stop changes `at_work`, so it is heard."""
+        kept = self._memory.of(name)
+        return trails(event, at, kept.get("quiet")) or (
+            event in _RESTATING
+            and bool(kept.get("at_work") and kept.get("turn_open"))
+            and not {"slot_wanted", "start_ask"} & kept.keys()
+        )
 
     def _lift_start_ask(self: TaskActor, name: str) -> None:
         """Clear the ask of a start that failed, now that the task's holder is at work: it needs no operator answer, and
@@ -180,9 +194,11 @@ class SessionRowsMixin:
             return
         if event == STARTED and session:
             self._adopt_started(name, session)
-        with self._lock:
-            prev = self._memory.of(name).get("session_event")
-        again = stamped and prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
+        prev = None
+        if stamped and event in _ROW_EVENTS:  # only a row event is told from its repeat: no other takes the lock here
+            with self._lock:
+                prev = self._memory.of(name).get("session_event")
+        again = prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
         if event != derivation.SESSION_REPLACED and not (again and event in _ROW_EVENTS):  # its first delivery counted
             self.session_moved(name, event, at)
         if event not in _ROW_EVENTS or not record:
