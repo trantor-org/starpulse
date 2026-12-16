@@ -574,6 +574,16 @@ def no_progress_ask(agent: Agent) -> bool:
     return bool(ask) and ask["blocker"].startswith(NO_PROGRESS)
 
 
+def cleared_merge(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether a Needs attention task holds only the actor's own no-progress ask while its newest comment opens
+    `REOPEN_CLEARED`: the merge it was reopened from closes it, and the ask gives way as a wait's does."""
+    return (
+        agent["state"] == facts.roles.attention
+        and no_progress_ask(agent)
+        and _opens(REOPEN_CLEARED)(facts, agent) is not None
+    )
+
+
 def unanswered(agent: Agent) -> OperatorAsk | None:
     """The task's stored ask while the operator has not answered it, else None."""
     return ask if (ask := agent.get("ask")) and answer_to(agent, ask) is None else None

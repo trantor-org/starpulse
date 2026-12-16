@@ -230,7 +230,9 @@ class DeriveMixin:
                 return self._fault(agent, f"fact {fact}", error)
             if held is None:
                 continue
-            idle = fact == "deps_unresolved" and derivation.no_progress_ask(agent)
+            idle = (fact == "deps_unresolved" and derivation.no_progress_ask(agent)) or (
+                fact == "pr_merged" and derivation.cleared_merge(self._port, agent)
+            )
             if (
                 fact == "deps_unresolved"
                 and target
@@ -250,7 +252,7 @@ class DeriveMixin:
                 target = self._moves.get((agent["state"], event))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
-            if self._bars(name, agent["state"], target, event):
+            if not idle and self._bars(name, agent["state"], target, event):
                 continue  # a parked question not yet answered outranks the wait: its answer derives the task again
             released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
             reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
@@ -270,7 +272,7 @@ class DeriveMixin:
                 continue
             self._try(name, sent)
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
-            if idle:  # the wait replaces the actor's own question: a stored ask would send the task back after it
+            if idle:  # a wait or a cleared merge replaces the actor's own question: a stored ask would send the task back after it
                 changes = {"ask": None}
             if fact == "start_failed_board":
                 # one release gate: a dependency that still holds the task gates the park by itself, and one that no
@@ -321,6 +323,7 @@ class DeriveMixin:
                     else ""
                 ),
                 ask=ask if target == self._feed.roles.attention else None,
+                lifts_ask=idle,
             ):
                 if fact in ("settled_idle_spent", "session_lost_spent"):
                     self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)

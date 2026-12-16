@@ -394,9 +394,35 @@ export function openStream(
     if (asked.jobs && !jobs) return end();
     held = hold(read, jobs);
     [fresh, attempts] = [true, 0];
+    let progressAsked = false;
+    let progressBusy = false;
+    let progressStale = false;
+    // one read at a time; a change that lands during it asks for one more
+    const loadProgress = async (): Promise<void> => {
+      while (!over) {
+        if (progressBusy) {
+          progressStale = true;
+          return;
+        }
+        progressBusy = true;
+        progressStale = false;
+        const resp = await post(PROGRESS_URL, { signal: stop.signal }).catch(() => null);
+        if (over) return;
+        if (!resp?.ok) return end();
+        held!.progress = ((await resp.json()) as ProgressViewModel).model;
+        progressBusy = false;
+        hand();
+        if (!progressStale) return;
+      }
+    };
     const fold = (changed: boolean) => void (changed && hand());
     const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end }, post));
-    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}${name === "kanban" ? "&view=kanban" : ""}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
+    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}${name === "kanban" ? "&view=kanban" : ""}`, { change: (c) => {
+      const phase = held!.cards.get(c.id)?.stored?.phase;
+      fold(foldTaskChange(held!, c));
+      // a qa step or a Task's move between phases changes the rounds and lenses the In Progress level draws
+      if (progressAsked && (c.event?.machine === "qa" || held!.cards.get(c.id)?.stored?.phase !== phase)) void loadProgress();
+    }, end }, post));
     if (jobs) followJobsFrom(jobs.position);
     let jobsStarted = !!jobs;
     readJobsNow = async () => {
@@ -408,15 +434,10 @@ export function openStream(
       fold(foldJobs(held!, list.model));
       followJobsFrom(list.position);
     };
-    let progressAsked = false;
     readProgressNow = async () => {
       if (progressAsked || over) return;
       progressAsked = true;
-      const resp = await post(PROGRESS_URL, { signal: stop.signal }).catch(() => null);
-      if (over) return;
-      if (!resp?.ok) return end();
-      held!.progress = ((await resp.json()) as ProgressViewModel).model;
-      hand();
+      await loadProgress();
     };
     hand();
     if (jobsWanted) void readJobsNow();

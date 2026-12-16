@@ -417,6 +417,35 @@ describe("openStream", () => {
       stream.close();
     });
 
+    it("reads the In Progress level again on a qa step or a phase change, never on another machine's step, and not before it is asked for", async () => {
+      const { s, last, stream } = await open();
+      s.push("health", HEALTH);
+      const reads = () => s.seen.filter((q) => q === "/api/views/in-progress/model").length;
+      const step = (machine: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine, event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
+      const phased = (phase: string, position: number) => ({ position, id: "TASK-1", event: null, card: summary({ ...task("TASK-1", "ready"), phase: phase as never }) });
+
+      s.push("tasks", step("qa", 8));
+      await settle();
+      expect(reads()).toBe(0);
+
+      stream.wantProgress();
+      await settle();
+      s.push("tasks", step("harness", 9));
+      await settle();
+      expect(reads()).toBe(1);
+
+      s.push("tasks", step("qa", 10));
+      await settle();
+      expect(reads()).toBe(2);
+
+      s.push("tasks", phased("qa", 11));
+      await settle();
+      s.push("tasks", phased("qa", 12));
+      await settle();
+      expect([reads(), last().progress]).toEqual([3, PROGRESS]);
+      stream.close();
+    });
+
     it("keeps the jobs read across a switch from the Star Map's view to the Kanban's once asked", async () => {
       const { s, stream } = await open(READ, {}, "kanban");
       stream.wantJobs();
