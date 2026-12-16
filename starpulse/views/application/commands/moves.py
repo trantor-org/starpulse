@@ -38,6 +38,7 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import Dispatched, Started
 from starpulse.contracts.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
+from starpulse.machine_engine.model.runner import field_matches
 from starpulse.views.application.commands.guard import (
     RELEASED_ASSIGNEE,
     Who,
@@ -76,6 +77,32 @@ def move_refusal(agent: dict, task: str, column: str, who: Who) -> Refusal | Non
     if not (move := Move.read(agent["moves"][column])).permits(who.actor):
         return SkillConflict(error=move.for_actor(who.actor).reason, skill=move.skill).refused()
     return None
+
+
+def asked_refusal(feed: BoardFeed, agent: dict, task: str, column: str, who: Who) -> Refusal | None:
+    """The 409 for a move out of the attention lane that every edge `who` writes to `column` refuses with its
+    `ask_unanswered` guard, while the parked question's `operator_answer` criterion is unmet, else None."""
+    if agent["state"] != feed.roles.attention or not criteria.unanswered(agent.get("start_criteria") or []):
+        return None
+    machine = feed.machines["board"]
+    facts = {"ask_unanswered": True}
+    edges = [
+        move
+        for move in machine["transitions"]
+        if (move["source"], move["target"]) == (agent["state"], column)
+        and (not (writers := machine["writers"].get(move["event"])) or any(w["actor"] == who.actor for w in writers))
+    ]
+    # only this fact's `unless` clause is judged here: an `if` on another fact is the board rules' own
+    barred = [
+        {key: match for key, match in ((move.get("guard") or {}).get("unless") or {}).items() if key in facts}
+        for move in edges
+    ]
+    if not edges or not all(unless and field_matches(unless, facts) for unless in barred):
+        return None
+    return SkillConflict(
+        error=f"{task} is parked on a question the operator has not answered: it stays in Needs attention until they do",
+        skill="",
+    ).refused()
 
 
 def close_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
