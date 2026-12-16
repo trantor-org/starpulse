@@ -156,12 +156,16 @@ def main(argv: list[str] | None = None) -> None:
         try:
             config = load(path)
             names = contexts_of(config)
-            return run_contexts(
+            run_contexts(
                 config, path, names, StopEvent(), child=args.context,
                 go=go_event(os.environ), prepared=lambda: announce_ready(os.environ),
             )  # fmt: skip
         except (OSError, ValueError) as exc:
             parser.exit(1, f"{path}: {exc}\n")
+        # A reload waits for this process to exit, and interpreter shutdown would first collect its whole heap (2 s, over half
+        # of it the `latest` rows): everything is stopped by now, so freeze it out of that collection.
+        gc.freeze()
+        return
     if args.context == "scheduler":
         from starpulse.bridge.account_room import account_room
         from starpulse.runtime import buckets
