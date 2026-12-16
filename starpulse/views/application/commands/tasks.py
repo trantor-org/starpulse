@@ -34,6 +34,7 @@ from starpulse.contracts.api.dto.errors import (
     UnclaimableLane,
     UncreatedRef,
     UnfreezeRefused,
+    UnknownMilestone,
     WorkShipped,
 )
 from starpulse.contracts.api.dto.requests import (
@@ -554,6 +555,9 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
     if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
         raise refused
     details = _create_details(spec)
+    named = str(details.get("milestone") or "").strip()
+    if board is not None and named and named not in {each["id"] for each in board.milestones()}:
+        raise UnknownMilestone(milestone=named).refused()
     write_steps.step("check")
     if "dependencies" in details:
         dependencies = [

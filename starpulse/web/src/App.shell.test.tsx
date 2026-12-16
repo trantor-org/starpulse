@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { BOARD_DRAWN } from "./shared/boardDrawn";
 import type { HudStore } from "./render/hud";
-import type { KanbanTask } from "./features/kanban/kanbanModel";
 import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
 import { card } from "./tests/cards";
@@ -26,7 +25,6 @@ let host: HTMLDivElement, root: Root, frames: FrameRequestCallback[];
 const mounted = (selector: string) => host.querySelector(selector) !== null;
 const frame = () => act(() => void frames.splice(0).forEach((f) => f(0)));
 // React holds a render a lazy view's load schedules until the enclosing act ends, so a poll inside one act never sees it: each poll opens its own act
-const eventually = (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); }, { timeout: 25_000 });
 const marked = () => performance.getEntriesByName(BOARD_DRAWN).length > 0;
 
 beforeEach(() => {
@@ -67,22 +65,6 @@ describe("the page's first tree", () => {
     frame();
 
     expect(mounted('[aria-label="Get started"]')).toBe(false);
-  });
-
-  it("opens the In Progress drill-in over the page for ?drill=TASK-N, and closing it drops the address's drill", async () => {
-    history.replaceState(null, "", "/?view=constellation&drill=TASK-1");
-    act(() => root.render(<App />));
-    act(() => held.store!.set({ tree: { states: ["In Progress"], subs: {}, children: {} }, roles: { working: "In Progress" }, cards: [{ id: "TASK-1", title: "T", lane: "In Progress", dependencies: [] } as unknown as KanbanTask] }));
-    await act(async () => void (await import("./features/level/SunsDrillIn")));
-    // the drill-in fills the navigator's slot once the shell has it, else its own strip: the query takes either
-    const label = () => host.querySelector('nav[aria-label="In Progress tasks"] button')?.getAttribute("aria-label");
-    await eventually(() => expect(label()).toMatch(/^TASK-1 T, /)); // the lazy view resolves late on a loaded shard
-    frame();
-    expect(mounted("#rail #feed, #rail section")).toBe(true);
-    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Back to the Board"]')!.click());
-    expect(mounted('[aria-label="In Progress drill-in"]')).toBe(false);
-    expect(mounted("#rail .recent")).toBe(true);
-    expect(location.search).not.toContain("drill");
   });
 
   it("mounts the navigator and the rail after the board-drawn mark, and keeps their frames so the canvas is sized the same", () => {

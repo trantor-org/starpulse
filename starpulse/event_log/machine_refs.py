@@ -9,6 +9,7 @@ from typing import NamedTuple
 from sqlalchemy import ColumnElement, Connection, select
 from sqlalchemy.dialects import sqlite
 
+from starpulse.event_log.held import forget
 from starpulse.event_log.tables import machine_active, machine_states, machine_versions, machines
 
 
@@ -45,6 +46,7 @@ def declare(db: Connection, machine: str, states: Iterable[str]) -> None:
         if key not in held
     ]
     if rows:
+        forget(db)
         db.execute(sqlite.insert(machine_states).on_conflict_do_nothing(), rows)
 
 

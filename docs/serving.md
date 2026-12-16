@@ -1394,6 +1394,9 @@ refused at the park, as is one whose alert, deploy component or job has never re
 it may never release. A
 restart rebuilds the index from the records.
 
+A create naming a `milestone` that is not an open milestone's m-N id, a title included, is refused (409
+`unknown_milestone`) and files nothing. A tool call and a program's request are refused alike, since both reach the one route.
+
 It keeps a `pull request -> tasks` and a `task -> dependents` index, built at start and kept current from lane writes. A
 change to a pull request in the store, a lane write or a merged pin bump re-derives only the tasks it reaches. The
 actor reads a store save as it happens, so a pull request's move does not wait for the pin walk of the projection that

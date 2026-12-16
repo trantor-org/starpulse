@@ -11,6 +11,8 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import Connection, delete, insert, select, update
 
+from starpulse.event_log.held import forget
+from starpulse.event_log.held import held as held_read
 from starpulse.event_log.machine_refs import declare, machine_id
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
 from starpulse.machine_engine.model.state_roles import spoken
@@ -21,6 +23,15 @@ lazy from starpulse.machine_engine.model.machine_definition import MachineDefini
 FOLD = {"sqlite": "group_concat", "postgresql": "string_agg"}
 _KEYED_IDS = (
     f"""("id" || ' ' || "key", '\n') FROM (SELECT "id", "key" FROM "{machine_states.name}" ORDER BY "id") AS s"""
+)
+
+
+#: What a held state table reads: each machine's active version and each state row, so a signal moves with either.
+MACHINES = (
+    f'SELECT (SELECT group_concat("machine_id" || "machine_version_id") FROM'
+    f' (SELECT "machine_id", "machine_version_id" FROM "{machine_active.name}" ORDER BY "machine_id")),'
+    f' (SELECT group_concat("id" || "key" || "label" || coalesce("role", \'\')) FROM'
+    f' (SELECT "id", "key", "label", "role" FROM "{machine_states.name}" ORDER BY "id"))'
 )
 
 
@@ -58,6 +69,7 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     """Make `states` the rows of `machine`, on `db`. A state takes the id it carries, else the one its key held, else a
     new one; a row of a state `states` lacks stays with no role. Raises `MachineDefinitionError` for an id two states
     carry or another machine's state holds."""
+    forget(db)
     held = machine_id(db, machine)
     own = machine_states.c.machine_id == held
     claimed = set(carried.values())
@@ -233,4 +245,7 @@ def _table(db: Connection, machine: str) -> StateTable:
 def state_index(db: Connection, machine: str) -> StateIndex:
     """The `StateIndex` of `machine`'s active version, read on `db` when first asked. A state it has no row for is
     declared with no role, the label as its key and label, so a version that declares it later takes it over."""
-    return StateIndex(lambda: _table(db, machine), lambda label: declare(db, machine, [label]))
+    return StateIndex(
+        lambda: held_read(db, ("states", machine), MACHINES, lambda: _table(db, machine)),
+        lambda label: declare(db, machine, [label]),
+    )

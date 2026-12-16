@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from starpulse.contracts.stamps import utc
 from starpulse.event_log import machine_refs
+from starpulse.event_log.held import forget
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
 from starpulse.event_log.store.tables import TASK_MACHINE, machine_active, machine_versions, machines
@@ -173,6 +174,7 @@ class MachineRegistry:
             parents = [name for name, document in self._documents(db).items() if machine in _submachines(document)]
             if parents:
                 raise RefusedRetire(f"{machine}: still a submachine of {', '.join(sorted(parents))}")
+            forget(db)
             db.execute(delete(machine_active).where(machine_active.c.machine_id == machine_refs.id_of(machine)))
 
     def definition(self, digest: str) -> Mapping[str, Any]:
@@ -234,6 +236,7 @@ class MachineRegistry:
     def _record(db: Connection, machine: str, digest: str, document: Mapping[str, Any], held: str | None) -> None:
         """Make `digest` active in place of `held`, the version the caller read: a write that finds another active raises
         `StaleBase`. It writes before the caller's checks, so a SQLite store holds its write lock for what they read."""
+        forget(db)
         now = utc(time.time())
         mid = machine_refs.machine_id(db, machine)
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()

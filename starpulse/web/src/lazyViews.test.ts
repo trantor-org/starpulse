@@ -5,7 +5,6 @@ import { prefetchViews } from "./lazyViews";
 vi.mock("./templates/kanban/Kanban", () => ({}));
 vi.mock("./features/dags/Dags", () => ({}));
 vi.mock("./AdminPage", () => ({}));
-vi.mock("./features/level/SunsDrillIn", () => ({}));
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -14,6 +14,8 @@ from sqlalchemy.dialects import sqlite
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.event_log import changes
+from starpulse.event_log.held import forget
+from starpulse.event_log.held import held as held_read
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
 from starpulse.event_log.tables import adapter_config
 
@@ -59,6 +61,7 @@ class PolicyRegistry:
         upsert = sqlite.insert(policies).values(name=document["name"], hash=digest)
         upsert = upsert.on_conflict_do_update(index_elements=[policies.c.name], set_={"hash": digest})
         with self._engine.begin() as db:
+            forget(db)
             # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
             held = db.execute(upsert.returning(policies.c.id)).scalar_one()
             write = {"policy_id": held, "hash": digest, "document": dict(document), "created_at": utc(time.time())}
@@ -71,9 +74,15 @@ class PolicyRegistry:
 
     @staticmethod
     def running(db: Connection) -> bool:
-        """Whether a governing policy is on, read in the open transaction `db`."""
-        return any(
-            document.get("on") for (document,) in db.execute(_GOVERNING.with_only_columns(policy_versions.c.document))
+        """Whether a governing policy is on, held until a policy is written or archived."""
+        return held_read(
+            db,
+            "policies.running",
+            REVISION,
+            lambda: any(
+                document.get("on")
+                for (document,) in db.execute(_GOVERNING.with_only_columns(policy_versions.c.document))
+            ),
         )
 
     def governing(self, name: str | None = None) -> list[PolicyVersion]:
@@ -113,10 +122,11 @@ class PolicyRegistry:
         """Leave the policy `name` with no governing version, keeping every write; False when it had none."""
         archived = update(policies).where(policies.c.name == name, policies.c.hash.is_not(None)).values(hash=None)
         with self._engine.begin() as db:
-            held = db.execute(archived.returning(policies.c.id)).scalar()
-            if held is None:
+            forget(db)
+            found = db.execute(archived.returning(policies.c.id)).scalar()
+            if found is None:
                 return False
-            db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
+            db.execute(delete(policy_states).where(policy_states.c.policy_id == found))
             changes.raise_change(db, changes.POLICY, {})
         return True
 

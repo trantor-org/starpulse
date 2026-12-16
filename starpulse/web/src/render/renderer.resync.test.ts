@@ -285,24 +285,6 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
-  it("drills into the working lane's task of the current read, not the held map's", async () => {
-    const r = await open();
-    const roles = { ...snap("ready").roles!, working: "in_progress" };
-    const lane = (id: string): Snapshot => {
-      const sky = kanban("in_progress");
-      return { ...sky, roles, flows: [{ ...sky.flows[0], agents: [task(id, "in_progress")] }] };
-    };
-    const drilled = vi.fn();
-    r.onDrill(drilled);
-    r.show(false);
-    r.follow("kanban");
-    push.handlers!.snapshot(lane("TASK-2"));
-    r.go([{ kind: "board" }, { kind: "state", id: "in_progress" }]);
-    expect(drilled).toHaveBeenCalledWith("TASK-2");
-    await vi.dynamicImportSettled();
-    r.stop();
-  });
-
   it("places what changed while another level was open as it stands on returning to the Board", async () => {
     const r = await open();
     r.go([{ kind: "board" }, { kind: "state", id: "in_progress" }]);

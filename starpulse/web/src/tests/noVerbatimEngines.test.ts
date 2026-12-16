@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 // A mockup engine pasted in whole (fixed frame, own chrome) behind a whole-file lint disable passed every guard once
 // (TASK-8665). Only the files listed here may still carry one; the list shrinks to empty and never grows.
-const ALLOWED = ["/src/features/level/sunsEngine.js"];
+const ALLOWED: string[] = [];
 
 const sources = import.meta.glob<string>(["/src/**/*.{js,jsx,ts,tsx}", "!/src/**/*.test.*", "!/src/tests/**"], {
   query: "?raw",

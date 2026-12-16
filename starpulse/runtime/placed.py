@@ -31,6 +31,7 @@ from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log import outbox
 from starpulse.event_log import machine_refs
+from starpulse.event_log.held import forget
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
@@ -165,6 +166,7 @@ def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: da
         ).first()
         if held is not None and held.document == document:
             return
+        forget(db)
         mid = machine_refs.machine_id(db, TASK_MACHINE)
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:

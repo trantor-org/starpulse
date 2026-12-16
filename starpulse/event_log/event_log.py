@@ -55,6 +55,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
+from starpulse.event_log import held as held_reads
 from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
@@ -417,6 +418,7 @@ class EventLog:
                 with self._engine.connect() as db:
                     _sqlite_wal(db.connection.dbapi_connection)
                 require_migrated(self._engine)
+                held_reads.attach(self._engine, self)
                 event.listen(self._engine, "checkout", self._taken)
                 event.listen(self._engine, "checkin", self._released)
                 self._ready = True
@@ -430,6 +432,8 @@ class EventLog:
         """Hand the relay the outbox rows a connection wrote once it is back in the pool, so after its commit (the engine's
         `commit` event fires before it). A rolled-back row is no longer among them (`_forget_unstamped`, `_rewind_savepoint`)."""
         record.info.pop(_SAVEPOINTS_INFO, None)
+        if record.info.pop(held_reads.DIRTY, None) and self._engine is not None:
+            held_reads.drop(self._engine)
         if (rows := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
             self.relay(rows)
 
@@ -616,15 +620,27 @@ class EventLog:
         self._wakes_child = child
 
     @property
+    def watching(self) -> bool:
+        """Whether the commit watch runs: a follower or a signal read started it."""
+        return self._watching
+
+    @property
     def file(self) -> str | None:
         """The store's file, None for one in memory, which no other process reads."""
         database = make_url(self.url).database
         return None if database in (None, "", ":memory:") else database
 
-    def signal_version(self, sql: str) -> int:
-        """How many times the commit watch saw the value of `sql` move, read once per commit for every reader of the statement."""
+    def signal_version(self, sql: str, within: Connection | None = None) -> int:
+        """How many times the commit watch saw the value of `sql` move, read once per commit for every reader of the statement.
+        The first read of a statement is on `within`'s connection when given: a reader in a write's transaction must not open
+        another, whose connect hooks may write and would wait on the lock the transaction holds."""
         self._watch()
-        return self._signal_watch().version(sql, self._read_signal)
+        first = (
+            self._read_signal
+            if within is None
+            else lambda value: read_value(cast("sqlite3.Connection", within.connection.driver_connection), value)
+        )
+        return self._signal_watch().version(sql, first)
 
     def _signal_watch(self) -> Signals:
         with self._lock:

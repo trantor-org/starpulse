@@ -7,6 +7,9 @@ import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } fr
 /** Where each page view reads its View model: the Star Map draws the built-in `constellation` View. */
 export const VIEW_MODEL_URL = { kanban: "/api/views/kanban/model", "star-map": "/api/views/constellation/model" } as const;
 
+/** Where the Star Map reads its In Progress level, when the level opens. */
+export const PROGRESS_URL = "/api/views/in-progress/model";
+
 /** The newest steps a row's trail keeps, as the View model sends it. */
 const TRAIL = 5;
 

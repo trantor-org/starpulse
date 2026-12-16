@@ -24,6 +24,7 @@ const READ = {
 const JOBS_MODEL = "/api/views/jobs/model";
 const NO_JOBS = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
 const JOBS = { view: "jobs", template: "jobs", position: 3, model: NO_JOBS };
+const PROGRESS = { layout: [], lenses: [], tasks: [] };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 
 const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a byte at least this often
@@ -68,6 +69,7 @@ function server(read: typeof READ = READ) {
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
+    if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "constellation", position: 7, model: PROGRESS });
     if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -393,6 +395,25 @@ describe("openStream", () => {
       await settle();
 
       expect([s.seen.filter((q) => q === JOBS_MODEL).length, s.seen.includes("jobs"), last().jobsRead]).toEqual([1, true, true]);
+      stream.close();
+    });
+
+    it("reads the In Progress level once when the level is asked for, and again on the connection that follows a drop", async () => {
+      const { s, last, stream } = await open();
+      s.push("health", HEALTH);
+      await settle();
+      expect([last().progress ?? null, s.seen.includes("/api/views/in-progress/model")]).toEqual([null, false]);
+
+      stream.wantProgress();
+      stream.wantProgress();
+      await settle();
+      expect([last().progress, s.seen.filter((q) => q === "/api/views/in-progress/model").length]).toEqual([PROGRESS, 1]);
+
+      s.end("health");
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      s.push("health", HEALTH);
+      await settle();
+      expect([last().progress, s.seen.filter((q) => q === "/api/views/in-progress/model").length]).toEqual([PROGRESS, 2]);
       stream.close();
     });
 
