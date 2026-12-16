@@ -597,12 +597,15 @@ class IncidentRequest(_Writer):
     the task actor, with `session` the finder's. The actor files the incident's owner task, or joins the one it has, and
     parks the finder's task on it; `owner` names an open task to be that owner instead. With `failingPull`, the finder's
     task is parked only while its open pull request's checks read failing.
+    `failure` is what failed, the operation and its error line: the owner task states it with the finder's session and
+    task, and a join comments its own.
     `cites` names the failure the finder observed, `pipeline:woodpecker:<owner/repo>:<n>` for a pipeline run and
     `test:pytest:<owner/repo>:<module path>` for a test module: the owner task holds each as a `cites` link, and a join
     adds those it lacks."""
 
     type: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
     key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+    failure: NonBlank
     owner: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     failing_pull: bool = Field(False, alias="failingPull")
     cites: list[RefText] = Field([], max_length=MAX_CITES)

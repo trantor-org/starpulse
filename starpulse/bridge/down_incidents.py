@@ -44,6 +44,8 @@ def _request(state: Bucket, message: Any) -> None:
     try:
         body = json.loads(message.data)
         row = {"type": body["type"], "key": body["key"], "finder": body["finder"]}
+        if isinstance(failure := body.get("failure"), str) and failure.strip():
+            row["failure"] = failure
         cites = body.get("cites")  # a publisher's body is checked as the API checks a request
         if isinstance(cites, list) and (refs := [ref for ref in cites if re.fullmatch(REF_PATTERN, str(ref))]):
             row["cites"] = refs

@@ -271,6 +271,9 @@ class _Subscription(BaseModel):
 class _Incident(BaseModel):
     type: Text = Field(description="the topic: the shared thing that is broken (`ci`, `preview`, `global`)")
     key: Text = Field(description="which one")
+    failure: Text = Field(
+        description="what failed: the operation and its error line, which the owner task states to the session that takes it"
+    )
     owner: Text | SkipJsonSchema[None] = Field(
         None, description="an open task that owns the fault, instead of a filed one"
     )
@@ -334,6 +337,7 @@ def tools(base: str, environ: Mapping[str, str]) -> dict[str, LocalTool]:
         named = argparse.Namespace(
             type=a["type"],
             key=a["key"],
+            failure=a.get("failure"),
             owner=a.get("owner"),
             failing_pull=a.get("failing_pull", False),
             cites=a.get("cites"),

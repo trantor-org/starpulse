@@ -13,6 +13,11 @@ def changes(dependencies: Sequence[str], kinds: Mapping[str, Any], sources: Mapp
     return {"dependencies": [*dependencies, *sources], "dependencyKinds": {**kinds, **marks}, "startCriteria": []}
 
 
+def report(finder: str, tasks: Sequence[str], failure: str) -> str:
+    """What an owner task is told of a finder: the failure it saw, its session and the tasks it holds."""
+    return f"Failure: {failure}\nFound by session `{finder}` from {', '.join(tasks) or 'no task'}."
+
+
 def with_parked(incident: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]:
     """The owner's incident record with each of `names` listed once among the tasks it parked."""
     return {**incident, "parked": list(dict.fromkeys([*incident.get("parked", ()), *names]))}

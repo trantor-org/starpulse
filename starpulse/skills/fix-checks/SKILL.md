@@ -52,7 +52,7 @@ Done when the PR's head holds every fix and its checks are green.
 ## 5. Open an incident for a fault that is not the branch's
 
 A base fault or a flaky check is shared, never this task's alone: the engine fingerprints no log and files no owner for
-it, so the session that finds it opens the incident and names it. Call `board_incident` with `type`, `key` and
+it, so the session that finds it opens the incident and names it. Call `board_incident` with `type`, `key`, `failure` (the failed check and its error line) and
 `failing_pull: true`, the key naming the cause (`github-quota`, `ci-host-starved`):
 a second finder of the same cause uses the same key and files no second owner task. Pass `cites` naming the failed run,
 `pipeline:woodpecker:<owner/repo>:<n>`, and for a failing test its module,

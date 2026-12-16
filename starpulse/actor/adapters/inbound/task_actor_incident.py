@@ -20,9 +20,9 @@ class IncidentMixin:
         self,
         cite: Callable[[str, str, Sequence[str]], None],
         publish: Callable[[str, bytes], None] | None,
-        create: Callable[[str, str], str | None] | None,
+        create: Callable[[str, str, str], str | None] | None,
     ) -> None:
-        #: Files the owner task of an incident from its title and source and answers its id; None files none.
+        #: Files the owner task of an incident from its title, source and the report of its finder, and answers its id; None files none.
         self._create = create
         #: The owner this actor filed for each incident source, until the feed reports it: a second open in that gap joins it.
         self._made: dict[str, str] = {}
@@ -77,36 +77,69 @@ class IncidentMixin:
             return None
         return self._memory.of(owner["id"]).get(INCIDENT_LABEL)
 
-    def _incident_owner(self: TaskActor, source: str, row: Mapping[str, Any]) -> str | None:
-        """The open task the incident `source` waits on: the owner an open incident records, else the `--owner` task the
-        request names, else the one this actor filed that the feed has not yet reported, else a new one."""
+    def _incident_owner(self: TaskActor, source: str, row: Mapping[str, Any]) -> tuple[str | None, bool]:
+        """The open task the incident `source` waits on, and whether this call filed it: the owner an open incident
+        records, else the `--owner` task the request names, else the one this actor filed that the feed has not yet
+        reported, else a new one."""
         done = self._feed.roles.done
         if recorded := next((each["id"] for each, kept in self._open_incidents() if kept["source"] == source), None):
             self._made.pop(source, None)
-            return recorded
+            return recorded, False
         if given := row.get("owner"):
             agent = self._feed.task(given, lean=True)
-            return given if agent is not None and agent["state"] != done else None
+            return (given if agent is not None and agent["state"] != done else None), False
         made = self._made.get(source)
         if made and (kept := self._read(made)) is not None and kept.get("status") != done:
-            return made
-        if self._create is not None and (owner := self._create(f"Incident {row['type']} {row['key']}", source)):
+            return made, False
+        failure = row.get("failures", {}).get(row["finder"])
+        said = incident_park.report(row["finder"], self._tasks_of(row["finder"], ""), failure) if failure else ""
+        if self._create is not None and (owner := self._create(f"Incident {row['type']} {row['key']}", source, said)):
             self._made[source] = owner
-            return owner
-        return None
+            return owner, True
+        return None, False
+
+    def _tasks_of(self: TaskActor, finder: str, owner: str) -> list[str]:
+        # the tasks `finder`'s session holds that an open parks on the owner
+        lanes = (self._feed.roles.ready, self._feed.roles.waiting, self._feed.roles.working, self._feed.roles.attention)
+        return [
+            agent["id"]
+            for agent in self._feed.open_tasks()
+            if agent["id"] != owner
+            and agent["state"] in lanes
+            and (holder := self._holder(agent["id"]))
+            and same_session(holder, finder)
+        ]
+
+    def _report_failures(
+        self: TaskActor, owner: str, row: Mapping[str, Any], told: list[str], filed: bool
+    ) -> tuple[list[str], bool]:
+        """Comment on `owner` the failure of each finder of `row` it was not told of; the finders told, and whether a
+        locked board left one untold. A filed owner's description holds its first finder's."""
+        failures = row.get("failures", {})
+        told = [*told, *([row["finder"]] if filed and row["finder"] in failures else [])]
+        locked = False
+        for finder in (each for each in finders_of(row) if each in failures and each not in told):
+            comment = incident_park.report(finder, self._tasks_of(finder, owner), failures[finder])
+            written = self._apply(owner, {}, comment, again=self.incidents_requested)
+            locked = locked or written.transient
+            if not written.transient:
+                told.append(finder)
+            if not (written.ok or written.transient):
+                logger.warning("task actor: the failure of %s was not written on %s: %s", finder, owner, written.output)
+        return told, locked
 
     def _open_incident(self: TaskActor, source: str, row: Mapping[str, Any]) -> bool:
         """Make the open `row` asks for; False while a locked board left a task unparked, so the request must stay."""
         failing = bool(row.get("failingPull"))
         with self._lock:
-            owner = self._incident_owner(source, row)
+            owner, filed = self._incident_owner(source, row)
             if owner is None:
                 logger.warning("task actor: the incident %s has no open owner task and none was filed", source)
                 return True
             agent = self._feed.task(owner, lean=True) or {
                 "labels": [INCIDENT_LABEL]
             }  # a filed owner is not in the feed yet
-            scope = {
+            scope: dict[str, Any] = {
                 "source": source,
                 "finder": row["finder"],
                 "at": row["at"],
@@ -127,6 +160,9 @@ class IncidentMixin:
             # a session that joins works the fault too; `finders_of` reads a row asked before rows listed `finders`
             if joined := [each for each in finders_of(row) if each not in finders_of(kept)]:
                 kept = {**kept, "finders": [*finders_of(kept), *joined]}
+            told, untold = self._report_failures(owner, row, list(kept.get("reported", ())), filed)
+            if told:
+                kept = {**kept, "reported": told}
             self._memory.keep(owner, **{INCIDENT_LABEL: kept})
             if cites := row.get("cites"):
                 self._cite_owner(owner, cites)
@@ -138,7 +174,7 @@ class IncidentMixin:
                 unlabelled = labelled.transient  # a locked board: the request stays and the retry labels the owner
                 if not (labelled.ok or labelled.transient):
                     logger.warning("task actor: the incident %s could not label %s: %s", source, owner, labelled.output)
-            locked = self._park_finders(owner, source, set(finders_of(row)), failing) or unlabelled
+            locked = self._park_finders(owner, source, set(finders_of(row)), failing) or unlabelled or untold
         # published once, to every session subscribed to its topic: a join's finder found it, so a join publishes nothing
         if self._publish is None or row["type"] == GLOBAL or kept.get("published"):
             return not locked

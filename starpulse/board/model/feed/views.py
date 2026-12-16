@@ -289,20 +289,14 @@ class ViewMethods:
         """How many Tasks are archived, of `milestone` and carrying `label` when given."""
         return self._read_model.archived_count(milestone, label)
 
-    def run_list(self) -> dict[str, Any]:
-        """`GET /api/jobs` and `GET /api/jobs/{name}`: the snapshot's `dags`, `domains`, `cues`, `pools` and `error`, with no board read."""
+    def jobs_beside(self) -> dict[str, Any]:
+        """What the Jobs view draws beside the workflows of the Run read model: the `domains`, `cues`, `pools` and `error`, with no board read."""
         with self._lock:
             return {
-                "dags": self._workflow_rows,
                 **declared(self._domains, self._cues, self._processes),
                 "pools": self._drawn_pools(),
                 "error": self._error(),
             }
-
-    def declared_jobs(self) -> dict[str, Any]:
-        """The config's `domains` and `cues`, which a `jobs` frame carries beside the event's own fields."""
-        with self._lock:
-            return declared(self._domains, self._cues, self._processes)
 
     def contract_inputs(self) -> dict[str, Any]:
         """The `dags` and `cues` of the snapshot, the only two fields the doctor's contract checks read, with no board read."""

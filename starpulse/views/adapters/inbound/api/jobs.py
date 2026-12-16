@@ -7,6 +7,8 @@
 - `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
 """
 
+from functools import partial
+
 from starlette.requests import Request
 from starlette.responses import Response
 
@@ -20,13 +22,14 @@ from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.jobs import job_record, jobs_list
+from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.application.queries.view_model import job_change
 
 
 @answers("jobs")
 def listed(request: Request) -> Jobs:
     api = seams(request)
-    return jobs_list(query(request), api.feed.run_list, api.snapshots.position)
+    return jobs_list(query(request), partial(read_jobs, api.feed), api.snapshots.position)
 
 
 def changes(request: Request) -> Response:
@@ -37,7 +40,7 @@ def changes(request: Request) -> Response:
 
 @answers("job")
 def job(request: Request) -> DagBody:
-    return job_record(seams(request).feed.run_list, request.path_params["name"])
+    return job_record(partial(read_jobs, seams(request).feed), request.path_params["name"])
 
 
 routes: list[ApiRoute] = [
