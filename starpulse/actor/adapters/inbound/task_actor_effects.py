@@ -145,7 +145,8 @@ class EffectsMixin:
             live = self._session_live(name)
         except Unavailable as error:  # the latest rows are in the message server: the release waits for it, not fails
             logger.warning("task actor: the session of %s is unread, so its release is tried again: %s", name, error)
-            self._retry_later(name, lambda: self._release(name))
+            visit = self._memory.of(name).get("released_visit")
+            self._retry_later(name, lambda: self._release(name) if self._still_released(name, visit) else None)
             return
         with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
             admitted = self._memory.has(name, "admitted")
@@ -173,14 +174,20 @@ class EffectsMixin:
                 return
         self._lose(name)
 
-    def _attend_unstarted(self: TaskActor, name: str, visit: str) -> None:
+    def _still_released(self: TaskActor, name: str, visit: str | None) -> bool:
+        """Whether `name` is still in the working lane on the release `visit` made, so a retry or a failure hook of an
+        earlier release does nothing for a task that has left it or been released again."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if (
-                agent is None
-                or agent["state"] != self._feed.roles.working
-                or self._memory.of(name).get("released_visit") != visit
-            ):
+            return (
+                agent is not None
+                and agent["state"] == self._feed.roles.working
+                and self._memory.of(name).get("released_visit") == visit
+            )
+
+    def _attend_unstarted(self: TaskActor, name: str, visit: str) -> None:
+        with self._lock:
+            if not self._still_released(name, visit):
                 return
             self._fail_start(
                 name,

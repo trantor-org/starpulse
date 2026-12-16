@@ -199,8 +199,11 @@ describe("the In Progress level", () => {
       drawn.length = 0;
       const before = frames.n;
       recording = true;
-      await vi.advanceTimersByTimeAsync(ms);
-      recording = false;
+      try {
+        await vi.advanceTimersByTimeAsync(ms);
+      } finally {
+        recording = false;
+      }
       return { drawn: [...drawn], frames: frames.n - before };
     }
     const lensRings = (d: typeof drawn) => d.filter((a) => a.call === "arc" && a.args[2] === 5);

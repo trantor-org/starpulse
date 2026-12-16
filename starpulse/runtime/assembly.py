@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine
+from sqlalchemy.exc import DBAPIError
 
 from starpulse.board.model.bindings import Policy
 from starpulse.board.model.board_feed import BoardFeed
@@ -249,7 +250,13 @@ def write_history_with_events(configured: Path | None) -> None:
 
         def write(db: Connection, event_id: str, fields: dict) -> None:
             record(db, event_id, fields)
-            place(db, event_id, fields)
+            try:
+                with db.begin_nested():  # an unplaced entry is placed by `place_logged`; the history rows stay
+                    place(db, event_id, fields)
+            except DBAPIError:
+                raise
+            except Exception:
+                logger.warning("the latest bucket did not place %s; its history rows are kept", event_id, exc_info=True)
 
         return write
 
