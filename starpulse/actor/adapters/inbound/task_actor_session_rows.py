@@ -180,7 +180,10 @@ class SessionRowsMixin:
             return
         if event == STARTED and session:
             self._adopt_started(name, session)
-        if event != derivation.SESSION_REPLACED:
+        with self._lock:
+            prev = self._memory.of(name).get("session_event")
+        again = stamped and prev and tuple(prev[:4]) == (event, session, at, rebind)  # the feed delivers it again
+        if event != derivation.SESSION_REPLACED and not (again and event in _ROW_EVENTS):  # its first delivery counted
             self.session_moved(name, event, at)
         if event not in _ROW_EVENTS or not record:
             return
@@ -192,7 +195,7 @@ class SessionRowsMixin:
                 self._memory.keep(name, busy=None)  # a settle is its own turn's: an earlier one's busy hold is over
             boot = kept.get("booted", 0.0) if event == derivation.SESSION_ENDED else 0.0
             prev = kept.get("session_event")
-            if stamped and prev and tuple(prev[:4]) == (event, session, at, rebind):  # the feed delivers it again
+            if prev and again:
                 heard = SessionEvent(*prev)
             else:
                 heard = SessionEvent(event, session, at, rebind, (prev[4] if prev else 0) + 1, waiting, boot)

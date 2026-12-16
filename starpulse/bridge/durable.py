@@ -278,16 +278,21 @@ def events_stream_name(board: str) -> str:
     return f"starpulse-events-{board}"
 
 
+def _reader_consumers() -> list[ConsumerConfig]:
+    return [
+        consumer_config(name, [subject_of(stream) for stream in streams], ack_wait=READER_ACK_WAIT_S)
+        for name, streams in DURABLE.items()
+    ]
+
+
 def relay_stream(url: str, board: str) -> JetStreamStream:
-    """`board`'s events stream on a connection of its own, declaring no consumer: for the outbox relay's publishes alone."""
-    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"])
+    """`board`'s events stream on a connection of its own, for the outbox relay's publishes alone. It declares every
+    durable reader's consumer too: the stream drops a message no consumer wants, so a first publish on a new store would
+    otherwise lose the events published before a reader's own connection declared its consumer."""
+    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], _reader_consumers())
 
 
 def events_stream(url: str, board: str) -> JetStreamStream:
     """`board`'s events stream on the NATS server at `url`, with the consumer of every durable reader declared and each
     retired one deleted."""
-    consumers = [
-        consumer_config(name, [subject_of(stream) for stream in streams], ack_wait=READER_ACK_WAIT_S)
-        for name, streams in DURABLE.items()
-    ]
-    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], consumers, RETIRED)
+    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], _reader_consumers(), RETIRED)

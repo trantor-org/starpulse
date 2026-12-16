@@ -102,7 +102,12 @@ async def follow(
             f"{prefix}{subject}", durable=durable, stream=stream, config=consumer
         )
         # a durable that exists keeps the deadline it was made with, whatever `ack_wait_s` now says: beat inside that one
-        kept = (await subscription.consumer_info()).config.ack_wait
+        try:
+            kept = (await subscription.consumer_info()).config.ack_wait
+        except BaseException:
+            with contextlib.suppress(NatsError, OSError):  # the failure that ends this try is the one reported
+                await subscription.unsubscribe()
+            raise
         beat_s = min(ack_wait_s, kept or ack_wait_s) / BEATS
         return subscription
 
