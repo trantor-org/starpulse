@@ -9,10 +9,14 @@ from collections.abc import Iterable, Iterator, Mapping
 from statistics import median
 from typing import Any
 
-from starpulse.board.model.feed.runs import CLOSED_SHOWN, FAILED_SHOWN
 from starpulse.contracts.stamps import epoch_of, iso_utc
 from starpulse.runs.model import run_events
 from starpulse.runs.model.run_fold import UNSETTLED, Rows
+
+#: How many of a workflow's newest failed runs the page draws.
+FAILED_SHOWN = 10
+#: How many of a workflow's newest closed runs, of any status, the page draws.
+CLOSED_SHOWN = 8
 
 __all__ = ["STATS_WINDOW_S", "WINDOW_S", "dags_of", "report_entries", "stats_of"]
 

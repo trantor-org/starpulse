@@ -37,8 +37,8 @@ def pull_events(stream: str) -> str:
     return f"pull-events-{stream}"
 
 
-#: The streams a board feed that keeps its state follows: the pushed runs.
-FEED_STREAMS = ("runs:events", "task:verdicts")
+#: The streams a board feed that keeps its state follows: the task verdicts.
+FEED_STREAMS = ("task:verdicts",)
 
 
 def board_feed(stream: str) -> str:
@@ -64,4 +64,10 @@ DURABLE: dict[str, tuple[str, ...]] = {
 
 #: The consumers of readers that no longer run, deleted as the stream is declared: one left on the server is never acked,
 #: so it holds every message it filters and counts as lagging.
-RETIRED = ("projector", "conformance-board:lanes", "conformance-machine:events", "bridge-down-incidents")
+RETIRED = (
+    "projector",
+    "conformance-board:lanes",
+    "conformance-machine:events",
+    "bridge-down-incidents",
+    "board-feed-runs:events",
+)

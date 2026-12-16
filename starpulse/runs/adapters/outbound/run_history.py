@@ -8,30 +8,30 @@ the read model from the history alone, reading no stream.
 import json
 import logging
 import uuid
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, and_, delete, func, select
+from sqlalchemy import Connection, Engine, delete, select
 from sqlalchemy.dialects import sqlite
 
-from starpulse.contracts.stamps import iso_utc
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import insert_event
 from starpulse.event_log.tables import run_history, runs, workflows
-from starpulse.runs.application.queries.projection import RUNS
 from starpulse.runs.model import job_rows, run_events, run_fold
 from starpulse.runs.model.run_fold import UNSETTLED, Rows
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
-__all__ = ["import_report", "import_state", "pushed", "record", "refold", "stored_jobs", "stored_week"]
+__all__ = ["import_report", "import_state", "record", "refold", "stored_jobs", "stored_week"]
 
 logger = logging.getLogger(__name__)
 
 _RUN_KEY = ("instance", "workflow", "run_id")
 _FLOW_KEY = ("instance", "workflow")
+#: The keys under which a worker kept each instance's report in the `state` bucket, before the history held its workflows.
+_LEGACY = "runs."
 #: The event ids of an instance's imported report are `import:<instance>:<n>`, the first being `:0`.
 _IMPORT = "import:"
 
@@ -109,19 +109,23 @@ def import_report(engine: Engine, instance: str, dags: list[dict[str, Any]], sta
 
 
 def import_state(engine: Engine, bucket: Bucket, start_urls: Mapping[str, str], now: float) -> list[str]:
-    """Import the report each instance of `start_urls` keeps in `bucket` that the history does not hold yet; the
-    instances imported. A bucket or a report that cannot be read imports nothing for it, and the next start tries again."""
+    """Import the report each instance of `start_urls` kept in `bucket` that the history does not hold yet, and delete
+    every kept report, the bucket holding none from here on; the instances imported. A bucket or a report that cannot be
+    read imports and deletes nothing for it, and the next start tries again."""
     try:
-        kept = bucket.entries(RUNS + ">")
+        kept = bucket.entries(_LEGACY + ">")
     except Exception:
         logger.warning("run history: the kept reports were not read", exc_info=True)
         return []
     imported = []
-    for instance, start_url in start_urls.items():
+    for key, value in kept.items():
+        instance = key.removeprefix(_LEGACY)
         try:
-            report = json.loads(kept[f"{RUNS}{instance}"])
-            if import_report(engine, instance, report["dags"], start_url, now):
+            if instance in start_urls and import_report(
+                engine, instance, json.loads(value)["dags"], start_urls[instance], now
+            ):
                 imported.append(instance)
+            bucket.delete(key)
         except Exception:
             logger.warning("run history: the report of %s was not imported", instance, exc_info=True)
     return imported
@@ -218,63 +222,6 @@ def _row(found: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
         column: value.timestamp() if column in ("started_at", "finished_at") and value is not None else value
         for column, value in found.items()
         if column not in ("id", *names)
-    }
-
-
-def pushed(engine: Engine) -> Callable[[], dict[str, dict[str, Any]]]:
-    """What the runs worker draws of the workflows pushed to the ingest at start: each `<instance>/<workflow>` as its
-    newest run left it, with no outcomes of earlier runs, schedule or statistics."""
-
-    def load() -> dict[str, dict[str, Any]]:
-        with engine.connect() as db:
-            known = [(row["instance"], row["workflow"]) for row in db.execute(select(workflows)).mappings()]
-            newest = (
-                select(runs.c.instance, runs.c.workflow, func.max(runs.c.started_at).label("at"))
-                .group_by(runs.c.instance, runs.c.workflow)
-                .subquery()
-            )
-            latest = {
-                (row["instance"], row["workflow"]): row
-                for row in db.execute(
-                    select(runs).join(
-                        newest,
-                        and_(
-                            runs.c.instance == newest.c.instance,
-                            runs.c.workflow == newest.c.workflow,
-                            runs.c.started_at == newest.c.at,
-                        ),
-                    )
-                ).mappings()
-            }
-        return {
-            f"{instance}/{name}": _dag(f"{instance}/{name}", latest.get((instance, name))) for instance, name in known
-        }
-
-    return load
-
-
-def _dag(name: str, run: Mapping[str, Any] | None) -> dict[str, Any]:
-    steps = [
-        {
-            "name": step,
-            "depends": fact["depends"],
-            "status": fact["status"],
-            "kind": None,
-            "precondition": None,
-            "lock": None,
-            "last": [],
-        }
-        for step, fact in (run["steps"] if run else {}).items()
-    ]
-    return {
-        "name": name,
-        "status": run["status"] if run else "not_started",
-        "runId": run["run_id"] if run else "",
-        "startedAt": iso_utc(run["started_at"].timestamp()) if run and run["started_at"] else "",
-        "finishedAt": iso_utc(run["finished_at"].timestamp()) if run and run["finished_at"] else "",
-        "steps": steps,
-        "schedule": [],
-        "rerun": None,
     }
 
 

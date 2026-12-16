@@ -44,7 +44,6 @@ __all__ = [
     "RunEvent",
     "RunEventsSink",
     "RunStatus",
-    "RunsSink",
     "SessionRef",
     "TestRef",
     "PipelineRef",
@@ -501,21 +500,6 @@ class RunEventsSink(Protocol):
     def emit(self, event: Mapping[str, Any]) -> bool: ...
 
     def set_error(self, error: str | None) -> None: ...
-
-
-class RunsSink(Protocol):
-    """Where a runs adapter that has not moved to events publishes the workflows and `Pool`s of its one instance, and says
-    when it cannot read them.
-
-    `pools` None keeps the last reported and a list replaces them, so an adapter that reports none passes `[]`.
-    """
-
-    def set_dags(
-        self,
-        dags: list | None,
-        error: str | None,
-        pools: list | None = None,
-    ) -> None: ...
 
 
 class RunEvent(_Contract):

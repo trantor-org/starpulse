@@ -13,15 +13,12 @@ FEED_EVENT_RESEND = {
     "pulls": False,
     "claim": False,
     "verdict": False,
-    "dags": False,
+    "error": False,
     "scheduler": False,
 }
 
 # The feed's name, not this module's: operators and a host project's tests filter the feed's records by it.
 logger = logging.getLogger("starpulse.board.model.board_feed")
-
-# The runs instance pushed workflows belong to, so the page names them `pushed/<workflow>`.
-PUSHED_INSTANCE = "pushed"
 
 #: How far back the snapshot reads Done Tasks left to settle and archived ones, in seconds.
 SETTLED_WINDOW = 86400.0

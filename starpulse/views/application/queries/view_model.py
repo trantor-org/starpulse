@@ -103,7 +103,7 @@ def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> 
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
-    """The Jobs View model of the `dags`, `domains`, `cues`, `pools` and `error` the runs adapters report, and the `week`:
+    """The Jobs View model of the `dags` of the Run read model and the `domains`, `cues`, `pools` and `error` beside them, and the `week`:
     each job's statistics by name, which StarPulse computes from the runs."""
     built = list_jobs(listed["dags"], listed["domains"], listed["week"])
     beside = {name: listed[name] for name in ("domains", "cues", "pools", "error")}
@@ -111,15 +111,17 @@ def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
 
 
 def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> bytes | None:
-    """The `JobsChange` the change `name` of the runs makes at stream position `at`: the rows of the jobs it names in
-    `changed`, read from the Run read model, and the pools and error it carries (a `runs` change carries none: the feed's
-    are read); none for any other change."""
-    if name not in ("dags", "runs"):
+    """The `JobsChange` the change `name` of the runs makes at stream position `at`: for a `runs` change, the rows of the
+    jobs it names in `changed`, read from the Run read model, with the pools and error of `feed`; for an `error` change, no
+    row, as only an instance's error changes, the pools of `feed` and the error it carries; none for any other change."""
+    if name not in ("runs", "error"):
         return None
-    names = data.get("changed", ())
-    listed = read_jobs(feed, names=names)
-    rows = job_rows(listed["dags"], listed["domains"], read_week(feed, names=names))
-    beside = data if name == "dags" else listed
+    if name == "runs":
+        names = data.get("changed", ())
+        listed = read_jobs(feed, names=names)
+        rows, beside = job_rows(listed["dags"], listed["domains"], read_week(feed, names=names)), listed
+    else:
+        rows, beside = [], {**feed.jobs_beside(), "error": data["error"]}
     change = JobsChange.model_validate(
         {"position": at, "rows": rows, "pools": beside["pools"], "error": beside["error"]}
     )
