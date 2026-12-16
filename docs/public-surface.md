@@ -167,6 +167,7 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse.flow_metrics` | `starpulse.metrics` |
 | `starpulse.harnesses` | `starpulse.harness` |
 | `starpulse.otlp` | `starpulse.harness` |
+| `starpulse.harness_telemetry` | `starpulse.harness` |
 | `starpulse.claude_code` | `starpulse.runtime.claude_code` |
 | `starpulse._internal.*` | not public; use the context packages above |
 
