@@ -8,7 +8,7 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import cache
 from typing import Any
 
-from sqlalchemy import Connection, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
@@ -83,9 +83,7 @@ _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'
 _DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
-_DROP_CRITERIA = delete(criteria).where(criteria.c.task_id == bindparam("task"))
 _DROP_COMMENTS = delete(comments).where(comments.c.task_id == bindparam("task"))
-_DROP_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id == bindparam("task"))
 #: The id of each Task whose key is one of the bound `keys` in any case, and of each one listing one as an alias, by the
 #: name lower-cased: a dependency is written as a person typed it.
 _BY_KEY = (
@@ -112,9 +110,29 @@ _STANDING = (
 #: A comment moves only when its Task last changed and the position its row is folded to.
 _TOUCH = f'UPDATE "{tasks.name}" SET "updated_at" = :at, "seq" = :seq WHERE "id" = :uuid'
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
-_INSERT_CRITERIA = insert(criteria)
 _INSERT_COMMENTS = insert(comments)
-_INSERT_DEPENDENCIES = insert(dependencies)
+
+
+def _upsert_changed(table: Table, keys: tuple[str, ...], fields: tuple[str, ...]) -> Insert:
+    """An insert that, on a row holding its keys, updates only when one of `fields` differs."""
+    new = sqlite.insert(table)
+    return new.on_conflict_do_update(
+        index_elements=keys,
+        set_={field: new.excluded[field] for field in fields},
+        where=or_(*(table.c[field].is_not(new.excluded[field]) for field in fields)),
+    )
+
+
+_SAVE_CRITERIA = _upsert_changed(criteria, ("task_id", "kind", "n"), ("text", "checked", "evidence"))
+_SAVE_DEPENDENCIES = _upsert_changed(dependencies, ("task_id", "depends_on_task_id"), ("n",))
+_DROP_OTHER_CRITERIA = (
+    f'DELETE FROM "{criteria.name}" WHERE "task_id" = :task AND ("kind", "n") NOT IN '
+    "(SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(:kept))"
+)
+_DROP_OTHER_DEPENDENCIES = (
+    f'DELETE FROM "{dependencies.name}" WHERE "task_id" = :task AND "depends_on_task_id" NOT IN '
+    "(SELECT value FROM json_each(:kept))"
+)
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
 
@@ -304,12 +322,9 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         db, [name for row, _, _ in items for name in (*row["aliases"], *([] if row["id"] in stored else [row["id"]]))]
     )
     # a new row has no children to drop; a Task given a new key still holds its rows under its UUID
-    stored_before = [uuid for row, _, uuid in items if row["id"] in stored or uuid in held]
-    if stored_before:
-        db.execute(_DROP_CRITERIA, [{"task": uuid} for uuid in stored_before])
+    stored_before = {uuid for row, _, uuid in items if row["id"] in stored or uuid in held}
+    _save_criteria(db, [(uuid, row["criteria"]) for row, _, uuid in items], stored_before)
     _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items], stored_before)
-    if numbered := [{"task_id": uuid} | item for row, _, uuid in items for item in row["criteria"]]:
-        db.execute(_INSERT_CRITERIA, numbered)
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])
@@ -336,18 +351,32 @@ def _milestone_ids(db: Connection, keys: Collection[str]) -> dict[str, str]:
     return found
 
 
-def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]], stored_before: list[str]) -> None:
-    """Replace each Task's dependency rows with the Tasks its list names, each once, in order; `stored_before` names the
-    ones that may hold rows to drop. A dependency naming no Task is reported and left out, as a milestone no row holds is."""
-    if stored_before:
-        db.execute(_DROP_DEPENDENCIES, [{"task": uuid} for uuid in stored_before])
-    if not (named := {key.lower() for _, keys in listed for key in keys}):
-        return
-    found = dict(db.exec_driver_sql(_BY_KEY, {"keys": json.dumps(sorted(named))}).all())
-    if lacking := named - found.keys():  # a key that is no Task's may be one's alias
-        for name, task in db.exec_driver_sql(_BY_ALIAS, {"keys": json.dumps(sorted(lacking))}).all():
-            found.setdefault(name, task)
-    added = []
+def _save_criteria(db: Connection, listed: list[tuple[str, list[dict]]], held: set[str]) -> None:
+    """Make each Task's criteria rows the ones its list holds: a row whose key exists changes only when a field differs."""
+    if rows := [
+        {"task_id": uuid} | {field: item[field] for field in ("kind", "n", "text", "checked", "evidence")}
+        for uuid, items in listed
+        for item in items
+    ]:
+        db.execute(_SAVE_CRITERIA, rows)
+    _dropped(
+        db,
+        _DROP_OTHER_CRITERIA,
+        [(uuid, [[item["kind"], item["n"]] for item in items]) for uuid, items in listed],
+        held,
+    )
+
+
+def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]], held: set[str]) -> None:
+    """Make each Task's dependency rows the Tasks its list names, each once, in order, writing only the rows that differ.
+    A dependency naming no Task is reported and left out, as a milestone no row holds is."""
+    found: dict[str, str] = {}
+    if named := {key.lower() for _, keys in listed for key in keys}:
+        found = dict(db.exec_driver_sql(_BY_KEY, {"keys": json.dumps(sorted(named))}).all())
+        if lacking := named - found.keys():  # a key that is no Task's may be one's alias
+            for name, task in db.exec_driver_sql(_BY_ALIAS, {"keys": json.dumps(sorted(lacking))}).all():
+                found.setdefault(name, task)
+    rows, kept = [], []
     for uuid, keys in listed:
         targets: dict[str, None] = {}
         for key in keys:
@@ -355,9 +384,17 @@ def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]], stor
                 log.warning("Task %s waits on %s, which no Task has: it folds without that dependency", uuid, key)
             elif target != uuid:
                 targets[target] = None
-        added += [{"task_id": uuid, "depends_on_task_id": target, "n": n} for n, target in enumerate(targets)]
-    if added:
-        db.execute(_INSERT_DEPENDENCIES, added)
+        rows += [{"task_id": uuid, "depends_on_task_id": target, "n": n} for n, target in enumerate(targets)]
+        kept.append((uuid, list(targets)))
+    if rows:
+        db.execute(_SAVE_DEPENDENCIES, rows)
+    _dropped(db, _DROP_OTHER_DEPENDENCIES, kept, held)
+
+
+def _dropped(db: Connection, drop: str, kept: list[tuple[str, list]], held: set[str]) -> None:
+    """Delete the rows of each `held` Task that its `kept` keys leave out: a Task new to the store holds none."""
+    if dropping := [{"task": uuid, "kept": json.dumps(keys)} for uuid, keys in kept if uuid in held]:
+        db.exec_driver_sql(drop, dropping)
 
 
 def _add_comments(db: Connection, listed: list[tuple[str, list[dict]]]) -> None:
