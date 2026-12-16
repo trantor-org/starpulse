@@ -68,8 +68,9 @@ class _Answer(_Verb):
     )
     words: Text = Field(description="the operator's own words, on one line; never an agent's")
     choice: AnswerChoice = Field(
-        description="the action the operator chose, as you read their words; other for none of the three, which is "
-        "pushback to restate and turn into a criterion, never a pick of the recommended option"
+        description="the action the operator chose, as you read their words; other for none of the three: it records their answer "
+        "and the task actor resumes the task, and is pushback to restate and turn into a criterion only when the words "
+        "reject or change the ask"
     )
 
 
