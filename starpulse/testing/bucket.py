@@ -1,0 +1,67 @@
+"""An in-memory `Bucket`: a watch is handed each change as it is put, on the putting thread."""
+
+import weakref
+from collections.abc import Callable
+
+from starpulse.contracts.bucket import Changes, Stop
+
+
+def matches(keys: str, key: str) -> bool:
+    """Whether the subject filter `keys` (`*` one token, a last `>` one or more) matches `key`."""
+    wanted, given = keys.split("."), key.split(".")
+    for at, token in enumerate(wanted):
+        if token == ">":
+            return len(given) > at
+        if at >= len(given) or token not in ("*", given[at]):
+            return False
+    return len(given) == len(wanted)
+
+
+class FakeBucket:
+    def __init__(self) -> None:
+        self.kept: dict[str, bytes] = {}
+        self._watchers: list[tuple[str, Callable[[Changes], None]]] = []
+
+    def put(self, key: str, value: bytes) -> None:
+        self.kept[key] = value
+        self._tell({key: value})
+
+    def get(self, key: str) -> bytes | None:
+        return self.kept.get(key)
+
+    def delete(self, key: str) -> None:
+        self.kept.pop(key, None)
+        self._tell({key: None})
+
+    def swap(self, key: str, change: Callable[[bytes | None], bytes | None]) -> None:
+        held = self.kept.get(key)
+        value = change(held)
+        if value is not None:
+            self.put(key, value)
+        elif held is not None:
+            self.delete(key)
+
+    def close(self) -> None:
+        pass
+
+    def entries(self, keys: str = ">") -> dict[str, bytes]:
+        return {key: value for key, value in self.kept.items() if matches(keys, key)}
+
+    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
+        handle(self.entries(keys))
+        watcher = (keys, handle)
+        self._watchers.append(watcher)
+        stop.listen(lambda: watcher in self._watchers and self._watchers.remove(watcher))
+
+    def _tell(self, changes: Changes) -> None:
+        for keys, handle in list(self._watchers):
+            if mine := {key: value for key, value in changes.items() if matches(keys, key)}:
+                handle(mine)
+
+
+_BUCKETS: weakref.WeakKeyDictionary[object, FakeBucket] = weakref.WeakKeyDictionary()
+
+
+def state_of(log: object) -> FakeBucket:
+    """The `state` bucket of the process `log` stands for: one per log, so each part a test wires over one log shares it."""
+    return _BUCKETS.setdefault(log, FakeBucket())
