@@ -54,6 +54,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "key": incident.key,
             "owner": owner["id"] if owner else "",
             "finder": incident.session,
+            "failure": incident.failure,
             **({"failingPull": True} if incident.failing_pull else {}),
             **({"cites": incident.cites} if incident.cites else {}),
         }

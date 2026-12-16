@@ -243,7 +243,7 @@ class TaskActor(
         conflicts: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
-        create: Callable[[str, str], str | None] | None = None,
+        create: Callable[[str, str, str], str | None] | None = None,
         remember: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Written]] | None = None,
         policy: PolicyActions | None = None,
         deployed: str = "",

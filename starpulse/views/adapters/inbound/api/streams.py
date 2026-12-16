@@ -15,6 +15,7 @@ from starpulse.contracts.api.dto.errors import Gone, Refusal
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
+from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.application.queries.responses import _unavailable
 
 if TYPE_CHECKING:  # annotation only: `snapshots` and the feed are built by the caller
@@ -259,16 +260,16 @@ class Streams:
 
     def _job_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
         if name == "dags":
-            declared = self._feed.declared_jobs()
+            held = read_jobs(self._feed)
             yield _frame(
                 "next",
                 render(
                     {
-                        "jobs": data["dags"],
+                        "jobs": held["dags"],
                         "error": data["error"],
                         "pools": data["pools"],
-                        "domains": declared["domains"],
-                        "cues": declared["cues"],
+                        "domains": held["domains"],
+                        "cues": held["cues"],
                     }
                 ),
             )

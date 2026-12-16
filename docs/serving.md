@@ -211,10 +211,11 @@ declared as `[bridge.topics.<topic>]`; an open of an undeclared topic is refused
 `incident_topic_undeclared` from the API) before any owner is filed.
 The tool asks the actor to open the incident (`PUT /api/incidents`, `type` the topic, kept in the event log's
 `incidents.requested` state until the actor makes it, so an open asked while the actor is down is made when it returns)
-and touches no task itself. The actor holds the owner task: it joins the open one recorded for source
+and touches no task itself; the request carries the finder's `failure` (required, the operation and its error line), kept per finder.
+The actor holds the owner task: it joins the open one recorded for source
 `incident.<topic>.<key>` (each token as `board_subscribe` writes one), else files one, so two finders never make two;
 `owner` names an existing open task instead. It records the incident on the owner task's memory, labels it `incident`,
-parks the finder's own task on it and publishes `incident.<topic>.<key>` to the NATS server as a plain message, which the
+states the failure, the finder's session and its tasks in a filed owner's description (a joining finder, or one naming an `owner`, comments its own on the owner), parks the finder's own task on it and publishes `incident.<topic>.<key>` to the NATS server as a plain message, which the
 bridge's one stream also keeps (it takes `incident.>` beside the board's own subjects, an existing stream gaining it at
 the bridge's start). A second open of the same topic and key joins the recorded owner, parking the joining finder's task
 and publishing nothing. A server whose task actor is off answers 501, and the verb fails.

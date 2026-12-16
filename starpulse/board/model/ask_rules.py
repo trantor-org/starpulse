@@ -52,7 +52,7 @@ def refusal(ask: OperatorAsk, task: Mapping[str, Any]) -> Refusal | None:
             "unattended_board_command",
             "options.0",
             "an unattended task carries out a recommended board command instead of asking it (AGENTS.md Autonomy): "
-            "park on a red check another task owns with `board_incident`, which files the owner when none exists; "
+            "park on a red check another task owns with `board_incident` (name its `failure`), which files the owner when none exists; "
             "on another task with `board_park` `until`, filing it Ready first; close a task whose fix landed with "
             "`starpulse:deliver`; rerun or own a red check with `starpulse:fix-checks`. Ask only when the recommended "
             "option is a design or scope choice",

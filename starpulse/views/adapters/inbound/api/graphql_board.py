@@ -22,6 +22,7 @@ from starpulse.views.adapters.inbound.api.graphql_selection import (
     _Unplain,
 )
 from starpulse.views.adapters.inbound.api.scheduler import status_at
+from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_shape import drawn, prioritised
 
@@ -83,7 +84,7 @@ def _machines(info: strawberry.Info, only: str | None = None) -> list[dict]:
 async def _runs(info: strawberry.Info) -> dict:
     """The jobs and the runs error, read once per query however many fields ask."""
     if "runs" not in info.context:
-        info.context["runs"] = asyncio.ensure_future(_worker(info, info.context["feed"].run_list))
+        info.context["runs"] = asyncio.ensure_future(_worker(info, read_jobs, info.context["feed"]))
     return await info.context["runs"]
 
 

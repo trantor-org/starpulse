@@ -29,7 +29,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
-from starpulse.runs.model.run_events import PIPELINES, RESYNC
+from starpulse.runs.model.run_events import PIPELINES
 from starpulse.yaml_load import load_yaml
 
 logger = logging.getLogger(__name__)
@@ -289,12 +289,12 @@ class Stream:
         self,
         url: str,
         log: EventLog,
-        instance: str,
+        resync: Callable[[], None],
         fetch: Callable[[str], Any] = get,
         now: Callable[[], float] = time.time,
     ) -> None:
         self.server, self.repo = _split(url)
-        self.log, self.instance, self.fetch, self.now = log, instance, fetch, now
+        self.log, self.resync, self.fetch, self.now = log, resync, fetch, now
         self.states: OrderedDict[tuple[str, int], object] = OrderedDict()
 
     def handle(self, repository: str, pipeline: dict) -> None:
@@ -318,7 +318,7 @@ class Stream:
         while len(self.states) > REMEMBERED:
             self.states.popitem(last=False)
         if repository == self.repo:
-            self.log.publish(RESYNC, {"instance": self.instance})
+            self.resync()
 
     def catch_up(self) -> None:
         """Handle every repository's newest pipelines that are live or ended in the last `CATCH_UP_SECONDS`."""
@@ -336,7 +336,7 @@ class Stream:
         """Catch up, then handle each `data:` line of an open stream until it ends or `stop` is set."""
         # The stream is open before the catch-up reads, so a change in between waits in it.
         self.catch_up()
-        self.log.publish(RESYNC, {"instance": self.instance})  # the page may have missed a change while not connected
+        self.resync()  # the page may have missed a change while not connected
         for line in lines:
             if stop.is_set():
                 return
@@ -359,10 +359,11 @@ class Stream:
 
 def follow(url: str, runs: RunsSink, log: EventLog, stop: StopEvent | None = None) -> None:
     """Show the pipelines of the repository at `url` on `runs`, and hold the server's event stream (`Stream`): listed
-    once now, then again for each `runs:resync` entry naming the instance (`follow_resync`), which the stream writes."""
+    once now, then again for each ask the stream makes in this process and each `runs:resync` entry naming the instance
+    (`follow_resync`)."""
     instance = getattr(runs, "instance", None) or ""
     stop = stop or StopEvent()
     poller = Poller(runs, get, url, keys_of(runs))
-    follow_resync(log, instance, poller.read, stop)
+    resync = follow_resync(log, instance, poller.read, stop)
     threading.Thread(target=poller.read, name="woodpecker-runs", daemon=True).start()
-    threading.Thread(target=Stream(url, log, instance).run, args=(stop,), name="woodpecker-stream", daemon=True).start()
+    threading.Thread(target=Stream(url, log, resync).run, args=(stop,), name="woodpecker-stream", daemon=True).start()

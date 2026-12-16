@@ -10,6 +10,7 @@ from starpulse.board.model.feed.summaries import Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsModel
+from starpulse.views.application.queries.jobs_read import read_jobs
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
@@ -48,7 +49,7 @@ def view_model(
     at = position()  # before the rows: a change after it is replayed, none is missed
     if query == "list":
         head = {"view": key, "template": template, "position": at}
-        return to_json({**head, "model": jobs_model(feed.run_list())}, by_alias=True)
+        return to_json({**head, "model": jobs_model(read_jobs(feed, now))}, by_alias=True)
     selection = selection_of(TaskListRequest(), feed, now)
     listed, _ = feed.summaries(
         selection, _EVERY, worked, skip={"finishedDependencies", "criteria"}
@@ -86,7 +87,7 @@ def job_change(feed: BoardFeed, name: str, data: Mapping[str, Any]) -> bytes | N
     """The Jobs View model after the change `name` of the runs the stream carries, none for any other change."""
     if name != "dags":
         return None
-    listed = {"dags": data["dags"], "pools": data["pools"], "error": data["error"], **feed.declared_jobs()}
+    listed = {**read_jobs(feed), "pools": data["pools"], "error": data["error"]}
     return to_json(jobs_model(listed), by_alias=True)
 
 

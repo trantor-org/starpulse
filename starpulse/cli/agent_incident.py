@@ -26,12 +26,13 @@ def _publish(port: int, board: str, subject: str, body: bytes) -> None:
         raise agent_wire.CliError("unavailable", f"the NATS server did not take the incident: {exc}") from exc
 
 
-def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, key: str) -> None:
+def _request(args: argparse.Namespace, environ: Mapping[str, str], kind: str, key: str, failure: str) -> None:
     base, path = agent_wire.server_url(args.server, environ), "/api/incidents"
     body = {
         "type": kind,
         "key": key,
         **({"owner": args.owner} if args.owner else {}),
+        "failure": failure,
         **({"cites": args.cites} if args.cites else {}),
         **writer(args, environ),
     }
@@ -46,6 +47,9 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     topic judges whether it touches its own work. A topic with no `[bridge.topics.<topic>]` table is refused before any
     request, so no owner is filed.
 
+    `failure` names what failed, the operation and its error line: the owner task states it, and an open naming none is
+    refused before any request.
+
     With `--owner` that open task is the owner and none is filed. Only the board-down topic (`global`) publishes
     straight to NATS from here, so it works with the board down, and its body names no `task`. Its NATS server not
     answering fails the command only when the board did not answer either; with the request kept the answer says
@@ -54,6 +58,11 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     session = args.session or environ.get("STARPULSE_SESSION", "")
     if not session:
         raise agent_wire.CliError("usage", "no session; name one (`session`, `--session`) or set `STARPULSE_SESSION`")
+    failure = (args.failure or "").strip()
+    if not failure:
+        raise agent_wire.CliError(
+            "refused", "an incident needs its `failure`: the operation that failed and its error line"
+        )
     kind, key = token(args.type), token(args.key)
     if not (kind and key):
         raise agent_wire.CliError("refused", "an incident's topic and key each need a letter, digit, `_` or `-`")
@@ -74,7 +83,7 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
         )
     requested = False
     try:
-        _request(args, environ, kind, key)
+        _request(args, environ, kind, key, failure)
         requested = True
     except agent_wire.CliError as exc:
         if kind != GLOBAL or exc.code != "unavailable":
@@ -82,7 +91,7 @@ def open_incident(args: argparse.Namespace, environ: Mapping[str, str]) -> dict[
     answer: dict[str, Any] = {"subject": source, "requested": requested}
     if kind != GLOBAL:
         return answer | {"published": False}
-    body = {"type": kind, "key": key, "finder": session, "task": None, "at": int(time.time())}
+    body = {"type": kind, "key": key, "finder": session, "task": None, "failure": failure, "at": int(time.time())}
     if cites:
         body["cites"] = cites
     try:

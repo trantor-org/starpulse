@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
-from sqlalchemy import Connection, delete, insert, select
+from sqlalchemy import Connection, delete, insert, select, update
 
 from starpulse.event_log.machine_refs import declare, machine_id
 from starpulse.event_log.store.tables import machine_active, machine_states, machine_versions, machines
@@ -64,7 +64,10 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
     taken = select(machine_states.c.id).where(machine_states.c.id.in_(claimed), ~own)
     if len(claimed) != len(carried) or db.execute(taken).first() is not None:
         raise MachineDefinitionError(f"{machine}: each state's uuid must be its own, held by no other state")
-    held_ids = db.execute(select(machine_states.c.key, machine_states.c.id, machine_states.c.label).where(own)).all()
+    held_rows = db.execute(
+        select(machine_states.c.key, machine_states.c.id, machine_states.c.label, machine_states.c.role).where(own)
+    ).all()
+    held_ids = [(key, state, label) for key, state, label, _ in held_rows]
     for key, state, _ in held_ids:
         if key in carried and carried[key] != state and _named(db, state):
             raise MachineDefinitionError(f"{machine}: the uuid of state {key} cannot change while a row names it")
@@ -82,8 +85,22 @@ def index(db: Connection, machine: str, states: Mapping[str, Any], carried: Mapp
         for key, state, label in held_ids
         if state not in named and key not in states
     ]
-    db.execute(delete(machine_states).where(own))
-    db.execute(insert(machine_states), rows)
+    # Only what differs is written: a delete of a parent row scans every table that names it, and the rows of an unchanged
+    # machine are most of what an import writes, each under the store's one write lock.
+    have = {state: (key, label, role) for key, state, label, role in held_rows}
+    wanted = {row["id"]: row for row in rows}
+    gone = [state for state, (key, _, _) in have.items() if state not in wanted or wanted[state]["key"] != key]
+    if gone:
+        db.execute(delete(machine_states).where(machine_states.c.id.in_(gone)))
+    for state, (_, label, role) in have.items():
+        if state in wanted and state not in gone and (wanted[state]["label"], wanted[state]["role"]) != (label, role):
+            db.execute(
+                update(machine_states)
+                .where(machine_states.c.id == state)
+                .values(label=wanted[state]["label"], role=wanted[state]["role"])
+            )
+    if fresh := [row for state, row in wanted.items() if state not in have or state in gone]:
+        db.execute(insert(machine_states), fresh)
 
 
 def _named(db: Connection, state: str) -> bool:

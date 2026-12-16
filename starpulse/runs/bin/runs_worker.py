@@ -11,6 +11,7 @@ built once, only says whether a restart is needed.
 import argparse
 import logging
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
+from starpulse.runs.adapters.outbound.run_history import import_state
 from starpulse.runs.adapters.outbound.run_history import pushed as kept_pushed
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
 from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
@@ -61,6 +63,9 @@ def start(
     # An instance the config no longer names keeps its last report in the bucket until dropped here.
     for instance in drop_unnamed(state, {PUSHED_INSTANCE, *(i.name for i in config.runs)}):
         logger.warning("runs: dropped the kept workflows of %s: the config no longer names it", instance)
+    # each instance's current report enters the Run History once, before an adapter reports again; no later report does
+    for instance in import_state(log.engine, state, {i.name: i.start_url or "" for i in config.runs}, time.time()):
+        logger.info("runs: imported the kept workflows of %s into the Run History", instance)
     pushed = PushRuns(
         publisher.runs(PUSHED_INSTANCE, feed.runs(PUSHED_INSTANCE)), RETENTION, kept=kept_pushed(log.engine)
     )

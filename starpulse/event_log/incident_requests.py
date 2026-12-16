@@ -22,20 +22,27 @@ _UNION = ("cites", "finders")
 
 def requested(state: Bucket) -> dict[str, dict[str, Any]]:
     """Each incident source whose open waits for the task actor: its `type`, `key`, `owner` task, `finder` session, the
-    `finders` asked since the actor last took it, `failingPull`, the refs it `cites` and the `at` it was asked."""
+    `finders` asked since the actor last took it, the `failures` each finder named, `failingPull`, the refs it `cites` and the `at` it was asked."""
     return {source: row for source, row in kept.load_map(state, REQUESTED).items() if isinstance(row, dict)}
 
 
 def request(state: Bucket, source: str, row: dict[str, Any]) -> None:
     """Ask the task actor to open the incident `source` names. A request it has not yet taken keeps the first open's
     fields, adding the refs both cite and both finders, as a join's are once recorded."""
-    asked: dict[str, Any] = {**row, "finders": [row["finder"]], "at": time.time()}
+    failure = row.get("failure")
+    asked: dict[str, Any] = {
+        **{field: value for field, value in row.items() if field != "failure"},
+        "finders": [row["finder"]],
+        **({"failures": {row["finder"]: failure}} if failure else {}),
+        "at": time.time(),
+    }
 
     def joined(held: Any) -> dict[str, Any]:
         if not isinstance(held, dict):
             return asked
         both = {field: list(dict.fromkeys([*held.get(field, []), *asked.get(field, [])])) for field in _UNION}
-        return {**held, **both, "at": asked["at"]}
+        failures = {**held.get("failures", {}), **asked.get("failures", {})}
+        return {**held, **both, **({"failures": failures} if failures else {}), "at": asked["at"]}
 
     kept.swap_entry(state, REQUESTED, source, joined)
 

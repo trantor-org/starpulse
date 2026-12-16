@@ -5,29 +5,35 @@ transaction: all three happen or none does, so the stream never holds an entry t
 the read model from the history alone, reading no stream.
 """
 
+import json
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine, and_, delete, func, select
 from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.stamps import iso_utc
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import insert_event
 from starpulse.event_log.tables import run_history, runs, workflows
-from starpulse.runs.model import run_events, run_fold
-from starpulse.runs.model.run_fold import Rows
+from starpulse.runs.application.queries.projection import RUNS
+from starpulse.runs.model import job_rows, run_events, run_fold
+from starpulse.runs.model.run_fold import UNSETTLED, Rows
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
-__all__ = ["pushed", "record", "refold"]
+__all__ = ["import_report", "import_state", "pushed", "record", "refold", "stored_jobs"]
 
 logger = logging.getLogger(__name__)
 
 _RUN_KEY = ("instance", "workflow", "run_id")
 _FLOW_KEY = ("instance", "workflow")
+#: The event ids of an instance's imported report are `import:<instance>:<n>`, the first being `:0`.
+_IMPORT = "import:"
 
 
 def record(log: EventLog, event_id: str, fields: Mapping[str, Any]) -> bool:
@@ -86,6 +92,99 @@ def refold(db: Connection) -> tuple[int, int]:
     _save(db, runs, _RUN_KEY, rows.runs)
     _save(db, workflows, _FLOW_KEY, rows.workflows)
     return len(rows.runs) + len(rows.workflows), count
+
+
+def import_report(engine: Engine, instance: str, dags: list[dict[str, Any]], start_url: str, now: float) -> bool:
+    """Append `instance`'s report `dags` to the history as synthetic events and fold them, once: false, with nothing
+    written, when the instance was imported before, whatever its report says now, or the report names no workflow. The
+    events are not published to `runs:events`: no reader of the stream would draw them twice."""
+    entries = job_rows.report_entries(instance, dags, start_url, now)
+    first = f"{_IMPORT}{instance}:0"
+    with engine.begin() as db:
+        if not entries or db.scalar(select(run_history.c.event_id).where(run_history.c.event_id == first)):
+            return False
+        for number, entry in enumerate(entries):
+            append(db, f"{_IMPORT}{instance}:{number}", entry)
+    return True
+
+
+def import_state(engine: Engine, bucket: Bucket, start_urls: Mapping[str, str], now: float) -> list[str]:
+    """Import the report each instance of `start_urls` keeps in `bucket` that the history does not hold yet; the
+    instances imported. A bucket or a report that cannot be read imports nothing for it, and the next start tries again."""
+    try:
+        kept = bucket.entries(RUNS + ">")
+    except Exception:
+        logger.warning("run history: the kept reports were not read", exc_info=True)
+        return []
+    imported = []
+    for instance, start_url in start_urls.items():
+        try:
+            report = json.loads(kept[f"{RUNS}{instance}"])
+            if import_report(engine, instance, report["dags"], start_url, now):
+                imported.append(instance)
+        except Exception:
+            logger.warning("run history: the report of %s was not imported", instance, exc_info=True)
+    return imported
+
+
+def stored_jobs(engine: Engine, now: float) -> list[dict[str, Any]]:
+    """Every workflow the Run read model holds as the page draws it at `now` (`job_rows.dags_of`): the rows are read
+    in the order they were written, and of the runs only those unsettled, those within the last day and each
+    workflow's newest. The page reads this on each request, so the rows are read as the driver gives them."""
+    floor = _text_of(now - job_rows.WINDOW_S)
+    marks = ",".join("?" * len(UNSETTLED))
+    with engine.connect() as db:
+        flows = db.exec_driver_sql(f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows ORDER BY rowid").fetchall()
+        held = db.exec_driver_sql(
+            f"SELECT {','.join('r.' + column for column in _RUN_COLUMNS)} FROM runs r LEFT JOIN "
+            "(SELECT instance, workflow, max(started_at) AS at FROM runs GROUP BY instance, workflow) n "
+            "ON n.instance = r.instance AND n.workflow = r.workflow AND n.at = r.started_at "
+            f"WHERE r.status IN ({marks}) OR r.started_at >= ? OR r.finished_at >= ? OR n.at IS NOT NULL ORDER BY r.rowid",
+            (*sorted(UNSETTLED), floor, floor),
+        ).fetchall()
+    return job_rows.dags_of(
+        Rows(
+            runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
+            workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
+        ),
+        now,
+    )
+
+
+_RUN_COLUMNS = [
+    "instance", "workflow", "run_id", "status", "started_at", "finished_at", "task", "pr", "commit_sha", "attempt",
+    "failure", "url", "raw", "params", "steps",
+]  # fmt: skip
+_FLOW_COLUMNS = ["instance", "workflow", "schedule", "pool", "rerun", "start_url"]
+_JSON = frozenset({"params", "steps", "schedule", "rerun"})
+_TIMES = frozenset({"started_at", "finished_at"})
+
+
+def _text_of(at: float) -> str:
+    """`at` as the database holds a time (`UtcDateTime`)."""
+    return datetime.fromtimestamp(at, UTC).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+def _stored(row: Sequence[Any], columns: Sequence[str]) -> dict[str, Any]:
+    """A row of the driver as the fold holds it: without its key, a time as epoch seconds and JSON decoded."""
+    held: dict[str, Any] = {}
+    for column, value in zip(columns, row, strict=True):
+        if column in ("instance", "workflow", "run_id") or value is None:
+            held[column] = value
+        elif column in _TIMES:
+            held[column] = datetime.fromisoformat(value).replace(tzinfo=UTC).timestamp()
+        else:
+            held[column] = json.loads(value) if column in _JSON else value
+    return {column: held[column] for column in columns if column not in ("instance", "workflow", "run_id")}
+
+
+def _row(found: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    """A stored row as the fold holds it: without its id and key, a time as epoch seconds."""
+    return {
+        column: value.timestamp() if column in ("started_at", "finished_at") and value is not None else value
+        for column, value in found.items()
+        if column not in ("id", *names)
+    }
 
 
 def pushed(engine: Engine) -> Callable[[], dict[str, dict[str, Any]]]:
@@ -158,11 +257,7 @@ def _load(db: Connection, table: Any, key: tuple[str, ...], names: tuple[str, ..
     )
     if found is None:
         return None
-    row = {column: value for column, value in found.items() if column not in ("id", *names)}
-    return {
-        column: value.timestamp() if column in ("started_at", "finished_at") and value is not None else value
-        for column, value in row.items()
-    }
+    return _row(found, names)
 
 
 def _save(db: Connection, table: Any, names: tuple[str, ...], rows: Mapping[Any, dict[str, Any]]) -> None:
