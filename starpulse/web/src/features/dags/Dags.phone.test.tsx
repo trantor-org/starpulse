@@ -6,7 +6,7 @@ import type { Dag } from "../../api";
 import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 
-const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({ name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "" });
+const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({ name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "" });
 const dags = [dag("runs/job-0", "running"), dag("runs/job-1"), dag("runs/job-2")];
 const spec: JobsSpec = { now: 3600, dags, domains: [{ name: "Ops", dags: dags.map((d) => ({ name: d.name })) }] };
 

@@ -780,7 +780,7 @@ describe("openStream", () => {
     it("carries the jobs a change names and the scheduler's error as the jobs change, and puts no run on a card", async () => {
       const { s, last, stream } = await shown();
       const run = { runId: "r1", task: "TASK-1", startedAt: "2026-11-25T01:00:00Z", status: "running", url: "http://t/r1", step: "a", stepStartedAt: "", steps: {} };
-      const deliver = { name: "deliver", status: "running", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [], active: [run], failed: [], closed: [] };
+      const deliver = { name: "deliver", status: "running", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], active: [run], failed: [], closed: [] };
       const { model } = jobsData({ now: 1, dags: [deliver as never] });
 
       s.push("jobs", { position: 4, rows: model.rows, pools: [], error: "temporal down" });
@@ -793,7 +793,7 @@ describe("openStream", () => {
 
     it("starts a job run and shows its row change from the jobs stream alone, with no request after the first View model read", async () => {
       const { s, last, stream } = await shown();
-      const deliver = (status: string, active: object[]) => ({ name: "deliver", status, runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [], active, failed: [], closed: [] });
+      const deliver = (status: string, active: object[]) => ({ name: "deliver", status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], active, failed: [], closed: [] });
       const model = (status: string, active: object[]) => ({ position: 4, rows: jobsData({ now: 1, dags: [deliver(status, active) as never] }).model.rows, pools: [], error: null });
       s.push("jobs", model("succeeded", []));
       await settle();

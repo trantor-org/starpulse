@@ -262,7 +262,7 @@ publishes it, and folds it there into the `runs` and `workflows` rows (one per r
 leaves nothing when the store takes none of the three. `starpulse refold-runs` deletes those rows and folds them again from the Run
 History alone. The page draws an accepted event as `pushed/<source>/<workflow>`. A workflow no adapter lists is drawn from the
 step graph its events add up to, which a restart draws again from the `runs` and `workflows` rows. Each step of it also serves its
-`last` outcomes, up to five, newest first, for the runs read since the start; a pushed workflow serves no `schedule` (empty), `stats`, `rerun`, `precondition` or
+`last` outcomes, up to five, newest first, for the runs read since the start; a pushed workflow serves no `schedule` (empty), `rerun`, `precondition` or
 `lock`. `starpulse event emit` exits 0 once JetStream stores the message, even one the
 bridge then drops. A token writes only as its own producer: the bridge refuses a missing or wrong token and logs 401,
 another producer's `source` 403, an event the contract does not allow 400 (422 for one its model refuses), and none of

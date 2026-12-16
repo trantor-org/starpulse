@@ -146,7 +146,7 @@ describe("the DAG tooltip's fan-out line", () => {
 
 describe("the rings a DAG's runs raise on its glyph", () => {
   const whole = (active: ActiveRun[], status: RunStatus = "running", runId = "a", steps: Partial<Record<string, RunStatus>> = {}): Dag => ({
-    name: "deliver", status, runId, startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", pool: "deliver", active,
+    name: "deliver", status, runId, startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", pool: "deliver", active,
     steps: STEPS.map((name): DagStep => ({ name, depends: [], status: steps[name] ?? "not_started", kind: null, precondition: null, lock: null, last: [] })),
   });
 

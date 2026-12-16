@@ -71,8 +71,8 @@ you last emitted, so the next reading emits the change again. An adapter that st
 `pools` is the list of concurrency pools, empty when the scheduler has none, and `cpu` is
 `{"share": 0..1, "cores": N}`, the share of all the host's cores the scheduler's units used since the last reading, or `None`);
 its workflows are drawn as `<name>/<workflow>`. A `Dag` also carries its `schedule` (cron expressions, empty when it is
-started by hand) and `stats` (`runs`, `hours`, `medianSeconds`, `p95Seconds`, `failureShare` over the last seven days;
-`None` when the workflow never ran, never zeros), `rerun` (`key`, `repeats`, `step`: what the workflow declares about a rerun
+started by hand), no `stats` (a `Dag` that sends one is refused: StarPulse computes the runs, hours, median, p95 and failure share
+of the last seven days from the Run History), `rerun` (`key`, `repeats`, `step`: what the workflow declares about a rerun
 repeating its effects; `None` when it declares nothing), and each `Step` its `precondition`, its `lock` and its `last` outcomes
 (up to five, newest first). The fields are required but nullable, so an adapter that has no value sends `None`, and the
 adapter kit fails one that leaves a field out.

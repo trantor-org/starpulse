@@ -15,6 +15,7 @@ import dataclasses
 import fcntl
 import gc
 import json
+import logging
 import os
 import shutil
 import socket
@@ -42,7 +43,9 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
 from starpulse.event_log.outbox_metrics import depth as outbox_depth
+from starpulse.event_log.readmodel.adopt_latest import adopt_stored
 from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
@@ -97,6 +100,8 @@ lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
+logger = logging.getLogger(__name__)
+
 
 @dataclasses.dataclass(frozen=True)
 class Host:
@@ -128,6 +133,16 @@ class Host:
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
     #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.hold.go_event`)
     predecessor_gone: Callable[[MutableMapping[str, str]], threading.Event | None] = lambda environ: None
+
+
+def adopt_stored_rows(log: EventLog) -> None:
+    """Move the harness rows an older release left in `machine_tasks` into the `latest` bucket; a bucket that cannot take them now
+    leaves them stored, and the next start moves them."""
+    try:
+        if moved := adopt_stored(log.engine):
+            logger.info("moved %d harness rows to the latest bucket", moved)
+    except Unavailable:
+        logger.warning("the latest bucket is unreachable: the stored harness rows stay", exc_info=True)
 
 
 def worker_series() -> Callable[[], str]:
@@ -198,6 +213,7 @@ def serve_page(
     try:
         log = EventLog(url)
         host.relay(log, config)
+        adopt_stored_rows(log)
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)

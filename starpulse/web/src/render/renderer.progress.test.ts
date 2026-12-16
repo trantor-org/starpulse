@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
+import { orbiterLook } from "./boardDraw";
 import type { Renderer } from "./rendererTypes";
 
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantProgress: null as unknown as () => void }));
@@ -55,6 +56,9 @@ const snap = (...states: string[]): Snapshot => ({
 
 /** Each frame clears the canvas with one clearRect, so this counts the frames drawn. */
 const frames = { n: 0 };
+/** The arcs stroked and line segments drawn while `recording`, with the stroke colour each was drawn in; `path` holds the arcs of the path being built. */
+const drawn: { call: string; args: number[]; stroke: string }[] = [], path: number[][] = [];
+let recording = false;
 
 /** Canvas 2D that accepts every call the Board's layout and frames make. */
 function stubContext(cv: HTMLCanvasElement) {
@@ -65,6 +69,10 @@ function stubContext(cv: HTMLCanvasElement) {
       if (p === "canvas") return cv;
       if (p === "createRadialGradient" || p === "createLinearGradient") return () => ({ addColorStop() {} });
       if (p === "clearRect") return () => void frames.n++;
+      if (p === "beginPath") return () => void (path.length = 0);
+      if (p === "arc") return (...args: number[]) => void path.push(args);
+      if (p === "stroke") return () => recording && path.forEach((args) => drawn.push({ call: "arc", args, stroke: String(store.strokeStyle) }));
+      if (recording && ["lineTo", "bezierCurveTo", "quadraticCurveTo"].includes(p)) return (...args: number[]) => void drawn.push({ call: p, args, stroke: String(store.strokeStyle) });
       if (p === "measureText") return (s: string) => ({ width: String(s).length * 6 });
       return () => {};
     },
@@ -174,5 +182,60 @@ describe("the In Progress level", () => {
     const { hud, r } = await open(snap("in_progress:build"));
     expect(hud.get().path).toEqual(IN_PROGRESS);
     r.stop();
+  });
+
+  describe("the qa sun's lenses", () => {
+    const LENSES = ["ux", "ui", "code", "simplify", "contract"];
+    const qa = (id: string, round: number, lenses: Record<string, string>) => ({ id, phase: "qa", branch: null, station: null, round, lenses });
+    const board = () => ({
+      ...snap("in_progress:qa", "in_progress:qa"),
+      progress: { ...PROGRESS, lenses: LENSES, tasks: [
+        qa("TASK-1", 2, { ux: "PASS", ui: "running", code: "CHANGES", simplify: "queued", contract: "skipped" }),
+        qa("TASK-2", 1, { ux: "running", ui: "queued", code: "queued", simplify: "queued", contract: "queued" }),
+      ] },
+    }) as unknown as Snapshot;
+    /** The frames drawn over `ms`: each arc and line segment in them, and how many frames there were. */
+    async function record(ms: number) {
+      drawn.length = 0;
+      const before = frames.n;
+      recording = true;
+      await vi.advanceTimersByTimeAsync(ms);
+      recording = false;
+      return { drawn: [...drawn], frames: frames.n - before };
+    }
+    const lensRings = (d: typeof drawn) => d.filter((a) => a.call === "arc" && a.args[2] === 5);
+    const lines = (d: typeof drawn) => d.filter((a) => a.call !== "arc").length;
+    const colours = async () => {
+      const { DAG_COLOR, MUTED, PHASE, rgba } = await import("./draw");
+      return { running: rgba(PHASE, 0.95), queued: rgba(MUTED, 0.6), PASS: rgba(DAG_COLOR.succeeded, 0.6), CHANGES: rgba(DAG_COLOR.failed, 1), skipped: rgba(DAG_COLOR.skipped, 0.6) };
+    };
+
+    it("turns a lens the DAG orbiter's way while a task's lens runs and leaves the rest grey, with no task's colour at rest", async () => {
+      const { r } = await open(board());
+      r.go(IN_PROGRESS);
+      await vi.advanceTimersByTimeAsync(700);
+      const rest = await record(200), c = await colours();
+      expect(orbiterLook("running").spin).toBe(true); // the animation DagParts' Orb takes from the same function
+      expect(new Set(lensRings(rest.drawn).map((a) => a.stroke))).toEqual(new Set([c.running, c.queued])); // ux and ui run, the rest wait
+      const spinners = rest.drawn.filter((a) => a.call === "arc" && Math.abs(a.args[4] - a.args[3] - Math.PI / 2) < 1e-9);
+      expect(spinners.length).toBe(2 * rest.frames); // the quarter arc, once for each running lens in each frame
+      expect(new Set(spinners.map((a) => a.args[3])).size).toBeGreaterThan(1); // and turning
+      r.stop();
+    });
+
+    it("lights every lens of a hovered qa task in its state, dims the other task and draws no line", async () => {
+      const { r } = await open(board());
+      r.go(IN_PROGRESS);
+      await vi.advanceTimersByTimeAsync(700);
+      const rest = await record(200), cv = document.getElementById("c") as HTMLCanvasElement;
+      const dot = probe().targets.find((t) => t.name === "TASK-1")!;
+      cv.dispatchEvent(new MouseEvent("mousemove", { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true }));
+      const lit = await record(200), c = await colours();
+      expect(new Set(lensRings(lit.drawn).map((a) => a.stroke))).toEqual(new Set([c.PASS, c.running, c.CHANGES, c.queued, c.skipped]));
+      expect(lines(lit.drawn) / lit.frames).toBe(lines(rest.drawn) / rest.frames);
+      const { TRACE, rgba } = await import("./draw");
+      expect(lit.drawn.filter((a) => a.stroke === rgba(TRACE, 0.9))).toEqual([]); // no ring round the dot
+      r.stop();
+    });
   });
 });

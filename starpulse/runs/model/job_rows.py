@@ -46,15 +46,12 @@ def _stats(runs: list[tuple[str, float | None]]) -> dict[str, Any]:
     }
 
 
-def dags_of(
-    rows: Rows, now: float, stats: Mapping[tuple[str, str], dict[str, Any]] | None = None
-) -> list[dict[str, Any]]:
-    """Each workflow of `rows` as the page draws it, named `<instance>/<workflow>`, in the order the rows are held,
-    with its `stats` (`stats_of`) when it has any."""
+def dags_of(rows: Rows, now: float) -> list[dict[str, Any]]:
+    """Each workflow of `rows` as the page draws it, named `<instance>/<workflow>`, in the order the rows are held."""
     held: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for (instance, workflow, run_id), run in rows.runs.items():
         held.setdefault((instance, workflow), []).append({**run, "run_id": run_id})
-    return [_dag(*key, flow, held.get(key, []), now, (stats or {}).get(key)) for key, flow in rows.workflows.items()]
+    return [_dag(*key, flow, held.get(key, []), now) for key, flow in rows.workflows.items()]
 
 
 def _dag(
@@ -63,7 +60,6 @@ def _dag(
     flow: Mapping[str, Any],
     runs: list[dict[str, Any]],
     now: float,
-    stats: dict[str, Any] | None,
 ) -> dict[str, Any]:
     oldest_first = sorted(runs, key=lambda run: run["started_at"] or 0.0)
     latest = oldest_first[-1] if oldest_first else None
@@ -82,7 +78,6 @@ def _dag(
         "finishedAt": _stamp(latest["finished_at"] if latest else None),
         "steps": [_step(name, fact) for name, fact in latest["steps"].items()] if latest else [],
         "schedule": flow["schedule"],
-        "stats": stats,
         "rerun": flow["rerun"],
         **({"pool": f"{instance}/{flow['pool']}"} if flow["pool"] else {}),
         **({"active": [_active(run) for run in active]} if active else {}),

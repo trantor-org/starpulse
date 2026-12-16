@@ -26,7 +26,7 @@ def _fields(names: str, **nested: Shape) -> Shape:
 
 #: The fields of a Task in the Summary shape (`contracts.api.dto.task_list.TaskSummary`), the same for every list.
 SUMMARY_FIELDS = _fields(
-    "id uuid key title state previousLane phase substate assignee milestone tier type kind source impact urgency model "
+    "id uuid key title state previousLane phase substate assignee milestone tier type kind size source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
     "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel",
     dependencies=_fields("kind task criterion question", task=_fields("id key")),
@@ -35,7 +35,7 @@ SUMMARY_FIELDS = _fields(
     sessionActivity=_fields("state last_turn_at"),
     awaiting=_fields("event pr"),
     criteria=_fields("text checked"),
-)
+) + (("follows", "followsKey", None),)  # null when unset: the Task's `follows` card field answers an empty string
 #: Those SQL writes: the rest only the feed holds, in `SummaryMethods._held_fields`.
 _WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | {"finishedDependencies", "rel"})
 _SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS}

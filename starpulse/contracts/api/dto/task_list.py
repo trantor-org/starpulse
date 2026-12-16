@@ -46,6 +46,8 @@ class TaskFields(_Api):
     tier: str
     type: str
     kind: str | None
+    size: int | None
+    follows: str | None = Field(..., description="The Task this one follows, null for none.")
     source: str
     impact: str
     urgency: str

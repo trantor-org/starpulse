@@ -1259,6 +1259,17 @@ class NotParkable(Conflict):
         return f"{only}: {self.task} is {self.state}{self.way}"
 
 
+class AskNotWithdrawn(Conflict):
+    """A withdrawal of a `task`'s ask the board refuses, for the reason `why`."""
+
+    code: Literal["ask_not_withdrawn"] = "ask_not_withdrawn"
+    task: str
+    why: str
+
+    def _message(self) -> str:
+        return f"{self.task}'s ask is not withdrawn: {self.why}"
+
+
 class CriterionWaitLane(Conflict):
     """A wait on one `criterion` of a task that is not In Progress."""
 
@@ -1444,6 +1455,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         UnknownMilestone,
         WaitsOnOpen,
         NotParkable,
+        AskNotWithdrawn,
         CriterionWaitLane,
         NoParkLane,
         HeldByAnother,

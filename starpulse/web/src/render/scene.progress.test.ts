@@ -73,4 +73,29 @@ describe("the In Progress level", () => {
     const bare = build(sky(tasks, null), { kind: "state", id: "in_progress" });
     expect([bare.galaxies, bare.tasks, bare.top]).toEqual([{}, [], undefined]);
   });
+
+  describe("the qa sun", () => {
+    const LENSES = ["ux", "ui", "code", "simplify", "contract"];
+    const qa = (id: string, round: number) => ({ id, phase: "qa", branch: null, station: null, round, lenses: Object.fromEntries(LENSES.map((l) => [l, "queued"])) });
+    const model = { layout: [layout], lenses: LENSES, tasks: [qa("PROJ-3", 1), qa("PROJ-6", 2), qa("PROJ-7", 5)] };
+    const lensed = build(sky([task("PROJ-3", "qa"), task("PROJ-6", "qa"), task("PROJ-7", "qa"), task("PROJ-1", "build")], model as never), { kind: "state", id: "in_progress" });
+
+    it("circles the lenses of the qa machine round it and names three round lanes", () => {
+      expect(lensed.lens).toMatchObject({ names: LENSES, host: lensed.galaxies.qa });
+      expect(lensed.lens!.lanes).toHaveLength(3);
+      expect(lensed.galaxies.qa.rings).toEqual(lensed.lens!.lanes);
+      expect(lensed.lens!.R).toBeGreaterThan(lensed.lens!.lanes[2]);
+    });
+
+    it("sits each qa task on the lane of its round, round 3 and beyond on the last", () => {
+      const lane = (id: string) => lensed.lens!.lanes.indexOf(lensed.tasks.find((t) => t.id === id)!.R);
+      expect(["PROJ-3", "PROJ-6", "PROJ-7"].map(lane)).toEqual([0, 1, 2]);
+      expect(lensed.tasks.find((t) => t.id === "PROJ-7")).toMatchObject({ round: 5, lensStates: { ux: "queued" } });
+    });
+
+    it("leaves every other phase's tasks as they were and draws no lenses without a qa machine", () => {
+      expect(lensed.tasks.find((t) => t.id === "PROJ-1")!.lensStates).toBeUndefined();
+      expect(build(sky([task("PROJ-3", "qa")]), { kind: "state", id: "in_progress" }).lens).toBeUndefined();
+    });
+  });
 });

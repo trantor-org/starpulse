@@ -1,4 +1,4 @@
-"""Outbound runs adapters, one module per scheduler, and the store of the pushed jobs (`jobs`)."""
+"""Outbound runs adapters, one module per scheduler, and the Run History store."""
 
 import time
 from collections.abc import Callable

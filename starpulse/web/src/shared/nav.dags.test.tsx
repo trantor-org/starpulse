@@ -21,8 +21,8 @@ vi.mock("../render/renderer", async (original) => ({
 const dagData: DagData = jobsData({
   now: 100,
   dags: [
-    { name: "runs/pr-watch", status: "succeeded", runId: "", startedAt: "", finishedAt: "1970-01-01T00:01:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "runs/main" },
-    { name: "runs/sweep", status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] }] },
+    { name: "runs/pr-watch", status: "succeeded", runId: "", startedAt: "", finishedAt: "1970-01-01T00:01:00Z", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "succeeded", kind: null, precondition: null, lock: null, last: [] }], pool: "runs/main" },
+    { name: "runs/sweep", status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [{ name: "scan", depends: [], status: "not_started", kind: null, precondition: null, lock: null, last: [] }] },
   ],
   domains: [{ name: "Board", dags: [{ name: "runs/pr-watch" }, { name: "runs/sweep" }] }],
   pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }],
