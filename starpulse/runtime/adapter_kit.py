@@ -26,14 +26,16 @@ from typing import ClassVar
 import jsonschema
 from pydantic import BaseModel
 
-from starpulse.contracts.adapters import SCHEMAS, Dag, MachineEvent, Pool, TaskKeys
+from starpulse.contracts.adapters import SCHEMAS, Dag, MachineEvent, Pool, RunEvent, TaskKeys
 from starpulse.event_log.readmodel.machine_fold import Placer
+from starpulse.runs.model import job_rows, run_fold
 from starpulse.runtime.placed import Placed
 from starpulse.runtime.serve_kit import assembled, next_event, serve, subscribe, url
 from starpulse.runtime.task_kit import task
 
 __all__ = [
     "MachineEventsAdapterKit",
+    "RunEventsAdapterKit",
     "RunsAdapterKit",
     "assembled",
     "next_event",
@@ -169,3 +171,45 @@ class RunsAdapterKit(_AdapterKit):
             for dag in dags
         ]
         assert snapshot["pools"] == [{**pool, "name": f"kit/{pool['name']}"} for pool in pools]
+
+
+class RunEventsAdapterKit(_AdapterKit):
+    """For a runs adapter that emits the run and workflow events it observes through `RunEventsSink.emit`.
+
+    `produce` drives the adapter on a scheduler fixture with a sink that keeps what it emits, and returns those events
+    as plain dicts shaped as the `run-events` schema; `reported` returns the whole-list `Dag` records the same fixture
+    shows when read as one report. The kit folds both to Jobs rows, and fails an adapter whose events draw other rows than
+    its report, or that left a run its scheduler shows without an event (a run in Run History's blind spot).
+    A change the adapter cannot observe, such as a `failure` known only on a later poll, is a gap the kit cannot see:
+    the adapter's docs name it.
+    """
+
+    _name = "run-events"
+    _model = RunEvent
+
+    def reported(self) -> list[dict]:
+        """The whole-list `Dag` records the scheduler fixture shows; the adapter's test overrides this."""
+        raise NotImplementedError("override reported() to return the fixture's whole-list records")
+
+    @staticmethod
+    def _jobs(entries: list[dict], now: float) -> list[dict]:
+        rows = run_fold.Rows()
+        for entry in entries:
+            run_fold.apply(rows, {**entry, "instance": "kit"})
+        return sorted(job_rows.dags_of(rows, now), key=lambda dag: dag["name"])
+
+    def test_every_run_the_scheduler_shows_has_an_event(self) -> None:
+        recorded = {(entry["workflow"], entry["run_id"]) for entry in self.produce() if entry.get("run_id")}
+        shown = {
+            (dag["name"], run_id)
+            for dag in self.reported()
+            for run_id in (dag["runId"], *(run["runId"] for run in (*dag.get("recent", ()), *dag.get("active", ()))))
+            if run_id
+        }
+        assert shown <= recorded, f"the scheduler shows runs no event recorded: {sorted(shown - recorded)}"
+
+    def test_the_events_fold_to_the_jobs_the_scheduler_report_draws(self) -> None:
+        emitted = self.produce()
+        now = max(entry["time"] for entry in emitted)
+        report = job_rows.report_entries("kit", self.reported(), "", now)
+        assert self._jobs(emitted, now) == self._jobs(report, now)

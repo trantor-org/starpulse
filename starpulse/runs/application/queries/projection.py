@@ -10,12 +10,13 @@ the page.
 import json
 import logging
 import threading
+import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from starpulse.contracts import Dag
+from starpulse.contracts import Dag, RunEvent
 from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.wake import StopEvent
@@ -31,10 +32,12 @@ _DAGS = TypeAdapter(list[Dag])
 
 
 class Publisher:
-    """Keeps each instance's last report in the `state` bucket."""
+    """Keeps each instance's last report in the `state` bucket, and appends the run events its sinks emit with `record`
+    (`run_history.record` over the event log): it takes an event id and the entry, and says whether the store took it."""
 
-    def __init__(self, bucket: Bucket) -> None:
+    def __init__(self, bucket: Bucket, record: Callable[[str, Mapping[str, Any]], bool] | None = None) -> None:
         self._bucket = bucket
+        self._record = record
         self._lock = threading.Lock()
         self._kept: dict[str, dict] = {}
         self._listeners: list[Callable[[str, list[str]], None]] = []
@@ -46,6 +49,12 @@ class Publisher:
     def runs(self, instance: str, inner: Any) -> _Sink:
         """The sink the adapter of `instance` reports to; `inner` (the worker feed's) says how the board names its tasks."""
         return _Sink(self, instance, inner)
+
+    def append(self, event_id: str, entry: Mapping[str, Any]) -> bool:
+        """Append one run event of an instance to the Run History; false when the store did not take it."""
+        if self._record is None:
+            raise RuntimeError("this publisher has no Run History to append run events to")
+        return self._record(event_id, entry)
 
     def report(
         self,
@@ -90,7 +99,7 @@ def drop_unnamed(bucket: Bucket, names: set[str]) -> list[str]:
 
 
 class _Sink:
-    """What a run adapter reports to: `set_dags` and `keys`, as the feed's `InstanceRuns` has them."""
+    """What a run adapter reports to: `emit`, `set_error`, `set_dags` and `keys`, as `contracts.RunEventsSink`, `contracts.RunsSink` and the feed's `InstanceRuns` have them."""
 
     def __init__(self, publisher: Publisher, instance: str, inner: Any) -> None:
         self._publisher = publisher
@@ -104,6 +113,20 @@ class _Sink:
     @property
     def keys(self) -> TaskKeys | None:
         return getattr(self._inner, "keys", None)
+
+    def emit(self, event: Mapping[str, Any]) -> bool:
+        """Append the run or workflow `event` (a `RunEvent`'s fields but `instance`) as this instance's, under an id its
+        content decides, so an event emitted again is the same one and the history keeps it once. An event outside the
+        contract raises; false means the store did not take it."""
+        entry = {**event, "instance": self._instance}
+        RunEvent.model_validate(entry)
+        return self._publisher.append(
+            f"{self._instance}/{uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(entry, sort_keys=True))}", entry
+        )
+
+    def set_error(self, error: str | None) -> None:
+        """Show why the scheduler cannot be read, or with None that it can; the workflows and pools stay."""
+        self._publisher.report(self._instance, None, error, None)
 
     def set_dags(
         self,

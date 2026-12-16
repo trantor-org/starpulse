@@ -13,6 +13,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.wake import StopEvent
-from starpulse.runs.adapters.outbound.run_history import import_state
+from starpulse.runs.adapters.outbound.run_history import import_state, record
 from starpulse.runs.adapters.outbound.run_history import pushed as kept_pushed
 from starpulse.runs.application.queries.projection import Publisher, drop_unnamed
 from starpulse.runs.application.queries.push_runs import PUSHED_INSTANCE, RETENTION, PushRuns
@@ -59,7 +60,7 @@ def start(
     """Start the loops of the Runs context over `log`, each ending when `stop` is set, and return their reload.
     `adapters` are the `(instance, adapter)` pairs this context follows. Raises `ValueError` as `worker_board` does."""
     _, feed = worker_board(config, base, log, stop)
-    publisher = Publisher(state)
+    publisher = Publisher(state, partial(record, log))
     # An instance the config no longer names keeps its last report in the bucket until dropped here.
     for instance in drop_unnamed(state, {PUSHED_INSTANCE, *(i.name for i in config.runs)}):
         logger.warning("runs: dropped the kept workflows of %s: the config no longer names it", instance)

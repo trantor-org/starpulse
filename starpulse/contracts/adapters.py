@@ -8,6 +8,7 @@ Each model is also published as a JSON Schema under `schemas/`, regenerated with
 """
 
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol, Self, get_args
 
@@ -41,6 +42,7 @@ __all__ = [
     "RecentRun",
     "Rerun",
     "RunEvent",
+    "RunEventsSink",
     "RunStatus",
     "RunsSink",
     "SessionRef",
@@ -506,8 +508,24 @@ class Pool(_Contract):
     queued: int = Field(ge=0, description="The runs waiting for the pool to have room.")
 
 
+class RunEventsSink(Protocol):
+    """Where a runs adapter's `follow(url, runs, log)` reports its one instance as the run and workflow events it observes,
+    and says when it cannot read its scheduler.
+
+    `emit` appends one `RunEvent` of the instance (its fields but `instance`) to the Run History in the transaction that
+    publishes it; it is true when the store took it and false when it did not, and an adapter that is refused keeps what
+    it last emitted, so its next reading emits the change again. `set_error` shows (or, with None, clears) why the
+    scheduler cannot be read.
+    """
+
+    def emit(self, event: Mapping[str, Any]) -> bool: ...
+
+    def set_error(self, error: str | None) -> None: ...
+
+
 class RunsSink(Protocol):
-    """Where a runs adapter's `follow(url, runs, log)` publishes the workflows and `Pool`s of its one instance, and says when it cannot read them.
+    """Where a runs adapter that has not moved to events publishes the workflows and `Pool`s of its one instance, and says
+    when it cannot read them.
 
     `pools` None keeps the last reported and a list replaces them, so an adapter that reports none passes `[]`.
     """
@@ -521,13 +539,19 @@ class RunsSink(Protocol):
 
 
 class RunEvent(_Contract):
-    """One workflow run, or one step of it, starting or ending; the `runs:events` entry's fields."""
+    """One workflow run, or one step of it, starting or ending, or a workflow declared or changed; the `runs:events`
+    entry's fields. A run's or step's entry may add the facts a Jobs row draws, each when known; a workflow's entry names
+    no run and adds the facts of the workflow."""
 
     time: float = Field(ge=0, allow_inf_nan=False, description="When it happened, in epoch seconds.")
-    event: Literal["StepStarted", "StepFinished"] = Field(description="Whether the run or step started or finished.")
+    event: Literal["StepStarted", "StepFinished", "WorkflowDeclared", "WorkflowChanged"] = Field(
+        description="Whether the run or step started or finished, or the workflow was declared (it resets what it does not carry) or changed (it sets only what it carries)."
+    )
     workflow: str = Field(min_length=1, description="The workflow's name, unique on its scheduler.")
-    run_id: str = Field(min_length=1, description="The run's id.")
-    status: RunStatus = Field(description="The run's status, or the step's when `step` is set.")
+    run_id: str = Field(default="", description="The run's id; empty for a workflow's entry, which names no run.")
+    status: RunStatus | None = Field(
+        default=None, description="The run's status, or the step's when `step` is set; absent for a workflow's entry."
+    )
     step: str = Field(default="", description="The step this entry reports; empty when it reports the run itself.")
     depends: tuple[str, ...] = Field(
         default=(), description="Names of the steps `step` waits on; empty when it waits on none, and needs `step`."
@@ -536,9 +560,39 @@ class RunEvent(_Contract):
         default="",
         description="The runs adapter instance whose token pushed the entry over HTTP; empty for an entry a hook emitted.",
     )
+    task: str | None = Field(default=None, description="The task key the run works on.")
+    pr: int | None = Field(default=None, ge=1, description="The pull request number the run was started for.")
+    commit: str | None = Field(default=None, description="The commit the run built.")
+    attempt: int | None = Field(default=None, ge=1, description="Which attempt of its trigger the run is.")
+    failure: str | None = Field(default=None, description="Why the run failed, in the engine's words.")
+    url: str | None = Field(default=None, description="Where the engine shows the run.")
+    raw: str | None = Field(
+        default=None,
+        description="The engine's own status of the run, or of the step when `step` is set; an entry without one leaves none.",
+    )
+    params: dict[str, str] | None = Field(default=None, description="The run's `KEY=value` parameters, by name.")
+    started: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description="When the step started, in epoch seconds; a step's entry only.",
+    )
+    schedule: list[str] | None = Field(default=None, description="The cron expressions that start the workflow.")
+    pool: str | None = Field(default=None, description="The concurrency pool the workflow runs on.")
+    rerun: Rerun | None = Field(
+        default=None, description="What the workflow declares about a rerun repeating its effects."
+    )
+    start_url: str | None = Field(default=None, description="The page where a run of the workflow starts.")
 
     @model_validator(mode="after")
     def _depends_names_a_step(self) -> Self:
+        """The entry's parts fit its event: a run's or step's names the run and its status, a workflow's none of them,
+        and `depends` needs a step."""
+        if self.event in ("StepStarted", "StepFinished"):
+            if not self.run_id or self.status is None:
+                raise ValueError("a run's or step's entry needs run_id and status")
+        elif self.run_id or self.status is not None or self.step:
+            raise ValueError("a workflow's entry names no run, status or step")
         if self.depends and not self.step:
             raise ValueError("depends needs step")
         return self
