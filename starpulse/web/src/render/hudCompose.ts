@@ -54,6 +54,7 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     ...(dagData && kanbanTasks ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards: kanbanTasks(sky) } : {}),
     pools: sky.pools,
     columns: sky.columns,
+    derived: sky.derived,
     milestoneDone: sky.milestoneDone,
     doneCount: sky.roles.done ? stateCount(sky, sky.roles.done) : 0,
     names: Object.fromEntries(board.machine.states.map((s) => [s.id, s.name])),

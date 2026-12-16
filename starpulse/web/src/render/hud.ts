@@ -3,7 +3,7 @@
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import { BOARD, type Path, type Tree } from "./levels";
 import type { DagData } from "../features/dags/dagsModel";
-import type { Column, Pool, Roles } from "../api";
+import type { Column, KanbanDerived, Pool, Roles } from "../api";
 
 /** One line of the activity feed: a move, a DAG run ending, or a run starting, queueing, changing step or ending. */
 export interface FeedLine {
@@ -52,6 +52,8 @@ export interface HudState {
   cards: KanbanTask[];
   /** The Kanban's columns as the server grouped and ordered them; none while the page reads the Star Map's view. */
   columns?: Column[];
+  /** The Kanban's derived values the server built and sends with every change; none while the page reads the Star Map's view. */
+  derived?: KanbanDerived | null;
   /** How many tasks each milestone has completed, which the Kanban's milestone outline still counts. */
   milestoneDone: Record<string, number>;
   /** How many tasks reached Done in the window the Star Map's Done count uses, which the Kanban header shows in place of a Done lane. */

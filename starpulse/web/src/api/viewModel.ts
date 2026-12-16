@@ -1,7 +1,8 @@
 // A View model (`GET /api/views/{key}/model`: the Kanban's or the Star Map's) as the page holds it, and one `TaskChange` of the Tasks
 // stream applied to it.
 
-import type { Card, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
+import type { Card, KanbanDerived, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
+import { keep } from "./same";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
 
 /** Where each page view reads its View model: the Star Map draws the built-in `star-map` View. */
@@ -29,12 +30,24 @@ function taskOfCard(card: Card): GqlTask {
   return { ...t, milestone: milestone ? { key: milestone } : null, prs: rel.pull_requests } as unknown as GqlTask;
 }
 
+/** The Kanban's derived values of its View model. */
+const derivedOf = ({ stacks, holds, holders, outline, options, cross }: KanbanDerived): KanbanDerived => ({ stacks, holds, holders, outline, options, cross });
+
+/** `held` with the derived values a change sent, each whole and a value that did not differ keeping its reference; whether anything differs. */
+function adopt(held: Held, derived: KanbanDerived): boolean {
+  const next = keep(held.derived, derivedOf(derived));
+  const changed = next !== held.derived;
+  held.derived = next;
+  return changed;
+}
+
 export function readOfModel({ position, model }: ViewModel): Read {
   const cards = ("stars" in model ? model.stars : [...model.columns.flatMap((c) => c.stacks.flatMap((s) => s.cards)), ...model.off]) as Card[];
   return {
     tasks: { position, items: cards.map(taskOfCard), settled: model.settled, milestoneDone: model.milestoneDone, archivedToday: model.archivedToday, machineTasks: model.rows },
     board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: "layout" in model ? model.layout : [], review: "review" in model ? model.review : null },
     columns: "columns" in model ? model.columns : [],
+    derived: "columns" in model ? derivedOf(model) : undefined,
   } as Read;
 }
 
@@ -68,13 +81,14 @@ function leave(held: Held, id: string): boolean {
 }
 
 /** `held` with one change of the Tasks stream applied; whether anything differs. */
-export function foldTaskChange(held: Held, { id, event, card }: TaskChange): boolean {
-  if (event) return moveRow(held, id, event);
-  if (!card) return leave(held, id);
+export function foldTaskChange(held: Held, { id, event, card, derived }: TaskChange): boolean {
+  const refreshed = derived ? adopt(held, derived) : false;
+  if (event) return moveRow(held, id, event) || refreshed;
+  if (!card) return leave(held, id) || refreshed;
   const reopened = held.settled[id];
   if (reopened) {
     held.done = recount(held.done, held.roles.final, reopened, undefined);
     held.settled = Object.fromEntries(Object.entries(held.settled).filter(([task]) => task !== id));
   }
-  return upsertCard(held, taskOfCard(card)) || !!reopened;
+  return upsertCard(held, taskOfCard(card)) || !!reopened || refreshed;
 }

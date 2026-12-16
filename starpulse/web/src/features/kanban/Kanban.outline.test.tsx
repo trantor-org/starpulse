@@ -8,6 +8,7 @@ import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import { MoveStore } from "./move";
 import { StartStore } from "./start";
 import { card } from "../../tests/cards";
+import { NO_DERIVED } from "../../host/derive";
 
 // m-1 is open (1 of 2 done), m-2 is finished, m-3 is open and the largest (0 of 3)
 const cards = [
@@ -15,7 +16,8 @@ const cards = [
   card("TASK-3", "done", { milestone: "m-2" }),
   card("TASK-4", "ready", { milestone: "m-3" }), card("TASK-5", "ready", { milestone: "m-3" }), card("TASK-6", "review", { milestone: "m-3" }),
 ];
-const hud = { cards, names: {}, roles: LIFECYCLE_ROLES } as unknown as HudState;
+const open = [{ milestone: "m-1", done: 1, total: 2 }, { milestone: "m-3", done: 0, total: 3 }];
+const hud = { cards, names: {}, roles: LIFECYCLE_ROLES, derived: { ...NO_DERIVED, outline: open } } as unknown as HudState;
 
 let host: HTMLDivElement, search: HTMLDivElement, outline: HTMLDivElement, root: Root;
 const rows = () => [...outline.querySelectorAll<HTMLButtonElement>("button.ms")];

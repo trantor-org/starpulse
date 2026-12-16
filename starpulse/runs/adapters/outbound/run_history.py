@@ -24,7 +24,7 @@ from starpulse.runs.model.run_fold import UNSETTLED, Rows
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
-__all__ = ["import_report", "import_state", "record", "refold", "stored_jobs", "stored_week"]
+__all__ = ["import_report", "import_state", "record", "refold", "stored_jobs", "stored_week", "unsettled"]
 
 logger = logging.getLogger(__name__)
 
@@ -169,6 +169,16 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
         ),
         now,
     )
+
+
+def unsettled(engine: Engine, instance: str) -> set[str]:
+    """The ids of the runs of `instance` the Run read model holds as not over."""
+    marks = ",".join("?" * len(UNSETTLED))
+    with engine.connect() as db:
+        found = db.exec_driver_sql(
+            f"SELECT run_id FROM runs WHERE instance = ? AND status IN ({marks})", (instance, *sorted(UNSETTLED))
+        )
+        return {row[0] for row in found}
 
 
 def stored_week(engine: Engine, now: float, names: Collection[str] | None = None) -> dict[str, dict[str, Any]]:

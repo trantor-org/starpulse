@@ -291,6 +291,7 @@ export function StackView({ stack, state, onEvent, card }: { stack: Stack; state
       onKeyDown={(e) => e.key === "Escape" && onEvent("escape")}>
       {under.slice(0, 2).map((t, i) => <div key={t.id} className="edge" style={{ "--i": i } as CSSProperties} />)}
       <div className="spine" />
+      {stack.hiddenTop && <div className="hiddentop" title={`${stack.hiddenTop} holds this stack and the filters hide it`}>↑ {stack.hiddenTop} hidden by filters</div>}
       {card(stack.top)}
       <div className="rest"><div className="restin">
         {under.map((t) => card(t, { under: true, links: open ? stack.links.get(t.id) : undefined }))}

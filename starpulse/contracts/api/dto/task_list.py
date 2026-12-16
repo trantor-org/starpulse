@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
 from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill, Worked
+from starpulse.contracts.api.dto.view_model import KanbanDerived
 from starpulse.contracts.task_rows import Checks, Mergeable, PullState
 
 
@@ -107,6 +108,10 @@ class TaskChange(_Api):
     card: TaskSummary | None = Field(
         ...,
         description="The Task as the list draws it now; null when `event` is set, or when the Task left the list.",
+    )
+    derived: KanbanDerived | None = Field(
+        None,
+        description="With `view=kanban`: the Kanban's derived values after this change, every one whole; absent for a stream of any other kind.",
     )
 
 

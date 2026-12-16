@@ -47,7 +47,60 @@ class _Model(_Api):
     rows: list[MachineTask]
 
 
-class KanbanModel(_Model):
+class WaitingStack(_Api):
+    """Waiting tasks of one milestone folded under their first blocker: `top` waits on nothing else Waiting there,
+    `members` (the top first) are in unblock order, `links` each member's Waiting dependencies in the milestone."""
+
+    top: str
+    members: list[str]
+    links: dict[str, list[str]]
+
+
+class Holder(_Api):
+    """A task at the bottom of the Waiting chains and how many Waiting tasks it holds."""
+
+    id: str
+    holds: int
+
+
+class OutlineRow(_Api):
+    milestone: str
+    done: int
+    total: int
+
+
+class ValueCount(_Api):
+    value: str
+    count: int
+
+
+class LabelCount(_Api):
+    label: str
+    count: int
+
+
+class FilterOptions(_Api):
+    """What the filter menus offer, counted over the Cards the columns draw."""
+
+    assignees: list[ValueCount]
+    milestones: list[ValueCount]
+    labels: list[LabelCount]
+
+
+class KanbanDerived(_Api):
+    """What the page once worked out from the Cards it held: the Kanban's derived values, which every Task change sends
+    again whole. `holds` is each task's count of Waiting tasks held, `cross` each Waiting task's Waiting dependencies in
+    other milestones."""
+
+    stacks: list[WaitingStack]
+    holds: dict[str, int]
+    holders: list[Holder]
+    outline: list[OutlineRow]
+    options: FilterOptions
+    cross: dict[str, list[str]]
+
+
+class KanbanModel(_Model, KanbanDerived):
     columns: list[Column]
     off: list[JsonValue]
 

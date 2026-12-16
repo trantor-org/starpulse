@@ -7,7 +7,7 @@ import { applyTaskRecord, unheld, type KanbanTask, type Layout, type Prefs } fro
 import { place, type MoveState } from "../features/kanban/move";
 import { placeClaims, type StartState } from "../features/kanban/start";
 import type { TaskRecord } from "../features/kanban/taskViewModel";
-import { assigneeOptions, chainRole, columnsOf, holdCounts, holders, labelSuggestions, layout, milestoneOptions, milestoneOutline, stackOf, unheldShown, whyHidden } from "./derive";
+import { NO_DERIVED, chainRole, columnsOf, layout, matchingLabels, stackOf, unheldShown, whyHidden } from "./derive";
 
 export type { HudState } from "../render/hud";
 export type { Pull, Roles } from "../api";
@@ -39,8 +39,6 @@ export { SearchClear } from "../shared/SearchClear";
 export { Viewport, ViewportRow } from "../shared/ViewportRows";
 
 const NO_BOARD: Layout = { columns: [], cross: new Map(), shown: 0, total: 0, hidden: 0 };
-const NO_HOLDS: ReturnType<typeof holdCounts> = new Map();
-const NO_CARDS: KanbanTask[] = [];
 
 export interface BoardAsked {
   hud: HudState;
@@ -70,18 +68,20 @@ export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unhel
   const unheldCount = unheldShown(cards, roles, prefs).length;
   const only = unheldOnly && unheldCount > 0;
   const lane = useMemo(() => (only ? cards.filter((t) => t.lane !== roles.working || unheld(t, roles)) : cards), [cards, roles, only]);
-  // the board-only derivations wait for the board's own render: a direct link's modal draws without them
-  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs, hud.columns) : NO_BOARD), [drawBoard, lane, hud.names, roles, prefs, hud.columns]);
-  const holds = useMemo(() => (drawBoard ? holdCounts(cards, roles) : NO_HOLDS), [drawBoard, cards, roles]);
-  const blockers = useMemo(() => holders(cards, roles, holds), [cards, roles, holds]);
+  // the server's derived values, as of the last change it sent; the board-only narrowing waits for the board's own render: a direct link's modal draws without it
+  const derived = hud.derived ?? NO_DERIVED;
+  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs, hud.columns, derived) : NO_BOARD), [drawBoard, lane, hud.names, roles, prefs, hud.columns, derived]);
+  const holds = useMemo(() => new Map(Object.entries(derived.holds)), [derived]);
+  const blockers = useMemo(() => {
+    const open = new Map(cards.map((t) => [t.id, t]));
+    return derived.holders.flatMap(({ id, holds: n }) => (open.has(id) ? [{ task: open.get(id)!, holds: n }] : []));
+  }, [cards, derived]);
   const chain = useMemo(() => (hovered && !dragging ? chainRole(cards, hovered, roles) : null), [cards, hovered, dragging, roles]);
   const hiddenWhy = useMemo(() => (spot ? whyHidden(cards, roles, prefs, spot) : null), [spot, cards, roles, prefs]);
   const lanes = useMemo(() => columnsOf(roles), [roles]);
-  const drawn = drawBoard ? cards : NO_CARDS;
-  const suggestions = useMemo(() => labelSuggestions(drawn, prefs.query, lanes), [drawn, prefs.query, lanes]);
-  const assignees = useMemo(() => assigneeOptions(drawn, lanes), [drawn, lanes]);
-  const milestones = useMemo(() => milestoneOptions(drawn, lanes), [drawn, lanes]);
-  const outline = useMemo(() => milestoneOutline(cards, roles, hud.milestoneDone), [cards, roles, hud.milestoneDone]);
+  const suggestions = useMemo(() => matchingLabels(derived.options.labels, prefs.query), [derived, prefs.query]);
+  const { assignees, milestones } = derived.options;
+  const { outline } = derived;
   /** The stack the drawn card `id` sits in, when it has company. */
   const stackWith = useCallback((id: string) => stackOf(view, id), [view]);
   return { cards, unheldCount, view, holds, blockers, chain, hiddenWhy, lanes, suggestions, assignees, milestones, outline, stackWith };

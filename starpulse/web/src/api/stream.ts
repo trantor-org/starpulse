@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, ProgressModel, ProgressViewModel, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, KanbanDerived, ProgressModel, ProgressViewModel, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -65,6 +65,8 @@ export interface Read {
   board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[]; review?: ReviewLevel | null };
   /** The Kanban's columns as the server grouped and ordered them; the Star Map's read has none. */
   columns?: ViewColumn[];
+  /** The Kanban's derived values as the server built them; the Star Map's read has none. */
+  derived?: KanbanDerived;
 }
 
 const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
@@ -106,6 +108,8 @@ export function recount(done: Record<string, number>, final: string | null | und
 /** Everything one connection's reads and changes add up to. */
 export interface Held {
   columns: ViewColumn[];
+  /** The Kanban's derived values as the server last sent them, whole; null until a Kanban read holds them. */
+  derived: KanbanDerived | null;
   cards: Map<string, RawTask>;
   others: Map<string, Map<string, RawTask>>;
   pulls: Record<string, Pull[]>;
@@ -135,7 +139,7 @@ export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, columns: read.columns ?? [],
+    jobsRead: false, columns: read.columns ?? [], derived: read.derived ?? null,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -201,7 +205,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, columns: held.columns,
+    jobsRead: held.jobsRead, reading, now, columns: held.columns, derived: held.derived,
   };
 }
 
@@ -392,7 +396,7 @@ export function openStream(
     [fresh, attempts] = [true, 0];
     const fold = (changed: boolean) => void (changed && hand());
     const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end }, post));
-    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
+    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}${name === "kanban" ? "&view=kanban" : ""}`, { change: (c) => fold(foldTaskChange(held!, c)), end }, post));
     if (jobs) followJobsFrom(jobs.position);
     let jobsStarted = !!jobs;
     readJobsNow = async () => {

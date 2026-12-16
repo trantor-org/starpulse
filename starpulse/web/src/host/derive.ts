@@ -1,8 +1,16 @@
-// What the Kanban computes from the held cards, outside its template: the Cards placed on the server's columns and narrowed by the
-// Interaction state, the counts, the menus' options and the dependency chains.
-import type { Column as ViewColumn, Roles } from "../api";
-import type { Option } from "../shared/ChoiceMenu";
-import { LABEL, byId, filtered, roleOf, unheld, type Bucket, type Column, type KanbanTask, type Layout, type Outline, type Prefs, type Stack } from "../features/kanban/kanbanModel";
+// What the Kanban draws from the held cards, outside its template: the Cards placed on the server's columns and narrowed by the
+// Interaction state, and the hovered card's dependency chain. The groups, counts and options come from the server (`KanbanDerived`).
+import type { Column as ViewColumn, KanbanDerived, Roles } from "../api";
+import { LABEL, byId, filtered, roleOf, unheld, type Bucket, type Column, type KanbanTask, type Layout, type Prefs, type Stack } from "../features/kanban/kanbanModel";
+
+/** The server's derived values before it has sent any. */
+export const NO_DERIVED: KanbanDerived = { stacks: [], holds: {}, holders: [], outline: [], options: { assignees: [], milestones: [], labels: [] }, cross: {} };
+
+/** The server's label counts that contain the word being typed (the last word of the bar, after a `label:` prefix), in the server's order. */
+export function matchingLabels(labels: KanbanDerived["options"]["labels"], query: string): KanbanDerived["options"]["labels"] {
+  const word = /\S+$/.exec(query)?.[0].toLowerCase().replace(LABEL, "") ?? "";
+  return word ? labels.filter(({ label }) => label.toLowerCase().includes(word)) : [];
+}
 
 /** The lanes drawn as columns: the snapshot's `roles.lanes` as the server sends them, which it derives from the machine file (a native board's statuses when it has none). None before the snapshot arrives. */
 export const columnsOf = (roles: Roles): string[] => roles.lanes ?? [];
@@ -16,95 +24,12 @@ export const boardCount = (tasks: KanbanTask[], roles: Roles): number => {
 /** The number in a key like `m-76`; a task with no milestone sorts below every one. */
 const milestoneNumber = (milestone: string) => (milestone ? Number(/^m-(\d+)/.exec(milestone)?.[1] ?? 0) : -1);
 
-const options = (tasks: KanbanTask[], columns: string[], of: (t: KanbanTask) => string, order: (a: Option, b: Option) => number): Option[] => {
-  const counts = new Map<string, number>();
-  for (const t of tasks.filter((x) => columns.includes(x.lane))) counts.set(of(t), (counts.get(of(t)) ?? 0) + 1);
-  return [...counts].map(([value, count]) => ({ value, count })).sort(order);
-};
-/** Busiest first, the unassigned after the named. */
-export const assigneeOptions = (tasks: KanbanTask[], columns: string[]) =>
-  options(tasks, columns, (t) => t.assignee, (a, b) => Number(a.value === "") - Number(b.value === "") || b.count - a.count || a.value.localeCompare(b.value));
-/** Newest first, as the buckets run, with No milestone last. */
-export const milestoneOptions = (tasks: KanbanTask[], columns: string[]) => options(tasks, columns, (t) => t.milestone, (a, b) => milestoneNumber(b.value) - milestoneNumber(a.value));
-
-
-/**
- * The milestones with a task not Done, by milestone number; tasks with no milestone have no row. A completed task has left the Board for
- * `settled`, so it is counted in `completed`, each milestone's count of them, done, or finishing a task would shrink its milestone's total
- * instead of raising its done count.
- */
-export function milestoneOutline(tasks: KanbanTask[], roles: Roles, completed: Record<string, number> = {}): Outline[] {
-  const counts = new Map<string, Outline>();
-  const count = (milestone: string, done: boolean, n = 1) => {
-    const row = counts.get(milestone) ?? { milestone, done: 0, total: 0 };
-    row.total += n;
-    if (done) row.done += n;
-    counts.set(milestone, row);
-  };
-  for (const t of tasks) if (t.milestone) count(t.milestone, t.lane === roles.done);
-  for (const [milestone, n] of Object.entries(completed)) if (milestone && n > 0) count(milestone, true, n);
-  return [...counts.values()].filter((r) => r.done < r.total).sort((a, b) => milestoneNumber(a.milestone) - milestoneNumber(b.milestone));
-}
-
-/** The labels containing the word being typed (the last word of the bar, after a `label:` prefix), most used first. */
-export function labelSuggestions(tasks: KanbanTask[], query: string, columns: string[]): { label: string; count: number }[] {
-  const word = /\S+$/.exec(query)?.[0].toLowerCase().replace(LABEL, "") ?? "";
-  if (!word) return [];
-  const counts = new Map<string, number>();
-  for (const t of tasks.filter((x) => columns.includes(x.lane))) for (const l of t.labels) counts.set(l, (counts.get(l) ?? 0) + 1);
-  return [...counts].filter(([l]) => l.toLowerCase().includes(word)).map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-}
-
 /** The working lane's unheld tasks that the bar, assignee and milestone filters and the hidden folds leave on the board. */
 export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
   tasks.filter((t) => unheld(t, roles) && !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
 
 /** Whether the lane's tasks fold into stacks: the Waiting lane. */
 export const stacked = (roles: Roles, lane: string) => lane === roles.waiting;
-
-/**
- * A bucket's Waiting tasks as stacks. A Waiting task folds under its first blocker: of its Waiting dependencies in the bucket, the one
- * that unblocks first (lowest chain depth, then id). A dependency in another milestone, or in another lane, does not stack.
- */
-export function stacksOf(tasks: KanbanTask[]): Stack[] {
-  const here = new Map(tasks.map((t) => [t.id, t]));
-  const links = new Map(tasks.map((t) => [t.id, [] as string[]]));
-  for (const t of tasks) {
-    for (const d of t.dependencies) {
-      if (d !== t.id && here.has(d)) links.get(t.id)!.push(d);
-    }
-  }
-  const depth = new Map<string, number>();
-  // a cycle stops counting where it closes
-  const depthOf = (id: string, path: string[] = []): number => {
-    if (path.includes(id)) return 0;
-    let d = depth.get(id);
-    if (d === undefined) depth.set(id, d = Math.max(-1, ...links.get(id)!.map((x) => depthOf(x, [...path, id]))) + 1);
-    return d;
-  };
-  const first = (id: string) => [...links.get(id)!].sort((a, b) => depthOf(a) - depthOf(b) || byId(a, b))[0];
-  const rootOf = (id: string, path: string[] = []): string => {
-    const f = path.includes(id) ? undefined : first(id);
-    return f === undefined ? id : rootOf(f, [...path, id]);
-  };
-  const roots = new Map(tasks.map((t) => [t.id, rootOf(t.id)]));
-  return tasks.filter((t) => roots.get(t.id) === t.id).map((top) => ({
-    top,
-    members: tasks.filter((t) => roots.get(t.id) === top.id).sort((a, b) => depthOf(a.id) - depthOf(b.id) || byId(a.id, b.id)),
-    links,
-  }));
-}
-
-/** Each Waiting task's Waiting dependencies in other milestones, among `visible` cards: they cannot stack, so the card links to each instead. */
-export function crossOf(visible: KanbanTask[], roles: Roles): Map<string, KanbanTask[]> {
-  const waiting = new Map(visible.filter((t) => t.lane === roles.waiting).map((t) => [t.id, t]));
-  const cross = new Map<string, KanbanTask[]>();
-  for (const t of waiting.values()) {
-    const held = t.dependencies.map((d) => waiting.get(d)).filter((d): d is KanbanTask => d !== undefined && d.milestone !== t.milestone);
-    if (held.length) cross.set(t.id, held);
-  }
-  return cross;
-}
 
 /** The stack a task sits in, when it has company. */
 export const stackOf = (l: Layout, id: string): Stack | undefined =>
@@ -150,21 +75,51 @@ function arranged(server: ViewColumn[], tasks: KanbanTask[], lanes: string[]): M
   return placed;
 }
 
+/**
+ * A bucket's Waiting stacks as the server grouped them, narrowed to the cards that pass the filters: a stack keeps the members that pass
+ * and stays one stack, whatever the filters hid of it. When its top is hidden the first member to pass draws as the top and `hiddenTop` names
+ * the blocker the filters hid. A card the server grouped with none is a stack of its own. The stacks keep the bucket's order of their tops.
+ */
+function narrowed(inBucket: KanbanTask[], grouped: Map<string, KanbanDerived["stacks"][number]>): Stack[] {
+  const here = new Map(inBucket.map((t) => [t.id, t])), placed = new Set<string>(), at = new Map(inBucket.map((t, i) => [t.id, i]));
+  const stacks = inBucket.flatMap((t): Stack[] => {
+    if (placed.has(t.id)) return [];
+    const group = grouped.get(t.id);
+    const members = (group?.members ?? [t.id]).flatMap((id) => here.get(id) ?? []);
+    members.forEach((m) => placed.add(m.id));
+    const links = new Map(members.map((m) => [m.id, (group?.links[m.id] ?? []).filter((id) => here.has(id))]));
+    return [{ top: members[0], members, links, ...(group && members.length > 1 && !here.has(group.top) ? { hiddenTop: group.top } : {}) }];
+  });
+  return stacks.sort((a, b) => at.get(a.top.id)! - at.get(b.top.id)!);
+}
+
+/** Each visible Waiting task's Waiting blockers in other milestones that are visible too, from the server's unfiltered ones. */
+function crossLinks(visible: KanbanTask[], cross: KanbanDerived["cross"]): Map<string, KanbanTask[]> {
+  const here = new Map(visible.map((t) => [t.id, t]));
+  const links = new Map<string, KanbanTask[]>();
+  for (const t of visible) {
+    const held = (cross[t.id] ?? []).flatMap((id) => here.get(id) ?? []);
+    if (held.length) links.set(t.id, held);
+  }
+  return links;
+}
+
 /** The drawn columns: the server's, the changes since placed on them, narrowed to what the filters and the hidden folds leave. */
-export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs, server: ViewColumn[] = []): Layout {
+export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs, server: ViewColumn[] = [], derived: KanbanDerived = NO_DERIVED): Layout {
   const lanes = columnsOf(roles);
   const drawn = tasks.filter((t) => lanes.includes(t.lane));
   const visible = drawn.filter((t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
   const shown = new Set(visible), placed = arranged(server, drawn, lanes);
+  const grouped = new Map(derived.stacks.flatMap((s) => s.members.map((id): [string, KanbanDerived["stacks"][number]] => [id, s])));
   const columns = lanes.map((id): Column => {
     const buckets = placed.get(id)!.flatMap(({ milestone, tasks }): Bucket[] => {
       const inBucket = tasks.filter((t) => shown.has(t));
-      return inBucket.length ? [{ milestone, tasks: inBucket, stacks: stacked(roles, id) ? stacksOf(inBucket) : [], folded: prefs.folded.has(milestone) }] : [];
+      return inBucket.length ? [{ milestone, tasks: inBucket, stacks: stacked(roles, id) ? narrowed(inBucket, grouped) : [], folded: prefs.folded.has(milestone) }] : [];
     });
     return { id, name: names[id] ?? id, role: roleOf(roles, id), count: buckets.reduce((n, b) => n + b.tasks.length, 0), buckets };
   });
   return {
-    columns, cross: crossOf(visible, roles), shown: visible.length, total: drawn.length,
+    columns, cross: crossLinks(visible, derived.cross), shown: visible.length, total: drawn.length,
     hidden: prefs.hiddenMilestones.size + prefs.hiddenTasks.size,
   };
 }
@@ -219,16 +174,3 @@ export function chainRole(tasks: KanbanTask[], hovered: string, roles: Roles): (
   return (id) => (id === hovered ? self : c.holds.has(id) ? "holds" : c.waitsOn.has(id) ? "waits" : undefined);
 }
 
-/** How many Waiting tasks each task holds: those that depend on it while it is not Done, directly or through other Waiting tasks, each counted once. */
-export function holdCounts(tasks: KanbanTask[], roles: Roles): Map<string, number> {
-  const { heldBy } = edges(tasks, roles);
-  return new Map([...heldBy.keys()].map((id) => [id, reach(id, heldBy).size]));
-}
-
-/** The tasks at the bottom of the Waiting chains, most held first: each holds Waiting work and is not itself waiting on open work. */
-export function holders(tasks: KanbanTask[], roles: Roles, counts = holdCounts(tasks, roles)): { task: KanbanTask; holds: number }[] {
-  return tasks
-    .filter((t) => (counts.get(t.id) ?? 0) > 0 && !(t.lane === roles.waiting && t.openDeps > 0))
-    .map((task) => ({ task, holds: counts.get(task.id)! }))
-    .sort((a, b) => b.holds - a.holds || byId(a.task.id, b.task.id));
-}

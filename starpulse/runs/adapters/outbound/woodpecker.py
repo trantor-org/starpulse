@@ -17,7 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,6 +29,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.runs.adapters.outbound import Emitted, keys_of, node
 from starpulse.runs.adapters.outbound.resync import follow_resync
+from starpulse.runs.adapters.outbound.run_history import unsettled
 from starpulse.runs.model.run_events import PIPELINES
 from starpulse.yaml_load import load_yaml
 
@@ -143,8 +144,9 @@ class Poller:
         url: str,
         keys: TaskKeys,
         clock: Callable[[], float] = time.time,
+        unsettled: Callable[[], Collection[str]] = tuple,
     ) -> None:
-        self.sink, self.fetch, self.keys = sink, fetch, keys
+        self.sink, self.fetch, self.keys, self.unsettled = sink, fetch, keys, unsettled
         self.emitted = Emitted(sink, clock)
         self.server, self.repo = _split(url)
         self.repo_id: int | None = None
@@ -243,9 +245,28 @@ class Poller:
             **self._details(pipe),
         }
 
+    def _stale(self, listed: list[dict]) -> list[dict]:
+        """The pipelines the Run History holds as not over that `listed` no longer names, as the server reports them now:
+        one that closed while the stream or the worker was down, and left the newest listed before a read saw it. One the
+        server no longer has stays held."""
+        found, named = [], {p["number"] for p in listed}
+        for number in sorted(self.unsettled(), key=int):
+            if int(number) in named:
+                continue
+            try:
+                pipe = self._api(f"{self._id()}/pipelines/{number}")
+            except OSError:
+                logger.warning("woodpecker: pipeline %s is held unsettled and the server did not give it", number)
+                continue
+            self.seen[(pipe["number"], pipe["status"])] = pipe
+            found.append(pipe)
+        return found
+
     def listing(self) -> list[dict]:
-        """One workflow per pipeline event with its running pipelines and its newest closed ones."""
+        """One workflow per pipeline event with its running pipelines and its newest closed ones, and the closing of each
+        pipeline the Run History holds as not over that the newest listed no longer names."""
         pipes = self._api(f"{self._id()}/pipelines?perPage={PIPELINE_LIMIT}")
+        pipes = [*pipes, *self._stale(pipes)]
         events = [*EVENTS, *sorted({p["event"] for p in pipes} - set(EVENTS))]
         dags = [self._workflow(name, [p for p in pipes if p["event"] == name]) for name in events]
         shut = {(p["number"], p["status"]) for p in pipes if _status(p["status"]) not in _OPEN}
@@ -373,7 +394,7 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     (`follow_resync`)."""
     instance = getattr(runs, "instance", None) or ""
     stop = stop or StopEvent()
-    poller = Poller(runs, get, url, keys_of(runs))
+    poller = Poller(runs, get, url, keys_of(runs), unsettled=lambda: unsettled(log.engine, instance))
     resync = follow_resync(log, instance, poller.read, stop)
     threading.Thread(target=poller.read, name="woodpecker-runs", daemon=True).start()
     threading.Thread(target=Stream(url, log, resync).run, args=(stop,), name="woodpecker-stream", daemon=True).start()

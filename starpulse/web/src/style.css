@@ -337,6 +337,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #kb .stack > .edge { position: absolute; z-index: calc(-1 - var(--i)); height: 10px; left: calc((var(--i) + 1) * 6px); right: calc((var(--i) + 1) * 6px); bottom: calc(var(--peek) - (var(--i) + 1) * 5px);
   border-radius: 0 0 7px 7px; background: var(--stack); border: 1px solid color-mix(in srgb, var(--slate) 30%, transparent); border-top: 0; box-sizing: border-box; transition: opacity .18s; }
 #kb .stack.open > .edge { opacity: 0; }
+#kb .stack > .hiddentop { font-size: calc(10px * var(--fs)); opacity: .7; padding: 0 calc(2px * var(--fs)) calc(3px * var(--fs)); }
 #kb .stack > .spine { position: absolute; left: 4px; top: 22px; bottom: 8px; width: 2px; border-radius: 1px; opacity: 0; transition: opacity .2s .08s;
   background: linear-gradient(color-mix(in srgb, var(--hold) 65%, transparent), color-mix(in srgb, var(--hold) 15%, transparent)); }
 #kb .stack.open > .spine { opacity: 1; }

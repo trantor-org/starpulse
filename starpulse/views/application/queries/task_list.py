@@ -37,9 +37,16 @@ def task_list(
 class TaskChanges:
     """What a stream of `asked`'s Tasks sends for each change of the Board."""
 
-    def __init__(self, asked: TaskListRequest, feed: BoardFeed, worked: Worked, clock: Callable[[], float]) -> None:
-        self._asked, self._feed, self._worked, self._clock = asked, feed, worked, clock
-        self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor"}, exclude_none=True))
+    def __init__(
+        self,
+        asked: TaskListRequest,
+        feed: BoardFeed,
+        worked: Worked,
+        clock: Callable[[], float],
+        derived: Callable[[int], bytes] | None = None,
+    ) -> None:
+        self._asked, self._feed, self._worked, self._clock, self._derived = asked, feed, worked, clock, derived
+        self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor", "view"}, exclude_none=True))
         selection_of(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
 
     def change(self, position: int, kind: str, data: dict) -> bytes | None:
@@ -62,7 +69,8 @@ class TaskChanges:
         ].encode()  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
-        return _change(position, task, b"null", card or b"null")
+        derived = self._derived(position) if self._derived and not self._narrowed else b""
+        return _change(position, task, b"null", card or b"null", derived)
 
     def _left(self, one: Selection) -> bool:
         """Whether the filtered list held the Task that left the Board: judged without the state and pull request
@@ -79,8 +87,9 @@ class TaskChanges:
         return to_json(moved | {"to": step["state"], "at": iso(step["at"])})
 
 
-def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
-    return b'{"position":%d,"id":%s,"event":%s,"card":%s}' % (position, to_json(task), event, card)
+def _change(position: int, task: str, event: bytes, card: bytes, derived: bytes = b"") -> bytes:
+    beside = b',"derived":%s' % derived if derived else b""
+    return b'{"position":%d,"id":%s,"event":%s,"card":%s%s}' % (position, to_json(task), event, card, beside)
 
 
 def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
