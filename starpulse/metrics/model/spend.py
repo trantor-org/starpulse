@@ -11,9 +11,7 @@ cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind
 has, per phase, a `phase_norm_wte`, the median `wte` of that phase over the cell's tasks that ran it; a row whose
 profile cell is under `MIN_N` falls back to the mixed kind x size cell, and its `norm_profile` says which cell it
 took (its own profile, `mixed`, or null with no norm). A phase over `FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round
-is weighed against peers' qa, and a task over `FLAG_RATIO` times it is `above_norm`. A `batch-umbrella` task is in no
-norm cell, so its fixed size label never skews its size's norms; its phase norm is the sum of its members' kind x size
-phase norms (the kind and size each member's record keeps), and it has none while a member's cell has no norm.
+is weighed against peers' qa, and a task over `FLAG_RATIO` times it is `above_norm`.
 
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 """
@@ -24,7 +22,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
-from starpulse.metrics.model.cells import MIN_N, cell_of, is_umbrella, norm_cells, profile_of
+from starpulse.metrics.model.cells import MIN_N, cell_of, profile_of
 
 __all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "Weight", "phases", "task_spend", "time_in_phases", "weight", "wte"]
 
@@ -144,12 +142,11 @@ def task_spend(
         key: (row["profile"], row["wte"]) for key, row in rows.items()
     }
     cells = {task: cell_of(tasks, task) or (None, None) for task in {task for task, _ in weighed}}
-    peers = {task: (None, None) if is_umbrella(tasks, task) else cell for task, cell in cells.items()}
     own: dict[tuple[Any, str, str], list[float]] = defaultdict(list)
     mixed: dict[tuple[Any, str], list[float]] = defaultdict(list)
     for (task, phase), (profile, wte) in weighed.items():
-        own[(peers[task], phase, profile)].append(wte)
-        mixed[(peers[task], phase)].append(wte)
+        own[(cells[task], phase, profile)].append(wte)
+        mixed[(cells[task], phase)].append(wte)
 
     def in_cell(cell: tuple[str, int] | None, phase: str, profile: str) -> tuple[float | None, str | None]:
         if cell is None:
@@ -160,15 +157,9 @@ def task_spend(
         return None, None
 
     def norm_of(task: str, phase: str) -> tuple[float | None, str | None]:
-        found = [in_cell(cell, phase, rows[(task, phase)]["profile"]) for cell in norm_cells(tasks, task)]
-        if not found or any(value is None for value, _ in found):
-            return None, None
-        used = {profile for _, profile in found}
-        return sum(value for value, _ in found if value is not None), used.pop() if len(used) == 1 else "mixed"
+        return in_cell(cell_of(tasks, task), phase, rows[(task, phase)]["profile"])
 
     def why_none(task: str) -> str:
-        if is_umbrella(tasks, task):
-            return "a member has no norm" if norm_cells(tasks, task) else "no members record"
         return "no kind or size" if cells[task][0] is None else f"under {MIN_N} peers in kind × size"
 
     norm = {key: norm_of(*key) for key in rows}
@@ -232,12 +223,8 @@ def weight(
     first = task_spend(rows, tasks, others)[0]
     steps = sum(row["steps"] for row in rows.values())
     mine = _main_profile((row["profile"], row["wte"]) for row in rows.values())
-    own_cell = None if is_umbrella(tasks, task) else cell_of(tasks, task)
-    cell = [
-        peer
-        for peer in peers
-        if own_cell and peer != task and not is_umbrella(tasks, peer) and cell_of(tasks, peer) == own_cell
-    ]
+    own_cell = cell_of(tasks, task)
+    cell = [peer for peer in peers if own_cell and peer != task and cell_of(tasks, peer) == own_cell]
     spent: dict[str, list[tuple[str, float]]] = defaultdict(list)
     for (who, _), row in others.items():
         spent[who].append(row)

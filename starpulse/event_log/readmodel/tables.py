@@ -78,7 +78,7 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
-    #: A Task's creation answers, the dependency needs and kinds it holds, its actor's memory, its batch members and its
+    #: A Task's creation answers, the dependency needs and kinds it holds, its actor's memory and its
     #: aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
@@ -86,7 +86,6 @@ tasks = Table(
     Column("dependency_needs", JSON, nullable=False, server_default="[]"),
     Column("dependency_kinds", JSON, nullable=False, server_default="{}"),
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
-    Column("members", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),
     #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
     Column("plan_revisions", Integer, nullable=False, server_default="0"),
@@ -125,8 +124,6 @@ tasks = Table(
     Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived_at IS NULL")),
     Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived_at IS NOT NULL")),
     Index("ix_tasks_live_set", "archived_at", "state_id", "updated_at", sqlite_where=text("archived_at IS NULL")),
-    #: The records `spend_splits` walks, so a task's split-out members cost no scan of every Task.
-    Index("ix_tasks_members", "id", "members", sqlite_where=text("members != '{}'")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),

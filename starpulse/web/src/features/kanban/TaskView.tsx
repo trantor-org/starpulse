@@ -587,7 +587,7 @@ export function TaskView(p: TaskViewProps) {
       <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
-      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={spendOf(p.detail, !!p.readNote)} open={p.open} /></RailSection>
+      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={spendOf(p.detail, !!p.readNote)} /></RailSection>
       {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.incident && <IncidentSection incident={p.detail.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
       {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
         <div className="deps">

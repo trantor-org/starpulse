@@ -21,7 +21,6 @@ from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChang
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level
-from starpulse.contracts.task_events import MemberKindSize
 from starpulse.contracts.tiers import Override
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
@@ -213,7 +212,6 @@ class CreateSpec(_Request):
     references: list[str] | None = None
     documentation: list[DocLink] | None = None
     definitionOfDone: list[str] | None = None
-    members: dict[str, MemberKindSize] | None = None
 
     @model_validator(mode="before")
     @classmethod

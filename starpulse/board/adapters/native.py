@@ -437,7 +437,6 @@ def _land(
     new task) was drawn at, unless `guard` refuses `actor`'s write or the History moved: the refusal (`_STALE` for a
     moved History), or once it landed an ok `Written` naming the lane rules it broke. The lane the write enters runs its
     entry effects first, whoever writes. An `audit` appends nothing: it is the verdict of the rules on the write."""
-    members = frontmatter.pop("members", None)
     earlier = was = None
     if before is not None:
         was = _record_in(*before)
@@ -463,7 +462,6 @@ def _land(
             record,
             actor,
             was,
-            members,
             head,
             shelf.spelled.key_of(frontmatter.get("status")) != shelf.done,
         )
@@ -473,14 +471,10 @@ def _land(
     return judged
 
 
-def _commit(
-    task: str, record: dict, actor: str, before: dict | None, members: dict | None, head: int | None, rehydrates: bool
-) -> None:
+def _commit(task: str, record: dict, actor: str, before: dict | None, head: int | None, rehydrates: bool) -> None:
     """Append to the History of the task `record` replaces `before` with, at `head`, the Events that write is: what it
     changed in the task, so a field the History holds beyond its rendering is never overwritten. A completed task
     written into a lane other than Done leaves the archive (`rehydrates`)."""
-    if members is not None:
-        record["members"] = members
     appended(
         str(record["id"] or task),
         record,
@@ -855,10 +849,6 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[_MARKS[field]] = value
         if not value:
             del frontmatter[_MARKS[field]]
-    elif field == "members":
-        if not isinstance(value, dict):
-            raise ValueError(f"{field} must be a mapping")
-        frontmatter["members"] = value  # `_land` lifts it out of the file: only the History keeps it
     elif field == "ask":
         if value:
             frontmatter["ask"] = _checked_ask(value)
@@ -965,7 +955,6 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "dependencyNeeds": list(row["dependency_needs"]),
         "dependencyKinds": dict(row["dependency_kinds"]),
         "actorMemory": dict(row["actor_memory"]),
-        "members": dict(row["members"]),
         "frozen": dict(row["frozen"] or {}),
         "references": list(row["references"]),
         "documentation": upcast(row["documentation"]),

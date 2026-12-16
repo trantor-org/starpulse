@@ -65,7 +65,7 @@ _LISTS = (
     "dependencyNeeds",
     "aliases",
 )
-_MAPS = ("actorMemory", "dependencyKinds", "members")
+_MAPS = ("actorMemory", "dependencyKinds")
 #: The record's criteria lists, by the kind the fold keeps them under.
 _KINDS = {"ac": "acceptanceCriteria", "dod": "definitionOfDone"}
 
@@ -292,9 +292,8 @@ def appended(
             }  # an explicit move is judged against the History, not a file a hand edit already moved
         if rehydrates and row["archived"]:  # the task comes back to the lane it was archived from
             base = {**base, "status": row["previous"]}
-        held = {"members": row["members"]}  # in the History alone, so no file to diff: a write that names none keeps it
         found = ([("Rehydrated", {})] if rehydrates and row["archived_at"] is not None else []) + _events(
-            {**base, **held}, {**held, **after}, note, history.key_of
+            base, after, note, history.key_of
         )
         if write.reason and revises_plan(
             history.key_of(row["state"]), row["plan"], after.get("plan") or "", write.unstarted or ()

@@ -40,7 +40,7 @@ const rest = () => act(async () => { await new Promise((r) => setTimeout(r, PRE_
 
 /** A Task's Detail as GET /api/tasks/{id} answers it, less the Summary fields no section of the modal reads. */
 const detailOf = (over: object = {}) => ({
-  record, planRevisions: 2, moves: [], spend: [], spendSplits: [], incident: null,
+  record, planRevisions: 2, moves: [], spend: [], incident: null,
   machineTasks: [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }],
   ...over,
 });

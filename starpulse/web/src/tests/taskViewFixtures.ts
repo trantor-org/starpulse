@@ -8,7 +8,7 @@ import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
 /** Test fixtures shared by the task view's test files. */
 /** A Task's Detail as `GET /api/tasks/{id}` answers it, around `record`. */
 export const detailOf = (record: TaskRecord | object, over: Partial<TaskDetail> = {}): TaskDetail => ({
-  record: record as TaskRecord, planRevisions: 0, moves: [], machineTasks: [], spend: [], spendSplits: [], incident: null, ...over,
+  record: record as TaskRecord, planRevisions: 0, moves: [], machineTasks: [], spend: [], incident: null, ...over,
 });
 
 

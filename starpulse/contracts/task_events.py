@@ -16,7 +16,6 @@ __all__ = [
     "DependencyMark",
     "FrozenEdit",
     "FrozenRequest",
-    "MemberKindSize",
     "StartCriteria",
     "StartCriterion",
     "TaskFields",
@@ -39,16 +38,6 @@ class FrozenRequest(TypedDict, total=False):
     """What a freeze request names: why. Who and when the task actor records."""
 
     reason: str | None
-
-
-class MemberKindSize(TypedDict):
-    """One batch member's kind and size, each without its label prefix. A member split out of the umbrella stays under
-    the task it became, `split` naming the member key it had."""
-
-    __pydantic_config__ = _STRICT  # type: ignore[misc]
-    kind: str
-    size: str
-    split: NotRequired[str]
 
 
 class DependencyMark(TypedDict):
@@ -75,7 +64,6 @@ class Meta(TypedDict, total=False):
     duplicateResolution: str | None
     dependencyNeeds: list[str] | None
     actorMemory: dict[str, JsonValue] | None
-    members: dict[str, MemberKindSize] | None
     createdBy: str | None
     aliases: list[str] | None
     uuid: str | None
@@ -200,7 +188,6 @@ class TaskFields(TypedDict, total=False):
     dependency_needs: list[str]
     dependency_kinds: dict[str, DependencyMark]
     actor_memory: dict[str, JsonValue]
-    members: dict[str, JsonValue]
     aliases: list[str]
     uuid: str
     meta: Meta

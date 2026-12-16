@@ -23,7 +23,6 @@ from starpulse.contracts.task_events import (
     DependencyMark,
     FrozenEdit,
     FrozenRequest,
-    MemberKindSize,
     StartCriteria,
 )
 from starpulse.contracts.task_keys import native_keys
@@ -100,7 +99,6 @@ class _Fields(TypedDict, total=False):
     acceptanceCriteria: list[ChecklistItem]
     definitionOfDone: list[ChecklistItem]
     actorMemory: dict[str, JsonValue]
-    members: dict[str, MemberKindSize]
 
 
 class EditBase(_Fields, total=False):

@@ -14,7 +14,7 @@ from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
-from starpulse.contracts.task_events import DependencyMark, FrozenEdit, MemberKindSize, StartCriteria
+from starpulse.contracts.task_events import DependencyMark, FrozenEdit, StartCriteria
 from starpulse.contracts.tiers import Override
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
@@ -77,7 +77,6 @@ class Task(BaseModel):
     acceptance_criteria: list[ChecklistItem]
     definition_of_done: list[ChecklistItem]
     actor_memory: dict[str, JsonValue]
-    members: dict[str, MemberKindSize]
     frozen: FrozenEdit | None
     released: ClaimRelease | None
     archived: bool

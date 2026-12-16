@@ -117,7 +117,7 @@ and norm it had then, and never revised; an `overcounted` task and a task with n
 - `starpulse_slice_norm_ratio{profile,kind,size}`: a histogram of `task_wte` ÷ `norm_wte`, buckets 1, 1.5, 2, 3, 5, 10 and +Inf, so
   the share at 2× or 3× is exact. A task with no norm is not observed.
 - `starpulse_slice_goal_ratio{size}`: a histogram of `task_wte` ÷ the size's goal, buckets 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5
-  and +Inf; its `le="1"` bucket is the share at or under goal. A size with no goal and a `batch-umbrella` are not observed.
+  and +Inf; its `le="1"` bucket is the share at or under goal. A size with no goal is not observed.
 - `starpulse_size_goal_wte{size}`: each `[analytics] size_goal_wte` amount (read at start; a fixed amount the operator sets,
   never derived from the norm or a rolling statistic).
 - `starpulse_slice_task_norm_ratio`, `_steps_ratio` (steps over the median of its cell's tasks of the same profile),
@@ -132,12 +132,10 @@ outlier_ratio = 3
 ```
 
 Blind spot: `setup` holds only the work before the build machine's first `worktree_ready` Stay ends, so a task that
-never entered it reports none. A task with no labels has no norm. A `batch-umbrella` task is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
+never entered it reports none. A task with no labels has no norm. A finished `batch-umbrella` task (nothing files one now) is in no norm cell, so its fixed size-8 label leaves size 8's norm to the tasks that do
 one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 3.81 M for the other 26, above size 5's
-2.72 M). Its own norm is per phase the sum of its members' kind × size phase norms, read from the kind and size its
-`members` record keeps for each; one member whose cell has no norm leaves it null (`no_norm_reason` "a member has no
-norm"). A split-out member stays in the record under the id of the task it became, `split` naming its member key, and
-takes no part in that sum.
+2.72 M). It has no norm of its own, and `no_norm_reason` reads "no kind or size" for it. The per-member norm and the `members` record are gone; the
+event log still holds the `members` an older Event wrote, which the fold skips.
 
 ## Group recurring work
 

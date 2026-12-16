@@ -5,7 +5,7 @@ from pydantic import Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineTask, SpendSplit
+from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineTask
 from starpulse.contracts.api.dto.task_list import PullRequestCard, TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
 
@@ -44,7 +44,4 @@ class TaskDetail(TaskFields):
         ..., description="By machine, the rounds of it the task finished; a machine with none is left out."
     )
     incident: Incident | None = Field(..., description="The incident the task owns; null for a task that owns none.")
-    spendSplits: list[SpendSplit] = Field(
-        ..., description="Each member split out of a batch umbrella the task is the umbrella or the new task of."
-    )
     rel: TaskDetailRel

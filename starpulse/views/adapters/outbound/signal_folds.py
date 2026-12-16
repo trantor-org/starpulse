@@ -199,7 +199,7 @@ class SignalFolds:
 
     def tasks_spend(self, tasks: Collection[str], since: float, before: float | None = None) -> dict[str, Spend]:
         """Each of `tasks`' phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks
-        in its (kind, size) cell that entered a board state at or after `since` (a batch umbrella's, each member's cell),
+        in its (kind, size) cell that entered a board state at or after `since`,
         as `spend.task_spend` weighs it against them, and the board's labels of those tasks and it. A peer's row is its
         spend over all its Stays, as `SpendNorm` last kept it. The board's `in_cell` says which of the recent tasks are in
         a cell, once a read for each cell; no archived task of the cell is looked at. Without a board (`titled`,
@@ -229,6 +229,6 @@ class SignalFolds:
             kept = [stay for stay in held[task] if before is None or stay["enteredAt"] < before]
             own = spend.phases(kept, self._phase_machine)
             rows = {(task, phase): row | {"overcounted": task in early} for phase, row in own.items()}
-            peers, weighed = peers_of(frozenset(cell for cell in cells.norm_cells(mine, task) if cell is not None))
+            peers, weighed = peers_of(frozenset([cell] if (cell := cells.cell_of(mine, task)) else []))
             found[task] = rows, weighed, {**peers, **mine}
         return found

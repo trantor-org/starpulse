@@ -20,7 +20,6 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
-    true,
     type_coerce,
 )
 
@@ -343,23 +342,6 @@ def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select
     return query if only is None else query.where(tasks.c.id == only)
 
 
-def spend_splits(task_id: str) -> Select[Any, Any, Any]:
-    """The `umbrella`, `member` and `task` of each split-out member `task_id` is the umbrella or the new task of: one
-    walk of the partial index of members records, whose literal predicate the query repeats to use it."""
-    held = func.json_each(tasks.c.members).table_valued("key", "value").alias("held")
-    member = func.json_extract(held.c.value, "$.split")
-    return (
-        select(tasks.c.id.label("umbrella"), member.label("member"), held.c.key.label("task"))
-        .select_from(tasks.join(held, true()))
-        .where(
-            tasks.c.members != literal_column("'{}'"),
-            member.is_not(None),
-            or_(tasks.c.id == task_id, held.c.key == task_id),
-        )
-        .order_by(tasks.c.id, held.c.key)
-    )
-
-
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
     """Each Task's id, title, milestone, labels, kind, size, model and effort, archived ones included, without the bodies a card
     draws; `ids` limits them to those Tasks, each one a primary-key seek."""
@@ -371,7 +353,6 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
         tasks.c.kind,
         tasks.c.size,
         tasks.c.aliases,
-        tasks.c.members,
         tasks.c.model,
         tasks.c.effort,
     )

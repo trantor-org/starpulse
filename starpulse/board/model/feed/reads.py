@@ -373,10 +373,6 @@ class ReadMethods:
         read model's query answers, archived Tasks included; `ids` limits them to those tasks."""
         return self._read_model.titled(ids)
 
-    def spend_splits(self, task_id: str) -> list[dict[str, str]]:
-        """The `umbrella`, `member` and `task` of each split-out member the task is the umbrella or the new task of."""
-        return self._read_model.spend_splits(task_id)
-
     def machine_rows(self, flow: str, tasks: Collection[str]) -> dict[str, dict]:
         """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
         return self._read_model.machine_agents(flow, tasks)

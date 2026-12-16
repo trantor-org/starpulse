@@ -1076,26 +1076,12 @@ type SpendPhase {
   norm_profile: String
 
   """
-  Why `phase_norm_wte` is null: `batch umbrella`, `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm.
+  Why `phase_norm_wte` is null: `no kind or size`, or `under 5 peers in kind × size`; null when there is a norm.
   """
   no_norm_reason: String
 
   """`wte` is over three times `phase_norm_wte`."""
   phase_above_norm: Boolean!
-}
-
-"""
-One member split out of a batch umbrella, whose spend up to the split stays billed to the umbrella.
-"""
-type SpendSplit {
-  """The batch umbrella that was billed."""
-  umbrella: ID!
-
-  """The key the member had in the umbrella, such as `M1`."""
-  member: String!
-
-  """The task the member became."""
-  task: ID!
 }
 
 """
@@ -1472,11 +1458,6 @@ type Task {
   The sessions pinned to the task, each once, in the order they were first pinned.
   """
   sessions: [TaskSession!]!
-
-  """
-  The members split out of this batch umbrella, and the split this task came from: the umbrella's `spend` still holds their work from before the split.
-  """
-  spendSplits: [SpendSplit!]!
 }
 
 """

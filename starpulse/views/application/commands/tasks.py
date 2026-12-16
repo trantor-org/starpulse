@@ -515,8 +515,6 @@ def _create_details(request: CreateSpec) -> dict[str, Any]:
     details |= {field: getattr(request, field) for field in ALLOWED if getattr(request, field) is not None}
     details["description"] = request.description
     details["startCriteria"] = _stops(request.description)
-    if request.members:
-        details["members"] = request.members
     if "definitionOfDone" in details:
         details["definitionOfDone"] = [{"text": item, "checked": False} for item in details["definitionOfDone"]]
     return details

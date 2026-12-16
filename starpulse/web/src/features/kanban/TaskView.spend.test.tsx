@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
-import { forgetSpend } from "./spend";
 import sheet from "../../style.css?raw";
 import { detailOf, props, record } from "../../tests/taskViewFixtures";
 
@@ -15,7 +14,7 @@ const boxes = (host: Element) => {
   return [...spend.querySelectorAll(".spend, .spend-total, .spend-row, .spend-row > *")].map((el) => el.classList.item(0));
 };
 
-afterEach(() => { forgetSpend(); vi.unstubAllGlobals(); document.body.innerHTML = ""; });
+afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 describe("the task view's Spend rail", () => {
   it.each([["one phase", [row]], ["no spend", []]])("holds its loaded height while the read is pending: %s", async (_, spend) => {
