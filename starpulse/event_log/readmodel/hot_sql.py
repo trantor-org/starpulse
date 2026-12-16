@@ -283,6 +283,7 @@ _PLAIN: dict[str, str] = {
     "ask": f"json(nullif({_column('ask')}, '{{}}'))",
     "released": f"json({_column('released')})",
     "follows": _text("follows"),
+    "followsKey": f"nullif({_column('follows')}, '')",
     "resumeHeld": (
         f"json(CASE WHEN ({_at(_column('actor_memory'), '$.resume_held', text=True)}) THEN 'true' ELSE 'false' END)"
     ),

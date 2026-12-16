@@ -123,7 +123,14 @@ def _inputs(
             if t[ends[1]] == working and t[ends[0]] != working and t[ends[0]] in shown
         )
     ]
-    return {"states": states, "transitions": transitions, "branches": _branches(machines, flow), "edges": edges}
+    lenses = _lenses(machines) if QA in ids else []
+    return {
+        "states": states,
+        "transitions": transitions,
+        "branches": _branches(machines, flow),
+        "edges": edges,
+        "lenses": lenses,
+    }
 
 
 def _branches(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -162,8 +169,12 @@ def _layout(inputs: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _moons(inputs: dict[str, Any]) -> dict[str, list[str]]:
-    """The side machines of each phase, as the room a sun keeps round it for a machine's moons."""
-    return {phase: [branch["machine"] for branch in branches] for phase, branches in inputs["branches"].items()}
+    """The side machines of each phase, as the room a sun keeps round it for a machine's moons, and the qa lenses, which circle the
+    qa sun at a moon's distance."""
+    beside = {phase: [branch["machine"] for branch in branches] for phase, branches in inputs["branches"].items()}
+    if inputs["lenses"]:
+        beside[QA] = [*beside.get(QA, ()), *inputs["lenses"]]
+    return beside
 
 
 def _stations(level: Mapping[str, Any], inputs: dict[str, Any]) -> list[dict[str, Any]]:

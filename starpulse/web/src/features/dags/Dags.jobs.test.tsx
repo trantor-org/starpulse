@@ -7,7 +7,7 @@ import { Dags } from "./Dags";
 import type { Dag, RunStatus } from "../../api";
 
 const job = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
-  name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [], ...over,
+  name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], ...over,
 });
 // the notes and runs below are what the server's list view query builds from the jobs
 const run = (key: string, status: RunStatus, line: string, startedAt: number, endedAt: number | null, url: string) => ({ key, status, line, url, live: endedAt === null, startedAt, endedAt });

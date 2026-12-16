@@ -153,10 +153,12 @@ def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | N
     return homes
 
 
-def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]]) -> dict[str, Any]:
+def _row(
+    job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]], week: Mapping[str, Any]
+) -> dict[str, Any]:
     domain, process = homes.get(job["name"], ("Other", None))
     run = (job.get("active") or [None])[0]
-    stats = job["stats"] or {}
+    stats = week.get(job["name"]) or {}
     return {
         "name": job["name"],
         "domain": domain,
@@ -180,11 +182,14 @@ def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]]) ->
     }
 
 
-def job_rows(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """`jobs` as one row each, in the order given. A row holds only what its own job says, its group being the adapter
-    instance that lists it (the name's part before the `/`), so a change of one job changes no other row."""
+def job_rows(
+    jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]], week: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """`jobs` as one row each, in the order given, the facts of a row holding its job's statistics from `week`, by name. A
+    row holds only what its own job and its own week say, its group being the adapter instance that lists it (the name's
+    part before the `/`), so a change of one job changes no other row."""
     homes = _homes(domains)
-    return [_row(job, homes) for job in jobs]
+    return [_row(job, homes, week) for job in jobs]
 
 
 def jobs_derived(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -211,7 +216,9 @@ def jobs_derived(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def list_jobs(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """`jobs` as `job_rows` with what `jobs_derived` makes of them."""
-    rows = job_rows(jobs, domains)
+def list_jobs(
+    jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]], week: Mapping[str, Any]
+) -> dict[str, Any]:
+    """`jobs` as `job_rows` with their `week` and what `jobs_derived` makes of them."""
+    rows = job_rows(jobs, domains, week)
     return {"rows": rows, **jobs_derived(rows)}

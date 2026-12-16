@@ -248,6 +248,9 @@ export interface Body extends RawTask {
   h?: HPlace;
   /** Its dot's opacity while it fades between suns no curve joins. */
   alpha?: number;
+  /** A task in qa: its round, and each lens's state in it. */
+  round?: number;
+  lensStates?: Record<string, string>;
 }
 /** A task a lifecycle machine placed, drawn on the state its latest event left it in. */
 export interface MachineTask extends RawTask {
@@ -311,7 +314,11 @@ export interface Scene {
   top?: MachineTop;
   /** The In Progress level: the working state's phases as `galaxies`, drawn as the Board draws its states. */
   progress?: boolean;
+  /** The In Progress level's qa sun: the lenses round it, and the round lanes its tasks sit on. */
+  lens?: LensRing;
 }
+/** The qa sun's lenses at even angles on a ring of radius `R` from its centre, and its round lanes' radii, r1 innermost. */
+export interface LensRing { host: Host; R: number; names: string[]; lanes: number[] }
 /** The machine across a level's top: where each state and name sits, how tall it is, and the states some other machine is entered from. */
 export interface MachineTop extends LedgerTop {
   machine: string;
@@ -499,6 +506,8 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
  * `moon`, a sub-state and its tasks `sub`. Every state takes the same one, busy or empty; MOONS moons sit on its ring where machines map.
  */
 const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38, moon: 18, sub: 16 };
+/** The phase whose sun the qa lenses circle, the lens ring's radius at the sun's own size, and the gap between round lanes. */
+const QA_PHASE = "qa", LENS_R = 96, LANE_GAP = 13, LANES = 3;
 /** The least dot and ring gap a Board state's tasks pack to inside its band, in sky units: a fuller state adds rings, never a wider band. */
 const LEAST_GAP = 2.5;
 /** The machines a Board state's ring holds before the rest page: its primary and the MOONS - 1 on the page. */
@@ -562,7 +571,7 @@ export const turnPage = (pager: Pager) => (pager.page + pager.d + pager.pages) %
 /** How far either side of the ring's bottom its two pager nodes sit: clear of each other's orbit, and of the lowest machine rows. */
 const pagerDx = (ring: number, orbit: number) => Math.max(0.3 * ring, orbit + 3);
 
-const stub = (name: string): Dag => ({ name, status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] });
+const stub = (name: string): Dag => ({ name, status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] });
 
 /** Lay a level out for a W x H canvas. */
 export function build(ctx: Ctx, l: Level): Scene {
@@ -786,7 +795,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       if (ride) riding.set(a, ride);
       (by[ride?.phase ?? phaseOf(a)] ||= []).push(a);
     }
-    const target = new Map<string, Pt>();
+    const target = new Map<string, Pt>(), qaTask = new Map((S.progress?.tasks ?? []).map((t) => [t.id, t])), lenses = S.progress?.lenses ?? [];
     for (const q of level.states) {
       const x = ease(`${q.id}.x`, q.x + ox), y = ease(`${q.id}.y`, q.y + oy), r = ease(`${q.id}.r`, q.r), R = ease(`${q.id}.R`, q.R), d = q.r - SUN_R, outer = FOOT.task1 + d, here = by[q.id] ?? [];
       target.set(q.id, { x: q.x + ox, y: q.y + oy });
@@ -794,7 +803,19 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       let counted = false;
       const text = q.lines.map((l) => ({ text: l.sub ? (counted ? "" : ((counted = true), countText(here.length))) : l.text, size: l.size / unit, y: l.y / unit, sub: l.sub }));
       const g: Galaxy = { id: q.id, name: q.lines.filter((l) => !l.sub).map((l) => l.text).join(" "), x, y, r, n: here.length, color: PHASE, final: false, subs: [], R, moonR: 0, visR: outer + 7, edge: R, text, reach: [R, R], loops: [] };
-      const free = here.filter((a) => !riding.has(a)), packed = pack(free.length, FOOT.task0 + d, outer, 11, 12), ring = free.length ? attach(free, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r;
+      const free = here.filter((a) => !riding.has(a));
+      if (q.id === QA_PHASE && lenses.length) {
+        // qa: a task sits on the lane of its round (r1 innermost, r3 holding round 3 and beyond), the lenses at even angles round the sun
+        const lanes = Array.from({ length: LANES }, (_, i) => FOOT.task0 + d + i * LANE_GAP), onLane = lanes.map(() => [] as RawTask[]);
+        for (const a of free) onLane[Math.min(LANES, Math.max(1, qaTask.get(a.id)?.round ?? 1)) - 1].push(a);
+        onLane.forEach((list, i) => list.forEach((a, j) => {
+          const t = qaTask.get(a.id);
+          scene.tasks.push({ ...a, host: g, R: lanes[i], a0: (j / list.length) * TAU - Math.PI / 2 + i * 0.37, w: (i % 2 ? -1 : 1) * (TAU / 240) * (lanes[0] / lanes[i]), big: false, x, y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [], round: t?.round ?? 1, lensStates: t?.lenses ?? undefined });
+        }));
+        g.rings = lanes;
+        scene.lens = { host: g, R: LENS_R + d, names: lenses, lanes };
+      }
+      const packed = pack(free.length, FOOT.task0 + d, outer, 11, 12), ring = scene.lens?.host === g ? scene.lens.lanes[LANES - 1] : free.length ? attach(free, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r;
       g.edge = ease(`${q.id}.edge`, here.length > free.length ? Math.max(52 + d, ring + 10) : ring + 10);
       g.moonR = ease(`${q.id}.moonR`, outer + 16);
       scene.galaxies[q.id] = g;

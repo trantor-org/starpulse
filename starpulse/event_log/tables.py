@@ -356,23 +356,6 @@ workflows = Table(
     UniqueConstraint("instance", "workflow"),
 )
 
-#: The jobs no runs adapter can be asked about, by the instance that pushed them (empty for a bare push) and name: the
-#: last run and the steps it reported. Nothing reads or writes it now: `runs` and `workflows` hold them (classed dead).
-jobs = Table(
-    "jobs",
-    metadata,
-    uuid_id(),
-    Column("instance", String, nullable=False),
-    Column("name", String, nullable=False),
-    Column("status", String, nullable=False),
-    Column("run_id", String, nullable=False),
-    Column("started_at", String, nullable=False),
-    Column("finished_at", String, nullable=False),
-    Column("steps", JSON, nullable=False),
-    UniqueConstraint("instance", "name"),
-    one_of("jobs", "status", get_args(RunStatus)),
-)
-
 #: Every machine ever registered, by the one name it is spelled everywhere: lowercase, words joined by `-`, the stem of
 #: its definition file. Its id outlives a retire. A row names no machine a document declares until one is activated.
 machines = Table(

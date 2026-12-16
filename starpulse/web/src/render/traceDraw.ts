@@ -143,7 +143,8 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
   function drawTrace() {
     const { S, scene: sc, mouse, spotted } = io, { K, ZS } = dc;
     const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null).trace;
-    if (!t || !S || !sc || !io.pinnable(t.subject)) return;
+    // a qa task on the In Progress level lights its lenses instead: no path, veil or ring is drawn for it
+    if (!t || !S || !sc || !io.pinnable(t.subject) || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates)) return;
     const body = bodyOf(t.subject), mode = io.level().kind as Mode, board = mode === "board", run = io.runFor(t.subject);
     if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.planets.length || sc.sun : sc.mEdges.length)) {
       // a sun level draws only the Board paths in and out of its state, rim to rim as the Board's are

@@ -26,6 +26,7 @@ __all__ = [
     "stop_entries",
     "subjects",
     "waits",
+    "withdrawn",
     "written",
 ]
 
@@ -36,6 +37,8 @@ WAITS = (EVENT, MILESTONE)
 _MILESTONE_WAIT = "milestone:"
 PUSHBACK = "pushback"
 OPERATOR_ANSWER = "operator_answer"
+#: The edit change, no record field, that drops the unmet `operator_answer` criterion of an ask its holder withdrew.
+WITHDRAW_ASK = "withdrawAsk"
 _Entries = Sequence[dict[str, Any]]
 
 
@@ -134,6 +137,11 @@ def answered(entries: _Entries) -> bool:
 def unanswered(entries: _Entries) -> bool:
     """Whether an `operator_answer` criterion is still unmet: the parked question has no recorded answer."""
     return any(_unmet_answer(each) for each in entries)
+
+
+def withdrawn(entries: _Entries) -> list[dict[str, Any]]:
+    """`entries` without the unmet `operator_answer` criterion: its ask was withdrawn, so no answer is owed."""
+    return [each for each in entries if not _unmet_answer(each)]
 
 
 def _unmet_answer(entry: dict[str, Any]) -> bool:

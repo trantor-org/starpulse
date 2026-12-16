@@ -14,6 +14,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 from starpulse.event_log import events as machine_events
+from starpulse.event_log import latest
 from starpulse.event_log.event_log import EventLog, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -235,7 +236,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
 
 def write_history_with_events(configured: Path | None) -> None:
     """Have this process write each machine event's history rows and place it on its task's machine row in the
-    transaction that appends it.
+    transaction that appends it, and keep the latest rows of the harness machine in the `latest` bucket the config names.
 
     `configured` is the `--config` it was started with. The config and the store are read at its first such append."""
 
@@ -254,6 +255,13 @@ def write_history_with_events(configured: Path | None) -> None:
         return write
 
     write_in_append(machine_events.STREAM, build)
+    latest.use(lambda: _latest_bucket(configured))
+
+
+def _latest_bucket(configured: Path | None) -> Any:
+    from starpulse.runtime import buckets
+
+    return buckets.latest(load(discover(configured)))
 
 
 def intake_metrics(config: Any) -> Callable[[], str]:

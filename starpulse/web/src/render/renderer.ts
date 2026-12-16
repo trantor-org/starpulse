@@ -699,7 +699,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const sky = S!;
     switch (h.kind) {
       case "task": {
-        const o = h.o, at = subjectOf(h)!, kind = `task · ${stateName(o.state)}${o.today ? " today" : ""}${o.host.states ? ` · orbiting ${(o.host as Planet).title || o.host.name}` : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
+        const o = h.o, at = subjectOf(h)!, kind = `task · ${stateName(o.state)}${o.round ? ` · qa round ${o.round}` : ""}${o.today ? " today" : ""}${o.host.states ? ` · orbiting ${(o.host as Planet).title || o.host.name}` : ""}${taskTraits(o.model, liveTasks.has(o.id))}${o.frozen ? ` · ${frozenNote(o.frozen)}` : ""} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
         return traceCard({ kind, id: o.id, title: o.title, goal: goalOf(sky.board.machine) }, runFor(at), prefs().clock);
       }
       case "mtask": {
@@ -886,7 +886,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     return t;
   }
   const boardIO = {
-    get S() { return S; }, get scene() { return scene; }, get T() { return T; }, moves, get liveTasks() { return liveTasks; }, get hotEdge() { return hotEdge; },
+    get S() { return S; }, get scene() { return scene; }, get T() { return T; }, moves, get liveTasks() { return liveTasks; }, get hotEdge() { return hotEdge; }, get pinned() { return pin?.kind === "task" ? pin.id : null; },
     events: () => EVENTS(), moving, sized, sourceOf, ties,
   };
   const boardDrawing = boardDraw(dc, pen, boardIO);
@@ -954,6 +954,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     boardDrawing.drawSun();
     boardDrawing.drawPlanets();
     boardDrawing.drawTasks();
+    boardDrawing.drawLenses();
     boardDrawing.drawMachineEdges(scene!.mEdges);
     boardDrawing.drawStates(scene!.mStates, true);
     drawSource();
@@ -1045,7 +1046,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       heartbeat();
     }
   };
-  const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans });
+  const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans, lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")) });
   /** Eased by the frame itself, whatever the DAGs do. */
   const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || railMoving || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */

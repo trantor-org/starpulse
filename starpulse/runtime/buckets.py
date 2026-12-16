@@ -4,7 +4,18 @@ from functools import cache
 from typing import Any
 
 from starpulse.bridge.bucket import JetStreamBucket
-from starpulse.event_log.bucket import GITHUB, GITHUB_READS, LEDGERS, LEDGERS_TTL_S, SAVED, SAVED_TTL_S, STATE, Bucket
+from starpulse.event_log.bucket import (
+    GITHUB,
+    GITHUB_READS,
+    LATEST,
+    LATEST_TTL_S,
+    LEDGERS,
+    LEDGERS_TTL_S,
+    SAVED,
+    SAVED_TTL_S,
+    STATE,
+    Bucket,
+)
 
 
 def url(config: Any) -> str:
@@ -27,6 +38,16 @@ def saved(config: Any) -> Bucket:
 
 def ledgers(config: Any) -> Bucket:
     return JetStreamBucket(url(config), LEDGERS, ttl=LEDGERS_TTL_S)
+
+
+def latest(config: Any) -> Bucket:
+    """The `latest` bucket, one connection for every caller in this process."""
+    return _latest(url(config))
+
+
+@cache
+def _latest(at: str) -> Bucket:
+    return JetStreamBucket(at, LATEST, ttl=LATEST_TTL_S)
 
 
 def github(config: Any) -> Bucket:

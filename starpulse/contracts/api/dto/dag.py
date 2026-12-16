@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStats, RunStatus, Step
+from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 
@@ -20,9 +20,6 @@ class DagBody(_Api):
     steps: list[Step]
     schedule: list[str] = Field(
         description="The cron expressions that start the workflow; empty when it runs only when asked for."
-    )
-    stats: RunStats | None = Field(
-        description="The workflow's runs over the last seven days; None when it never ran or they are unknown."
     )
     rerun: Rerun | None = Field(
         description="What the workflow declares about a rerun repeating its effects; None when it declares nothing."

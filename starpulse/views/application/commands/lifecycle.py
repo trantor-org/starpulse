@@ -14,6 +14,7 @@ from starpulse.bridge.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import (
     AlreadyDone,
     Archived,
+    AskNotWithdrawn,
     AskRepeated,
     BlockCycle,
     CriterionChecked,
@@ -295,6 +296,40 @@ def _operators_ask(current: dict[str, Any], ask: OperatorAsk) -> dict[str, Any]:
     return {"ask": ask}
 
 
+def _withdraw_ask(
+    feed: BoardFeed,
+    task: str,
+    agent: dict[str, Any],
+    comment: str,
+    who: Who,
+    read: Callable[[str], Mapping[str, Any] | None],
+    edit: Callable[..., Written],
+    afresh: Callable[[str], AbstractContextManager[Any]],
+) -> Parked:
+    """Withdraw the open ask of the Needs attention `task` its holder `who` raised: one edit drops the ask and its
+    unmet `operator_answer` criterion and requests that the task actor move the task back In Progress."""
+    if not is_holder(agent, who):
+        holder = agent.get("assignee") or "no session"
+        why = f"only the session holding {task} withdraws its ask: it is held by {holder}, not by {who.session or 'this writer'}"
+        raise AskNotWithdrawn(task=task, why=why).refused()
+
+    def plan(current: dict[str, Any]) -> dict[str, Any]:
+        stored = current.get("ask")
+        if not stored or criteria.answer_of(current.get("startCriteria") or [], stored):
+            raise AskNotWithdrawn(
+                task=task, why="it holds no open ask: none is stored, or the operator answered it"
+            ).refused()
+        return {"ask": None, criteria.WITHDRAW_ASK: True}
+
+    said = f"Withdrew its ask: {comment.strip() or 'the question is moot'}"
+    if (working := feed.roles.working) is None:
+        raise NoParkLane(task=task, reason="operator").refused()
+    request = LaneRequest("move", who.created_by, said, working)
+    return _lifecycle_edit(
+        feed, task, working, who, said, read, edit, plan, moves=False, request=request, afresh=afresh
+    )
+
+
 def _nonblank(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -339,12 +374,17 @@ def park_task(
     on tasks and a Waiting task waiting on events are gated by the edit with no request, and the park itself moves a
     Ready one to Waiting. A wait on one criterion parks In Progress work only, and an ask the task already records
     with an operator answer is refused, as is a park of an In Progress task by an agent session that does not hold it.
+
+    An `operator` park with no ask (`None`) of a Needs attention task withdraws its open ask (`_withdraw_ask`): only its
+    holder may, and the task actor then moves it back In Progress.
     """
     if (agent := held_task(feed, task)) is None:
         raise not_held(feed, task)
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         raise refused
     roles, state = feed.roles, agent["state"]
+    if reason == "operator" and value is None and state == roles.attention:
+        return _withdraw_ask(feed, task, agent, comment, who, read, edit, afresh)
     settles = (roles.ready, roles.review, roles.waiting)
     parkable = {
         "untilTask": (roles.working, roles.attention, *settles),

@@ -28,9 +28,9 @@ const task = (id: string, state: string): RawTask => ({ id, title: id, state, mo
 const snap = (tasks: RawTask[]): Snapshot => ({
   graphs: ["board"],
   flows: [{ name: "board", agents: tasks, machine: machine(["ready", "in_progress", "review"]) }],
-  dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] }],
+  dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }],
   domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }],
-  jobs: jobsData({ now: 0, dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [] }], domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }] }).model,
+  jobs: jobsData({ now: 0, dags: [{ name: "temporal/deliver", status: "succeeded", runId: "r1", startedAt: "", finishedAt: "2026-10-11T00:00:00Z", schedule: [], rerun: null, startUrl: "", steps: [] }], domains: [{ name: "Delivery", dags: [{ name: "temporal/deliver" }] }] }).model,
   cues: [],
   settled: {},
   error: null,

@@ -14,7 +14,6 @@ CLASSES: dict[str, str] = {
     "documents": "durable",
     "event_outbox": "ephemeral",
     "harness_config": "durable",
-    "jobs": "dead",
     "machine_active": "durable",
     "machine_events": "durable",
     "machine_states": "durable",

@@ -1,7 +1,9 @@
 """The read model's reads: what the page, the agent CLI, search and the Scheduler ask of the Task tables."""
 
+import json
 import sqlite3
-from collections.abc import Collection, Generator, Mapping
+import zlib
+from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
 from typing import Any, cast
@@ -21,7 +23,8 @@ from sqlalchemy import (
     union_all,
 )
 
-from starpulse.event_log import fixed_sql, machine_refs
+from starpulse.contracts.stamps import iso
+from starpulse.event_log import fixed_sql, latest, machine_refs
 from starpulse.event_log.pinned import connected, pin
 from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, task_uuid
 from starpulse.event_log.readmodel.fold import Row
@@ -42,6 +45,7 @@ _ALIASES = func.json_each(tasks.c.aliases).table_valued("value")
 _ALIASED = tasks.c.aliases != literal_column("'[]'")
 
 _mt = machine_tasks.c
+_UUID_LENGTH = 36
 #: What a machine row's subject is called: its task, by the key the task answers to now, or its run's name.
 _SUBJECT = func.coalesce(task_uuid.key_of(_mt.task_id), _mt.run)
 #: A machine row's columns as read: its machine and its subject first, which order the rows.
@@ -69,6 +73,10 @@ class ReadModel:
     def engine(self) -> Engine:
         """The database the read model's rows and the Events they are folded from are in."""
         return self._engine
+
+    @property
+    def _latest(self) -> latest.Latest:
+        return latest.of(self._engine)
 
     def pinned(self) -> AbstractContextManager[None]:
         """Within the block every read of the store on this thread shares one pooled connection (`pin`)."""
@@ -395,6 +403,10 @@ class ReadModel:
 
     def machine_task_ids(self, machine: str, since: float | None = None) -> list[str]:
         """The ids `machine` placed at or after `since` (None: every one), read without their records."""
+        if machine in latest.MACHINES:
+            return sorted(
+                agent["id"] for agent in self._latest.agents(machine) if since is None or agent["active"] >= since
+            )
         statement = select(_SUBJECT).where(machine_tasks.c.machine_id == machine_refs.id_of(machine))
         if since is not None:
             statement = statement.where(machine_tasks.c.active_at >= since)
@@ -402,12 +414,18 @@ class ReadModel:
 
     def machine_task(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for `task`, or None when it places none."""
+        if machine in latest.MACHINES:
+            return self._latest.get(machine, task) or self._latest_of_uuid(machine, task)
         with self._reading() as db:
             row = db.execute(_AGENT, {"machine": machine, "task": task}).first()
         return None if row is None else agent_of(row.machine, row.task, row)
 
     def newest_activity(self, machine: str, before: float) -> float | None:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
+        if machine in latest.MACHINES:
+            return max(
+                (agent["active"] for agent in self._latest.agents(machine) if agent["active"] < before), default=None
+            )
         with self._reading() as db:
             newest = db.execute(
                 select(func.max(_mt.active_at)).where(
@@ -419,6 +437,12 @@ class ReadModel:
     def machine_agents(self, machine: str, tasks: Collection[str]) -> dict[str, dict[str, Any]]:
         """The agent `machine` holds for each of `tasks` (keys) it places, by key: a batch of tasks to one read per
         500 of them."""
+        if machine in latest.MACHINES:
+            found = self._latest.many(machine, tasks)
+            for task in tasks:
+                if task not in found and (agent := self._latest_of_uuid(machine, task)):
+                    found[task] = agent
+            return found
         found: dict[str, dict[str, Any]] = {}
         for at in range(0, len(tasks := list(tasks)), 500):
             with self._reading() as db:
@@ -465,11 +489,22 @@ class ReadModel:
     ) -> dict[str, tuple[str, int]]:
         """`machine_lanes` as the JSON a list of `shape` sends, each trail cut to its `newest` steps: every machine's rows
         joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget."""
-        placed = self._placed(machine, since, keep_open, live_since, part=part).subquery()
-        statement = select(placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest)), func.count())
-        with self._reading() as db:
-            found = db.execute(statement.group_by(placed.c.machine)).all()
-        return {name: (written, count) for name, written, count in found}
+        arrays: dict[str, tuple[str, int]] = {}
+        if machine not in latest.MACHINES:
+            placed = self._placed(machine, since, keep_open, live_since, part=part).subquery()
+            statement = select(placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest)), func.count())
+            with self._reading() as db:
+                arrays = {
+                    name: (written, count)
+                    for name, written, count in db.execute(statement.group_by(placed.c.machine)).all()
+                }
+        kept: dict[str, list[dict[str, Any]]] = {}
+        for name, agent in self._latest_rows(machine, since, keep_open, live_since, None, part):
+            kept.setdefault(name, []).append(agent)
+        return arrays | {
+            name: (",".join(_shaped(shape, name, a, newest) for a in agents), len(agents))
+            for name, agents in kept.items()
+        }
 
     def _placed(
         self,
@@ -515,15 +550,56 @@ class ReadModel:
         only_task: str | None = None,
         part: tuple[int, int] | None = None,
     ) -> list[tuple[str, dict[str, Any]]]:
-        statement = self._placed(machine, since, keep_open, live_since, only_task, part)
-        if since is None:
-            statement = statement.order_by(_MACHINE_COLUMNS[0], _MACHINE_COLUMNS[1])
+        found: Sequence[Any] = []
+        if machine not in latest.MACHINES:
+            statement = self._placed(machine, since, keep_open, live_since, only_task, part)
+            if since is None:
+                statement = statement.order_by(_MACHINE_COLUMNS[0], _MACHINE_COLUMNS[1])
+            with self._reading() as db:
+                found = db.execute(statement).all()
+            if since is not None:
+                # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
+                found = sorted(found, key=lambda row: row[:2])
+        placed = [(row.machine, agent_of(row.machine, row.task, row)) for row in found]
+        kept = self._latest_rows(machine, since, keep_open, live_since, only_task, part)
+        return sorted(placed + kept, key=lambda row: (row[0], row[1]["id"])) if kept else placed
+
+    def _latest_of_uuid(self, machine: str, task: str) -> dict[str, Any] | None:
+        """The agent `machine` holds for the task whose UUID is `task`: its row is under the key the task answers to."""
+        if len(task) != _UUID_LENGTH:
+            return None
         with self._reading() as db:
-            found = db.execute(statement).all()
-        if since is not None:
-            # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
-            found = sorted(found, key=lambda row: row[:2])
-        return [(row.machine, agent_of(row.machine, row.task, row)) for row in found]
+            key = db.execute(select(queries.ID).where(queries.UUID.in_((task,)))).scalar()
+        return None if key is None else self._latest.get(machine, key)
+
+    def _latest_rows(
+        self,
+        machine: str | None,
+        since: float | None,
+        keep_open: str | None,
+        live_since: float | None,
+        only_task: str | None,
+        part: tuple[int, int] | None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """The rows of the machines kept in the `latest` bucket that `_placed` would have selected: `machine`'s (None: all
+        of them), placed at or after `since`, or of a live task when `keep_open` names the done lane."""
+        names = latest.MACHINES if machine is None else latest.MACHINES & {machine}
+        live: set[str] = set()
+        if names and since is not None and keep_open is not None:
+            with self._reading() as db:
+                live = set(
+                    db.execute(
+                        select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
+                    ).scalars()
+                )
+        return [
+            (name, agent)
+            for name in sorted(names)
+            for agent in self._latest.agents(name)
+            if (only_task is None or only_task == agent["id"])
+            and (part is None or zlib.crc32(agent["id"].encode()) % part[1] == part[0])
+            and (since is None or agent["active"] >= since or agent["id"] in live)
+        ]
 
     def _summaries(self, statement: Select[Any]) -> list[dict[str, Any]]:
         with self._reading() as db:
@@ -535,3 +611,25 @@ class ReadModel:
     def _ids(self, statement: Select[Any]) -> list[str]:
         with self._reading() as db:
             return list(db.execute(statement).scalars())
+
+
+def _shaped(shape: hot_sql.Shape, machine: str, agent: dict[str, Any], newest: int | None) -> str:
+    """`agent` as the JSON object of `shape` that `hot_sql.machine_rows` writes for a stored row, its trail cut to the `newest` steps."""
+    fields = {
+        "machine": machine,
+        "id": agent["id"],
+        "task": agent["id"],
+        "title": agent["title"],
+        "model": "",
+        "state": agent["state"],
+        "steps": agent["steps"],
+        "active": iso(agent["active"]),
+    }
+    written: dict[str, Any] = {}
+    for key, name, sub in shape:
+        if sub is None:
+            written[key] = fields[name]
+            continue
+        steps = agent["trail"] if newest is None else agent["trail"][max(len(agent["trail"]) - newest, 0) :]
+        written[key] = [{k: iso(step["at"]) if n == "at" else step.get(n) for k, n, _ in sub} for step in steps]
+    return json.dumps(written, separators=(",", ":"))

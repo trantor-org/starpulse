@@ -22,12 +22,11 @@ const epoch = (stamp: string) => (stamp ? Date.parse(stamp) / 1000 : 0);
 function rowOf(job: Dag, homes: Map<string, { domain: string; process: string | null }>, over: Partial<JobRow> = {}): JobRow {
   const run = job.active?.[0], home = homes.get(job.name);
   const phase: JobRow["phase"] = run || job.status === "running" ? "running" : job.status === "queued" ? "queued" : job.status === "failed" || job.status === "aborted" ? "failed" : job.status === "not_started" ? "idle" : "ok";
-  const stats = job.stats;
   return {
     name: job.name, domain: home?.domain ?? "Other", process: home?.process ?? null, phase, group: job.name.split("/")[0], note: "",
     steps: Object.fromEntries(job.steps.map((s) => [s.name, run?.steps[s.name] ?? s.status])),
     startedAt: epoch(run?.startedAt ?? job.startedAt), finishedAt: epoch(job.finishedAt), step: run?.step ?? "",
-    facts: { schedule: job.schedule.join(", ") || "manual", runs: stats?.runs ?? null, hours: stats?.hours ?? null, medianSeconds: stats?.medianSeconds ?? null, p95Seconds: stats?.p95Seconds ?? null, failureShare: stats?.failureShare ?? null, rerun: job.rerun },
+    facts: { schedule: job.schedule.join(", ") || "manual", runs: null, hours: null, medianSeconds: null, p95Seconds: null, failureShare: null, rerun: job.rerun },
     runs: [], job, ...over,
   };
 }

@@ -122,8 +122,10 @@ The server reads that variable once, at launch. `/clear` gives the session a new
 so after it pass `session` on `board_create`, `board_edit`, `board_start` and each op of a `board_batch`. Every other
 write, a lane's exit tools included, takes none and records the launch session until the server restarts.
 
-The task writes an agent makes most are five verb tools beside `board_edit`, whose schema carries every task field
+The task writes an agent makes most are six verb tools beside `board_edit`, whose schema carries every task field
 (`starpulse.cli.lane_verbs`): `board_comment(text)`, `board_check(n, evidence, checked)`, `board_ask(happened, blocker, options, question)`,
+`board_withdraw_ask(reason)` (the holder of a Needs attention task drops its open ask, and the task actor moves the task back In Progress; a
+second `board_ask` there replaces the ask instead),
 `board_answer(citation, words, choice)` and `board_freeze(reason)` or `board_freeze(lift: true)`; a park is the lane's `board_park` exit. They are served where the API writes are, each with a schema of only its own
 fields (under 1,500 characters), and a call is one `PATCH /api/tasks/{id}` whose body holds only what the tool writes and the
 writer, under a `request_key`: no route is added for a tool. A session that holds a task names none (a session on no task names

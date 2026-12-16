@@ -2,7 +2,7 @@
 // state, the Board's and machines' flow lines, the sun and the DAGs' own step graphs. It draws from the frame's context and primitives (draw.ts)
 // and from what the renderer owns (`BoardIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
 import { fanBadge, stepStatus } from "../features/fanout/fanoutModel";
-import { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, easeO, rgba, tierColor, type Drawing, type DrawCtx } from "./draw";
+import { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, PHASE, easeO, rgba, tierColor, type Drawing, type DrawCtx } from "./draw";
 import { CORE, MACHINE_RING, NAME_INK, STEM } from "./boardPalette";
 import { ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
@@ -14,6 +14,14 @@ import { FLARE, PULSE, RING, TRAVEL, hosted, type Move, type Moves, type Sky } f
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
 export const orbiterLook = (status: string) => ({ spin: status === "running", color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED, dashed: status === "failed" });
+
+/** A qa lens's state as the DAG orbiter it is drawn as: queued still and grey, running turning in the phase indigo (not a DAG's amber), a verdict in the
+ *  DAG run colour it matches, red with the dashed ring for CHANGES and a timeout. */
+const LENS_STATUS: Record<string, string> = { queued: "queued", running: "running", PASS: "succeeded", CHANGES: "failed", TIMED_OUT: "failed", skipped: "skipped" };
+export const lensLook = (state: string) => {
+  const look = orbiterLook(LENS_STATUS[state] ?? "queued");
+  return state === "running" ? { ...look, color: PHASE } : look;
+};
 
 /** The ring a DAG's run ending at `fin` has on screen at `now`, as its age from 0 to 1: one ring per event, over PULSE, never repeated. */
 export const dagRings = (fin: number | undefined, now: number): number[] =>
@@ -28,6 +36,8 @@ export interface BoardIO {
   readonly moves: Moves;
   readonly liveTasks: Set<string>;
   readonly hotEdge: Set<string>;
+  /** The id of the task a click pinned, if any. */
+  readonly pinned?: string | null;
   events(): Move[];
   /** The moves of `flow` on their way now. */
   moving(flow: string): Move[];
@@ -99,6 +109,25 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       if (t.anchor.kind === "cue" && age >= 0 && age < 1) pulse(t.orbiter.x, t.orbiter.y, 5 / dc.K, age, ACT, 16);
     }
   }
+  /** A DAG orbiter: a ring round a core dot in the run's colour, the Spinner's quarter arc turning while it runs, a dashed outer ring after a failure.
+   *  Its parts scale with `r` (6 at rest, 7 hovered, in the page's own pixels), so the qa lenses draw the same orbiter at the sun's scale. */
+  function orbiter(x: number, y: number, r: number, look: ReturnType<typeof orbiterLook>, hot: boolean) {
+    const u = r / (hot ? 7 : 6);
+    dot(x, y, r, rgba(token("bg0"), 0.95));
+    if (look.spin) {
+      circle(x, y, r, rgba(look.color, 0.95), 1.3 * u);
+      dot(x, y, r * 0.45, rgba(look.color, 0.95));
+      cx.strokeStyle = rgba(look.color, 0.9);
+      cx.lineWidth = 1.4 * u;
+      cx.beginPath();
+      cx.arc(x, y, r + 3.5 * u, dc.clock * 4, dc.clock * 4 + Math.PI / 2);
+      cx.stroke();
+      return;
+    }
+    circle(x, y, r, rgba(look.color, look.dashed || hot ? 1 : 0.6), (hot ? 1.5 : 1.2) * u);
+    dot(x, y, r * 0.4, rgba(look.color, look.dashed ? 0.95 : 0.7));
+    if (look.dashed) circle(x, y, r + 4 * u, rgba(look.color, 0.7), u, [2 * u, 2 * u]);
+  }
   /** A hangar: a faint arc behind its orbiters, broken where it would cross a name, one orbiter per DAG and the hangar's name alone. Whether a
    *  DAG runs or failed is its orbiter's to show: the Spinner, or red with a dashed ring. */
   function drawPivot(h: Pivot, turn: ReturnType<typeof dagTurn>) {
@@ -120,20 +149,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const hot = isHot("tie", o), look = orbiterLook(io.S!.dagBy[o.dag]?.status ?? ""), r = (hot ? 7 : 6) / dc.K;
       // a hovered orbiter rings the states of the machine it writes
       if (hot) for (const a of o.subs) circle(a.x, a.y, 10 / dc.K, rgba(MACHINE, 0.9), 1.4 / dc.K, [2 / dc.K, 2 / dc.K]);
-      dot(o.x, o.y, r, rgba(token("bg0"), 0.95));
-      if (look.spin) {
-        circle(o.x, o.y, r, rgba(look.color, 0.95), 1.3 / dc.K);
-        dot(o.x, o.y, r * 0.45, rgba(look.color, 0.95));
-        cx.strokeStyle = rgba(look.color, 0.9);
-        cx.lineWidth = 1.4 / dc.K;
-        cx.beginPath();
-        cx.arc(o.x, o.y, r + 3.5 / dc.K, dc.clock * 4, dc.clock * 4 + Math.PI / 2);
-        cx.stroke();
-        continue;
-      }
-      circle(o.x, o.y, r, rgba(look.color, look.dashed || hot ? 1 : 0.6), (hot ? 1.5 : 1.2) / dc.K);
-      dot(o.x, o.y, r * 0.4, rgba(look.color, look.dashed ? 0.95 : 0.7));
-      if (look.dashed) circle(o.x, o.y, r + 4 / dc.K, rgba(look.color, 0.7), 1 / dc.K, [2 / dc.K, 2 / dc.K]);
+      orbiter(o.x, o.y, r, look, hot);
     }
     cx.globalAlpha = shown;
     const ls = labPx(11.5);
@@ -297,7 +313,13 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       cx.fill();
     }
   }
+  /** The qa task the pointer is on or a click pinned, whose lenses light and whose neighbours dim; none when it is on no qa task. */
+  const focused = () => {
+    const id = dc.hover?.kind === "task" ? dc.hover.o.id : io.pinned;
+    return io.scene!.tasks.find((t) => t.id === id && t.lensStates);
+  };
   function drawTasks() {
+    const held = focused();
     for (const t of io.scene!.tasks) {
       if (t.gone || t.alpha === 0) continue;
       const hot = isHot("task", t), r = dotR(t), lit = io.liveTasks.has(t.id);
@@ -320,8 +342,31 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
           cx.arc(t.host.x, t.host.y, t.R, Math.min(a0, a1), Math.max(a0, a1));
           cx.stroke();
         }
-      dot(t.x, t.y, hot ? r * 1.7 : r, rgba(t.frozen ? ICE : tierColor(t.model), (hot || lit ? 1 : 0.8) * (t.alpha ?? 1)));
+      dot(t.x, t.y, hot ? r * 1.7 : r, rgba(t.frozen ? ICE : tierColor(t.model), (hot || lit ? 1 : 0.8) * (t.alpha ?? 1) * (held && t.lensStates && t !== held ? 0.25 : 1)));
     }
+  }
+  /** The qa sun's lenses, each the DAG orbiter, even round the sun, and its round lanes named r1, r2, r3+. At rest a lens turns while any qa task's
+   *  lens is running there and is grey otherwise; the task in focus lights each lens in the state it holds, and no line is drawn to it. */
+  function drawLenses() {
+    const ring = io.scene!.lens;
+    if (!ring) return;
+    const { host: g, R, names, lanes } = ring, qa = io.scene!.tasks.filter((t) => t.lensStates && !t.gone), held = focused();
+    // each lane names itself on its own ring, a little further round than the lane inside it so the names stay clear of each other at any text size
+    lanes.forEach((lane, i) => {
+      const a = -2.65 + i * 0.3;
+      cx.letterSpacing = `${0.6 / dc.K}px`;
+      text(i === lanes.length - 1 ? `r${i + 1}+` : `r${i + 1}`, g.x + Math.cos(a) * lane, g.y + Math.sin(a) * lane, labPx(9), rgba(MUTED, 0.85), "center", 300);
+    });
+    names.forEach((name, i) => {
+      const a = -Math.PI / 2 + (i * TAU) / names.length, x = g.x + Math.cos(a) * R, y = g.y + Math.sin(a) * R;
+      const state = held ? held.lensStates![name] ?? "queued" : qa.some((t) => t.lensStates![name] === "running") ? "running" : "queued", look = lensLook(state);
+      orbiter(x, y, 5, look, false);
+      const side = Math.cos(a), c = held ? look.color : LABEL;
+      cx.letterSpacing = `${0.6 / dc.K}px`;
+      const rise = Math.sin(a), size = labPx(10.5); // a lens above or below names itself clear of its glyph's spinner arc, whatever the type size, one to the side beside it
+      text(name, x + side * 14, y + rise * (10 + 0.6 * size), size, rgba(c, held ? 0.95 : 0.6), side > 0.3 ? "left" : side < -0.3 ? "right" : "center", 300);
+    });
+    cx.letterSpacing = "0px";
   }
   // state level: each planet runs its own machine; every move is a comet along its chord and the planet's rim glows while it moves
   // what sits beside a moon (its DAGs, its name) clears its orbits and its ring; `past` is where its launch-only DAGs start, beyond its sub-states
@@ -475,5 +520,5 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       sc.moons.map((m) => (m.pager?.hidden ?? [m.name]).flatMap(io.moving).length).join(),
     ];
   }
-  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawPlanets, drawTasks, drawMachineEdges, drawStates, drawMachineTasks, drawStars };
+  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawPlanets, drawTasks, drawLenses, drawMachineEdges, drawStates, drawMachineTasks, drawStars };
 }

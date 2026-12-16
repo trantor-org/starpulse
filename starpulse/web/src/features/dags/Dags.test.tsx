@@ -21,7 +21,7 @@ vi.mock("./DagParts", async (orig) => {
 
 const step = (name: string, depends: string[] = [], status: RunStatus = "succeeded"): DagStep => ({ name, depends, status, kind: null, precondition: null, lock: null, last: [] });
 const dag = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
-  name, status, runId: "", startedAt: "1970-01-01T00:09:00Z", finishedAt: "1970-01-01T00:10:00Z", schedule: [], stats: null, rerun: null, startUrl: "", steps: [step("scan"), step("fix", ["scan"])], pool: "runs/main", ...over,
+  name, status, runId: "", startedAt: "1970-01-01T00:09:00Z", finishedAt: "1970-01-01T00:10:00Z", schedule: [], rerun: null, startUrl: "", steps: [step("scan"), step("fix", ["scan"])], pool: "runs/main", ...over,
 });
 const board: Machine = {
   states: [{ id: "ready", name: "Ready", initial: false, final: false }, { id: "review", name: "Review", initial: false, final: false }],

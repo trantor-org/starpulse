@@ -10,7 +10,7 @@ from starpulse.board.model.feed.summaries import SUMMARY_FIELDS, Worked
 from starpulse.contracts.api.dto.errors import NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsChange, JobsModel
-from starpulse.views.application.queries.jobs_read import read_jobs
+from starpulse.views.application.queries.jobs_read import read_jobs, read_week
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
@@ -42,7 +42,7 @@ _READ = frozenset({"id", "state", "phase", "substate", "skill"})
 #: The Summary's fields it does not, which SQL then does not write.
 _UNREAD = frozenset(name for _, name, _ in SUMMARY_FIELDS) - _READ
 #: The Summary's fields no Card draws.
-_UNDRAWN = frozenset({"uuid", "key", "updatedAt", "finishedDependencies", "profile", "kind"})
+_UNDRAWN = frozenset({"uuid", "key", "updatedAt", "finishedDependencies", "profile", "kind", "size", "follows"})
 
 
 def view_model(
@@ -55,7 +55,9 @@ def view_model(
     at = position()  # before the rows: a change after it is replayed, none is missed
     if query == "list":
         head = {"view": key, "template": template, "position": at}
-        return to_json({**head, "model": jobs_model(read_jobs(feed, now))}, by_alias=True)
+        return to_json(
+            {**head, "model": jobs_model({**read_jobs(feed, now), "week": read_week(feed, now)})}, by_alias=True
+        )
     if query == "in-progress":  # lane-rule: the view query's name, no lane
         return _progress(key, template, at, feed, now)
     selection = selection_of(TaskListRequest(), feed, now)
@@ -98,8 +100,9 @@ def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> 
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
-    """The Jobs View model of the `dags`, `domains`, `cues`, `pools` and `error` the runs adapters report."""
-    built = list_jobs(listed["dags"], listed["domains"])
+    """The Jobs View model of the `dags`, `domains`, `cues`, `pools` and `error` the runs adapters report, and the `week`:
+    each job's statistics by name, which StarPulse computes from the runs."""
+    built = list_jobs(listed["dags"], listed["domains"], listed["week"])
     beside = {name: listed[name] for name in ("domains", "cues", "pools", "error")}
     return JobsModel.model_validate({**built, **beside})
 
@@ -110,8 +113,9 @@ def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> 
     are read); none for any other change."""
     if name not in ("dags", "runs"):
         return None
-    listed = read_jobs(feed, names=data.get("changed", ()))
-    rows = job_rows(listed["dags"], listed["domains"])
+    names = data.get("changed", ())
+    listed = read_jobs(feed, names=names)
+    rows = job_rows(listed["dags"], listed["domains"], read_week(feed, names=names))
     beside = data if name == "dags" else listed
     change = JobsChange.model_validate(
         {"position": at, "rows": rows, "pools": beside["pools"], "error": beside["error"]}

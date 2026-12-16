@@ -4,7 +4,7 @@ import { applyJobsChange, followJobs, jobsDerived, readJobs } from "./jobs";
 import golden from "../tests/jobsDerived.json";
 import type { Dag, JobRow, JobsChange, JobsViewModel } from ".";
 
-const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, steps: [], startUrl });
+const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, steps: [], startUrl });
 const modelOf = (...names: string[]) => jobsData({ now: 0, dags: names.map((n) => job(n)) }).model;
 
 const sse = (...frames: [string, unknown][]) =>

@@ -25,7 +25,7 @@ const machine: Machine = {
   dagActors: ["ci/apply"],
 };
 const apply: Dag = {
-  name: "ci/apply", status: "succeeded", runId: "", startedAt: "", finishedAt: "", schedule: [], stats: null, rerun: null, startUrl: "", pool: "ci/main", steps: [],
+  name: "ci/apply", status: "succeeded", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", pool: "ci/main", steps: [],
 };
 const snap = laidOut({
   graphs: ["board"],

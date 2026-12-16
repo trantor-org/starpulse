@@ -5,8 +5,8 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, bindparam, delete, insert, or_, select, update
 
-from starpulse.contracts.adapters import TaskKeys
-from starpulse.event_log import machine_refs
+from starpulse.contracts.adapters import MachineEvent, TaskKeys
+from starpulse.event_log import latest, machine_refs
 from starpulse.event_log.events import STREAM
 from starpulse.event_log.readmodel import card_fields, task_uuid
 from starpulse.event_log.readmodel.machine_fold import Placer, agent_of, columns_of, event_of
@@ -45,7 +45,8 @@ def save(db: Connection, machine: str, key: str, agent: Mapping[str, Any], *, ta
 
 
 class MachinePlacer:
-    """Gives each appended machine event its place on `machine_tasks` and its card's phase, for the `drawn` machines.
+    """Gives each appended machine event its place on `machine_tasks` and its card's phase, for the `drawn` machines; a machine of
+    `latest.MACHINES` is placed in the `latest` bucket instead.
 
     No fold follows an append: a placement that fails leaves its event appended and its row as it was, and the task's
     next event places from that row.
@@ -67,6 +68,9 @@ class MachinePlacer:
             return
         if not db.execute(_MARK, {"of_event": event_id}).rowcount:
             return
+        if event.machine in latest.MACHINES:  # its row is the bucket's, which no SQLite write follows
+            self._place_latest(db, event, task)
+            return
         if (placed := self._placer.place(self._load(db, event.machine, task), event)) is None:
             return
         machine, key, agent = placed
@@ -79,6 +83,16 @@ class MachinePlacer:
             machine_refs.declare(db, machine, [agent["state"]])  # a state the machine is drawn with, not yet a row
             save(db, machine, key, agent, task=of_task)
         card_fields.restate_phase(db, {key}, self._drawn, self._roles)
+
+    def _place_latest(self, db: Connection, event: MachineEvent, task: str) -> None:
+        def place(before: dict | None) -> dict | None:
+            placed = self._placer.place(before, event)
+            if placed is None:
+                return before
+            agent = placed[2]
+            return None if agent.get("gone") else agent  # a session that ended leaves no row
+
+        latest.of(db.engine).swap(event.machine, task, place)
 
     @staticmethod
     def _load(db: Connection, machine: str, task: str) -> dict | None:

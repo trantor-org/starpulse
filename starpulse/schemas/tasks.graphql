@@ -268,11 +268,6 @@ type Job {
   schedule: [String!]!
 
   """
-  The workflow's runs over the last seven days; None when it never ran or they are unknown.
-  """
-  stats: JobStats
-
-  """
   What the workflow declares about a rerun repeating its effects; None when it declares nothing.
   """
   rerun: JobRerun
@@ -489,24 +484,6 @@ type JobRerun {
 
   """The step whose effects repeat; None when the DAG names none."""
   step: String
-}
-
-"""A DAG's runs over the last seven days."""
-type JobStats {
-  """The runs that began in the window, over or not."""
-  runs: Int!
-
-  """The summed duration of the window's runs that are over, in hours."""
-  hours: Float!
-
-  """The median duration of those runs; None while none is over."""
-  medianSeconds: Float
-
-  """The 95th-percentile duration of those runs; None while none is over."""
-  p95Seconds: Float
-
-  """The share of those runs that failed; None while none is over."""
-  failureShare: Float
 }
 
 """

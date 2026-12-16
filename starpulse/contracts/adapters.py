@@ -340,22 +340,6 @@ class Step(_Contract):
     )
 
 
-class RunStats(_Contract):
-    """A DAG's runs over the last seven days."""
-
-    runs: int = Field(ge=0, description="The runs that began in the window, over or not.")
-    hours: float = Field(ge=0, description="The summed duration of the window's runs that are over, in hours.")
-    median_seconds: float | None = Field(
-        alias="medianSeconds", description="The median duration of those runs; None while none is over."
-    )
-    p95_seconds: float | None = Field(
-        alias="p95Seconds", description="The 95th-percentile duration of those runs; None while none is over."
-    )
-    failure_share: float | None = Field(
-        alias="failureShare", ge=0, le=1, description="The share of those runs that failed; None while none is over."
-    )
-
-
 class Rerun(_Contract):
     """What a DAG declares about a rerun of it: safe (all None), once per `key`, or repeating its effects."""
 
@@ -394,10 +378,6 @@ class Dag(_Contract):
     steps: tuple[Step, ...] = Field(description="The DAG's steps; empty when the scheduler cannot describe them.")
     schedule: tuple[str, ...] = Field(
         description="The cron expressions that start the DAG; empty when it only runs when asked for."
-    )
-    stats: RunStats | None = Field(
-        description="The DAG's runs over the last seven days; None when it has never run or the scheduler cannot "
-        "list them, never zeros."
     )
     rerun: Rerun | None = Field(
         description="What the DAG declares about a rerun repeating its effects; None when it declares nothing, and the "

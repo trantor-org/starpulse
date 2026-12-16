@@ -1093,7 +1093,12 @@ def _editor(
 
         plan_reason = str(changes.get("planReason") or "").strip()
         answer = changes.get("answer")
-        changes = {field: value for field, value in changes.items() if field not in ("planReason", "answer")}
+        withdraws = bool(changes.get(criteria.WITHDRAW_ASK))
+        changes = {
+            field: value
+            for field, value in changes.items()
+            if field not in ("planReason", "answer", criteria.WITHDRAW_ASK)
+        }
 
         def apply(frontmatter: dict, body: str) -> str:
             if "plan" in changes and not plan_reason:
@@ -1133,6 +1138,10 @@ def _editor(
             # A follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet.
             if answer is not None and criteria.asks(frontmatter.get("start_criteria") or []) == held_asks:
                 criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
+            if withdraws and not (kept := criteria.withdrawn(frontmatter.get("start_criteria") or [])):
+                frontmatter.pop("start_criteria", None)
+            elif withdraws:
+                frontmatter["start_criteria"] = kept
             for text in texts:
                 if len(text) > COMMENT_CAP:
                     raise ValueError(

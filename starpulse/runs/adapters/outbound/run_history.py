@@ -26,7 +26,7 @@ from starpulse.runs.model.run_fold import UNSETTLED, Rows
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
-__all__ = ["import_report", "import_state", "pushed", "record", "refold", "stored_jobs"]
+__all__ = ["import_report", "import_state", "pushed", "record", "refold", "stored_jobs", "stored_week"]
 
 logger = logging.getLogger(__name__)
 
@@ -138,19 +138,15 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
     marks = ",".join("?" * len(UNSETTLED))
     asked = tuple(names or ())
     among = ",".join("?" * len(asked))
-    only_flows, only_runs, only_spans = (
-        ("", "", "")
+    only_flows, only_runs = (
+        ("", "")
         if names is None
         else (
             f"WHERE instance || '/' || workflow IN ({among})",
             f"AND r.instance || '/' || r.workflow IN ({among})",
-            f"AND instance || '/' || workflow IN ({among})",
         )
     )
     with engine.connect() as db:
-        week = db.exec_driver_sql(
-            f"{_SPANS} {only_spans}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)
-        ).fetchall()
         flows = db.exec_driver_sql(
             f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows {only_flows} ORDER BY rowid", asked
         ).fetchall()
@@ -168,8 +164,19 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
             workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
         ),
         now,
-        job_rows.stats_of(week),
     )
+
+
+def stored_week(engine: Engine, now: float, names: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
+    """The statistics of the week to `now` (`job_rows.stats_of`) of each workflow with a run that began in it, by its
+    name `<instance>/<workflow>`, or only of those named in `names`: the Jobs view reads them, no adapter reports them."""
+    if names is not None and not names:
+        return {}
+    asked = tuple(names or ())
+    only = "" if names is None else f"AND instance || '/' || workflow IN ({','.join('?' * len(asked))})"
+    with engine.connect() as db:
+        week = db.exec_driver_sql(f"{_SPANS} {only}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)).fetchall()
+    return {f"{instance}/{workflow}": found for (instance, workflow), found in job_rows.stats_of(week).items()}
 
 
 #: What the statistics read of each run that began in the week: its workflow, its status and how long it lasted when it is over
@@ -267,7 +274,6 @@ def _dag(name: str, run: Mapping[str, Any] | None) -> dict[str, Any]:
         "finishedAt": iso_utc(run["finished_at"].timestamp()) if run and run["finished_at"] else "",
         "steps": steps,
         "schedule": [],
-        "stats": None,
         "rerun": None,
     }
 

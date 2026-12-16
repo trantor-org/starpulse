@@ -7,7 +7,7 @@ from typing import Any, Literal, NewType
 
 from pydantic import AwareDatetime, Field
 
-from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, RunStats, Step
+from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, Step
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 from starpulse.contracts.api.dto.dag import DagBody, Domain, DomainDag, DomainProcess, Pool
@@ -646,7 +646,6 @@ TYPE_NAMES: dict[type[_Api], str] = {
     RecentRun: "JobRecentRun",
     Rerun: "JobRerun",
     Roles: "StateRoles",
-    RunStats: "JobStats",
     Step: "JobStep",
     TaskCriterion: "Criterion",
 }

@@ -1,5 +1,5 @@
-"""The verb tools of a task's writes: one small tool each to check a criterion, comment, ask the operator, relay their
-answer and freeze or lift a freeze.
+"""The verb tools of a task's writes: one small tool each to check a criterion, comment, ask the operator or withdraw
+that ask, relay their answer and freeze or lift a freeze.
 
 Each tool's schema holds only its own fields and its call is one `PATCH /api/tasks/{id}` whose body holds only what the
 tool writes, so none loads `board_edit`'s schema of every task field. A session holding a task names none: the call is
@@ -60,6 +60,10 @@ _ASK_FIELDS: dict[str, Any] = {
     for name, kind in get_type_hints(OperatorAsk, include_extras=True).items()
 }
 _Ask = create_model("_Ask", __base__=_Verb, **_ASK_FIELDS)
+
+
+class _Withdraw(_Verb):
+    reason: Text = Field(description="why the question is moot, on one line")
 
 
 class _Answer(_Verb):
@@ -165,9 +169,18 @@ def verb_tools(held: bool) -> list[ApiTool]:
         _verb(
             "board_ask",
             "Park the task for the operator with one question only they can answer; the board stores it as the task's "
-            "ask and the task actor moves the task to Needs attention.",
+            "ask and the task actor moves the task to Needs attention. Its holder's ask on a task already in Needs "
+            "attention replaces the stored one, which the operator no longer sees.",
             _Ask,
             _ask,
+            held=held,
+        ),
+        _verb(
+            "board_withdraw_ask",
+            "Withdraw the open ask of the Needs attention task you hold, with no new question: the board drops the ask "
+            "and the task actor moves the task back In Progress. To ask a different question instead, call board_ask.",
+            _Withdraw,
+            lambda arguments, base: {"changes": {"ask": None}, "comment": arguments["reason"]},
             held=held,
         ),
         _verb(
