@@ -31,6 +31,8 @@ WORKFLOW_EVENTS = ("WorkflowDeclared", "WorkflowChanged")
 RUN_FACTS = ("task", "pr", "commit", "attempt", "failure", "url", "raw", "params")
 #: The facts a workflow's entries carry.
 WORKFLOW_FACTS = ("schedule", "pool", "rerun", "start_url")
+#: What a workflow event's null fact clears to: the blank its row holds; a `rerun` is nullable, so it clears to none.
+_BLANKS = {"schedule": list, "pool": str, "start_url": str}
 
 
 def resync_topic(instance: str) -> str:
@@ -53,7 +55,7 @@ def entry(
 ) -> dict[str, Any]:
     """One stream entry for `event`; `step` and `depends` make a Step event a step's rather than the run's, `instance`
     an ingested one's, and `facts` add what is known of the run or workflow: a run's that are not None, and a workflow
-    event's own facts even when None, which clear what an earlier event set."""
+    event's own facts even when None, which clear what an earlier event set to the fact's blank."""
     return {
         "time": now,
         "event": event,
@@ -64,7 +66,7 @@ def entry(
         **({"depends": depends} if depends else {}),
         **({"instance": instance} if instance else {}),
         **{
-            key: value
+            key: _BLANKS[key]() if value is None and key in _BLANKS else value
             for key, value in (facts or {}).items()
             if value is not None or (event in WORKFLOW_EVENTS and key in WORKFLOW_FACTS)
         },

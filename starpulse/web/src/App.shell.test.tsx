@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   performance.clearMarks(BOARD_DRAWN);
   localStorage.clear();
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });

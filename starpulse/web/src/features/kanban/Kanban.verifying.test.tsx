@@ -22,7 +22,7 @@ let host: HTMLDivElement, root: Root;
 const draw = (cards: KanbanTask[]) => {
   const hud = { cards, names: { verifying: "Verifying" }, roles: ROLES } as unknown as HudState;
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
+  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} onQuery={() => {}} />));
 };
 
 beforeEach(() => {

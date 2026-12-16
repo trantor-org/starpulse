@@ -353,8 +353,10 @@ class Poller:
         """The events of the workflow `dag` that differ from those the sink last took, and the finish of each step the
         runs it lists no longer have running."""
         name = dag["name"]
-        entries = job_rows.report_entries("", [dag], "", self.declared.setdefault(name, now))
-        stepping = {(name, e["run_id"], e["step"]) for e in entries if e.get("step") and e["status"] in UNSETTLED}
+        declaration, *runs = job_rows.report_entries("", [dag], "", self.declared.setdefault(name, now))
+        # a change that carries no start URL keeps the one an earlier import gave the workflow
+        entries = [{k: v for k, v in declaration.items() if k != "start_url"} | {"event": "WorkflowChanged"}, *runs]
+        stepping = {(name, e["run_id"], e["step"]) for e in entries if e.get("step")}
         ended = {e["run_id"]: e["status"] for e in entries if e["event"] == "StepFinished" and "step" not in e}
         listed = {e["run_id"] for e in entries if "run_id" in e}
         left = [

@@ -90,7 +90,7 @@ describe("the scale reaching the page", () => {
 
 describe("the motion, opening view, card density and clock every device shares", () => {
   it("defaults to motion on, the Star Map, comfortable cards and a 24-hour clock", () => {
-    expect(ADMIN_DEFAULTS).toEqual({ scale: 100, motion: true, opensOn: "constellation", density: "comfortable", clock: "24" });
+    expect(ADMIN_DEFAULTS).toEqual({ scale: 100, motion: true, opensOn: "star-map", density: "comfortable", clock: "24" });
   });
 
   it("reads each setting back from the server and ignores a value it does not know", () => {

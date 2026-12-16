@@ -26,7 +26,7 @@ Scale = Annotated[
     StrictInt,
     Field(ge=85, le=150, multiple_of=5, description="The font size in percent of the design size, in steps of 5."),
 ]
-OpensOn = Literal["constellation", "kanban"]
+OpensOn = Literal["star-map", "kanban"]
 Density = Literal["comfortable", "compact"]
 Clock = Literal["24", "12"]
 
@@ -140,7 +140,7 @@ class UiPreferences(_Row):
 
     scale: Scale = 100
     motion: StrictBool = True
-    opens_on: OpensOn = "constellation"
+    opens_on: OpensOn = "star-map"
     density: Density = "comfortable"
     clock: Clock = "24"
     theme_pack: str = Field(default="starpulse", description="A built-in pack's id or an imported pack's.")

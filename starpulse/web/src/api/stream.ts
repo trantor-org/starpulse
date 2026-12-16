@@ -28,7 +28,7 @@ export interface StreamHandlers {
   clock?(skew: number): void;
 }
 
-/** What a page reads: the View model of the Kanban (`GET /api/views/kanban/model`) or of the Star Map (`GET /api/views/constellation/model`). */
+/** What a page reads: the View model of the Kanban (`GET /api/views/kanban/model`) or of the Star Map (`GET /api/views/star-map/model`). */
 export type BoardView = "kanban" | "star-map";
 
 export interface GqlPull {

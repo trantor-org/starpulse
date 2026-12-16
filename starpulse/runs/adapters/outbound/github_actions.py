@@ -289,9 +289,11 @@ class GitHubRuns:
         fetch: Callable[[Collection[str] | None], list[dict]],
         *,
         clock: Callable[[], float] = time.time,
+        again: Callable[[], None] = lambda: None,
     ) -> None:
         self._sink = sink
         self._fetch = fetch
+        self._again = again
         self._emitted = Emitted(sink, clock)
         self._clock = clock
         self._lock = threading.RLock()
@@ -301,7 +303,8 @@ class GitHubRuns:
 
     def reconcile(self) -> None:
         """Read the repository once and emit what its workflows changed; when it cannot be read, or the Run History
-        takes no event, what was emitted stays, the error shows, and the next reading emits the change again."""
+        takes no event, what was emitted stays, the error shows, and `again` asks for the next reading, which emits the
+        change again."""
         listed_at = self._clock()
         try:
             dags = self._fetch(None)
@@ -313,6 +316,7 @@ class GitHubRuns:
             self._sink.set_error(None)
         except OSError as exc:
             self._sink.set_error(str(exc))
+            self._again()
         except (
             ValueError,
             KeyError,
@@ -331,7 +335,10 @@ class GitHubRuns:
             try:
                 for dag in self._fetch({decoded[0]}):
                     self._emitted.emit(dag)
-            except OSError, ValueError, KeyError, TypeError, yaml.YAMLError:
+            except OSError:
+                self._again()  # the relist reads it again, once the relist gap has passed
+                return
+            except ValueError, KeyError, TypeError, yaml.YAMLError:
                 return  # the next reconcile corrects it
             self._sink.set_error(None)
 
@@ -352,7 +359,8 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     stop = stop or StopEvent()
     repo = repo_of(url)
     transport = connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="github_actions")
-    reader = GitHubRuns(runs, Repository(transport, repo))
+    reader = GitHubRuns(runs, Repository(transport, repo), again=lambda: ask())
+    ask = follow_resync(log, getattr(runs, "instance", None) or "", reader.reconcile, stop)
 
     def read() -> None:
         tail = log.read(
@@ -362,4 +370,3 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
         tail.run(lambda entry: reader.handle_entry(str(entry.id), entry.fields), stop)
 
     threading.Thread(target=read, name="github-runs", daemon=True).start()
-    follow_resync(log, getattr(runs, "instance", None) or "", reader.reconcile, stop)

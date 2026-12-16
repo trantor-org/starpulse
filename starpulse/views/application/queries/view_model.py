@@ -23,10 +23,10 @@ from starpulse.views.model.view_queries import group_by_state, job_rows, list_jo
 #: The built-in Views by key, each with the Template that draws it and the view query that Template names.
 BUILT_IN = {
     "kanban": ("kanban", "group-by-state"),
-    "constellation": ("constellation", "layout"),
+    "star-map": ("star-map", "layout"),
     "jobs": ("jobs", "list"),
     "clusters": ("clusters", "clusters"),
-    "in-progress": ("constellation", "in-progress"),  # lane-rule: the key of a view's URL, no lane
+    "in-progress": ("star-map", "in-progress"),  # lane-rule: the key of a view's URL, no lane
 }
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")

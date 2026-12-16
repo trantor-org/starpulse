@@ -54,7 +54,7 @@ describe("the view a bare address opens on", () => {
   });
 
   it("keeps the view an address names, whatever the server holds", async () => {
-    await openApp("/?view=constellation");
+    await openApp("/?view=star-map");
 
     await act(async () => admin.adopt({ prefs: { opensOn: "kanban" } }));
     await settle();

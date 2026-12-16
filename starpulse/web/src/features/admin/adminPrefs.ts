@@ -23,7 +23,7 @@ export interface AdminPrefs {
   density: Density;
   clock: ClockMode;
 }
-export const ADMIN_DEFAULTS: AdminPrefs = { scale: SCALE.def, motion: true, opensOn: "constellation", density: "comfortable", clock: "24" };
+export const ADMIN_DEFAULTS: AdminPrefs = { scale: SCALE.def, motion: true, opensOn: "star-map", density: "comfortable", clock: "24" };
 export type StyleRoot = { style: { setProperty(name: string, value: string): void }; classList: { toggle(name: string, force?: boolean): unknown } };
 
 /** `v` when it is one of `allowed`, else `fallback`. */
@@ -42,7 +42,7 @@ export function loadAdmin(raw: unknown): AdminPrefs {
   return {
     scale: clampScale(r.scale),
     motion: typeof r.motion === "boolean" ? r.motion : ADMIN_DEFAULTS.motion,
-    opensOn: oneOf(r.opensOn, ["constellation", "kanban"], ADMIN_DEFAULTS.opensOn),
+    opensOn: oneOf(r.opensOn, ["star-map", "kanban"], ADMIN_DEFAULTS.opensOn),
     density: oneOf(r.density, ["comfortable", "compact"], ADMIN_DEFAULTS.density),
     clock: oneOf(r.clock, ["24", "12"], ADMIN_DEFAULTS.clock),
   };

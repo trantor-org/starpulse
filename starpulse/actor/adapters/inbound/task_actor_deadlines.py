@@ -141,8 +141,10 @@ class DeadlinesMixin:
     def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
         """Check a working task's session for silence one `SILENCE_S` after it entered the lane, unless a check after that
         is armed; a task out of the working lane has none."""
-        if self._state is None or agent["state"] != self._feed.roles.working:
-            self._deadlines.cancel(_SILENT + name)  # with no `state` bucket no session's activity is read
+        if self._state is None or self._idle is None or agent["state"] != self._feed.roles.working:
+            self._deadlines.cancel(
+                _SILENT + name
+            )  # with no `state` bucket no activity is read, with no `idle` none is nudged
             return
         first = derivation.entered(agent) + SILENCE_S
         self._deadlines.arm(_SILENT + name, max(first, self._deadlines.due(_SILENT + name) or first))

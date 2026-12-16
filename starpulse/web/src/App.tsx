@@ -66,7 +66,7 @@ export function App() {
   const [outlineSlot, setOutlineSlot] = useState<HTMLElement | null>(null);
   const prefs = useSyncExternalStore(admin.subscribe, admin.get);
   // a bare address opens the view the Admin chose; one that names a view opens that
-  const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn));
+  const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn));
   // the Star Map is desktop-only: a phone width shows the Kanban in its place, and widening the page returns to what was chosen
   const phone = usePhone();
   const view = shownView(chosen, phone);
@@ -84,9 +84,9 @@ export function App() {
   const showStar = useCallback((on: boolean) => void (on ? star().show(true) : renderer.current?.show(false)), [star]);
   const pendingView = useRef(0), moved = useRef(false);
   const reveal = useCallback((next: ViewName, settled = false) => {
-    const mounted = revealKept(next === "constellation" ? null : next);
+    const mounted = revealKept(next === "star-map" ? null : next);
     if (!mounted) return false;
-    const off = next !== "constellation";
+    const off = next !== "star-map";
     canvas.current?.classList.toggle("off", off);
     // Hiding chrome must accompany a view that covers the map. Restoring idle chrome can wait for React ownership,
     // leaving the measured Star Map reveal to composite only the canvas and the outgoing kept surface.
@@ -106,7 +106,7 @@ export function App() {
       history.replaceState(null, "", url);
       // a view opened and left inside the window leaves the page's view as it was, so its effects do not run: restore the settled chrome and the Star Map's frames here
       reveal(next, true);
-      showStar(next === "constellation");
+      showStar(next === "star-map");
       setView(next);
     };
     pendingView.current = requestAnimationFrame(frame);
@@ -135,7 +135,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, against the view the page opened on
   }, []);
   // stable, so a stream event that changes nothing the Kanban shows does not draw it again
-  const flyToLane = useCallback((lane: string) => { choose("constellation"); star().go([...BOARD, { kind: "state", id: lane }]); }, [choose, star]);
+  const flyToLane = useCallback((lane: string) => { choose("star-map"); star().go([...BOARD, { kind: "state", id: lane }]); }, [choose, star]);
 
   useEffect(() => {
     // a booted renderer outlives the page's tree: it was started before this mounted and is never stopped by it
@@ -156,7 +156,7 @@ export function App() {
     reveal(view, true);
   }, [view, reveal]);
   useEffect(() => {
-    showStar(view === "constellation");
+    showStar(view === "star-map");
   }, [view, showStar]);
   useEffect(() => (renderer.current ?? held?.feed)?.follow(boardView(view)), [view, held]);
   // the Jobs view's jobs are read when it is first selected, by the stream a page without the Star Map runs; the renderer's stream reads them from the start
@@ -166,7 +166,7 @@ export function App() {
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {
-    choose("constellation");
+    choose("star-map");
     if (pathKey(p) === pathKey(hud.path)) star().fitView();
     else star().go(p);
   };
@@ -176,9 +176,9 @@ export function App() {
       {!held && <canvas ref={canvas} id="c" />}
       <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} choose={choose} open={open}
         spot={(t) => renderer.current?.spot(t)} selectTask={(id) => renderer.current?.selectTask(id)} />
-      <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "constellation"} />
+      <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
-      {view === "constellation" && hud.dagData !== null && hud.cards.length === 0 && (
+      {view === "star-map" && hud.dagData !== null && hud.cards.length === 0 && (
         <section id="first-run" aria-label="Get started">
           <strong>No tasks yet.</strong> Create one:
           <code>board_create</code>
@@ -187,14 +187,14 @@ export function App() {
       )}
       <Kept name="kanban" on={view === "kanban"}>
         <Suspense fallback={null}>
-          <Kanban hud={hud} moves={moves} starts={starts} compact={prefs.density === "compact"} searchSlot={searchSlot} outlineSlot={outlineSlot} constellation={flyToLane}
+          <Kanban hud={hud} moves={moves} starts={starts} compact={prefs.density === "compact"} searchSlot={searchSlot} outlineSlot={outlineSlot} starMap={flyToLane}
             spot={spotted} note={setWhy} opening={opening} records={held?.records} />
         </Suspense>
       </Kept>
       <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} filterSlot={dgSlot} /></Suspense></Kept>
       <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
       <Rail shown={shell} hud={hud} note={view === "kanban" && line && why ? { key: line, text: why } : null}
-        can={(l) => (view === "kanban" ? !!l.task : view === "constellation" && !!l.task)}
+        can={(l) => (view === "kanban" ? !!l.task : view === "star-map" && !!l.task)}
         spot={(l) => {
           setLine(l?.key ?? null);
           if (view === "kanban") return setSpotted(l?.task ?? null);
@@ -243,7 +243,7 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
   const { view, choose, open } = props;
   const tab = (v: ViewName, label: string, glyph: ReactNode, off = false) => (
     <button className={view === v ? "on" : undefined} aria-current={view === v ? "page" : undefined} title={off ? `${label} is desktop-only` : label} disabled={off}
-      onClick={() => (v === "constellation" ? open(BOARD) : choose(v))}>{glyph}<span>{label}</span></button>
+      onClick={() => (v === "star-map" ? open(BOARD) : choose(v))}>{glyph}<span>{label}</span></button>
   );
   return (
     <>
@@ -254,7 +254,7 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
       {sheet && <div id="pn-scrim" onClick={() => setSheet(false)} />}
       {/* phone width: the bar along the bottom edge is the view switcher, since the navigator is hidden there */}
       <nav id="pnav" ref={bar} aria-label="Views">
-        {tab("constellation", "Star Map", <svg className="g" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" /><ellipse cx="12" cy="12" rx="10.6" ry="3.9" transform="rotate(-28 12 12)" strokeWidth="1.5" /><circle cx="20.6" cy="3.6" r="1.1" fill="currentColor" stroke="none" /></svg>, props.phone)}
+        {tab("star-map", "Star Map", <svg className="g" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" /><ellipse cx="12" cy="12" rx="10.6" ry="3.9" transform="rotate(-28 12 12)" strokeWidth="1.5" /><circle cx="20.6" cy="3.6" r="1.1" fill="currentColor" stroke="none" /></svg>, props.phone)}
         {tab("kanban", "Kanban", <svg className="g kb" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="2.5" height="10" rx=".6" /><rect x="4.75" y="1" width="2.5" height="7" rx=".6" /><rect x="8.5" y="1" width="2.5" height="4.5" rx=".6" /></svg>)}
         {tab("jobs", "Jobs", <svg className="g dg" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 9.5 5 3.2 8.6 5.4 10.4 2" /><circle cx="2" cy="9.5" r="1.3" /><circle cx="5" cy="3.2" r="1.3" /><circle cx="8.6" cy="5.4" r="1.1" /><circle cx="10.4" cy="2" r=".9" /></svg>)}
         {tab("admin", "Admin", <svg className="g" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="1.8" /><path d="M6 .9v1.6M6 9.5v1.6M.9 6h1.6M9.5 6h1.6M2.4 2.4l1.1 1.1M8.5 8.5l1.1 1.1M2.4 9.6l1.1-1.1M8.5 3.5l1.1-1.1" /></svg>)}
@@ -315,7 +315,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
       </section>
       <section className="views">
         <h3>Views</h3>
-        <button className={`node${view === "constellation" ? " on here" : ""}`} title={phone ? "Star Map is desktop-only" : "Star Map"} disabled={phone} onClick={() => open(BOARD)}>
+        <button className={`node${view === "star-map" ? " on here" : ""}`} title={phone ? "Star Map is desktop-only" : "Star Map"} disabled={phone} onClick={() => open(BOARD)}>
           <i className="g orbit">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
               <circle cx="12" cy="12" r="5" fill="currentColor" />
@@ -353,7 +353,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
       )}
       {view === "kanban" && <section className="away outline" ref={outlineSlot} />}
       {view === "jobs" && <><Queues pools={hud.pools} /><DagPressure data={jobsData} /></>}
-      {view === "constellation" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
+      {view === "star-map" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
       <section className="views admin-sec">
         <button className={`node${view === "admin" ? " on here" : ""}`} title="Admin" onClick={() => choose("admin")}>
           <svg className="g admin-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="1.8" /><path d="M6 .9v1.6M6 9.5v1.6M.9 6h1.6M9.5 6h1.6M2.4 2.4l1.1 1.1M8.5 8.5l1.1 1.1M2.4 9.6l1.1-1.1M8.5 3.5l1.1-1.1" /></svg>

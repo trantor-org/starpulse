@@ -22,7 +22,7 @@ const dropOnWorking = async (standing: KanbanTask["moves"]) => {
   const starts = new StartStore((async () => ({})) as never, moves);
   const hud = { cards: [card], names: { ready: "Ready", in_progress: "In progress" }, roles: LIFECYCLE_ROLES, claims: {}, settled: [], boardUrl: null } as unknown as HudState;
   act(() => root.render(
-    <Kanban hud={hud} moves={moves} starts={starts} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />,
+    <Kanban hud={hud} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />,
   ));
   const fire = (target: EventTarget, type: string, x: number) =>
     act(() => void target.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 10 })));

@@ -39,7 +39,7 @@ describe("the task panel", () => {
   });
 
   it("keeps the page's other parameters on its Kanban link", () => {
-    expect(panel(task(), "?demo&view=constellation")).toContain('<a href="?demo&amp;view=kanban&amp;task=PROJ-7">Open on board ↗</a>');
+    expect(panel(task(), "?demo&view=star-map")).toContain('<a href="?demo&amp;view=kanban&amp;task=PROJ-7">Open on board ↗</a>');
   });
 
   it("links each pull request by its number", () => {

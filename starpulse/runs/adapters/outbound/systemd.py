@@ -153,8 +153,15 @@ def changes(last: dict | None, dag: dict, now: float) -> Iterator[dict]:
 class Timers:
     """The allowlist's workflows as last emitted, and the units whose change means one of them moved."""
 
-    def __init__(self, sink: RunEventsSink, run: Systemctl, url: str, clock: Callable[[], float] = time.time) -> None:
-        self.sink, self.run, self.entries, self.clock = sink, run, units(url), clock
+    def __init__(
+        self,
+        sink: RunEventsSink,
+        run: Systemctl,
+        url: str,
+        clock: Callable[[], float] = time.time,
+        again: Callable[[], None] = lambda: None,
+    ) -> None:
+        self.sink, self.run, self.entries, self.clock, self.again = sink, run, units(url), clock, again
         self.dags: dict[tuple[bool, str], dict] = {}
         self.declared: dict[tuple[bool, str], float] = {}
         self.owners: dict[tuple[bool, str], tuple[bool, str]] = {}
@@ -166,7 +173,7 @@ class Timers:
     def read(self, changed: set[tuple[bool, str]] | None = None) -> None:
         """Read the `changed` timers (all of them by default, and while any has not been emitted yet) and emit what each
         changed; when one cannot be read, or the Run History does not take an event, the last emitted reading stays,
-        the error shows, and the next reading of that timer emits the change again."""
+        the error shows, and `again` asks for the next reading of that timer, which emits the change again."""
         try:
             for entry_ in changed if changed and self.dags.keys() >= set(self.entries) else self.entries:
                 dag = _workflow(self.run, *entry_)
@@ -180,6 +187,7 @@ class Timers:
             self.sink.set_error(None)
         except OSError as exc:
             self.sink.set_error(str(exc))
+            self.again()
         except (ValueError, KeyError) as exc:  # a timestamp or an answer not in the shape `_workflow` reads
             self.sink.set_error(f"unreadable response ({type(exc).__name__}: {exc})")
 
@@ -329,13 +337,17 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
     again at once and its timers read again, since a signal may have fallen in the gap; a resync signal naming the
     instance reads them all again. The threads end when `stop` is set; the server passes none."""
     stop = stop or StopEvent()
-    timers = Timers(runs, systemctl, url)
+    timers = Timers(
+        runs, systemctl, url, again=lambda: ask()
+    )  # a refused read is asked for again, after the relist gap
     events: queue.Queue = queue.Queue()
 
     def relist(user: bool | None = None) -> None:
         for entry_ in timers.entries:
             if user in (None, entry_[0]):
                 events.put(entry_)
+
+    ask = follow_resync(log, getattr(runs, "instance", None) or "", relist, stop)
 
     def watch(user: bool) -> None:
         while not stop.is_set():
@@ -357,4 +369,3 @@ def follow(url: str, runs: RunEventsSink, log: EventLog, stop: StopEvent | None 
         serve(timers, events, stop)
 
     threading.Thread(target=run, name="systemd-runs", daemon=True).start()
-    follow_resync(log, getattr(runs, "instance", None) or "", relist, stop)

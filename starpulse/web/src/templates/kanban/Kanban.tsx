@@ -361,9 +361,9 @@ const reloadOnto = (id: string) => {
   location.reload();
 };
 
-function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, constellation, move, start, dismiss, dismissStart, saved }: {
+function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, starMap, move, start, dismiss, dismissStart, saved }: {
   task: KanbanTask; tasks: KanbanTask[]; records: DetailCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
-  close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; constellation: () => void;
+  close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; starMap: () => void;
   move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
 }) {
   // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: one read of the task's Detail
@@ -413,7 +413,7 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
         readNote={outdated
           ? <div className="editrefusal" role="alert"><b>The board was updated since this page loaded.</b> Reload reopens this task on the new board; an unsaved edit is lost. <button className="hidebtn" onClick={() => reloadOnto(task.id)}>Reload</button></div>
           : failed && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => { setFailed(false); setAttempt((n) => n + 1); }}>Retry</button></div>}
-        close={close} hide={hide} archive={archive} freeze={freeze} constellation={constellation} move={move} start={start}
+        close={close} hide={hide} archive={archive} freeze={freeze} starMap={starMap} move={move} start={start}
         onSaved={(next) => { setRecord(next); setSaves((n) => n + 1); saved(next); }} />
   );
 }
@@ -624,8 +624,8 @@ const LIFT_PX = 5;
  * `searchSlot` is the navigator's search slot, where the text search draws; `onQuery` hears what it holds.
  * `outlineSlot` is the navigator's outline slot, where the milestone outline draws and sets the Milestone filter.
  */
-function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, outlineSlot, onQuery, spot = null, note, opening = null, records: adopted }: {
-  hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; constellation: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
+function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, spot = null, note, opening = null, records: adopted }: {
+  hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; starMap: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
   spot?: string | null; note?: (why: string | null) => void; opening?: { id: string } | null;
   /** The records the boot read ahead, which this keeps rather than starting its own. */
   records?: DetailCache;
@@ -926,12 +926,12 @@ function KanbanView({ hud, moves, starts, compact, constellation, searchSlot, ou
     const taskStack = stackWith(task.id);
     return <Modal key={task.id} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
     milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
-    hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} constellation={() => constellation(task.lane)}
+    hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} starMap={() => starMap(task.lane)}
     move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
     start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
     dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
     saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
-  }, [stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, constellation, setPrefs, setArchiving, setToast, setEdited]);
+  }, [stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, starMap, setPrefs, setArchiving, setToast, setEdited]);
   return (
     <main id="kb" className={compact ? "compact" : undefined}>
       <header><span className="title">Kanban</span><span className="count">{view.shown} open · {hud.doneCount} done</span></header>

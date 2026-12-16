@@ -30,6 +30,7 @@ def publish_machine_event(
     log: EventLog, machine: str, event: str, *, actor: str, task: str, data: dict[str, Any] | None = None
 ) -> Entry:
     """Append `event` of `machine` for `task` to `log` as `actor`, and return the entry the log took."""
+    seen = max((entry.id for entry in appended(log, events.STREAM)), default=0)
     events.publish(machine, event, actor=actor, task=task, data=data, log=log)
-    (entry,) = appended(log, events.STREAM)
+    (entry,) = (entry for entry in appended(log, events.STREAM) if entry.id > seen)
     return entry

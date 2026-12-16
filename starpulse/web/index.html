@@ -19,7 +19,7 @@
     var where = window.location, named = new URLSearchParams(where.search).get("view");
     var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
     var phone = !!(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
-    var chosen = named !== null ? named : retired ? "constellation" : boot.opensOn;
+    var chosen = named !== null ? named : retired ? "star-map" : boot.opensOn;
     var name = !phone && chosen !== "kanban" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
     // Each body is parsed as it ends, while the bundle loads, so the stream finds data and not bytes: the answer is the Response's ok and its parsed body.
     var parsed = function (resp) {
@@ -27,7 +27,7 @@
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    var read = fetch("/api/views/" + (name === "star-map" ? "constellation" : "kanban") + "/model", { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
+    var read = fetch("/api/views/" + (name === "star-map" ? "star-map" : "kanban") + "/model", { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
     read.catch(function () {});
     window.__earlyRead = { name: name, read: read };
     // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.

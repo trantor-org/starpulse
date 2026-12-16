@@ -1,5 +1,5 @@
 // What the Jobs view keeps of a job's page: the View model the server built (its rows, panes, run lines and facts), the filters and the phone
-// layout laid over it, the Board ties of a job and where a step sits in its constellation. The server decides each job's phase, its pane, its
+// layout laid over it, the Board ties of a job and where a step sits in its star map. The server decides each job's phase, its pane, its
 // group and its facts; a filter or a phone's width decides only which of those rows draw and where they sit.
 import { BOARD_COLOR } from "../../render/scene";
 import { runner } from "../../render/panels";

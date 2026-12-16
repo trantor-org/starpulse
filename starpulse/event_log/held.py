@@ -25,7 +25,9 @@ __all__ = ["DIRTY", "attach", "drop", "forget", "held"]
 #: read on it is neither held nor taken from what is held. The log clears it when the connection returns to the pool.
 DIRTY = "held.dirty"
 
-_LOGS: weakref.WeakKeyDictionary[Engine, EventLog] = weakref.WeakKeyDictionary()
+_LOGS: weakref.WeakKeyDictionary[Engine, weakref.ref[EventLog]] = (
+    weakref.WeakKeyDictionary()
+)  # the log holds its engine
 _KEPT: weakref.WeakKeyDictionary[Engine, dict[Any, tuple[int, Any]]] = weakref.WeakKeyDictionary()
 _LOCK = threading.Lock()
 
@@ -33,7 +35,7 @@ _LOCK = threading.Lock()
 def attach(engine: Engine, log: EventLog) -> None:
     """Hold reads on `engine` against `log`'s commit watch."""
     with _LOCK:
-        _LOGS[engine] = log
+        _LOGS[engine] = weakref.ref(log)
 
 
 def drop(engine: Engine) -> None:
@@ -52,7 +54,8 @@ def forget(db: Connection) -> None:
 
 def held[T](db: Connection, key: Any, signal: str, load: Callable[[], T]) -> T:
     """What `load` reads for `key`, again only after `signal`'s value moved or a write in this process forgot it."""
-    log = _LOGS.get(db.engine)
+    ref = _LOGS.get(db.engine)
+    log = ref() if ref else None
     if log is None or db.info.get(DIRTY) or (log.file and not log.watching):
         return load()
     version = log.signal_version(signal, db) if log.file else 0  # before the read, so a commit during it reads again

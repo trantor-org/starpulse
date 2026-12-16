@@ -81,6 +81,7 @@ _DROP_OLD_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id.in_(_
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
+_HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'
 _DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
 _DROP_CRITERIA = delete(criteria).where(criteria.c.task_id == bindparam("task"))
 _DROP_COMMENTS = delete(comments).where(comments.c.task_id == bindparam("task"))
@@ -283,6 +284,7 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
         for row, seq, uuid in items
     ]
     stored = dict(db.exec_driver_sql(_STAMPED, {"keys": json.dumps([row["id"] for row, _, _ in items])}).all())
+    held = {found for (found,) in db.exec_driver_sql(_HELD, {"keys": json.dumps([uuid for _, _, uuid in items])})}
     moved = [
         {"key": row["id"], "uuid": uuid}
         for row, _, uuid in items
@@ -301,7 +303,8 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     raise_counters(
         db, [name for row, _, _ in items for name in (*row["aliases"], *([] if row["id"] in stored else [row["id"]]))]
     )
-    stored_before = [uuid for row, _, uuid in items if row["id"] in stored]  # a new row has no children to drop
+    # a new row has no children to drop; a Task given a new key still holds its rows under its UUID
+    stored_before = [uuid for row, _, uuid in items if row["id"] in stored or uuid in held]
     if stored_before:
         db.execute(_DROP_CRITERIA, [{"task": uuid} for uuid in stored_before])
     _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items], stored_before)

@@ -140,7 +140,7 @@ class HolderIdleMixin:
         last heard, or from now once it is silent."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if agent is None or agent["state"] != self._feed.roles.working or self._state is None:
+            if agent is None or agent["state"] != self._feed.roles.working or self._state is None or self._idle is None:
                 return
             heard = session_activity.entry(self._state, name)
             quiet, now = max(heard["at"], derivation.entered(agent)), self._wall()

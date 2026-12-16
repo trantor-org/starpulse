@@ -90,7 +90,7 @@ export function Admin({ store, board, scheduler, theme }: { store: AdminStore; b
             </div>
             <div className="row">
               <div><div className="lb">Opens on</div><div className="hint">When the address names no view</div></div>
-              <Seg label="Opens on" value={opensOn} options={[["constellation", "Star Map"], ["kanban", "Kanban"]]} onPick={(v) => store.setOpensOn(v)} />
+              <Seg label="Opens on" value={opensOn} options={[["star-map", "Star Map"], ["kanban", "Kanban"]]} onPick={(v) => store.setOpensOn(v)} />
             </div>
             <div className="row">
               <div><div className="lb">Kanban cards</div><div className="hint">Compact shows one title line, no labels</div></div>

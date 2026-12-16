@@ -22,7 +22,7 @@ beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   localStorage.clear();
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   host = document.body.appendChild(document.createElement("div"));
   // the views load on demand: have this one loaded, so a mount that opens it draws it at once
   await import("../templates/kanban/Kanban");
@@ -57,7 +57,7 @@ describe("the Star Map navigator", () => {
 
   it("opens on the search it last had, after a reload", async () => {
     type(host.querySelector<HTMLInputElement>("#q")!, "lint");
-    await remount("constellation");
+    await remount("star-map");
 
     expect(host.querySelector<HTMLInputElement>("#q")!.value).toBe("lint");
   });
@@ -118,7 +118,7 @@ describe("the navigator's search slot", () => {
     expect(host.querySelector("#nav #q")).toBeNull();
   });
 
-  it.each(["constellation", "kanban"])("is always open on the %s view: no fold button, no folded strip, and `[` changes nothing", async (view) => {
+  it.each(["star-map", "kanban"])("is always open on the %s view: no fold button, no folded strip, and `[` changes nothing", async (view) => {
     await remount(view);
 
     act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "[" })));

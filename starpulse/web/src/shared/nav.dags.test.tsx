@@ -44,7 +44,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/graphql" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
   localStorage.clear();
   stores.length = 0;
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   host = document.body.appendChild(document.createElement("div"));
   // the views load on demand: have this one loaded, so a mount that opens it draws it at once
   await import("../features/dags/Dags");
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe("the navigator's DAGs entry", () => {
-  it("lists DAGs under Views, after Kanban, with the constellation glyph and the DAG count", () => {
+  it("lists DAGs under Views, after Kanban, with the star map glyph and the DAG count", () => {
     expect(views().slice(0, 3).map((n) => n.title)).toEqual(["Star Map", "Kanban", "Jobs"]);
     expect(dagsNode().querySelectorAll("svg.dg-glyph circle")).toHaveLength(4);
     expect(dagsNode().querySelector(".n")!.textContent).toBe("2");
@@ -78,7 +78,7 @@ describe("the navigator's DAGs entry", () => {
     expect(surface.hasAttribute("inert")).toBe(false);
     expect((surface.firstElementChild as HTMLElement).style.opacity).not.toBe("0");
     expect(q("#c")!.classList.contains("off")).toBe(true);
-    expect(location.search).toBe("?view=constellation");
+    expect(location.search).toBe("?view=star-map");
 
     await settle();
     expect(dagsNode().className).toContain("on here");

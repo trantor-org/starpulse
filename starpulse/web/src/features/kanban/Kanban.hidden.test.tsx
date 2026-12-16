@@ -17,7 +17,7 @@ const render = (on: boolean) => {
   const moves = new MoveStore(async () => ({ ok: true }) as never);
   act(() => root.render(
     <Kept on={on}>
-      <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={search} outlineSlot={outline} onQuery={() => {}} />
+      <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={search} outlineSlot={outline} onQuery={() => {}} />
     </Kept>,
   ));
 };

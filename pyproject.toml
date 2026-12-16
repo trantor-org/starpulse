@@ -50,14 +50,28 @@ dev = [
 
 # deptry reads `starpulse` imports as the project's own.
 [tool.deptry]
-known_first_party = ["starpulse"]
+known_first_party = ["starpulse", "_starpulse_layout"]
 
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=75", "setuptools-rust>=1.14"]
 # setuptools reuses the gitignored build/lib across builds, so a migration a branch renamed or deleted would still
 # ship and fork the alembic head; this backend clears build/ before each wheel.
 build-backend = "clean_setuptools"
 backend-path = ["build_backend"]
+
+# The Clusters layout's Rust extension (rust/, ADR "StarPulse Ships a Rust Extension"), a top-level module beside the
+# package so a checkout that imports `starpulse` from source still finds the installed build.
+[[tool.setuptools-rust.ext-modules]]
+target = "_starpulse_layout"
+path = "rust/Cargo.toml"
+binding = "PyO3"
+py-limited-api = "auto"
+# An editable install builds in debug by default, about five times slower, and its module shadows a release build.
+debug = false
+
+# One wheel for every CPython from 3.15 on: the extension uses the stable ABI (pyo3's `abi3-py315`).
+[tool.distutils.bdist_wheel]
+py-limited-api = "cp315"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -85,6 +99,9 @@ cache-keys = [
     { file = "starpulse/schemas/views/*.graphql" },
     { file = "starpulse/machines/*.yaml" },
     { file = "starpulse/skills/**/*" },
+    { file = "rust/Cargo.toml" },
+    { file = "rust/Cargo.lock" },
+    { file = "rust/src/**/*.rs" },
 ]
 
 # The tiers the package is organized in (docs: StarPulse Is Layered Around Its Event Log): a module imports from its own

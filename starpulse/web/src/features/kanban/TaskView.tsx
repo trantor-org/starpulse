@@ -44,7 +44,7 @@ export interface TaskViewProps {
   /** Open another task's modal. */
   open: (id: string) => void;
   hide: () => void;
-  constellation: () => void;
+  starMap: () => void;
   move: (to: string) => void;
   start: () => void;
   archive?: () => void;
@@ -663,7 +663,7 @@ export function TaskView(p: TaskViewProps) {
             <LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} />
             {p.saving && <span className="k">saving</span>}
             {p.task.frozen && <span className="frozenote">❄ {frozenNote(p.task.frozen)}</span>}
-            {phone ? <span className="off" aria-disabled="true" title="Star Map is desktop-only">Open in Star Map ↗</span> : <a href="/" onClick={(e) => { e.preventDefault(); p.constellation(); }}>Open in Star Map ↗</a>}
+            {phone ? <span className="off" aria-disabled="true" title="Star Map is desktop-only">Open in Star Map ↗</span> : <a href="/" onClick={(e) => { e.preventDefault(); p.starMap(); }}>Open in Star Map ↗</a>}
             <div className="acts">
               {startVisible && <button className="startbtn" disabled={!startable(p.task, roles) || unavailable}
                 title={startable(p.task, roles) ? undefined : working?.reason}
