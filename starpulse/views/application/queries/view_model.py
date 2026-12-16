@@ -106,12 +106,16 @@ def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
 
 def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> bytes | None:
     """The `JobsChange` the change `name` of the runs makes at stream position `at`: the rows of the jobs it names in
-    `changed`, read from the Run read model, and the pools and error it carries; none for any other change."""
-    if name != "dags":
+    `changed`, read from the Run read model, and the pools and error it carries (a `runs` change carries none: the feed's
+    are read); none for any other change."""
+    if name not in ("dags", "runs"):
         return None
     listed = read_jobs(feed, names=data.get("changed", ()))
     rows = job_rows(listed["dags"], listed["domains"])
-    change = JobsChange.model_validate({"position": at, "rows": rows, "pools": data["pools"], "error": data["error"]})
+    beside = data if name == "dags" else listed
+    change = JobsChange.model_validate(
+        {"position": at, "rows": rows, "pools": beside["pools"], "error": beside["error"]}
+    )
     return to_json(change, by_alias=True)
 
 

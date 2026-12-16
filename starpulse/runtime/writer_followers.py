@@ -10,6 +10,7 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.pulls.adapters.inbound.delivery import Projected as PullsProjected
 from starpulse.runs.application.queries.projection import Projected as RunsProjected
+from starpulse.runs.application.queries.run_deltas import RunDeltas
 from starpulse.runs.model import opt_in
 from starpulse.runs.model.config import RunsInstance
 from starpulse.scheduler.adapters.remote import follow_status
@@ -23,6 +24,7 @@ def feed_followers(adapters: Sequence[tuple[RunsInstance, ModuleType]], state: B
         PullsProjected(state, feed).follow(stop)
 
     def runs(feed: BoardFeed, log: EventLog, stop: StopEvent) -> None:
+        RunDeltas(feed, log).follow(stop)  # each run event the Run History takes, as a change of its job
         RunsProjected(state, feed, {name: opt_in.Liveness(state, name) for name in opted_in}).follow(stop)
 
     return Followers(pulls=pulls, runs=runs, scheduler=lambda feed, log, stop: follow_status(state, feed, stop))

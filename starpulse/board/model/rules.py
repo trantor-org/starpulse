@@ -874,10 +874,7 @@ def _split_broken(broken: list[Rule], actor: str, warned_actors: frozenset[str])
 
 
 def refusal(rules: Sequence[Rule], before: Record | None, after: Record, actor: str) -> Rule | None:
-    """The first rule the write by `actor` from `before` (None for a create) to `after` breaks, or None for none.
-
-    Not new: `apps/commands`' review-fix gate test calls it through the installed starpulse pin, which has no `evaluate`
-    until the gitlink bump, so it stays until that caller moves."""
+    """The first rule the write by `actor` from `before` (None for a create) to `after` breaks, or None for none."""
     return evaluate(rules, before, after, actor).refused
 
 
