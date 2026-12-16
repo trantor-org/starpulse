@@ -20,6 +20,7 @@ _TABLE = {
         "SESSION_STARTED": [{"from": _ALL, "to": "active"}],
         "SESSION_DISPATCHED": [{"from": _ALL, "to": "active"}],
         "SKILL_USED": [{"from": _HEARD, "to": "active"}],
+        # no adapter publishes it any more: a session at work is read from its OTel activity; kept so stored history replays
         "TOOL_USED": [{"from": _HEARD, "to": "active"}],
         "SESSION_STOPPED": [{"from": _HEARD, "to": "stopped"}],
         "SESSION_ENDED": [{"from": _ALL, "to": "ended"}],

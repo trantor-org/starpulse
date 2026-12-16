@@ -1,6 +1,6 @@
 """The Claude Code adapter: Claude Code's OpenTelemetry log export becomes events on the harness machine.
 
-Point a session's log export at the receiver and every prompt, skill activation, tool result and reply
+Point a session's log export at the receiver and every prompt, skill activation and reply
 moves the session through the port's `events` map:
 
     CLAUDE_CODE_ENABLE_TELEMETRY=1 OTEL_LOGS_EXPORTER=otlp OTEL_EXPORTER_OTLP_PROTOCOL=http/json \\
@@ -19,8 +19,8 @@ Events are appended to the event log in the database `--config` names (default `
 directory), the store `starpulse serve` reads.
 
 The export marks no turn end, and a reply is exported as each text answer lands, mid-turn included,
-so every reply stops the session and its next tool call starts it again. A `Skill` tool result moves
-nothing: the `skill_activated` record for the same call already did. An event is keyed by the task the board bound its
+so every reply stops the session until its next prompt or skill. A tool result moves nothing: a session at work
+is read from its last OTel record (`event_log.session_activity`), never from its tool calls. An event is keyed by the task the board bound its
 session to when it dispatched it (`event_log.session_tasks`), else by the session as a run: no branch or command text
 names a task.
 
@@ -47,7 +47,6 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.harness.adapters.inbound.otlp import (
     SETTLED,
-    TOOL_RESULT,
     LogEvent,
 )
 from starpulse.harness.adapters.inbound.otlp import (
@@ -131,7 +130,7 @@ class ClaudeCodeAdapter:
 
 
 def _moves(log: LogEvent) -> bool:
-    return log.kind in CLAUDE.events and not (log.kind == TOOL_RESULT and log.tool_name == "Skill")
+    return log.kind in CLAUDE.events
 
 
 def routes(

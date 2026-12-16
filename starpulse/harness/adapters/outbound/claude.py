@@ -16,12 +16,10 @@ class ClaudeHarness:
         default_factory=lambda: {
             "SessionStart": "SESSION_STARTED",
             "UserPromptSubmit": "SESSION_STARTED",
-            "PostToolUse": "TOOL_USED",
             "Stop": "SESSION_STOPPED",
             "SessionEnd": "SESSION_ENDED",
             "user_prompt": "SESSION_STARTED",
             "skill_activated": "SKILL_USED",
-            "tool_result": "TOOL_USED",
             "assistant_response": "SESSION_STOPPED",
             "settled": "SESSION_SETTLED",
         }

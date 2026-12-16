@@ -1,13 +1,14 @@
 """Task liveness and the Board's pace into Review, from lane changes and machine events.
 
 `liveness` is a pure function of the stays tasks made in the working lane (`working_stays` over
-`HistoryStore.lane_rows`) and each task's machine events (`HistoryStore.task_events`), so a fixture history gives numbers
-that can be worked out by hand. A task's state changes when it changes lane or a work machine (the working lane's
-machine and the machines it links) takes an event for it; it issues a command when the harness machine takes
-`TOOL_USED` for it. A task is stalled once both are older than the threshold, and the events say why:
+`HistoryStore.lane_rows`) and each task's machine events (`HistoryStore.task_events`) and the times its session sent an OTel record (`activity`, as
+`event_log.session_activity` notes them), so a fixture history gives numbers that can be worked out by hand. A task's
+state changes when it changes lane or a work machine (the working lane's machine and the machines it links) takes an event
+for it; its session is active when it sends any OTel record, a model request as much as a tool result. A task is stalled
+once both are older than the threshold, and the events say why:
 
 - `slow_process`: a machine outside the work (a check, a pipeline) moved the task inside the threshold, or the session's
-  turn is still open on a command that has not returned; `waits_in` names that machine's state, or the stage the task
+  turn is still open (it sent a record since its turn ended, or none ended it); `waits_in` names that machine's state, or the stage the task
   works in.
 - `waiting_checks`: the session's turn ended and the last check rollup of the task's stay, whatever its age, is
   pending; a rollup from before the stay is not read.
@@ -18,6 +19,12 @@ Every second a task spends in the working lane inside the window is slot time, h
 silence no longer than the threshold (a quiet after a turn end included), else the cause the silence stalled on.
 
 Any other outside process that runs silent for longer than the threshold reads `idle`: only an event shows it running.
+
+A stalled task is flagged for a nudge (`nudge`) unless a known wait explains the silence, and no wait holds one off for
+long: a machine outside the work moved the task inside the threshold; its session has a tool call open (`Waits.call_since`)
+no older than `CALL_BOUND_S`; a command its session moved to the background showed activity inside the threshold
+(`Waits.background_at`); or its pull request's checks are pending (`waiting_checks`) while their pipeline moved inside the
+threshold (`Waits.pipeline_at`). A process with its own activity holds the nudge off only while it is active.
 """
 
 import math
@@ -25,16 +32,29 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
-__all__ = ["HARNESS", "WorkingStay", "liveness", "work_machines", "working_stays"]
+__all__ = ["CALL_BOUND_S", "HARNESS", "Waits", "WorkingStay", "liveness", "work_machines", "working_stays"]
 
 #: The machine a session's own events move, and what its events mean here.
 HARNESS = "harness"
-_COMMAND = "TOOL_USED"
 _TURN_ENDED = frozenset({"SESSION_STOPPED", "SESSION_SETTLED"})
 #: The machine a pull request's check rollup moves, and its state while a required check has not reported.
 _CHECKS = "pr-checks"
 _PENDING = "pending"
 _HOUR_S = 3600.0
+#: How long a tool call that has not returned holds a nudge off: it has no activity of its own to judge it by. Measured on
+#: one host over 7 days to 2026-12-15 (`starpulse_step_seconds{kind="tool"}`): 346,401 calls, p95 42 s, p99 224 s, and 99.5 %
+#: finished inside 300 s, the histogram's last bucket.
+CALL_BOUND_S = 300.0
+
+
+class Waits(NamedTuple):
+    """What a task's session waits on as of now, each None when it waits on nothing of that kind: `call_since`, when its
+    oldest tool call that has not returned began; `background_at`, when a command it moved to the background last showed
+    activity; `pipeline_at`, when the pipeline of its pull request's checks last moved."""
+
+    call_since: float | None = None
+    background_at: float | None = None
+    pipeline_at: float | None = None
 
 
 class WorkingStay(NamedTuple):
@@ -88,7 +108,9 @@ def working_stays(
 def liveness(
     stays: Iterable[WorkingStay],
     events: Mapping[str, list[dict[str, Any]]],
+    activity: Mapping[str, Iterable[float]],
     *,
+    waits: Mapping[str, Waits] = {},
     work: Collection[str],
     review: Collection[str],
     now: float,
@@ -98,8 +120,8 @@ def liveness(
     """Each working task's liveness as of `now`, and the Board's pace into `review` over the last `window_s` seconds.
 
     `tasks` lists every task in the working lane, longest without a state change first: `state_idle_s` since its last
-    state change, `command_idle_s` since its last command (None: none seen), `stalled` when both pass `stalled_s`, and
-    a stalled task's `cause` and `waits_in`. `review` counts the moves from the working lane into a `review` lane inside
+    state change, `activity_idle_s` since its session's last OTel record (None: none seen), `stalled` when both pass
+    `stalled_s`, a stalled task's `cause` and `waits_in`, and `nudge` when no wait in `waits` explains its silence. `review` counts the moves from the working lane into a `review` lane inside
     the window, per hour and in hourly buckets from the window's start. `stages` and `stalls` read the stays those
     moves ended: the time spent after each work-machine event (`machine:state`; the lane before the first), summing to
     `in_progress_s`, and the time past the threshold in each silence, by cause, each largest first. `slots` splits the
@@ -114,17 +136,25 @@ def liveness(
     stalls: dict[tuple[str, str | None], list[float]] = defaultdict(list)
     for stay in reviewed:
         hours[min(int((stay.ended - start) // _HOUR_S), len(hours) - 1)] += 1
+        assert stay.ended is not None  # `reviewed` holds only the stays that ended
         seen = _within(events.get(stay.task, ()), stay.began, stay.ended)
+        pulses = _pulses(activity.get(stay.task, ()), stay.began, stay.ended)
         for stage, length in _stages(stay, seen, work, stay.ended):
             stage_time[stage].append(length)
-        for cause, length in _stalls(stay, seen, work, stay.ended, stalled_s):
+        for cause, length in _stalls(stay, seen, pulses, work, stay.ended, stalled_s):
             stalls[cause].append(length)
     total = sum(sum(lengths) for lengths in stage_time.values())
     slot_time: dict[str, float] = defaultdict(float)
     for stay in stays:
         ended = now if stay.ended is None else min(stay.ended, now)
         for cause, length in _slots(
-            stay, _within(events.get(stay.task, ()), stay.began, ended), work, start, ended, stalled_s
+            stay,
+            _within(events.get(stay.task, ()), stay.began, ended),
+            _pulses(activity.get(stay.task, ()), stay.began, ended),
+            work,
+            start,
+            ended,
+            stalled_s,
         ):
             slot_time[cause] += length
     slot_s = sum(slot_time.values())
@@ -134,7 +164,15 @@ def liveness(
         "stalled_after_s": stalled_s,
         "tasks": sorted(
             (
-                _task(stay, _within(events.get(stay.task, ()), stay.began, now), work, now, stalled_s)
+                _task(
+                    stay,
+                    _within(events.get(stay.task, ()), stay.began, now),
+                    _pulses(activity.get(stay.task, ()), stay.began, now),
+                    waits.get(stay.task, Waits()),
+                    work,
+                    now,
+                    stalled_s,
+                )
                 for stay in stays
                 if stay.ended is None
             ),
@@ -179,24 +217,46 @@ def _within(events: Iterable[dict[str, Any]], began: float, ended: float) -> lis
     return [event for event in events if began <= event["at"] <= ended]
 
 
-def _task(stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str], now: float, stalled_s: float) -> dict:
+def _pulses(times: Iterable[float], began: float, ended: float) -> list[float]:
+    return sorted(at for at in times if began <= at <= ended)
+
+
+def _task(
+    stay: WorkingStay,
+    seen: list[dict[str, Any]],
+    pulses: list[float],
+    wait: Waits,
+    work: Collection[str],
+    now: float,
+    stalled_s: float,
+) -> dict:
     changed = max((e["at"] for e in seen if e["machine"] in work), default=stay.began)
-    commanded = max((e["at"] for e in seen if _is_command(e)), default=None)
-    stalled = now - changed > stalled_s and (commanded is None or now - commanded > stalled_s)
-    cause, waits_in = _cause(stay, seen, work, now, stalled_s) if stalled else (None, None)
+    pulsed = pulses[-1] if pulses else None
+    stalled = now - changed > stalled_s and (pulsed is None or now - pulsed > stalled_s)
+    cause, waits_in = _cause(stay, seen, pulses, work, now, stalled_s) if stalled else (None, None)
     return {
         "task": stay.task,
         "since": stay.began,
         "state_idle_s": now - changed,
-        "command_idle_s": None if commanded is None else now - commanded,
+        "activity_idle_s": None if pulsed is None else now - pulsed,
         "stalled": stalled,
         "cause": cause,
         "waits_in": waits_in,
+        "nudge": stalled and not _explained(cause, seen, wait, work, now, stalled_s),
     }
 
 
-def _is_command(event: dict[str, Any]) -> bool:
-    return event["machine"] == HARNESS and event["event"] == _COMMAND
+def _explained(
+    cause: str | None, seen: list[dict[str, Any]], wait: Waits, work: Collection[str], now: float, stalled_s: float
+) -> bool:
+    """Whether a known wait, still inside its bound, explains a stalled task's silence."""
+    if _outside(seen, work, now, stalled_s):
+        return True
+    if wait.call_since is not None and now - wait.call_since <= CALL_BOUND_S:
+        return True
+    if wait.background_at is not None and now - wait.background_at <= stalled_s:
+        return True
+    return cause == "waiting_checks" and wait.pipeline_at is not None and now - wait.pipeline_at <= stalled_s
 
 
 def _stage(stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str]) -> str:
@@ -206,19 +266,29 @@ def _stage(stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str])
 
 
 def _cause(
-    stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str], at: float, stalled_s: float
+    stay: WorkingStay,
+    seen: list[dict[str, Any]],
+    pulses: list[float],
+    work: Collection[str],
+    at: float,
+    stalled_s: float,
 ) -> tuple[str, str | None]:
-    """Why the task is silent at `at`, from the events `seen` before it."""
-    outside = [e for e in seen if e["machine"] not in work and e["machine"] != HARNESS and e["at"] > at - stalled_s]
+    """Why the task is silent at `at`, from the events `seen` and the OTel records `pulses` before it."""
+    outside = _outside(seen, work, at, stalled_s)
     if outside:
         return "slow_process", f"{outside[-1]['machine']}:{outside[-1]['to']}"
     session = [e for e in seen if e["machine"] == HARNESS]
-    if not session:
+    if not session and not any(pulse < at for pulse in pulses):
         return "unattributed", None
-    if session[-1]["event"] in _TURN_ENDED:
+    if session and session[-1]["event"] in _TURN_ENDED and not any(session[-1]["at"] < pulse < at for pulse in pulses):
         checks = next((e["to"] for e in reversed(seen) if e["machine"] == _CHECKS), None)
         return ("waiting_checks", f"{_CHECKS}:{checks}") if checks == _PENDING else ("idle", None)
     return "slow_process", _stage(stay, seen, work)
+
+
+def _outside(seen: list[dict[str, Any]], work: Collection[str], at: float, stalled_s: float) -> list[dict[str, Any]]:
+    """The events of machines beside the work (a check, a pipeline) that moved the task inside `stalled_s` of `at`."""
+    return [e for e in seen if e["machine"] not in work and e["machine"] != HARNESS and e["at"] > at - stalled_s]
 
 
 def _stages(
@@ -231,31 +301,51 @@ def _stages(
 
 
 def _silences(
-    stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str], ended: float, stalled_s: float
+    stay: WorkingStay,
+    seen: list[dict[str, Any]],
+    pulses: list[float],
+    work: Collection[str],
+    ended: float,
+    stalled_s: float,
 ) -> Iterable[tuple[float, float, tuple[str, str | None] | None]]:
-    """Each stretch of the stay with no state change and no command, as when it began and ended and, when it ran
+    """Each stretch of the stay with no state change and no OTel record, as when it began and ended and, when it ran
     longer than `stalled_s`, the cause it stalled on."""
-    active = [stay.began, *(e["at"] for e in seen if e["machine"] in work or _is_command(e)), ended]
+    active = [stay.began, *sorted([*(e["at"] for e in seen if e["machine"] in work), *pulses]), ended]
     for at, until in zip(active, active[1:], strict=False):
         stalled = until - at > stalled_s
-        yield at, until, _cause(stay, [e for e in seen if e["at"] < until], work, until, stalled_s) if stalled else None
+        yield (
+            at,
+            until,
+            _cause(stay, [e for e in seen if e["at"] < until], pulses, work, until, stalled_s) if stalled else None,
+        )
 
 
 def _stalls(
-    stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str], ended: float, stalled_s: float
+    stay: WorkingStay,
+    seen: list[dict[str, Any]],
+    pulses: list[float],
+    work: Collection[str],
+    ended: float,
+    stalled_s: float,
 ) -> Iterable[tuple[tuple[str, str | None], float]]:
-    """Each silence of the stay longer than `stalled_s` (no state change and no command) as its cause and the seconds
+    """Each silence of the stay longer than `stalled_s` (no state change and no OTel record) as its cause and the seconds
     it ran past the threshold."""
-    for at, until, cause in _silences(stay, seen, work, ended, stalled_s):
+    for at, until, cause in _silences(stay, seen, pulses, work, ended, stalled_s):
         if cause is not None:
             yield cause, until - at - stalled_s
 
 
 def _slots(
-    stay: WorkingStay, seen: list[dict[str, Any]], work: Collection[str], start: float, ended: float, stalled_s: float
+    stay: WorkingStay,
+    seen: list[dict[str, Any]],
+    pulses: list[float],
+    work: Collection[str],
+    start: float,
+    ended: float,
+    stalled_s: float,
 ) -> Iterable[tuple[str, float]]:
     """Each silence's seconds at or after `start` with the cause that held it: `working` inside `stalled_s`, else the
     cause it stalled on, the whole silence."""
-    for at, until, cause in _silences(stay, seen, work, ended, stalled_s):
+    for at, until, cause in _silences(stay, seen, pulses, work, ended, stalled_s):
         if until > max(at, start):
             yield "working" if cause is None else cause[0], until - max(at, start)
