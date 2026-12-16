@@ -243,6 +243,8 @@ class Config:
     claude_code: ClaudeCode | None = None
     """The Claude Code adapter, from the enabled `claude_code` adapter row: the `pulls` child receives its exports and the
     `contexts` child folds them. None enabled: none runs."""
+    producer_intakes: tuple[str, ...] = ()
+    """The producer adapters (`job`, `deploy`) the `pulls` child opens on the intake receiver, from the enabled adapter rows."""
     github: GitHub | None = None
     """The GitHub adapter the `pulls` child runs on the intake receiver, from the enabled `github` adapter row; none
     enabled: none runs."""
@@ -252,10 +254,13 @@ class Config:
     @property
     def receiver_address(self) -> tuple[str, int] | None:
         """Where the shared intake receiver listens: the `github` adapter's `host` and `port`, else, for `claude_code`
-        alone, its `host` and OTLP's own port. None while neither adapter is enabled."""
+        alone, its `host` and OTLP's own port, else, for the producer adapters alone, loopback and OTLP's port. None while
+        none is enabled."""
         if self.github:
             return self.github.host, self.github.port
-        return (self.claude_code.host, OTLP_PORT) if self.claude_code else None
+        if self.claude_code:
+            return self.claude_code.host, OTLP_PORT
+        return ("127.0.0.1", OTLP_PORT) if self.producer_intakes else None
 
     def reads_domains_at_start(self) -> bool:
         """Whether an instance lists no domains and its adapter reads them from its workflows as `serve` starts."""
@@ -595,6 +600,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         project=_project(file.project),
         claude_code=_claude_code(rows.get("claude_code")),
         github=_github(rows.get("github")),
+        producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),
         bridge=Bridge(
             file.bridge.port,
             file.bridge.store_dir,

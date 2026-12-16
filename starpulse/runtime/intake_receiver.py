@@ -14,7 +14,7 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import cache, partial
 from typing import Any
 
@@ -33,10 +33,13 @@ from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
-from starpulse.intake.port import Halted
+from starpulse.intake.port import Adapter, Halted
 from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter
 from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
+from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
+from starpulse.runs.adapters.inbound.producer_intake import DEPLOY, DEPLOY_TYPES, JOB, JOB_TYPES, ProducerIntake
 from starpulse.runtime import buckets
 from starpulse.runtime.listen import bound_to
 from starpulse.views.adapters.outbound import worker_metrics
@@ -71,9 +74,11 @@ def start(
     merged: Callable[[float], None],
     checked: Callable[[], None],
     listening: socket.socket | None = None,
+    machines: Mapping[str, dict] | None = None,
 ) -> None:
     """Serve the receiver until `stop` is set, which closes it and ends the consumers; with no `github` table it deletes the
-    adapter's consumers too, and with no `claude_code` table either it opens no receiver. Raises `ValueError` without the
+    adapter's consumers too, and with neither a `claude_code` nor a `job` or `deploy` table either it opens no receiver.
+    `machines` are the machines the `deploy` adapter's events are checked against. Raises `ValueError` without the
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
     so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
@@ -81,7 +86,7 @@ def start(
         raise ValueError(f"github: the environment variable {config.github.secret_env} holds no webhook secret")
     if not config.github:
         _retire(config, stop)
-        if not config.claude_code:
+        if not (config.claude_code or config.producer_intakes):
             return
 
     if listening is not None and not bound_to(listening, *config.receiver_address):
@@ -95,7 +100,7 @@ def start(
         while not stop.is_set():
             try:
                 held = listening.dup() if listening is not None else None  # a failed try closes the socket it was given
-                _serve(config, events, stop, store, ingest, links, merged, checked, publisher, held)
+                _serve(config, events, stop, store, ingest, links, merged, checked, publisher, held, machines or {})
             except (Unavailable, OSError) as exc:
                 log.warning("intake start: the receiver is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
                 stop.wait(RETRY_S)
@@ -134,6 +139,7 @@ def _serve(
     checked: Callable[[], None],
     publisher: Callable[[str], tuple[Callable[[bytes], None], Callable[[str], None]]],
     listening: socket.socket | None = None,
+    machines: Mapping[str, dict] | None = None,
 ) -> None:
     """Open the receiver and its consumers once. Raises `OSError` when the address is taken and `Unavailable` while the
     NATS server does not answer."""
@@ -145,7 +151,8 @@ def _serve(
         routes = claude_code.configured(config, events, export, end, buckets.state(config))
         # the fold in the `contexts` child counts the step series: they are read from the files `serve`'s children share
         exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
-    adapters, bucket = [], None
+    adapters: list[Adapter] = [*_producers(config, events, machines or {})]
+    bucket = None
     if config.github:
         adapter, bucket = _github(config, events, stop, store, ingest, links, merged, checked)
         adapters.append(adapter)
@@ -167,6 +174,17 @@ def _serve(
     stop.listen(running.stop)
     if config.github:
         _redeliver(config)
+
+
+def _producers(config: Any, events: EventLog, machines: Mapping[str, dict]) -> list[ProducerIntake]:
+    """The `job` and `deploy` adapters the rows enable, writing through an ingest that holds every producer's token."""
+    if not config.producer_intakes:
+        return []
+    ingest = CloudEventsIngest(
+        {p.name: p for p in config.producers}, ingest_tokens(config.producers, os.environ), events, machines
+    )
+    both = {JOB: ProducerIntake(JOB, JOB_TYPES, ingest), DEPLOY: ProducerIntake(DEPLOY, DEPLOY_TYPES, ingest, DEPLOY)}
+    return [both[name] for name in config.producer_intakes]
 
 
 def _github(
