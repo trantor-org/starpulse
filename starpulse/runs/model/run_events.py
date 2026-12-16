@@ -52,7 +52,8 @@ def entry(
     facts: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One stream entry for `event`; `step` and `depends` make a Step event a step's rather than the run's, `instance`
-    an ingested one's, and `facts` add what is known of the run or workflow (those that are not None)."""
+    an ingested one's, and `facts` add what is known of the run or workflow: a run's that are not None, and a workflow
+    event's own facts even when None, which clear what an earlier event set."""
     return {
         "time": now,
         "event": event,
@@ -62,5 +63,9 @@ def entry(
         **({"step": step} if step else {}),
         **({"depends": depends} if depends else {}),
         **({"instance": instance} if instance else {}),
-        **{key: value for key, value in (facts or {}).items() if value is not None},
+        **{
+            key: value
+            for key, value in (facts or {}).items()
+            if value is not None or (event in WORKFLOW_EVENTS and key in WORKFLOW_FACTS)
+        },
     }

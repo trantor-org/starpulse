@@ -69,11 +69,13 @@ def run_event(event: object) -> dict[str, Any] | str:
 
 
 _TEXT_FACTS = ("task", "commit", "failure", "url", "raw")
+#: The largest whole number a Jobs row's SQLite integer column holds.
+_INT_MAX = 2**63 - 1
 
 
 def run_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
     """The facts of a Jobs row that run event `data` carries as the entry names them, or the reason `data` is refused:
-    `task`, `commit`, `failure`, `url` and `raw` are text, `params` an object of text values, `pr` and `attempt` positive whole numbers, and `startedAt` (a step's
+    `task`, `commit`, `failure`, `url` and `raw` are text, `params` an object of text values, `pr` and `attempt` whole numbers from 1 to 2**63 - 1, and `startedAt` (a step's
     start) an RFC 3339 time with an offset, which becomes `started`, epoch seconds."""
     facts: dict[str, Any] = {}
     for key in _TEXT_FACTS:
@@ -83,8 +85,8 @@ def run_facts(data: Mapping[str, Any]) -> dict[str, Any] | str:
             facts[key] = data[key]
     for key in ("pr", "attempt"):
         if key in data:
-            if not (isinstance(data[key], int) and not isinstance(data[key], bool) and data[key] >= 1):
-                return f"{key} must be a whole number, 1 or more"
+            if not (isinstance(data[key], int) and not isinstance(data[key], bool) and 1 <= data[key] <= _INT_MAX):
+                return f"{key} must be a whole number from 1 to {_INT_MAX}"
             facts[key] = data[key]
     if "params" in data:
         if not (isinstance(data["params"], dict) and all(isinstance(v, str) for v in data["params"].values())):

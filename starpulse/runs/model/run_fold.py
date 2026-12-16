@@ -79,6 +79,12 @@ def _run(held: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str, Any
         }
     prior = row["steps"].get(step) or {"depends": [], "status": "not_started", "started_at": None, "finished_at": None}
     began = entry.get("started", at if started else None)
+    if started and prior["status"] not in UNSETTLED:  # a late start never reopens a step that has ended, as for a run
+        moved = prior | {
+            "depends": entry.get("depends", prior["depends"]),
+            "started_at": prior["started_at"] if prior["started_at"] is not None or began is None else iso_utc(began),
+        }
+        return row | {"steps": {**row["steps"], step: moved}}
     moved = prior | {
         "status": entry["status"],
         "raw": entry.get("raw"),
