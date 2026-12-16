@@ -1,13 +1,13 @@
-"""Opening incidents and parking the tasks they reach."""
+"""Opening incidents: the actor records each on its owner task, parks its finder there and publishes it."""
 
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from starpulse.actor.adapters.inbound.task_actor_shared import logger, note_unsettled
+from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import derivation, incident_park
 from starpulse.event_log import incident_requests
-from starpulse.event_log.incident_scope import INCIDENT_LABEL, Reach, chosen, dependency_closure, holds, token
+from starpulse.event_log.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds
 from starpulse.event_log.incident_scope import finders as finders_of
 
 if TYPE_CHECKING:  # annotation only
@@ -20,7 +20,6 @@ class IncidentMixin:
         self,
         cite: Callable[[str, str, Sequence[str]], None],
         publish: Callable[[str, bytes], None] | None,
-        incidents: Mapping[str, Reach],
         create: Callable[[str, str], str | None] | None,
     ) -> None:
         #: Files the owner task of an incident from its title and source and answers its id; None files none.
@@ -29,40 +28,8 @@ class IncidentMixin:
         self._made: dict[str, str] = {}
         #: Sends an incident's subject and body to NATS (`[bridge]` on); None publishes none.
         self._publish = publish
-        #: Each incident type's default scope (`[bridge.incidents.<type>]`).
-        self._incidents = incidents
         #: Stores each ref a task lacks as a `cites` link of it, given the task's name and UUID.
         self._cite = cite
-
-    def _park_claimed(self: TaskActor, name: str) -> None:
-        # run once the claim's derivation ends: its reads still show the lane the claim left
-        self._park_on_covering(name)
-
-    def _park_on_covering(self: TaskActor, name: str) -> bool:
-        """Park a claimed, releasing or Ready task on the owner of each open incident whose scope covers it, so it never
-        starts into the fault and Ready holds only startable work; whether it must not start now."""
-        with self._lock:
-            agent = self._feed.task(name, lean=True)
-            roles = self._feed.roles
-            if agent is None or agent["state"] not in (roles.working, roles.waiting, roles.ready):
-                return False
-            waits = list(agent.get("dependencies", ()))
-            owners = [owner for owner in self._covering_blockers(name) if owner not in waits]
-            if not owners:
-                return False
-            sources = {owner: self._memory.of(owner)[INCIDENT_LABEL]["source"] for owner in owners}
-            written = self._apply(
-                name,
-                incident_park.changes(waits, self._dependency_kinds(name), sources),
-                "Waiting on "
-                + ", ".join(f"{owner}: {source} reaches this task" for owner, source in sources.items())
-                + "; released when each is Done.",
-            )
-            if written.ok:
-                for owner in owners:
-                    self._record_parked(owner, [name])
-            note_unsettled(written.transient)  # a locked board: the next pass judges the start anew
-            return written.ok or written.transient
 
     def _dependency_kinds(self: TaskActor, name: str) -> Mapping[str, Any]:
         return (self._read(name) or {}).get("dependencyKinds") or {}
@@ -74,9 +41,8 @@ class IncidentMixin:
 
     def incidents_requested(self: TaskActor) -> None:
         """Make each incident open an agent asked for, then take the request back: the actor records the incident on its
-        owner task, parks on that owner the Ready, Waiting and held working tasks its scope covers, and publishes it. A
-        second open of an incident an open owner already records joins that owner, parking only a task not yet waiting
-        on it."""
+        owner task, parks its finder's task on that owner, and publishes it. A second open of an incident an open owner
+        already records joins that owner, parking only the joining finder's task."""
         if self._state is None:
             return
         for source, row in incident_requests.requested(self._state).items():
@@ -84,9 +50,9 @@ class IncidentMixin:
                 incident_requests.withdraw(self._state, source, row["at"])
 
     def covering(self: TaskActor, name: str) -> list[str]:
-        """The owner of each open incident whose scope selects `name`, whatever its lane: none covers its own owner or a
-        task an owner depends on, directly or through another dependency, an incident narrowed to failing pull requests covers none, and an owner's Done closes
-        its incident."""
+        """The owner of each open `global` incident, which holds `name` from starting whatever its lane: none holds its own
+        owner or a task an owner depends on, directly or through another dependency, an incident of any other topic holds
+        none, and an owner's Done closes its incident."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return []
@@ -100,13 +66,13 @@ class IncidentMixin:
         return dependency_closure(owner, lambda name: (self._feed.task(name, lean=True) or {}).get("dependencies", ()))
 
     def _open_incidents(self: TaskActor) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
-        """Each open task recording an incident, with the incident's scope."""
+        """Each open task recording an incident, with the incident's record."""
         for owner in self._feed.open_tasks():
             if scope := self._incident_scope(owner):
                 yield owner, scope
 
     def _incident_scope(self: TaskActor, owner: Mapping[str, Any] | None) -> dict[str, Any] | None:
-        # the scope of the incident the open task `owner` records, until it is Done
+        # the record of the incident the open task `owner` records, until it is Done
         if owner is None or INCIDENT_LABEL not in owner.get("labels", ()) or owner["state"] == self._feed.roles.done:
             return None
         return self._memory.of(owner["id"]).get(INCIDENT_LABEL)
@@ -132,11 +98,6 @@ class IncidentMixin:
     def _open_incident(self: TaskActor, source: str, row: Mapping[str, Any]) -> bool:
         """Make the open `row` asks for; False while a locked board left a task unparked, so the request must stay."""
         failing = bool(row.get("failingPull"))
-        # the scope the open passed (`--kinds`/`--areas`) replaces the type's
-        reach = chosen(row.get("kinds"), row.get("areas"), self._incidents.get(row["type"]))
-        if reach is None:
-            logger.warning("task actor: the incident %s selects no kind or area, so it was not opened", source)
-            return True
         with self._lock:
             owner = self._incident_owner(source, row)
             if owner is None:
@@ -149,14 +110,12 @@ class IncidentMixin:
                 "source": source,
                 "finder": row["finder"],
                 "at": row["at"],
-                "kinds": list(reach.kinds),
-                "areas": list(reach.areas),
                 **({"failingPull": True} if failing else {}),
             }
             recorded = self._memory.of(owner).get(INCIDENT_LABEL)
             if (
                 recorded and recorded["source"] != source
-            ):  # one owner holds one incident: another's scope must not stand for it
+            ):  # one owner holds one incident: another's record must not stand for it
                 logger.warning(
                     "task actor: the incident %s names %s, which already records %s, so it was not opened",
                     source,
@@ -179,17 +138,9 @@ class IncidentMixin:
                 unlabelled = labelled.transient  # a locked board: the request stays and the retry labels the owner
                 if not (labelled.ok or labelled.transient):
                     logger.warning("task actor: the incident %s could not label %s: %s", source, owner, labelled.output)
-            finders = set(finders_of(kept))
-            stored = Reach(tuple(kept["kinds"]), tuple(kept["areas"]))  # a join keeps the scope the first open recorded
-            parked, locked = self._park_on_incident(owner, source, stored, finders, failing)
-            locked = locked or unlabelled
-        # a join publishes only when it parked a task, and then names those holders alone, unless no publish of the
-        # incident has gone out yet
-        if (
-            self._publish is None
-            or row["type"] == incident_requests.BOARD_DOWN
-            or (kept.get("published") and not parked)
-        ):
+            locked = self._park_finders(owner, source, set(finders_of(row)), failing) or unlabelled
+        # published once, to every session subscribed to its topic: a join's finder found it, so a join publishes nothing
+        if self._publish is None or row["type"] == GLOBAL or kept.get("published"):
             return not locked
         body: dict[str, Any] = {
             "type": row["type"],
@@ -197,11 +148,6 @@ class IncidentMixin:
             "finder": row["finder"],
             "task": owner,
             "at": int(row["at"]),
-            **(
-                {"parked": [token(holder) for holder in parked.values() if holder]}
-                if failing or kept.get("published")
-                else {}
-            ),
         }
         try:
             self._publish(source, json.dumps(body).encode())
@@ -221,17 +167,14 @@ class IncidentMixin:
         else:
             logger.warning("task actor: %s has no uuid, so its incident's refs %s were not linked", owner, refs)
 
-    def _park_on_incident(
-        self: TaskActor, owner: str, source: str, reach: Reach, finders: set[str], failing: bool
-    ) -> tuple[dict[str, str], bool]:
-        """Park on `owner` each Ready task, Waiting task, held working task and one parked for no progress `reach` selects that does
-        not wait on it yet: never the owner, a task it depends on directly or transitively, or, unless `failing`, a task a session that opened
-        the incident holds. With `failing`, only a task whose own open pull request's checks read failing.
-        Answers each parked task's holder, empty for one nobody holds, and whether a locked board left one unparked: its
-        retry opens the incident again."""
+    def _park_finders(self: TaskActor, owner: str, source: str, finders: set[str], failing: bool) -> bool:
+        """Park on `owner` each task a session that opens or joins the incident now (`finders`) holds, in Ready, Waiting, the working
+        lane or Needs attention for no progress, that does not wait on it yet: never the owner or a task it depends on
+        directly or transitively. With `failing`, only one whose own open pull request's checks read failing. No other
+        task is parked: a session subscribed to the topic judges its own hold. Whether a locked board left one unparked:
+        its retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
-        comment = f"Waiting on {owner}: {source} reaches this task; it is released when {owner} is Done."
-        parked: dict[str, str] = {}
+        comment = f"Waiting on {owner}: this task's session found {source}; it is released when {owner} is Done."
         locked = False
         lanes = (self._feed.roles.ready, self._feed.roles.waiting, self._feed.roles.working)
         for agent in self._feed.open_tasks():
@@ -239,20 +182,16 @@ class IncidentMixin:
             parkable = agent["state"] in lanes or (
                 agent["state"] == self._feed.roles.attention and derivation.no_progress_ask(agent)
             )
-            if name in exempt or owner in waits or not parkable or not reach.selects(agent):
+            if name in exempt or owner in waits or not parkable:
                 continue
             holder = self._holder(name)
-            if agent["state"] == self._feed.roles.working and not holder:
-                continue
-            # a finder's task is spared unless `failing`: its own failing pull request is what it found
-            if not failing and any(same_session(holder, finder) for finder in finders):
+            if not holder or not any(same_session(holder, finder) for finder in finders):
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
             changes = incident_park.changes(waits, self._dependency_kinds(name), {owner: source})
             written = self._apply(name, changes, comment, again=self.incidents_requested)
             if written.ok:
-                parked[name] = holder
                 self._record_parked(owner, [name])  # now: a retry after a restart skips a task that waits on `owner`
             locked = locked or written.transient
-        return parked, locked
+        return locked

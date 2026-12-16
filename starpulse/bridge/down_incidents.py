@@ -1,7 +1,7 @@
-"""The board-down incidents the task actor missed: a finder with StarPulse down publishes `incident.starpulse.<key>`
+"""The board-down incidents the task actor missed: a finder with StarPulse down publishes `incident.global.<key>`
 straight to NATS, where the stream retains it, and nothing records it on return.
 
-`follow` reads the stream's `incident.starpulse.>` messages through the durable consumer `bridge-down-incidents`, so a
+`follow` reads the stream's `incident.global.>` messages through the durable consumer `bridge-global-incidents`, so a
 restart takes what was published while StarPulse was down, then each one as it lands. Each is asked of the task actor as
 an API open is (`incident_requests`): the actor files the owner, or joins the open owner that records the source, so an
 incident the finder also asked of the API while the board was up is recorded once. A first start reads the last
@@ -19,7 +19,7 @@ from nats.js.api import ConsumerConfig, DeliverPolicy
 
 from starpulse.bridge.durable import JetStreamStream, lag
 from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.bridge.subjects import INCIDENT
+from starpulse.bridge.subjects import GLOBAL_INCIDENTS
 from starpulse.contracts.adapters import REF_PATTERN
 from starpulse.event_log import incident_requests
 from starpulse.event_log.bucket import Bucket
@@ -29,8 +29,10 @@ from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
 
-CONSUMER = "bridge-down-incidents"
-SUBJECTS = f"{INCIDENT}{incident_requests.BOARD_DOWN}.>"
+#: Named for its filter: a durable consumer keeps the filter it was made with, so the one made for the
+#: `incident.starpulse.>` subject before topics is retired (`readers.RETIRED`) rather than reused.
+CONSUMER = "bridge-global-incidents"
+SUBJECTS = GLOBAL_INCIDENTS
 #: How far back a consumer made for the first time reads, in seconds: the bridge that makes it was itself down while
 #: restarting, and a board-down incident is published exactly then.
 LOOKBACK_S = 600.0

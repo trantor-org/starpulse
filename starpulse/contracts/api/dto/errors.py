@@ -156,8 +156,19 @@ class IncidentCitesNothing(BadRequest):
     def _message(self) -> str:
         return (
             f"incident {self.incident} cites no `{self.kind}` ref: "
-            f"`[bridge.incidents.{self.incident}]` requires one in `cites`"
+            f"`[bridge.topics.{self.incident}]` requires one in `cites`"
         )
+
+
+class IncidentTopicUndeclared(BadRequest):
+    """An incident open on a topic the served config declares no `[bridge.topics.<topic>]` table for."""
+
+    code: Literal["incident_topic_undeclared"] = "incident_topic_undeclared"
+    topic: str
+    declared: list[str]
+
+    def _message(self) -> str:
+        return f"incident topic {self.topic} is not declared: post to one of {self.declared}"
 
 
 class InvalidSetting(BadRequest):
@@ -1342,6 +1353,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoDocSelector,
         NoIncidentSession,
         IncidentCitesNothing,
+        IncidentTopicUndeclared,
         InvalidSetting,
         AdminUsage,
         HarnessesUsage,

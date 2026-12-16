@@ -23,7 +23,6 @@ from starpulse.bridge.delivery import Delivery, JetStreamMailbox, Route
 from starpulse.bridge.durable import events_stream, events_stream_name
 from starpulse.bridge.metrics import ConsumerLag, Published
 from starpulse.bridge.publisher import Publisher, Unavailable
-from starpulse.bridge.reach import Reach
 from starpulse.bridge.requests import serve
 from starpulse.bridge.subjects import (
     STREAMS,
@@ -121,7 +120,6 @@ def start(
     stop: StopEvent,
     route: Route | None = None,
     settle: Callable[[Collection[str]], None] | None = None,
-    reach: Mapping[str, Reach] | None = None,
     registered: Callable[[], None] = lambda: None,
     events: ingest.Request | None = None,
     running: Callable[[str], bool] | None = None,
@@ -132,13 +130,13 @@ def start(
     The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
-    (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind. `reach` is each incident type's reach (`bridge.reach`). `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
+    (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
     board's ingest (`bridge.ingest`); without it none is applied.
     """
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
     publisher = Publisher(url, stream, stream_subjects(board))
-    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, reach, running)
+    subscriber = Subscriber(board, rules, Consumers(publisher, stream), feed, settle, running)
     delivery: Delivery | None = None
     mailbox: JetStreamMailbox | None = None
     if route:

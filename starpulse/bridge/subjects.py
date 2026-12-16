@@ -18,7 +18,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
-from starpulse.event_log.incident_scope import token
+from starpulse.event_log.incident_scope import GLOBAL, token
 from starpulse.event_log.readers import BRIDGE_STREAMS
 
 if TYPE_CHECKING:
@@ -29,12 +29,13 @@ LANES, MACHINE, CLAIMS, PIPELINES = STREAMS
 KEY_HEADER = "Starpulse-Key"  # the message header that names the task by its key on a subject that carries its UUID
 INCIDENT = "incident."
 INCIDENTS = f"{INCIDENT}>"
+GLOBAL_INCIDENTS = f"{INCIDENT}{GLOBAL}.>"
 
 _PULL = re.compile(r"/pull/(\d+)")
 
 
 def stream_subjects(board: str) -> list[str]:
-    """The subjects of `board`'s stream: its own and the incidents (`incident.<type>.<key>`), which a session publishes
+    """The subjects of `board`'s stream: its own and the incidents (`incident.<topic>.<key>`), which a session publishes
     straight to NATS and the stream retains."""
     return [f"starpulse.{board}.>", INCIDENTS]
 

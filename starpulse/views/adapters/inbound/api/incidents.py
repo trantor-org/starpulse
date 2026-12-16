@@ -1,10 +1,11 @@
 """The incident opens an agent asks of the task actor.
 
-- `PUT /api/incidents`: ask the task actor to open `incident.<type>.<key>`; it files the incident's owner task, or
-  joins the one it has, records the incident on it, parks the working tasks its scope (`kinds` and `areas`, else the type's) covers on it, and publishes
+- `PUT /api/incidents`: ask the task actor to open `incident.<topic>.<key>` (`type` is the topic); it files the
+  incident's owner task, or joins the one it has, records the incident on it, parks the finder's task on it, and publishes
   it. The answer is 202
   `{"accepted": true}` once the request is kept; the opens land as the actor makes them. An open whose `cites` names no
-  ref of a kind its type `requires` answers 400 naming that kind.
+  ref of a kind its topic `requires` answers 400 naming that kind, and one on a topic the config declares no table for
+  answers 400 naming the declared ones.
 """
 
 from typing import TYPE_CHECKING
@@ -15,6 +16,7 @@ from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import (
     IncidentCitesNothing,
     IncidentOwnerNotOpen,
+    IncidentTopicUndeclared,
     NoIncidentOpen,
     NoIncidentSession,
 )
@@ -38,8 +40,11 @@ def routes(api: Api) -> list[ApiRoute]:
             raise NoIncidentOpen().refused()
         if not incident.session:
             raise NoIncidentSession().refused()
+        topics = api.services.incident_requires
+        if incident.type not in topics:
+            raise IncidentTopicUndeclared(topic=incident.type, declared=sorted(topics)).refused()
         cited = {ref.partition(":")[0] for ref in incident.cites}
-        if missing := [kind for kind in api.services.incident_requires.get(incident.type, ()) if kind not in cited]:
+        if missing := [kind for kind in topics[incident.type] if kind not in cited]:
             raise IncidentCitesNothing(incident=incident.type, kind=missing[0]).refused()
         owner = feed.task(feed.locate(incident.owner)[0], lean=True) if incident.owner else None
         if incident.owner and (owner is None or owner["state"] == feed.roles.done):
@@ -50,8 +55,6 @@ def routes(api: Api) -> list[ApiRoute]:
             "owner": owner["id"] if owner else "",
             "finder": incident.session,
             **({"failingPull": True} if incident.failing_pull else {}),
-            **({"kinds": incident.kinds} if incident.kinds else {}),
-            **({"areas": incident.areas} if incident.areas else {}),
             **({"cites": incident.cites} if incident.cites else {}),
         }
         open_incident(f"incident.{incident.type}.{incident.key}", row)

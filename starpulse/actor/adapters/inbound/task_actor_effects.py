@@ -44,7 +44,6 @@ class EffectsMixin:
         ):  # a session was dispatched to the task: it holds it, and its answer wakes it
             self._sent_row(name, "session_pinned", (dispatch[0], "hold", dispatch[2]))
             self._hold(name, dispatch[0])
-            self._queue(name, lambda: self._park_claimed(name))
             if dispatch[1]:
                 self._wake_answered(name)
         elif REQUEST_START in effects and start and self._launch is not None:  # the operator moved an unheld task in

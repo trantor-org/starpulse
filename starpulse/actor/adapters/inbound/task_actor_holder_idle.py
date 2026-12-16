@@ -76,10 +76,10 @@ class HolderIdleMixin:
 
     def _follow_answer(self: TaskActor, name: str, section: str) -> None:
         """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
-        read, is woken, and a task whose holder ended gets a session through start unless an open incident covers it, the
+        read, is woken, and a task whose holder ended gets a session through start unless an open `global` incident holds it, the
         answer being progress no earlier resume answered. One citing the holder's own session tells nobody."""
         with self._lock:
-            blocked = self._park_on_covering(name) or bool(self._covering_blockers(name))  # parked now, or already
+            blocked = bool(self._covering_blockers(name))
         with self._lock:
             agent = self._feed.task(name, lean=True)
         if agent and same_session(self._holder(name), derivation.answer_session(agent)):
@@ -98,7 +98,7 @@ class HolderIdleMixin:
         return "" if holder == "released" else holder
 
     def _covering_blockers(self: TaskActor, name: str) -> list[str]:
-        """The owner of each open incident covering `name` that its holder did not find, which blocks its start."""
+        """The owner of each open `global` incident holding `name` that its holder did not find, which blocks its start."""
         holder = self._holder(name)
         return [
             owner

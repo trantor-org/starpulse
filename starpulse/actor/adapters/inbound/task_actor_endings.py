@@ -137,7 +137,6 @@ class EndingsMixin:
                     self._memory.keep(name, unpinned=_unpinned_why(written))
                     return not written.transient
         self._hold(name, session)
-        self._park_on_covering(name)
         return True
 
     def _end_lease(self: TaskActor, name: str, session: str) -> None:

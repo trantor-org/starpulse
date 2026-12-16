@@ -204,8 +204,6 @@ class DeriveMixin:
             self._answer_request(agent, dropped, digest)
         if "landed_requested" in waits and (refused := derivation.landed_refused(self._port, agent)):
             self._answer_request(agent, refused, digest)
-        if agent["state"] == self._feed.roles.ready and not frozen and self._park_on_covering(name):
-            return False  # the dependency it wrote moves it to Waiting on its own derive
         for fact, event in waits.items():
             target = self._moves.get((agent["state"], event))
             if fact in _RESUMES:  # started work resumes where it was; the rest is picked up again
@@ -254,8 +252,6 @@ class DeriveMixin:
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
             released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
             reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
-            if reserved and self._park_on_covering(name):  # before it moves in to park again
-                return False
             if reserved and not self._session_live(name) and not self._room(name, "resume", reserve=True):
                 logger.info("task actor: %s is released and stays in Waiting for room for its session", name)
                 note_unsettled()  # `capacity_changed` derives it again once room frees

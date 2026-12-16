@@ -30,7 +30,6 @@ from pydantic import ValidationError
 
 from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
-from starpulse.bridge.reach import parse_reach
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts import task_graphql
@@ -606,11 +605,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             else {},
             tuple(file.bridge.resume),
             file.bridge.sessions_dir,
-            # no table, no call: else every config load runs reach.py, and an edit to it selects every such test
-            parse_reach({kind: reach.model_dump() for kind, reach in file.bridge.incidents.items()})
-            if file.bridge.incidents
-            else {},
-            {kind: tuple(table.requires) for kind, table in file.bridge.incidents.items() if table.requires},
+            {topic: tuple(table.requires) for topic, table in file.bridge.topics.items()},
             {lane: tuple(writers) for lane, writers in file.bridge.quiet_moves.items()},
             tuple(file.bridge.end),
             frozenset(file.bridge.end_lanes),

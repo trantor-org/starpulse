@@ -29,7 +29,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.bridge.reach import Reach
     from starpulse.bridge.subscriptions import Rules
 lazy from starpulse.runtime import launch
 
@@ -89,10 +88,9 @@ class Bridge:
     """The command that resumes an ended session; the session id and the events follow it."""
     sessions_dir: str | None = None
     """Where session inboxes are registered, instead of beside the config: `[bridge] sessions_dir`."""
-    incidents: Mapping[str, Reach] = field(default_factory=dict)
-    """The sessions an incident of each type reaches: `[bridge.incidents.<type>]`."""
     incident_requires: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    """The ref kinds an open of each incident type must cite: `[bridge.incidents.<type>] requires`."""
+    """Each incident topic an open may post to, `[bridge.topics.<topic>]`, and the ref kinds its opens must cite
+    (`requires`); an open of a topic not here is refused."""
     quiet_moves: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     """The writers whose moves into each lane are acked without notifying the session: `[bridge] quiet_moves`."""
     end: tuple[str, ...] = ()

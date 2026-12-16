@@ -445,7 +445,6 @@ def start_delivery(
             answered=_answer_publisher(config, feed),
             create=owner_creator(board, ACTOR),
             remember=board.remember,
-            incidents=config.bridge.incidents,
             capacity=session_capacity(
                 config.scheduler,
                 log,

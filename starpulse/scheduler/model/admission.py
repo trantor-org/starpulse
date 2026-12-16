@@ -220,9 +220,9 @@ def decide(
 
     The refused follow in that order too, so the first decision is the task that would start first.
 
-    A frozen task is refused `FROZEN` and holds no room. A task an open incident holds
-    (`incidents` are the owner tasks, each carrying its scope as `incident`) is refused with its owner as `blocked_by`
-    and holds no room; the owner and the tasks it depends on stay admissible. A task whose model `TIER_WEIGHTS` does not name is
+    A frozen task is refused `FROZEN` and holds no room. While a `global` incident is open every
+    task is refused with its owner as `blocked_by` and holds no room (`incidents` are the owner tasks, each carrying its
+    record as `incident`; an incident of any other topic refuses none); the owner and the tasks it depends on stay admissible. A task whose model `TIER_WEIGHTS` does not name is
     refused `NO_PROFILE`, whatever room is left. A blocker is decided first, and every other task is priced against the headroom less the demand of every
     blocker that has a weighed model and fits under every limit, admitted or not, so ordinary work never takes the room a
     waiting blocker needs, and a blocker no room can ever fit holds none. A
