@@ -1,8 +1,8 @@
 """The lane record of a board write, made in the transaction that appends the write's move to its Task's History.
 
-A feed sets the recorder around a write with `recording`; the History append that moves a task asks `recorder()` for
-the record of that move inside its transaction, giving it the Task's type from the row it read there, so the move and
-its lane row land together or neither does. Outside `recording`, a write records no lane here, and the feed records it after the write.
+A feed sets the recorder around a write with `recording`; the History append that moves, creates or archives a task asks
+`recorder()` for the record of that lane inside its transaction, giving it the Task's type from the row it read there or
+the record it creates, so the move and its lane row land together or neither does. Outside `recording`, a write records no lane here, and the feed records it after the write.
 """
 
 from collections.abc import Callable, Iterator

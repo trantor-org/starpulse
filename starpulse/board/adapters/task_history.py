@@ -266,6 +266,7 @@ def appended(
     rehydrates: bool = False,
     before: Record | None = None,
     head: int | None = None,
+    lane: str = "",
 ) -> None:
     """Append the Events that take `task`'s History to `after`, the file about to be rendered (None: the task leaves the
     board, with `note` as its reason), as `actor`; nothing outside a recorded write.
@@ -274,6 +275,7 @@ def appended(
     `before` is the file the write replaces: the Events are what the write changed in it, so a hand edit the file held
     already is never imported by a later write; without it they diff the History's replay against `after`.
     `head` is the History's head `before` was rendered at; a History past it raises `StaleVersion`, so the write is judged and appended against one version.
+    `lane` is the lane an archive (`after` None) puts the task in, which its Events do not name; blank when the board draws none.
     Raises `StaleVersion` when the History moved after it was read, and `Refused` when it cannot take the Events."""
     if (write := _write.get()) is None:
         return
@@ -309,6 +311,7 @@ def appended(
         created=after if created else None,
         head=head,
         comments=after is not None and before is None,
+        lane=lane,
     )
 
 
@@ -459,10 +462,11 @@ class TaskHistory:
         created: Record | None = None,
         head: int | None = None,
         comments: bool = True,
+        lane: str = "",
     ) -> None:
         """Append what `events` makes of `task`'s row at the head read, at that head; a created task's `TaskCreated` of
         `created` at none. `events` takes the row and a count of the plan revisions the History holds, read when asked. A
-        `head` the History has moved past raises `StaleVersion`.
+        `head` the History has moved past raises `StaleVersion`. A write that creates the task, or archives it into `lane`, records that lane as a move does.
 
         The row, its criteria and card fields are saved in the transaction that appends, from the row read
         and the Events appended, so a read finds them at once. The row lists its comments only when `comments`. Inside a feed's `lane_writes.recording`, a move's lane row is written in the same transaction, so
@@ -484,6 +488,7 @@ class TaskHistory:
                     if held:
                         raise Refused(f"{task} already has a History")
                     batch: list[Event] = [("TaskCreated", seed(created, 0.0))]
+                    kind = str(created.get("type") or "")
                 elif not held:
                     raise Refused(f"{task} has no History, so it takes no write")
                 else:
@@ -494,9 +499,13 @@ class TaskHistory:
                 if not batch:
                     return
                 moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
+                if moved is None and created is not None:
+                    moved = str(created.get("status") or "") or None
+                elif moved is None and lane and any(name == "Archived" for name, _ in batch):
+                    moved = lane
                 new = [self._new(name, payload, actor) for name, payload in batch]
                 at = time.time()
-                record = None if moved is None or recorder is None else recorder(task, moved, at, kind or "")
+                record = None if moved is None or recorder is None else recorder(task, moved, at, kind)
                 appended = store.append(KIND, task, held, new, at=at, connection=db, fold=False)
                 self._writer.write(db, appended, row, seq)
                 if record is not None:

@@ -12,11 +12,13 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     _RESTARTED,
     _RETRY,
     _ROOM,
+    _SILENT,
     _STARTED,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import criteria
+from starpulse.metrics.model.liveness import SILENCE_S
 from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
 
 if TYPE_CHECKING:  # annotation only
@@ -73,6 +75,9 @@ class DeadlinesMixin:
             with self._lock:
                 self._end_closed(name.removeprefix(_REAP))
             return
+        if name.startswith(_SILENT):
+            self._hear_silence(name.removeprefix(_SILENT))
+            return
         with self._lock:
             self.touch([TaskTouched(name, Trigger.ON_ALERT, "deadline")])
 
@@ -127,10 +132,20 @@ class DeadlinesMixin:
         if agent is None:
             return
         self._open.dates[name] = tuple(criteria.expect_dates(agent["start_criteria"]))
+        self._arm_silence(name, agent)
         if deadline := derivation.deadline(self._port, agent):
             memory = self._memory.of(name) if memory is None else memory
             if deadline[0] > self._wall() or memory.get("overdue") != deadline[0]:
                 self._deadlines.arm(name, deadline[0])
+
+    def _arm_silence(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
+        """Check a working task's session for silence one `SILENCE_S` after it entered the lane, unless a check after that
+        is armed; a task out of the working lane has none."""
+        if self._state is None or agent["state"] != self._feed.roles.working:
+            self._deadlines.cancel(_SILENT + name)  # with no `state` bucket no session's activity is read
+            return
+        first = derivation.entered(agent) + SILENCE_S
+        self._deadlines.arm(_SILENT + name, max(first, self._deadlines.due(_SILENT + name) or first))
 
     def _arm(self: TaskActor, name: str, agent: dict[str, Any]) -> None:
         """Arm the deadline wait of a task in a lane that waits on `overdue`, when its deadline is still ahead; drop it
@@ -141,6 +156,7 @@ class DeadlinesMixin:
             self._deadlines.cancel(_PHASE + name)  # a task with no entry time has no phase to time
         else:
             self._deadlines.arm(_PHASE + name, self._phase_entry(agent)[1] + shared.PHASE_IDLE_S)
+        self._arm_silence(name, agent)
         if agent["state"] != self._feed.roles.working:
             self._deadlines.cancel(_STARTED + name)  # a resume's start bound ends with its working visit
         if agent["state"] not in self._timed_lanes:

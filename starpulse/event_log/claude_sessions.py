@@ -55,7 +55,7 @@ SESSION_ID = re.compile(r"[\w-]+")
 BRIDGE_ID = re.compile(r"(?:https?://\S+/)?(?:session|cse)_(\w+)/?")
 TAIL_BYTES = 64 * 1024
 BACKGROUND_TAIL_BYTES = 4 * 1024 * 1024
-"""How far back `background_running` looks for a launch: one request's records outgrow `TAIL_BYTES`."""
+"""How far back `background_active_at` looks for a launch: one request's records outgrow `TAIL_BYTES`."""
 TASK_ID = re.compile(r"<task-id>([\w-]+)</task-id>")
 MESSAGE_CHARS = 2000
 """How much of a holder's latest report `session_activity` carries before an ellipsis."""
@@ -284,13 +284,25 @@ def session_activity(root: Path, session: str, *, now: float, tail: int = TAIL_B
     return {**found, **idle}
 
 
-def background_running(root: Path, session: str, *, since: float) -> bool:
-    """Whether a command `session` moved to the background since `since`, when its running process started, has not
-    exited: its transcript holds the launch and no completion notice or stop of it after. A launch of an earlier process
-    died with that process. A subagent's launch is recorded in the subagent's own transcript, and one more than
-    `BACKGROUND_TAIL_BYTES` back is past the read: both read as not running."""
+def background_active_at(root: Path, session: str, *, since: float) -> float | None:
+    """When a command `session` runs in the background last wrote its output file, its launch when the file is gone; None
+    when it runs none. A command runs when `session` moved it to the background since `since`, when its running process
+    started, and it has not exited: its transcript holds the launch and no completion notice or stop of it after. A
+    launch of an earlier process died with that process. A subagent's launch is recorded in the subagent's own
+    transcript, and one more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running."""
+    times = []
+    for launched, output in _backgrounds(root, session, since=since).values():
+        try:
+            times.append(max(launched, Path(output).stat().st_mtime) if output else launched)
+        except OSError:
+            times.append(launched)
+    return max(times, default=None)
+
+
+def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[float, str]]:
+    """Each background command `session` launched since `since` that has not exited, by id: its launch and output path."""
     path = transcript_path(root, session)
-    running: set[str] = set()
+    running: dict[str, tuple[float, str]] = {}
     for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
         if not any(mark in line for mark in ('"backgroundTaskId"', "<task-id>", '"task_id"')):
             continue
@@ -300,14 +312,15 @@ def background_running(root: Path, session: str, *, since: float) -> bool:
             continue
         result = entry.get("toolUseResult")
         if isinstance(result, dict):
-            if "backgroundTaskId" in result and _seconds(entry["timestamp"]) >= since:
-                running.add(result["backgroundTaskId"])
-            running.discard(result.get("task_id"))  # a TaskStop
+            if "backgroundTaskId" in result and (launched := _seconds(entry["timestamp"])) >= since:
+                running[result["backgroundTaskId"]] = (launched, str(result.get("backgroundOutputPath") or ""))
+            running.pop(result.get("task_id"), None)  # a TaskStop
         # the notice is queued, then handed to the turn as a user entry or an attachment
         notice = entry.get("content") or (entry.get("attachment") or {}).get("prompt") or _text(entry)
         if isinstance(notice, str) and notice.startswith("<task-notification>"):
-            running.difference_update(TASK_ID.findall(notice))
-    return bool(running)
+            for ended in TASK_ID.findall(notice):
+                running.pop(ended, None)
+    return running
 
 
 def sessions_dir(environ: Mapping[str, str]) -> Path:

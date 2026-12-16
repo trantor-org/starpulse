@@ -133,14 +133,14 @@ def turn_ended(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool
     return ended
 
 
-def background_running(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], bool]:
-    """Whether the session holding a task, given its id, still runs a command it moved to the background."""
+def background_active_at(harness: SessionHarness, feed: BoardFeed) -> Callable[[str], float | None]:
+    """When the background command the session holding a task, given its id, runs last wrote its output."""
 
-    def running(name: str) -> bool:
+    def active_at(name: str) -> float | None:
         holder = str((feed.task(name, lean=True) or {}).get("assignee") or "")
-        return bool(holder) and harness.background_running(holder)
+        return harness.background_active_at(holder) if holder else None
 
-    return running
+    return active_at
 
 
 def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) -> Callable[[str], bool]:
@@ -398,7 +398,7 @@ def start_delivery(
             session_gone=session_gone(harness),
             end_lanes=frozenset(config.bridge.end_lanes),
             alive=_holder_running(harness, board.read),
-            background=background_running(harness, feed),
+            background_at=background_active_at(harness, feed),
             live=live,
             main_green=_main_green(config, pins, reads_kept),
             owner_source=config.owner_source,
