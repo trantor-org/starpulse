@@ -84,6 +84,7 @@ from starpulse.views.application.commands.moves import (
     Dispatcher,
     Entrypoint,
     Live,
+    asked_refusal,
     claimer_refusal,
     close_refusal,
     dispatch_task,
@@ -199,6 +200,7 @@ def _move_refused(
     refused = (
         started_refusal(feed, task, lane, started)
         or move_refusal(agent, task, lane, who)
+        or asked_refusal(feed, agent, task, lane, who)
         or holder_refusal(feed, agent, task, who)
     )
     if refused is None:
