@@ -4,7 +4,19 @@ reader shows the key the task answers to now."""
 from collections.abc import Collection
 from functools import cache
 
-from sqlalchemy import ColumnElement, Connection, Executable, bindparam, column, delete, func, select, table, update
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Executable,
+    bindparam,
+    column,
+    delete,
+    exists,
+    func,
+    select,
+    table,
+    update,
+)
 
 from starpulse.event_log.readmodel.tables import dependencies, machine_tasks, tasks
 
@@ -42,6 +54,11 @@ def stored_sql(key: str) -> str:
     """The SQL of the name `tokens` groups the key the SQL `key` names under, to resolve a key inside a read of many."""
     uuid = f"SELECT {tasks.name}.id FROM {tasks.name} WHERE {tasks.name}.key = {key}"  # `tasks` stores its key as `key` and its UUID as `id`
     return f"coalesce(({uuid}), {key})"
+
+
+def holds(key: str | ColumnElement) -> ColumnElement[bool]:
+    """Whether a row holds the task `key` names, for a statement to test in its own query."""
+    return exists().where(tasks.c.uuid == of(key))
 
 
 def held(db: Connection, key: str) -> bool:

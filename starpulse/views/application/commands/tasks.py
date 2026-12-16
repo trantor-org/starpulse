@@ -395,7 +395,10 @@ def _edited(
 def _archived(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: NativeBoard) -> Archived:
     """`_archive_one` once per `request_key`: an archive sent again under it writes nothing more."""
     reason, who = request.reason or "", who_of(request)
-    return _REPLAYS.run(request.request_key, lambda: _archive_one(feed, board.archive, board.edit, task, reason, who))
+    with _read_once(task, feed, board):
+        return _REPLAYS.run(
+            request.request_key, lambda: _archive_one(feed, board.archive, board.edit, task, reason, who)
+        )
 
 
 def _archive_one(
@@ -558,8 +561,10 @@ def _create(spec: CreateRequest, into: _Into, siblings: Mapping[str, str], cohor
         raise refused
     details = _create_details(spec)
     named = str(details.get("milestone") or "").strip()
-    if board is not None and named and named not in {each["id"] for each in board.milestones()}:
-        raise UnknownMilestone(milestone=named).refused()
+    if board is not None and named:
+        held = board.read_milestone(named)
+        if held is None or held["archived"] or held["id"] != named:  # open, and named by its id
+            raise UnknownMilestone(milestone=named).refused()
     write_steps.step("check")
     if "dependencies" in details:
         dependencies = [
@@ -698,8 +703,10 @@ def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
 
 
 @contextmanager
-def _read_once(task: str, onto: Onto) -> Generator[None]:  # the feed judges a write by the row the write reads
-    with onto.board.one_row(task) as row, onto.feed.given_rows({} if row is None else {task: row}):
+def _read_once(
+    task: str, feed: BoardFeed, board: NativeBoard
+) -> Generator[None]:  # the feed judges a write by the row the write reads
+    with board.one_row(task) as row, feed.given_rows({} if row is None else {task: row}):
         yield
 
 
@@ -724,10 +731,10 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     feed, board, changes = onto.feed, onto.board, request.changes
     who, comment = who_of(request), request.comment or ""
     if "frozen" in changes:
-        with _read_once(task, onto):
+        with _read_once(task, feed, board):
             return _freeze_requested(task, changes["frozen"], who, feed, board.edit, onto.started, onto.live)
     if "landedBy" in changes:
-        with _read_once(task, onto):
+        with _read_once(task, feed, board):
             return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
@@ -744,7 +751,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if (added := _commented(request, task, onto)) is not None:
         return added
     ((field, value), *others) = list(changes.items()) or [("", None)]
-    with _read_once(task, onto):
+    with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
         if not others and field in _WAITS and field not in request.base:

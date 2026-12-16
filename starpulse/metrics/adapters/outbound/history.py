@@ -13,15 +13,18 @@ import logging
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import Any
+from uuid import uuid7
 
 from sqlalchemy import (
     Alias,
     ColumnElement,
     Connection,
     Engine,
+    String,
     Table,
     bindparam,
     delete,
+    exists,
     func,
     or_,
     select,
@@ -117,20 +120,51 @@ def _left(row: Alias | Table) -> ColumnElement:
     )
 
 
-#: A task's last lane: its latest observation, the later insert on a tie.
-def _last_lane(db: Connection, task: str, source_name: str | None) -> tuple[str, float] | None:
-    """The status and time of the task's latest lane change; with a `source_name`, of the change that source sent."""
-    c = _machine_events.c
-    query = (
-        select(machine_refs.key_of(c.state_id), epoch(c.occurred_at))
-        .where(_LANE, c.task_id == task_uuid.of(task))
-        .order_by(c.occurred_at.desc(), c.seq.desc())
-        .limit(1)
+#: The `<source>/` a lane change's event id starts with, None for any: built once, with the statements below, since
+#: building a statement per call cost more than running it.
+_SOURCE = bindparam("source", type_=String())
+_AT = bindparam("occurred_at", type_=_machine_events.c.occurred_at.type)
+_STATE = bindparam("state_id", type_=String())
+
+
+def _sent_by_source(c: Any) -> ColumnElement[bool]:
+    return or_(_SOURCE.is_(None), func.substr(c.c.event_id, 1, func.length(_SOURCE)) == _SOURCE)
+
+
+#: A task's last lane: its latest observation, the later insert on a tie; with a `source`, the change that source sent.
+_LAST_LANE = (
+    select(machine_refs.key_of(_machine_events.c.state_id), epoch(_machine_events.c.occurred_at))
+    .where(_LANE, _machine_events.c.task_id == _TASK_UUID, _sent_by_source(_machine_events))
+    .order_by(_machine_events.c.occurred_at.desc(), _machine_events.c.seq.desc())
+    .limit(1)
+)
+_MOVE_COLUMNS = ("id", "event_id", "machine_id", "event", "actor", "occurred_at", "state_id", "machine_version_id")
+_HELD_MOVE = _machine_events.alias("held_move")
+#: A lane row of a task a row holds, unless the history holds its move (task, lane, time) already: a second writer of
+#: the move adds nothing.
+_LANE_MOVE = (
+    sqlite.insert(_machine_events)
+    .from_select(
+        [*_MOVE_COLUMNS, "task_id"],
+        select(
+            *(
+                _AT if name == "occurred_at" else _STATE if name == "state_id" else bindparam(name)
+                for name in _MOVE_COLUMNS
+            ),
+            _TASK_UUID,
+        ).where(
+            task_uuid.holds(bindparam("task_key")),
+            ~exists().where(
+                _HELD_MOVE.c.machine_id == machine_refs.id_of(BOARD_MACHINE),
+                _HELD_MOVE.c.task_id == _TASK_UUID,
+                _HELD_MOVE.c.state_id == _STATE,
+                _HELD_MOVE.c.occurred_at == _AT,
+                _sent_by_source(_HELD_MOVE),
+            ),
+        ),
     )
-    if source_name is not None:
-        query = query.where(c.event_id.startswith(f"{source_name}/", autoescape=True))
-    row = db.execute(query).first()
-    return None if row is None else (row[0], row[1])
+    .on_conflict_do_nothing()
+)
 
 
 def _holds_move(db: Connection, task: str, source_name: str | None, status: str, at: float) -> bool:
@@ -408,22 +442,19 @@ class HistoryStore:
     def _fold_lane(
         self, db: Connection, event_id: str, task: str, status: str, at: float, actor: str | None = None
     ) -> bool:
-        if not task_uuid.held(db, task):  # a lane no row holds is the lane of no task
-            return False
         states = state_index(db, TASK_MACHINE)
         status = states.key_of(status) or status
         name, slash, _ = event_id.partition("/")
-        source = name if slash and name else None
-        previous = _last_lane(db, task, source)
+        source = f"{name}/" if slash and name else None
+        previous = db.execute(_LAST_LANE, {"task_key": task, "source": source}).first()
         last = None if previous is None else previous[0]
         left = None if last is None else states.key_of(last) or last
-        if left == status or _holds_move(db, task, source, status, at):
+        if left == status:
             return False
         if (lane := _lane_row(db, event_id, status, at, actor)) is None:
             return False
-        move = {**lane, "task_id": _TASK_UUID}
-        written = db.execute(self._insert(_machine_events).values(move).on_conflict_do_nothing(), {"task_key": task})
-        return bool(written.rowcount)
+        move = {**lane, "id": str(uuid7()), "task_key": task, "source": source}
+        return bool(db.execute(_LANE_MOVE, move).rowcount)  # a lane no row holds is the lane of no task
 
     def import_lanes(self, changes: Iterable[Change]) -> int:
         """Add the lane changes of an earlier history, each once: how many of them the store holds that it did not.

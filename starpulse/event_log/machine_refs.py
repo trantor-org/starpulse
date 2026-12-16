@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, Connection, select
+from sqlalchemy import ColumnElement, Connection, bindparam, select
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log.held import forget
@@ -50,18 +50,27 @@ def declare(db: Connection, machine: str, states: Iterable[str]) -> None:
         db.execute(sqlite.insert(machine_states).on_conflict_do_nothing(), rows)
 
 
+#: The machine's id, its state's and its active version's, in one statement, built once.
+_REFS = select(
+    machines.c.id,
+    select(machine_states.c.id)
+    .where(machine_states.c.machine_id == machines.c.id, machine_states.c.key == bindparam("state"))
+    .scalar_subquery(),
+    select(machine_active.c.machine_version_id).where(machine_active.c.machine_id == machines.c.id).scalar_subquery(),
+).where(machines.c.name == bindparam("machine"))
+
+
 def ids(db: Connection, machine: str, state: str | None) -> Refs:
     """The ids `machine`, its `state` and its active version go by. Raises `UndeclaredState` for a state the machine
     declares in no version it activated."""
-    mid = machine_id(db, machine)
-    sid = None
-    if state is not None:
-        sid = db.execute(
-            select(machine_states.c.id).where(machine_states.c.machine_id == mid, machine_states.c.key == state)
-        ).scalar()
-        if sid is None:
-            raise UndeclaredState(f"{machine}: no version declares the state {state}")
-    version = db.execute(select(machine_active.c.machine_version_id).where(machine_active.c.machine_id == mid)).scalar()
+    params = {"machine": machine, "state": state}
+    found = db.execute(_REFS, params).first()
+    if found is None:
+        machine_id(db, machine)
+        found = db.execute(_REFS, params).one()
+    mid, sid, version = found
+    if state is not None and sid is None:
+        raise UndeclaredState(f"{machine}: no version declares the state {state}")
     return Refs(mid, sid, version)
 
 

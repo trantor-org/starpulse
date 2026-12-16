@@ -17,6 +17,35 @@ from starpulse.machine_engine.model.state_roles import StateRoles
 STORED = ("phase_id", "substate_id", "skill_id", "prs")
 
 
+def _state_id(machine: str, key: str) -> ColumnElement[str]:
+    """The id of the state the parameter `key` names of the machine the parameter `machine` names, null for none."""
+    return (
+        select(machine_states.c.id)
+        .join(machines, machines.c.id == machine_states.c.machine_id)
+        .where(machines.c.name == bindparam(machine), machine_states.c.key == bindparam(key))
+        .scalar_subquery()
+    )
+
+
+# The statements `restate_phase` runs, built once: building them cost more than running them.
+_HELD = select(ID, UUID, STATE_KEY).where(tasks.c.id.in_(bindparam("touched", expanding=True)))
+_NAMED = select(
+    machine_refs.name_of(machine_tasks.c.machine_id).label("machine"),
+    machine_tasks.c.task_id,
+    machine_refs.key_of(machine_tasks.c.state_id).label("state"),
+    machine_tasks.c.active_at,
+).where(machine_tasks.c.task_id.in_(bindparam("uuids", expanding=True)))
+_RESTATE = (
+    update(tasks)
+    .where(tasks.c.id == bindparam("task"))
+    .values(
+        phase_id=_state_id("b_phase_of", "b_phase"),
+        substate_id=_state_id("b_substate_of", "b_substate"),
+        skill_id=select(machines.c.id).where(machines.c.name == bindparam("b_skill")).scalar_subquery(),
+    )
+)
+
+
 def restate_phase(
     db: Connection, touched: Collection[str], drawn: Mapping[str, dict] | None, roles: StateRoles | None
 ) -> None:
@@ -25,20 +54,13 @@ def restate_phase(
     if not touched or drawn is None or roles is None:
         return
     touched = list(touched)
-    found = db.execute(select(ID, UUID, STATE_KEY).where(tasks.c.id.in_(touched))).all()
+    found = db.execute(_HELD, {"touched": touched}).all()
     if not found:
         return
     held = {row.id: row.state_key for row in found}
     agents: dict[str, list[dict]] = {name: [] for name in drawn}
-    mt = machine_tasks.c
     keys = {row.uuid: row.id for row in found}
-    named = select(
-        machine_refs.name_of(mt.machine_id).label("machine"),
-        mt.task_id,
-        machine_refs.key_of(mt.state_id).label("state"),
-        mt.active_at,
-    )
-    for row in db.execute(named.where(mt.task_id.in_(keys))):
+    for row in db.execute(_NAMED, {"uuids": list(keys)}):
         if row.machine in agents:
             agents[row.machine].append(
                 {"task": keys[row.task_id], "state": row.state, "active": row.active_at.timestamp()}
@@ -61,26 +83,7 @@ def restate_phase(
                 "b_skill": skill,
             }
         )
-    db.execute(
-        update(tasks)
-        .where(tasks.c.id == bindparam("task"))
-        .values(
-            phase_id=_state_id("b_phase_of", "b_phase"),
-            substate_id=_state_id("b_substate_of", "b_substate"),
-            skill_id=select(machines.c.id).where(machines.c.name == bindparam("b_skill")).scalar_subquery(),
-        ),
-        values,
-    )
-
-
-def _state_id(machine: str, key: str) -> ColumnElement[str]:
-    """The id of the state the parameter `key` names of the machine the parameter `machine` names, null for none."""
-    return (
-        select(machine_states.c.id)
-        .join(machines, machines.c.id == machine_states.c.machine_id)
-        .where(machines.c.name == bindparam(machine), machine_states.c.key == bindparam(key))
-        .scalar_subquery()
-    )
+    db.execute(_RESTATE, values)
 
 
 def store_prs(db: Connection, prs: Mapping[str, list[dict[str, Any]]]) -> None:

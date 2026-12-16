@@ -91,10 +91,12 @@ class EventStore:
         at: float | None = None,
         connection: Connection | None = None,
         fold: bool = True,
+        standing: tuple[str, int] | None | bool = False,
     ) -> list[StoredEvent]:
         """Write `events` as the versions after `expected_version`, the version of the row the caller read (0 for a new
         task). Raises `StaleVersion` when the row has moved. With `connection`, the write joins the caller's
-        transaction. The Events fold onto the Task's row in the same transaction, unless `fold` is false: its caller saves
+        transaction, and `standing` is the `rows.head` it read there (None for a task with no row), which saves the
+        write reading it again. The Events fold onto the Task's row in the same transaction, unless `fold` is false: its caller saves
         the row itself."""
         if subject_kind != "task":
             raise ValueError(f"{subject_kind} has no Events: only a task is written through the store")
@@ -122,7 +124,7 @@ class EventStore:
             if connection is None:
                 with self._engine.begin() as db:
                     return self._write(db, subject_id, expected_version, written, fold)
-            return self._write(connection, subject_id, expected_version, written, fold)
+            return self._write(connection, subject_id, expected_version, written, fold, standing)
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_id} moved past version {expected_version}") from exc
 
@@ -145,13 +147,19 @@ class EventStore:
             return rows.load_at(db, subject_id)[0]
 
     def _write(
-        self, db: Connection, subject_id: str, expected_version: int, written: list[dict[str, Any]], fold: bool
+        self,
+        db: Connection,
+        subject_id: str,
+        expected_version: int,
+        written: list[dict[str, Any]],
+        fold: bool,
+        standing: tuple[str, int] | None | bool = False,
     ) -> list[StoredEvent]:
         # pysqlite begins no transaction for a read: the write lock is taken before the version is read, so no other
         # write lands between that read and the swap.
         if not cast("sqlite3.Connection", db.connection.dbapi_connection).in_transaction:
             db.exec_driver_sql("BEGIN IMMEDIATE")
-        written = self._swap(db, subject_id, expected_version, written)
+        written = self._swap(db, subject_id, expected_version, written, standing)
         stored = [_stored(row) for row in written]
         moments.raise_events(db, written)  # the Events and the moments they raise land together, or neither does
         changes.raise_change(db, changes.TASKS, {"task": subject_id})
@@ -160,11 +168,17 @@ class EventStore:
         return stored
 
     @staticmethod
-    def _swap(db: Connection, subject_id: str, expected: int, written: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _swap(
+        db: Connection,
+        subject_id: str,
+        expected: int,
+        written: list[dict[str, Any]],
+        standing: tuple[str, int] | None | bool = False,
+    ) -> list[dict[str, Any]]:
         """`written` placed on the Task's row: its subject the row's UUID, its versions after `expected`, each at the
         next position past every Event written; a new Task also gets the `TaskKeyed` Event that names its key. The row's
         version is swapped from `expected` to the last, so a write racing this one fails."""
-        found = rows.head(db, subject_id)
+        found = rows.head(db, subject_id) if isinstance(standing, bool) else standing
         subject, head = found or (subject_id, 0)
         if head != expected:
             raise StaleVersion(f"{subject_id} is at version {head}, not {expected}")
