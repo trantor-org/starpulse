@@ -73,6 +73,8 @@ class RecordsMixin:
         dependency stays open for criteria its dependent may not need."""
         observed = self._clock()
         name, agent = data["id"], data["agent"]
+        if agent is not None and self._quiet(name, agent):
+            return
         with self._lock:
             before = self._open.seen.get(name)
             if agent is None:  # merged or gone: the tasks that waited on it may now proceed
@@ -132,6 +134,20 @@ class RecordsMixin:
             if before is not None and lane and now[0] == self._feed.roles.done:
                 self._wake_citing(name)
             self.touch(events, observed)
+
+    def _quiet(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
+        """Whether a record change leaves everything `_changed` compares as it was, read without the lock so the
+        changes nothing waits on never queue behind it (an echo of the actor's own memory write is one)."""
+        if self._open.seen.get(name) != _view(agent) or _COMMENTED.intersection(self._waits.get(agent["state"], {})):
+            return False
+        held = self._memory.of(name).get("lint_held")
+        if held is not None and held != digest(_lint_record(agent)):
+            return False
+        if agent["state"] in self._timed_lanes and tuple(criteria.expect_dates(agent["start_criteria"])) != (
+            self._open.dates.get(name, ())
+        ):
+            return False
+        return self._watched(name, *self._waited_on(agent))
 
     def _wake_citing(self: TaskActor, name: str) -> None:
         """Wake the holder of each Needs attention task whose reason names `name`, which just reached Done: the blocker

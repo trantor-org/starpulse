@@ -29,18 +29,27 @@ class UntilEventMixin:
             board_repo  # the repository whose pull requests read as a bare `PR #N`; another repo links its URL
         )
 
+    def _waited_on(self: TaskActor, agent: dict[str, Any]) -> tuple[tuple[str, ...], dict[str, Any], frozenset[str]]:
+        """The event subjects, commit waits and accepting subjects `agent` waits on in a gated lane."""
+        gate = criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
+        commits = criteria.commits(agent["start_criteria"]) if gate else {}
+        accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
+        return gate, commits, accepted
+
+    def _watched(self: TaskActor, name: str, gate: Any, commits: Any, accepted: Any) -> bool:
+        """Whether the index already holds these waits for `name`; reads no lock."""
+        return (
+            gate == self._watching.subjects.get(name, ())
+            and commits == self._watching.commits.get(name, {})
+            and accepted == self._watching.accepts.get(name, frozenset())
+        )
+
     def _watch(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
         """Index the event subjects `agent` waits on in a gated lane; True when they differ from the last call's. A
         subject heard since the park counts, so an event racing the park releases at once; an earlier event counts only
         if `accept_met`. A commit wait counts any recorded build containing the commit, before or after the park."""
-        gate = criteria.subjects(agent["start_criteria"]) if agent["state"] in self._gated_lanes else ()
-        commits = criteria.commits(agent["start_criteria"]) if gate else {}
-        accepted = criteria.accepting_met(agent["start_criteria"]) if gate else frozenset()
-        if (
-            gate == self._watching.subjects.get(name, ())
-            and commits == self._watching.commits.get(name, {})
-            and accepted == self._watching.accepts.get(name, frozenset())
-        ):
+        gate, commits, accepted = self._waited_on(agent)
+        if self._watched(name, gate, commits, accepted):
             return False
         entered = derivation.entered(agent)
         self._unwatch(name)

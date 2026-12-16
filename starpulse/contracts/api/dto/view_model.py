@@ -122,7 +122,8 @@ class ProgressTask(_Api):
     )
     station: str | None = Field(..., description="The state of `branch` the Task stands at.")
     round: int | None = Field(
-        ..., description="In qa, the count of the Task's `ROUND_STARTED` steps, at least one; none out of qa."
+        ...,
+        description="In qa, the count of the `ROUND_STARTED` events recorded for the Task, at least one; none out of qa.",
     )
     lenses: dict[str, Literal["queued", "running", "PASS", "CHANGES", "TIMED_OUT", "skipped"]] | None = Field(
         ..., description="In qa, each lens's state in the last round, by lens; none out of qa."
