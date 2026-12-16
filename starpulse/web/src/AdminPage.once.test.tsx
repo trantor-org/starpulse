@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   localStorage.clear();
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   document.body.innerHTML = frames;
   performance.mark(BOARD_DRAWN);
   host = document.getElementById("root")!;

@@ -75,7 +75,7 @@ describe("the Kanban page", () => {
     }));
     const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
     const starts = new StartStore((async () => ({})) as never, moves);
-    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />;
+    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />;
     const drawn = (lane: string) => host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="PROJ-1"]`);
     feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
     feed.start();

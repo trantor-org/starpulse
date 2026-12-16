@@ -56,7 +56,7 @@ const openApp = async () => {
 beforeEach(() => {
   localStorage.clear();
   boot.calls.length = 0;
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   viewport.install();
   ({ host, root } = mount(null));
 });
@@ -103,7 +103,7 @@ describe("the phone-width view bar", () => {
     act(() => entry.click());
 
     expect(button("Kanban").getAttribute("aria-current")).toBe("page");
-    expect(location.search).toBe("?view=constellation");
+    expect(location.search).toBe("?view=star-map");
   });
 
   it("marks the view showing, and a tap on another button opens that view", async () => {
@@ -137,7 +137,7 @@ describe("the phone-width view bar", () => {
 
 describe("phone width disables the Star Map", () => {
   it.each([
-    ["an address naming it", () => history.replaceState(null, "", "/?view=constellation")],
+    ["an address naming it", () => history.replaceState(null, "", "/?view=star-map")],
     ["a bare address while Opens on is the Star Map", () => history.replaceState(null, "", "/")],
     ["a retired per-graph address", () => history.replaceState(null, "", "/board")],
   ])("opens the Kanban for %s and never shows the Star Map view", async (_name, address) => {
@@ -150,7 +150,7 @@ describe("phone width disables the Star Map", () => {
   });
 
   it("brings the Star Map back when the page widens past the phone, and takes it away again when it narrows", async () => {
-    history.replaceState(null, "", "/?view=constellation");
+    history.replaceState(null, "", "/?view=star-map");
     await viewport.resize(true);
     await openApp();
     expect(button("Kanban").getAttribute("aria-current")).toBe("page");

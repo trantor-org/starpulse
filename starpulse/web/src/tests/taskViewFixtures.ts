@@ -30,7 +30,7 @@ export const board = [card("TASK-1", "done"), task];
 export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Parameters<typeof TaskView>[0] => ({
   task, record, lane: "Ready", now: 1000, tasks: board, open: () => {}, milestones: [], refusal: null, startNote: null,
   names: { ready: "Ready", done: "Done", review: "Review" }, roles: LIFECYCLE_ROLES, saving: false, claiming: false,
-  close: () => {}, hide: () => {}, constellation: () => {}, move: () => {}, start: () => {}, ...over,
+  close: () => {}, hide: () => {}, starMap: () => {}, move: () => {}, start: () => {}, ...over,
 });
 
 /** Install `writer` as fetch, except that the dialog's Docs and spend reads (the board's and the task's) are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */

@@ -82,15 +82,20 @@ def created_refusal(
     `board` is the `[board]` table of the config: with it the lane's entry effects fill `front` first, as a create does,
     and the matrix cells are in reach of the rules.
     """
-    matrix = dict(board["default_profiles"]) if board else {}
-    filled_front = entry.entered(entry.load(board["entry"], matrix), front, None) if board else front
-    verdict = rules.evaluate(rules.load(list(declared)), None, rules.Record(filled_front, body, matrix=matrix), "agent")
+    matrix = dict(board.get("default_profiles", {})) if board else {}
+    verdict = rules.evaluate(
+        rules.load(list(declared)),
+        None,
+        rules.Record(filled(board, front) if board else front, body, matrix=matrix),
+        "agent",
+    )
     return verdict.refused.reason if verdict.refused else None
 
 
 def filled(board: Mapping[str, Any], front: Mapping[str, Any]) -> Mapping[str, Any]:
     """`front` of a task created, with the fields the `[board]` table's entry effects of its lane fill."""
-    return entry.entered(entry.load(board["entry"], board["default_profiles"]), front, None)
+    effects = entry.load(board["entry"], board.get("default_profiles", {})) if "entry" in board else ()
+    return entry.entered(effects, front, None)
 
 
 def _within(body: str, marker: str) -> str:

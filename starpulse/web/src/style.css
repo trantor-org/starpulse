@@ -171,7 +171,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 .chip { display: inline-block; padding: 0 6px; margin: 2px 4px 0 0; border-radius: 4px; background: color-mix(in srgb, var(--slate) 12%, transparent); font-size: calc(11px * var(--fs)); }
 
 /* The Kanban view: the Board's open tasks in six columns between the navigator and the rail. The page never scrolls; only a column body does.
-   Everything is scoped under #kb and #kbm so the constellation's panel, chips and nodes keep their own styles. */
+   Everything is scoped under #kb and #kbm so the Star Map's panel, chips and nodes keep their own styles. */
 #nav .kb-glyph { border: 0; border-radius: 0; fill: currentColor; }
 #nav .note { font-size: calc(10.5px * var(--fs)); line-height: 1.6; color: var(--faint); }
 /* The Kanban's milestone outline and the Star Map's Leaderboard fill the navigator's room below the search; both draw rows of an ID, a figure and a bar. Its rows bleed 6px each side for their hover; the section's padding holds the bleed, so it never scrolls sideways. */

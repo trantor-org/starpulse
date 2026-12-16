@@ -64,7 +64,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -90,7 +90,7 @@ describe("opening a task's modal", () => {
 
   it("reads the Detail once for a press that follows the hover, the drag's verdicts and the modal alike", async () => {
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
     hover(cardOf("TASK-1"));
     act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     await settle();
@@ -117,7 +117,7 @@ describe("opening a task's modal", () => {
     const machines = [{ ...row("deliver", [["PUSHED", 40]]), at: 40 }, { ...row("ci", [["CI_PASSED", 90]]), at: 90 }];
     const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
     vi.stubGlobal("fetch", vi.fn(async () => {
       const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
       return { ok: true, status: 200, json: async () => detailOf({ machineTasks: read }) };
@@ -166,7 +166,7 @@ describe("opening a task's modal", () => {
     act(() => root.unmount());
     root = createRoot(host);
     const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
 
     act(() => cardOf("TASK-1").click());
 
@@ -349,7 +349,7 @@ describe("opening a task's modal", () => {
   describe("when the open task's status changes", () => {
     const rerender = (cards: KanbanTask[]) => {
       const moves = new MoveStore(async () => ({ ok: true }) as never);
-      act(() => root.render(<Kanban hud={{ ...hud, cards } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+      act(() => root.render(<Kanban hud={{ ...hud, cards } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
     };
     const remounted = (removed: Node[], first: Element | null) => removed.filter((n) => n === first || (n as Element).contains?.(first));
     const watchDialog = () => {

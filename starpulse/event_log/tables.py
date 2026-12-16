@@ -49,7 +49,7 @@ metadata = MetaData()
 #: The closed sets of the settings tables, as plain values so the tables import no model: `tests/unit/contracts/
 #: test_settings_model.py` holds each equal to its model's `Literal` or enum.
 _HARNESSES = ("claude-code", "cursor")
-_OPENS_ON = ("constellation", "kanban")
+_OPENS_ON = ("star-map", "kanban")
 _DENSITY = ("comfortable", "compact")
 _CLOCK = ("24", "12")
 _KEEP = ("midnight", "hours", "off")
@@ -207,7 +207,7 @@ ui_preferences = Table(
     Column("id", Integer, primary_key=True),
     Column("scale", Integer, nullable=False, server_default=text("100")),
     Column("motion", Boolean, nullable=False, server_default=text("1")),
-    Column("opens_on", String, nullable=False, server_default=text("'constellation'")),
+    Column("opens_on", String, nullable=False, server_default=text("'star-map'")),
     Column("density", String, nullable=False, server_default=text("'comfortable'")),
     Column("clock", String, nullable=False, server_default=text("'24'")),
     Column("theme_pack", String, nullable=False, server_default=text("'starpulse'")),

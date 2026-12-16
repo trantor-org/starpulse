@@ -9,12 +9,11 @@ from typing import Any, NamedTuple, cast
 import yaml
 from pydantic import BaseModel
 
-from starpulse.board.model.bindings import policy_of
 from starpulse.contracts.api.dto.errors import Refusal
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.runtime.assembly import assemble, declared
-from starpulse.runtime.config import load
 from starpulse.runtime.placed import Placed
+from starpulse.testing.policies import fresh_config, written
 from starpulse.views.application.commands.tasks import Onto, create_task, patch_task
 
 __all__ = ["DeclaredBoard", "declared_board"]
@@ -64,8 +63,9 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
     (root / "config.yml").write_text(
         yaml.safe_dump({"project_name": "demo", "statuses": _STATUSES, "task_prefix": "task"})
     )
-    config = load(host / "starpulse.toml", adapters=False)
-    config = dataclasses.replace(config, board={**config.board, "path": str(root), "policy_rows": policy_of(bindings)})
+    written(base, host, [{"name": "board-rules", "on": True, "bindings": list(bindings)}])
+    config = fresh_config(base, host)
+    config = dataclasses.replace(config, board={**config.board, "path": str(root)})
     board, machines, *_ = declared(config, host)
     placed = Placed(machines, board.keys, directory=base, roles=board.roles)
     built, feed = assemble(config, host, None, cast(ReadModel, _Folding(placed)))

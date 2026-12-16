@@ -18,10 +18,10 @@ describe("the canvas beside the panel", () => {
 
 describe("the view in the address", () => {
   it("is the Star Map unless the address asks for the Kanban", () => {
-    expect(viewOf("")).toBe("constellation");
-    expect(viewOf("?demo")).toBe("constellation");
+    expect(viewOf("")).toBe("star-map");
+    expect(viewOf("?demo")).toBe("star-map");
     expect(viewOf("?view=kanban")).toBe("kanban");
-    expect(viewOf("?view=nonsense")).toBe("constellation");
+    expect(viewOf("?view=nonsense")).toBe("star-map");
   });
 
   it("names the address a retired ?view=dags becomes, and none for any other", () => {
@@ -38,13 +38,13 @@ describe("the view in the address", () => {
     expect(viewOf("?demo&view=admin")).toBe("admin");
     expect(viewSearch("?demo", "admin")).toBe("?demo&view=admin");
     expect(viewSearch("?view=admin&demo", "kanban")).toBe("?demo&view=kanban");
-    expect(viewSearch("?view=admin", "constellation")).toBe("");
+    expect(viewSearch("?view=admin", "star-map")).toBe("");
   });
 
   it("is written beside the other parameters, and the Star Map leaves the address bare", () => {
     expect(viewSearch("?demo", "kanban")).toBe("?demo&view=kanban");
-    expect(viewSearch("?view=kanban&demo", "constellation")).toBe("?demo");
-    expect(viewSearch("?view=kanban", "constellation")).toBe("");
+    expect(viewSearch("?view=kanban&demo", "star-map")).toBe("?demo");
+    expect(viewSearch("?view=kanban", "star-map")).toBe("");
     expect(viewSearch("", "kanban")).toBe("?view=kanban");
   });
 });
@@ -53,17 +53,17 @@ describe("the view a bare address opens", () => {
   it("opens the chosen view only when the address names none", () => {
     expect(viewOf("", "kanban")).toBe("kanban");
     expect(viewOf("?demo", "kanban")).toBe("kanban");
-    expect(viewOf("?view=constellation", "kanban")).toBe("constellation");
+    expect(viewOf("?view=star-map", "kanban")).toBe("star-map");
     expect(viewOf("?view=admin", "kanban")).toBe("admin");
-    expect(viewOf("?view=nonsense", "kanban")).toBe("constellation");
-    expect(viewOf("")).toBe("constellation");
+    expect(viewOf("?view=nonsense", "kanban")).toBe("star-map");
+    expect(viewOf("")).toBe("star-map");
   });
 
   it("writes the view into the address unless it is the one a bare address opens", () => {
     expect(viewSearch("", "kanban", "kanban")).toBe("");
     expect(viewSearch("?demo", "kanban", "kanban")).toBe("?demo");
-    expect(viewSearch("", "constellation", "kanban")).toBe("?view=constellation");
-    expect(viewSearch("?view=kanban&demo", "constellation", "kanban")).toBe("?demo&view=constellation");
+    expect(viewSearch("", "star-map", "kanban")).toBe("?view=star-map");
+    expect(viewSearch("?view=kanban&demo", "star-map", "kanban")).toBe("?demo&view=star-map");
     expect(viewSearch("", "admin", "kanban")).toBe("?view=admin");
     expect(viewSearch("", "kanban")).toBe("?view=kanban");
   });

@@ -17,7 +17,7 @@ def created_size(body: Mapping[str, Any]) -> int | None:
 
 def listed(query: str) -> tuple[int, list[str]]:
     """The `limit` and the `state` filter the task list takes from `query` (a `ValueError` when the server would refuse it)."""
-    asked = TaskListRequest.model_validate(dict(urllib.parse.parse_qsl(query)))
+    asked = TaskListRequest.model_validate(dict(urllib.parse.parse_qsl(query, keep_blank_values=True)))
     return asked.limit, str(asked.state or "").split(",")
 
 

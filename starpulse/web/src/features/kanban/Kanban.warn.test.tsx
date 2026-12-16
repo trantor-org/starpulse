@@ -41,7 +41,7 @@ beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   const moves = new MoveStore(post);
-  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -109,7 +109,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
     vi.stubGlobal("fetch", read);
     const standing = vi.fn(async () => task.moves);
     const moves = new MoveStore(post, undefined, standing);
-    act(() => root.render(<Kanban hud={{ ...hud, cards: [unjudged] } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+    act(() => root.render(<Kanban hud={{ ...hud, cards: [unjudged] } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
     act(() => host.querySelector<HTMLElement>('#cols .card[data-id="TASK-1"]')!.click());
     await settle();
     act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());

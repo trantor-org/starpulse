@@ -31,7 +31,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   localStorage.clear();
   calls.length = 0;
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled

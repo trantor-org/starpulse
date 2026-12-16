@@ -123,6 +123,9 @@ class Publisher:
         """Subscribe each `listen` the open connection has not subscribed yet; `run` it to connect first."""
         for subject, callback in self._listening[self._subscribed :]:
             await self._client.subscribe(subject, cb=_calling(callback))
+            await self._client.flush(
+                timeout=_TIMEOUT_S
+            )  # a signal sent once this returns reaches the listener: the server has the subscription
             self._subscribed += 1
 
     def signal(self, subject: str, *, wait: bool = True) -> None:

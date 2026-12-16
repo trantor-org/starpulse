@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => rafs.push(cb));
   performance.clearMarks(BOARD_DRAWN);
   localStorage.clear();
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   document.body.innerHTML = frames;
 });
 afterEach(() => {
@@ -68,7 +68,7 @@ describe("the page's boot", () => {
 
   it("starts a bare address's Star Map on the Opens on the server wrote into the page, without waiting for the settings read", async () => {
     history.replaceState(null, "", "/");
-    vi.stubGlobal("__boot", { opensOn: "constellation" });
+    vi.stubGlobal("__boot", { opensOn: "star-map" });
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     const { boot } = await import("./boot");
 
@@ -228,7 +228,7 @@ describe("the page's boot", () => {
   });
 
   it.each([
-    ["an address naming it", () => history.replaceState(null, "", "/?view=constellation")],
+    ["an address naming it", () => history.replaceState(null, "", "/?view=star-map")],
     ["a bare address while Opens on is the Star Map", () => history.replaceState(null, "", "/")],
   ])("builds no Star Map at phone width for %s", async (_name, address) => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 900px)" }));

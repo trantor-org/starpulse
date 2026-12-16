@@ -137,7 +137,7 @@ class ProgressModel(_Api):
     tasks: list[ProgressTask]
 
 
-class ConstellationModel(_Model):
+class StarMapModel(_Model):
     layout: list[BoardLevel]
     review: ReviewLevel | None = Field(
         default=None, description="The Review level: none where the board has no Review state."
@@ -158,7 +158,7 @@ class ViewModel(_Api):
     view: str
     template: str
     position: int
-    model: KanbanModel | ConstellationModel
+    model: KanbanModel | StarMapModel
 
 
 class JobFacts(_Api):

@@ -1013,7 +1013,7 @@ plus the settings the Autopilot card writes:
   "memoryLimit": null,
   "pauses": {"claude": "2026-09-01T18:00:00Z"},
   "theme": {"pack": "starpulse", "background": "slate", "imported": []},
-  "prefs": {"scale": 100, "motion": true, "opensOn": "constellation", "density": "comfortable", "clock": "24"}
+  "prefs": {"scale": 100, "motion": true, "opensOn": "star-map", "density": "comfortable", "clock": "24"}
 }
 ```
 
@@ -1024,7 +1024,7 @@ account full, and session-start reads it from this `GET` on each start. `session
 naming it is a 400. `prefs` and `theme` are the choices every device draws the page in, held in the one row of the
 history store's `ui_preferences` table, so they survive a restart and a new browser starts on them. A row never written reads as the defaults above.
 `prefs` holds `scale` (font size in percent, 85 to 150 in steps of 5), `motion`, `opensOn` (what a bare address opens:
-`constellation` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
+`star-map` or `kanban`), `density` (`comfortable` or `compact`) and `clock` (`24` or `12`). `theme` holds `pack` and
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
 (`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PUT` with `{"prefs": {"clock": "12"}}` changes only
 the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.

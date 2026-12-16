@@ -97,8 +97,8 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   const run = () => {
     // a bare address opens the view the Admin chose; one that names a view opens that, and a view that covers the map leaves it undrawn;
     // a phone width has no Star Map, so it opens the Kanban whatever the address or the Admin chose
-    const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "constellation" : admin.get().opensOn);
-    const shown = shownView(wanted, onPhone()), star = shown === "constellation";
+    const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn);
+    const shown = shownView(wanted, onPhone()), star = shown === "star-map";
     if (star) return void build(drawn);
     // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
     // feed reads: their fetches run beside it, not a round trip behind it

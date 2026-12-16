@@ -41,7 +41,7 @@ beforeEach(() => {
   made.renderers = 0;
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
   localStorage.clear();
-  history.replaceState(null, "", "/?view=constellation");
+  history.replaceState(null, "", "/?view=star-map");
   document.body.innerHTML = frames;
   performance.mark(BOARD_DRAWN); // the page mounts after its first frame
 });

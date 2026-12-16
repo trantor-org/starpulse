@@ -38,11 +38,11 @@ describe("index.html's first paint", () => {
 });
 
 const MODEL = "/api/views/kanban/model";
-const STAR_MODEL = "/api/views/constellation/model";
+const STAR_MODEL = "/api/views/star-map/model";
 
 describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
-  const start = (search = "", { pathname = "/", hash = "", phone = false, opensOn = "constellation", filled = true } = {}) => {
+  const start = (search = "", { pathname = "/", hash = "", phone = false, opensOn = "star-map", filled = true } = {}) => {
     const win: {
       location: { search: string; pathname: string; hash: string };
       matchMedia: (q: string) => { matches: boolean };
@@ -113,7 +113,7 @@ describe("index.html's early reads", () => {
   it.each([
     ["the Admin opens on the Kanban", "", { opensOn: "kanban" }, "kanban"],
     ["the address names Jobs", "?view=jobs", {}, "kanban"],
-    ["the page is phone width", "?view=constellation", { phone: true }, "kanban"],
+    ["the page is phone width", "?view=star-map", { phone: true }, "kanban"],
     ["the address is a retired per-graph one", "", { pathname: "/board", opensOn: "kanban" }, "star-map"],
   ])("reads the view the page opens on when %s", async (_, search, where, view) => {
     const { win, asked } = start(search, where);

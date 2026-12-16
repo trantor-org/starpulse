@@ -232,18 +232,18 @@ class PushRuns:
         return True
 
     def _report_step(self, dag: dict, name: str, depends: list[str] | None, status: str) -> None:
-        """Set a step's status and, when the entry names them, its dependencies; a step not yet known joins the graph."""
-        steps = [
-            {
-                **step,
-                "status": status,
-                "last": _outcomes(step, status),
-                **({} if depends is None else {"depends": depends}),
-            }
-            if step["name"] == name
-            else step
-            for step in dag["steps"]
-        ]
+        """Set a step's status and, when the entry names them, its dependencies; a step not yet known joins the graph.
+        A start read after its step's end leaves the step ended, as the run history folds it."""
+
+        def moved(step: dict) -> dict:
+            if step["name"] != name:
+                return step
+            named = {} if depends is None else {"depends": depends}
+            if step["status"] not in UNSETTLED and status in UNSETTLED:
+                return step | named
+            return {**step, "status": status, "last": _outcomes(step, status), **named}
+
+        steps = [moved(step) for step in dag["steps"]]
         if all(step["name"] != name for step in steps):
             steps.append(_step(name, depends or [], status, [] if status in UNSETTLED else [status]))
         # a new dict: the feed compares what it was given before with what it is given now

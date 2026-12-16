@@ -132,7 +132,7 @@ describe("the panes' row grid", () => {
   });
 });
 
-describe("a DAG's steps as a constellation", () => {
+describe("a DAG's steps as a star map", () => {
   it("puts a step one column right of the deepest step it depends on, and fits the whole in the width", () => {
     const steps = [step("a"), step("b", ["a"]), step("c", ["a"]), step("d", ["b", "c"])];
     const p = place(steps, 220, 20, 7, 3, 5.5, 34, 7);

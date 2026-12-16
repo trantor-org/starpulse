@@ -21,7 +21,7 @@ const show = (cards: KanbanTask[]) => {
   const moves = new MoveStore(post as never);
   act(() => root.render(
     <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-      constellation={() => {}} searchSlot={null} outlineSlot={null} />,
+      starMap={() => {}} searchSlot={null} outlineSlot={null} />,
   ));
 };
 const at = (id: string) => host.querySelector<HTMLElement>(`.card[data-id="${id}"]`)!;

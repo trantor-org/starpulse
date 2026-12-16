@@ -41,7 +41,7 @@ const modelOf = ({ tasks, board }: typeof READ, view: "kanban" | "star-map" = "k
   };
   return view === "kanban"
     ? { view: "kanban", template: "kanban", position: tasks.position, model: { ...shared, columns: [], off: tasks.items.map(summary) } }
-    : { view: "constellation", template: "constellation", position: tasks.position, model: { ...shared, layout: [], stars: tasks.items.map(summary) } };
+    : { view: "star-map", template: "star-map", position: tasks.position, model: { ...shared, layout: [], stars: tasks.items.map(summary) } };
 };
 
 /** A server's side of the page's requests: the reads answer at once, each subscription is a body the test pushes `next` frames into and that pings every PING_MS until `silent`. */
@@ -64,12 +64,12 @@ function server(read: typeof READ = READ) {
     const events = url.startsWith("/api/tasks?from=");
     const jobsEvents = url.startsWith("/api/jobs?from=");
     const field = jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
-    const model = url === "/api/views/kanban/model" || url === "/api/views/constellation/model";
+    const model = url === "/api/views/kanban/model" || url === "/api/views/star-map/model";
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
-    if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "constellation", position: 7, model: PROGRESS });
+    if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
     if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -362,7 +362,7 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.models).toEqual(["/api/views/kanban/model", "/api/views/constellation/model"]);
+    expect(s.models).toEqual(["/api/views/kanban/model", "/api/views/star-map/model"]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });

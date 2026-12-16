@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import yaml
+
 from starpulse.board.adapters import native
 from starpulse.board.adapters.task_files import import_task_files
 from starpulse.event_log.store.policy_registry import PolicyRegistry
@@ -31,7 +33,7 @@ class Served(NamedTuple):
 def _task_file(base: Path, front: Mapping[str, Any]) -> None:
     path = base / ".starpulse" / "board" / "tasks" / f"{front['id']} - Title.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = "".join(f"{key}: {value}\n" for key, value in {"title": "Title", **front}.items())
+    lines = yaml.safe_dump({"title": "Title", **front}, sort_keys=False)
     path.write_text(f"---\n{lines}---\n\nWork.\n")
 
 

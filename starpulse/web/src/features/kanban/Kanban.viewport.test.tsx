@@ -32,7 +32,7 @@ describe("a long Kanban column", () => {
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() => root.render(
       <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-        constellation={() => {}} searchSlot={null} outlineSlot={null} />,
+        starMap={() => {}} searchSlot={null} outlineSlot={null} />,
     ));
 
     expect(host.querySelectorAll("#cols [data-viewport-row]")).toHaveLength(40);

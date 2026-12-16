@@ -4,8 +4,8 @@
 import type { Card, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
 
-/** Where each page view reads its View model: the Star Map draws the built-in `constellation` View. */
-export const VIEW_MODEL_URL = { kanban: "/api/views/kanban/model", "star-map": "/api/views/constellation/model" } as const;
+/** Where each page view reads its View model: the Star Map draws the built-in `star-map` View. */
+export const VIEW_MODEL_URL = { kanban: "/api/views/kanban/model", "star-map": "/api/views/star-map/model" } as const;
 
 /** Where the Star Map reads its In Progress level, when the level opens. */
 export const PROGRESS_URL = "/api/views/in-progress/model";

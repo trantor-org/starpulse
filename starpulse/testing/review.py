@@ -70,9 +70,18 @@ def review_after_push(
         yaml.safe_dump({"project_name": "demo", "statuses": ["In Progress", "Review"], "task_prefix": "task"})
     )
     checked = f"\n<!-- AC:BEGIN -->\n- [x] #1 {criterion}\n<!-- AC:END -->\n" if criterion else ""
+    front = yaml.safe_dump(
+        {
+            "id": "task-1",
+            "title": title,
+            "status": "In Progress",  # lane-rule: the scratch board's lane of the move under test
+            "uuid": _TASK_UUID,
+            "references": ["https://github.com/acme/app/pull/5"],
+        },
+        sort_keys=False,
+    )
     (root / "tasks" / "task-1 - Title.md").write_text(
-        f"---\nid: task-1\ntitle: {title}\nstatus: In Progress\nuuid: {_TASK_UUID}\n"
-        f"references: [https://github.com/acme/app/pull/5]\n---\n\n"
+        f"---\n{front}---\n\n"
         f"<!-- SECTION:DESCRIPTION:BEGIN -->\n{description}\n<!-- SECTION:DESCRIPTION:END -->\n{checked}"
     )
     engine = store_engine(database_url(None, base))

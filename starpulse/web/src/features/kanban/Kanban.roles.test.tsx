@@ -18,7 +18,7 @@ const show = (hud: HudState) => {
   const moves = new MoveStore((async () => ({ ok: true })) as never);
   act(() => root.render(
     <Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-      constellation={() => {}} searchSlot={null} outlineSlot={null} />,
+      starMap={() => {}} searchSlot={null} outlineSlot={null} />,
   ));
 };
 const tabs = () => [...host.querySelectorAll<HTMLElement>("#kb .lanes [role=tab]")];
@@ -61,9 +61,9 @@ describe("the Kanban page over renamed States", () => {
 
   it("draws a roles change again, so a session start the new roles drop goes", () => {
     const enabled = () => [...host.querySelectorAll<HTMLButtonElement>("button.play")].filter((b) => !b.disabled).map((b) => b.getAttribute("aria-label")).sort();
-    const hud = board(cards), moves = new MoveStore((async () => ({ ok: true })) as never), starts = new StartStore((async () => ({})) as never, moves), constellation = () => {};
+    const hud = board(cards), moves = new MoveStore((async () => ({ ok: true })) as never), starts = new StartStore((async () => ({})) as never, moves), starMap = () => {};
     const draw = (h: HudState) => act(() => root.render(
-      <Kanban hud={h} moves={moves} starts={starts} compact={false} constellation={constellation} searchSlot={null} outlineSlot={null} />,
+      <Kanban hud={h} moves={moves} starts={starts} compact={false} starMap={starMap} searchSlot={null} outlineSlot={null} />,
     ));
     draw(hud);
     expect(enabled()).toEqual(["Start T-1", "Start T-2", "Start T-5"]);

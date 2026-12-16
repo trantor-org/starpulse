@@ -25,7 +25,7 @@ beforeEach(() => {
   const moves = new MoveStore((async () => ({ ok: true })) as never);
   act(() => root.render(
     <Kanban hud={board()} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false}
-      constellation={() => {}} searchSlot={null} outlineSlot={null} />,
+      starMap={() => {}} searchSlot={null} outlineSlot={null} />,
   ));
 });
 afterEach(() => {

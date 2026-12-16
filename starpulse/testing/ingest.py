@@ -54,6 +54,7 @@ def applying(
 
 def pipeline_change(log: EventLog, repository: str, pipeline: Mapping[str, Any]) -> Entry:
     """Log the Woodpecker `pipeline` of `repository` through the runs adapter as it observes one, and return the entry it appended."""
+    seen = max((entry.id for entry in appended(log, PIPELINES)), default=0)
     woodpecker.Stream(f"http://ci.invalid/{repository}", log, lambda: None).handle(repository, dict(pipeline))
-    (entry,) = appended(log, PIPELINES)
+    (entry,) = (entry for entry in appended(log, PIPELINES) if entry.id > seen)
     return entry

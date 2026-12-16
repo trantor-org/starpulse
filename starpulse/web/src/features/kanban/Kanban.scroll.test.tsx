@@ -22,7 +22,7 @@ const moves = new MoveStore(async () => ({ ok: true }) as never);
 const starts = new StartStore((async () => ({})) as never, moves);
 const noop = () => {};
 const show = (h: HudState, spot: string | null = null) =>
-  act(() => root.render(<Kanban hud={h} moves={moves} starts={starts} compact={false} constellation={noop} searchSlot={null} outlineSlot={null} spot={spot} />));
+  act(() => root.render(<Kanban hud={h} moves={moves} starts={starts} compact={false} starMap={noop} searchSlot={null} outlineSlot={null} spot={spot} />));
 const drawn = () => vi.mocked(startLane).mock.calls.length;
 
 beforeEach(() => {

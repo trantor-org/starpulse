@@ -32,7 +32,7 @@ let host: HTMLDivElement, root: Root;
 const draw = (search: string, state: HudState = hud) => {
   history.replaceState(null, "", `/${search}`);
   const moves = new MoveStore(async () => ({ ok: true }) as never);
-  act(() => root.render(<Kanban hud={state} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} constellation={() => {}} searchSlot={null} outlineSlot={null} />));
+  act(() => root.render(<Kanban hud={state} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
 };
 
 beforeEach(() => {

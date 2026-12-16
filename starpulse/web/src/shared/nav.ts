@@ -15,7 +15,7 @@ export const browserStorage = (): PrefStorage | null => {
 /** The canvas: the page between the navigator and the rail, where the level is fitted. */
 export const canvasSpace = (viewport: number, nav: number, rail: number) => ({ left: nav, width: viewport - nav - rail });
 
-export type ViewName = "constellation" | "kanban" | "jobs" | "admin";
+export type ViewName = "star-map" | "kanban" | "jobs" | "admin";
 
 /** The page's phone width: no navigator and no rail, and no Star Map, which is desktop-only. Width alone, so a landscape phone wider than this keeps it. */
 export const PHONE = "(max-width: 900px)";
@@ -24,19 +24,19 @@ export const PHONE = "(max-width: 900px)";
 export const onPhone = () => window.matchMedia?.(PHONE).matches ?? false;
 
 /** The view the page shows for the one an address or the Admin chose: the Kanban in place of the Star Map at phone width. */
-export const shownView = (view: ViewName, phone: boolean): ViewName => (phone && view === "constellation" ? "kanban" : view);
+export const shownView = (view: ViewName, phone: boolean): ViewName => (phone && view === "star-map" ? "kanban" : view);
 /** The stored view the Board's stream reads while `view` shows: the Star Map's every machine's tasks, else the Kanban's cards alone. */
-export const boardView = (view: ViewName): BoardView => (view === "constellation" ? "star-map" : "kanban");
+export const boardView = (view: ViewName): BoardView => (view === "star-map" ? "star-map" : "kanban");
 
 /** Whether the address is a retired per-graph one (`/board`, `/flow/<name>`, `/#sec-<name>`): those open the Star Map whatever "Opens on" says. A page file (the public demo's `starpulse.html`) is the root. */
 export const retired = (pathname: string, hash: string) => (pathname !== "/" && !pathname.endsWith(".html")) || hash !== "";
 
 /** The view an address opens: the one it names, or `fallback` (the Admin's "Opens on") when it names none. */
-export function viewOf(search: string, fallback: ViewName = "constellation"): ViewName {
+export function viewOf(search: string, fallback: ViewName = "star-map"): ViewName {
   const v = new URLSearchParams(search).get("view");
   if (v === null) return fallback;
   if (v === "dags") return "jobs";
-  return v === "kanban" || v === "jobs" || v === "admin" ? v : "constellation";
+  return v === "kanban" || v === "jobs" || v === "admin" ? v : "star-map";
 }
 
 /** The address `search` becomes when it names the retired `?view=dags` (the Jobs view's old name); null for any other. */
@@ -49,7 +49,7 @@ export function renamedView(search: string): string | null {
 }
 
 /** The query string that opens `view`, keeping every other parameter; the view a bare address opens (`fallback`) needs no parameter. */
-export function viewSearch(search: string, view: ViewName, fallback: ViewName = "constellation"): string {
+export function viewSearch(search: string, view: ViewName, fallback: ViewName = "star-map"): string {
   const params = new URLSearchParams(search);
   params.delete("view");
   if (view !== fallback) params.set("view", view);

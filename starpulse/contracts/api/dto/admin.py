@@ -35,7 +35,7 @@ class Prefs(_Request):
     motion: bool = Field(
         default=True, description="Off stills CSS animation and transitions and slows the Star Map's frame loop."
     )
-    opensOn: OpensOn = Field(default="constellation", description="The view an address with no `view` parameter opens.")
+    opensOn: OpensOn = Field(default="star-map", description="The view an address with no `view` parameter opens.")
     density: Density = "comfortable"
     clock: Clock = "24"
 

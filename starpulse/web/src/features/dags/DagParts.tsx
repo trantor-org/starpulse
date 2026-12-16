@@ -1,4 +1,4 @@
-// What the DAGs catalog and a DAG's modal both draw: the state dot, the step constellation (small in a row, large in the modal),
+// What the DAGs catalog and a DAG's modal both draw: the state dot, the step star map (small in a row, large in the modal),
 // the last-run line, the pool text and a Board tie's chip. Steps and links are drawn as the Star Map draws a DAG body's (boardDraw drawStars), in DAG_COLOR.
 import type { CSSProperties, ReactNode } from "react";
 import type { DagStep, Rerun } from "../../api";
@@ -100,7 +100,7 @@ export function StepHistory({ steps, rerun }: { steps: DagStep[]; rerun: Rerun |
   );
 }
 
-/** A DAG's steps as a constellation: one star per step in its status colour, joined by its dependencies; the running step burns
+/** A DAG's steps as a star map: one star per step in its status colour, joined by its dependencies; the running step burns
  *  and an agent step is ringed. `big` is the modal's chart: larger stars, each named, a fan folded into sub-columns. */
 export function Strip({ r, w = 220, h = 20, big = false, room = Infinity }: { r: Row; w?: number; h?: number; big?: boolean; room?: number }) {
   const st = r.job.steps;
