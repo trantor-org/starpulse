@@ -70,19 +70,30 @@ StarPulse requires Python 3.15 or later.
 ### Install from a GitHub Release
 
 New versions are published as GitHub Releases. Each
-Release carries the versioned wheel, `starpulse-latest-py3-none-any.whl` (the same wheel under a name that never
-changes) and `starpulse-web.tar.gz` (the built web page). The latest Release's fixed URL is
-`https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-py3-none-any.whl`.
+Release carries the versioned Linux wheel (`cp315-abi3-manylinux_2_28_x86_64`),
+`starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl` (the same wheel under a name that never changes), the source
+distribution `starpulse-<version>.tar.gz` and `starpulse-web.tar.gz` (the built web page). The latest Release's fixed URL is
+`https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl`.
 Installers read the version from a wheel's file name and `latest` is not a version, so fetch the wheel by that URL and
 install the copy under its own name:
 
 ```sh
 dir=$(mktemp -d)
-curl -fsSL --max-time 120 -o "$dir/starpulse-latest-py3-none-any.whl" \
-  https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-py3-none-any.whl
-name=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); print(next(n for n in z.namelist() if n.endswith('/WHEEL')).split('/')[0][:-len('.dist-info')])" "$dir/starpulse-latest-py3-none-any.whl")
-mv "$dir/starpulse-latest-py3-none-any.whl" "$dir/$name-py3-none-any.whl"
-uv tool install "$dir/$name-py3-none-any.whl"
+curl -fsSL --max-time 120 -o "$dir/latest.whl" \
+  https://github.com/trantor-org/starpulse/releases/latest/download/starpulse-latest-cp315-abi3-manylinux_2_28_x86_64.whl
+name=$(python3 -c "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); w = next(n for n in z.namelist() if n.endswith('.dist-info/WHEEL')); print(w.split('/')[0][:-len('.dist-info')] + '-' + next(l[5:] for l in z.read(w).decode().splitlines() if l.startswith('Tag: ')) + '.whl')" "$dir/latest.whl")
+mv "$dir/latest.whl" "$dir/$name"
+uv tool install "$dir/$name"
+```
+
+### Install on another platform
+
+The wheel is built for x86-64 Linux only, because StarPulse compiles a Rust extension. On any other platform, install the
+Release's source distribution; the install compiles the extension, so it needs a Rust toolchain, version 1.97 or later
+([rustup](https://rustup.rs)):
+
+```sh
+uv tool install https://github.com/trantor-org/starpulse/releases/download/v<version>-<sha7>/starpulse-<version>.tar.gz
 ```
 
 ## Quick start
