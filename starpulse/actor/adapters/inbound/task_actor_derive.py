@@ -250,6 +250,8 @@ class DeriveMixin:
                 target = self._moves.get((agent["state"], event))
             if target is None or (self._is_closed(target) and event != "ARCHIVE"):
                 return self._fault(agent, f"move {event}", self._no_move(agent["state"], event, target))
+            if self._bars(name, agent["state"], target, event):
+                continue  # a parked question not yet answered outranks the wait: its answer derives the task again
             released = target == self._feed.roles.working and agent["state"] == self._feed.roles.waiting
             reserved = released and fact not in _OWN_ENTRIES  # only this pass's own reservation is its to give back
             if reserved and not self._session_live(name) and not self._room(name, "resume", reserve=True):
