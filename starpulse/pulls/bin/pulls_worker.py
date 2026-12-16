@@ -188,6 +188,7 @@ def start(
             PullLinks(feed),
             delivery.merge_received,
             lambda: log.publish(changes.CHECKS, {}),  # the actor's consumer holds it while no actor runs
+            machines=feed.machines,
         )
     loops.append(delivery)
     delivery.start()
