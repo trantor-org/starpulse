@@ -192,7 +192,7 @@ class SessionRowsMixin:
             with self._lock:
                 self._memory.keep(name, booted=at)
             return
-        if event == STARTED and session:
+        if event in (STARTED, derivation.SESSION_SETTLED) and session:  # a settle too: a model switch moves a turn on
             self._adopt_started(name, session)
         prev = None
         if stamped and event in _ROW_EVENTS:  # only a row event is told from its repeat: no other takes the lock here
