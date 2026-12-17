@@ -6,8 +6,9 @@ key, and the server answers the first create's answer rather than filing a secon
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from concurrent.futures import Future
+from contextlib import contextmanager
 from typing import Any
 
 __all__ = ["Replays"]
@@ -20,6 +21,7 @@ class Replays:
         self._kept = kept
         self._lock = threading.Lock()
         self._runs: OrderedDict[str, Future[Any]] = OrderedDict()
+        self._scopes = threading.local()
 
     def run[T](self, key: str | None, work: Callable[[], T]) -> T:
         if key is None:
@@ -43,7 +45,24 @@ class Replays:
             held.set_exception(exc)
             raise
         held.set_result(answer)
+        if (scope := getattr(self._scopes, "keys", None)) is not None:
+            scope.append((key, held))
         return answer
+
+    @contextmanager
+    def scoped(self) -> Generator[None]:
+        """A block whose answers, those this thread's `run` gave inside it, are forgotten when it raises: a write that
+        rolled back answers nothing to its repeat, which runs again."""
+        outer = getattr(self._scopes, "keys", None)
+        self._scopes.keys = made = []
+        try:
+            yield
+        except BaseException:
+            for key, held in made:
+                self._drop(key, held)
+            raise
+        finally:
+            self._scopes.keys = outer
 
     def _drop(self, key: str, held: Future[Any]) -> None:
         with self._lock:

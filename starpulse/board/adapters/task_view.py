@@ -78,8 +78,9 @@ class TaskView:
         return [] if self._model is None or not done else self._model.held_done(done)
 
     def allocate(self, prefix: str) -> int:
-        """The N a new `<prefix>-N` takes: the prefix's counter raised by one, in a write transaction of its own, so no
-        number is issued twice, whatever happens to the task that took it. 1 before the view is attached."""
+        """The N a new `<prefix>-N` takes: the prefix's counter raised by one, in a write transaction of its own, or in the
+        open write's savepoint, whose raise takes the number back with the task that drew it: none is issued twice, for a
+        number taken back named no task. 1 before the view is attached."""
         engine = self._engine
         if engine is None:
             return 1
