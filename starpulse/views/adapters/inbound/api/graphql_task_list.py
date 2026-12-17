@@ -52,7 +52,18 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     **dict.fromkeys(("moves", "spend", "runs", "links"), ()),
     # these resolvers read by the card's id alone
     **dict.fromkeys(
-        ("machineTasks", "stays", "worked", "sessions", "record", "archived", "finishedDependencies", "incident"), ()
+        (
+            "machineTasks",
+            "stays",
+            "worked",
+            "sessions",
+            "record",
+            "archived",
+            "finishedDependencies",
+            "incident",
+            "causedBy",
+        ),
+        (),
     ),
     **{name: (name,) for name in ("impact", "urgency", "source", "frozen", "kind", "size", "mode")},
     "tier": ("tier", "type", "kind"),

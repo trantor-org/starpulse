@@ -1400,6 +1400,11 @@ type Task {
   follows: String!
 
   """
+  The task key or pull request (`owner/name#N`) that caused the task; empty when none.
+  """
+  causedBy: String!
+
+  """
   The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.
   """
   released: JSON

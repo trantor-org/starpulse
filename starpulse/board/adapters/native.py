@@ -629,6 +629,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "milestone": str(frontmatter.get("milestone") or ""),
         "source": str(frontmatter.get("source") or ""),
         "follows": str(frontmatter.get("follows") or ""),
+        "causedBy": str(frontmatter.get("caused_by") or ""),
         "adrNeeded": str(frontmatter.get("adr_needed") or ""),
         "duplicateSearch": str(frontmatter.get("duplicate_search") or ""),
         "duplicateResolution": str(frontmatter.get("duplicate_resolution") or ""),
@@ -677,6 +678,7 @@ _FRONT_KEYS = {
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "follows": "follows",
+    "causedBy": "caused_by",
 }
 _SCALARS = {
     "title": "title",
@@ -962,6 +964,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "milestone": row["milestone"],
         "source": row["source"] or "",
         "follows": row["follows"] or "",
+        "causedBy": row["caused_by"] or "",
         "adrNeeded": row["adr_needed"],
         "duplicateSearch": row["duplicate_search"],
         "duplicateResolution": row["duplicate_resolution"],

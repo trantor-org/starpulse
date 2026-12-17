@@ -1,9 +1,10 @@
-"""A task's routing data: who it is for and how soon, what filed it and what it follows.
+"""A task's routing data: who it is for and how soon, what filed it, what it follows and what caused it.
 
 Each was a key of the task's `meta` bag before it was a field; the record and the `meta` bag name it by the key,
 the read model's column and an Event's payload by the field.
 """
 
+import re
 from collections.abc import Mapping
 from typing import Any, Literal, get_args
 
@@ -21,9 +22,20 @@ ROUTED: dict[str, str] = {
     "source": "source",
     "follows": "follows",
     "createdBy": "created_by",
+    "causedBy": "caused_by",
 }
 #: Every routing field of the read model's row, `frozen` last.
 FIELDS: tuple[str, ...] = (*ROUTED.values(), "frozen")
+
+#: The change a bug came from: a task key (`TASK-N`) or a pull request (`owner/name#N`).
+_CAUSE = re.compile(r"[A-Za-z][A-Za-z0-9]*-\d+|[\w.-]+/[\w.-]+#\d+")
+
+
+def cause(value: str) -> str:
+    if not _CAUSE.fullmatch(value):
+        raise ValueError("must be a task key (TASK-N) or a pull request (owner/name#N)")
+    return value
+
 
 _VOCABULARY = {"impact": LEVELS, "urgency": LEVELS, "tier": (OVERRIDE,)}
 
