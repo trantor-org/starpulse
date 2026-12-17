@@ -56,7 +56,7 @@ __all__ = [
 ]
 
 #: The top-level keys that only change how the page draws a machine.
-DRAWING = ("type", "parents", "tiers", "main_line", "rests", "submachines", "launches", "next")
+DRAWING = ("type", "parents", "tiers", "main_line", "rests", "submachines", "launches", "next", "star_map")
 #: The fact kinds a lane's watch may name: what the task actor derives from a task's pull request, dependencies and criteria.
 WAIT_FACTS = (
     "pr_terminal",
@@ -189,6 +189,12 @@ def compile_document(document: dict[str, Any], path: Path) -> Compiled:
     cues = tuple(Cue(**cue) for cue in document.get("cues", ()))
     if unknown := sorted({cue.event for cue in cues} - document["events"].keys()):
         raise MachineDefinitionError(f"{path}: cues name events the machine lacks: {unknown}", path)
+    star = document.get("star_map", {})
+    named = {*star.get("starts", ()), *star.get("labels", ()), *([star["round"]] if "round" in star else [])}
+    if unknown := sorted(named - document["events"].keys()):
+        raise MachineDefinitionError(f"{path}: star_map names events the machine lacks: {unknown}", path)
+    if unknown := sorted(set(star.get("starts", {}).values()) - document["states"].keys()):
+        raise MachineDefinitionError(f"{path}: star_map names lenses the machine lacks: {unknown}", path)
     _check(list(states.values()), path)
     machine = machine_class(document["name"], list(states.values()))
     machine.writers = writers

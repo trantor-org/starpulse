@@ -10,13 +10,6 @@ from typing import Any
 WIDTH, HEIGHT = 940, 900
 SUN = (WIDTH / 2, 580.0)
 SUN_R = 72
-#: Why a task leaves Review by each Board event, in the order the lines draw. An event the machine lacks is left out.
-CAUSES = {
-    "MERGED": "merged",
-    "SEND_BACK": "checks red, conflicting, draft, review fix",
-    "PR_CLOSED_UNMERGED": "closed unmerged",
-    "DEMOTE": "queue drop",
-}
 #: Where each line docks on the sun and how it bends: the way in, then the places of the ways out as they come.
 _IN = (-1, 600, (-SUN_R - 16, 10), -0.06)
 _OUT = ((1, 600, (SUN_R + 16, 6), 0.06), (-1, 820, (-20, SUN_R + 14), -0.12), (1, 820, (20, SUN_R + 14), 0.12))
@@ -41,19 +34,22 @@ def review_level(board: Mapping[str, Any], review: str | None, working: str | No
     if review is None:
         return None
     names = {state["id"]: state["name"] for state in board["states"]}
+    labelled = board.get("starMap", {}).get(
+        "labels", {}
+    )  # why a task leaves Review by each event, in the order the lines draw
     moves = board["transitions"]
     lines = []
     entering = [t["event"] for t in moves if t["source"] == working and t["target"] == review]
     if entering and working:
         lines.append(_line(_IN, working, names[working], entering, into=True))
     left: dict[str, list[str]] = {}
-    for event in CAUSES:
+    for event in labelled:
         for target in dict.fromkeys(t["target"] for t in moves if t["source"] == review and t["event"] == event):
             if target != review:
                 left.setdefault(target, []).append(event)
-    # the four events reach three states, one place each; a fourth state would have none and is left out
+    # a state reached gets one place each of three; a fourth state would have none and is left out
     for slot, (target, events) in zip(_OUT, left.items(), strict=False):
-        causes = ", ".join(CAUSES[event] for event in events)
+        causes = ", ".join(labelled[event] for event in events)
         lines.append(_line(slot, target, f"{names[target]} · {causes}", events, into=False))
     sun = {
         "x": SUN[0],

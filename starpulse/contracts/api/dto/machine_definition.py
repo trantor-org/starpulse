@@ -97,6 +97,14 @@ class MachineSubmachine(_Request):
     skill: Text | None = None
 
 
+class MachineStarMap(_Request):
+    """What the Star Map reads off a machine: the event opening a lens round, each lens's start event, and event labels."""
+
+    round: EventName | None = None
+    starts: dict[EventName, Identifier] | None = Field(None, min_length=1)
+    labels: dict[EventName, Text] | None = Field(None, min_length=1)
+
+
 class MachineLaunch(_Request):
     skill: Text
     machine: Text | None = None
@@ -147,6 +155,7 @@ class MachineDefinition(_Request):
     next: MachineNext | None = None
     launches: dict[str, MachineLaunch] | None = Field(None, min_length=1)
     policy: MachinePolicy | None = None
+    star_map: MachineStarMap | None = None
 
     def document(self) -> dict[str, JsonValue]:
         """The document as written: the keys the caller named, under their names in the file."""

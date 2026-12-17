@@ -2,7 +2,7 @@
 
 The Board's own file is the one `[board] machine` names. Every other file there is a machine of its own, named by its file
 stem. A file may also declare how the page draws it (`tiers`,
-`main_line`, `rests`) and what opens under it or is launched from it (`submachines`, `launches`); the Board's writers and
+`main_line`, `rests`, `star_map`) and what opens under it or is launched from it (`submachines`, `launches`); the Board's writers and
 the workflows among them are drawn beside those.
 """
 
@@ -128,6 +128,8 @@ def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[
                 for dag, launch in declared["launches"].items()
             }
         body["next"] = declared.get("next")
+        if "star_map" in declared:
+            body["starMap"] = declared["star_map"]
         for key in ("type", "parents"):
             if key in declared:
                 body[key] = declared[key]

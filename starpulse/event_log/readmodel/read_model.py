@@ -606,18 +606,18 @@ class ReadModel:
         names = latest.MACHINES if machine is None else latest.MACHINES & {machine}
         live: set[str] = set()
         if names and since is not None and keep_open is not None:
+            alive = select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
             with self._reading() as db:
                 live = set(
-                    db.execute(
-                        select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
-                    ).scalars()
+                    db.execute(alive if only_task is None else alive.where(queries.ID.in_((only_task,)))).scalars()
                 )
         return [
             (name, agent)
             for name in sorted(names)
-            for agent in self._latest.agents(name)
-            if (only_task is None or only_task == agent["id"])
-            and (part is None or zlib.crc32(agent["id"].encode()) % part[1] == part[0])
+            for agent in (
+                self._latest.agents(name) if only_task is None else self._latest.many(name, [only_task]).values()
+            )
+            if (part is None or zlib.crc32(agent["id"].encode()) % part[1] == part[0])
             and (since is None or agent["active"] >= since or agent["id"] in live)
         ]
 
