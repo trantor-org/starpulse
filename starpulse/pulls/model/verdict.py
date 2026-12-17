@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from starpulse.board.model.rollup import checks_verdict
 
-__all__ = ["Verdict", "seeded", "verdict_of"]
+__all__ = ["Verdict", "card", "seeded", "verdict_of"]
 
 
 class Verdict(BaseModel):
@@ -67,3 +67,24 @@ def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
             "merged_at": record["mergedAt"],
         }
     ).model_dump()
+
+
+_CARD_CHECKS = {"passed": "pass", "failed": "failing", "pending": "pending"}
+_CARD_CONFLICTS = {"mergeable": "MERGEABLE", "conflicted": "CONFLICTING", "unknown": "UNKNOWN"}
+
+
+def card(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields a pull request's card draws, from the verdict record of `record` (the one `seeded` gives a record no
+    event has judged), in the names and values the API serves until it serves the verdicts."""
+    verdict = Verdict.model_validate(verdict_of(record))
+    return {
+        "repo": record["repo"],
+        "number": record["number"],
+        "state": verdict.state.upper(),
+        "isDraft": verdict.draft,
+        "mergeable": _CARD_CONFLICTS[verdict.conflict],
+        "checks": _CARD_CHECKS[verdict.checks],
+        "threads": verdict.unresolved,
+        "mergedAt": verdict.merged_at,
+        "mergeSha": verdict.merge_commit or None,
+    }

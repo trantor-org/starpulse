@@ -35,9 +35,9 @@ from starpulse.board.adapters.display_settings import DisplaySettings, board_kee
 from starpulse.board.adapters.flow_aggregates import metrics_of as flow_aggregates_metrics_of
 from starpulse.board.adapters.holder_idle import dispatcher, teller
 from starpulse.board.adapters.native import DEFAULT_PATH
+from starpulse.board.model import declared_views
 from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
-from starpulse.contracts import task_graphql
 from starpulse.event_log import incident_requests, served_tools, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
@@ -61,8 +61,7 @@ from starpulse.runs.model import opt_in
 from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
-from starpulse.views.adapters.inbound import tracing
-from starpulse.views.adapters.inbound.api import graphql
+from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
 from starpulse.views.adapters.inbound.snapshots import Snapshots
@@ -136,6 +135,18 @@ class Host:
     predecessor_gone: Callable[[MutableMapping[str, str]], threading.Event | None] = lambda environ: None
 
 
+def check_views(machines: Mapping[str, Mapping[str, Any]]) -> None:
+    """Raise `ValueError` naming each View the Board file declares that reads what the OpenAPI document lacks or shows a
+    machine or lane the board lacks: the server does not start on it."""
+    if views := machines["board"].get("views"):
+        try:
+            declared_views.check(
+                views, documented_reads.reads(), machines, [s["id"] for s in machines["board"]["states"]]
+            )
+        except ValueError as exc:
+            raise ValueError(f"board.yaml views: {exc}") from exc
+
+
 def adopt_stored_rows(log: EventLog) -> None:
     """Move the harness rows an older release left in `machine_tasks` into the `latest` bucket; a bucket that cannot take them now
     leaves them stored, and the next start moves them."""
@@ -198,10 +209,6 @@ def serve_page(
     host: Host,
 ) -> None:
     """Build the Page API and serve it on `listening` until stopped: in the `starpulse worker api` child."""
-    for name, query in config.views.items():
-        if (refused := task_graphql.refusal(query)) is not None:
-            parser.exit(1, f"view {name!r}: {refused}\n")
-    graphql.read_views(config.views)
     tracing.configure(os.environ)
     guard.writers = config.writers
     producer_tokens, opted_in = ready
@@ -218,6 +225,7 @@ def serve_page(
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
         board, feed = host.assemble(config, base, board_keeps(DisplaySettings(log)), model)
+        check_views(feed.machines)
     except (StoreNotMigrated, ValueError) as exc:
         parser.exit(os.EX_CONFIG, f"{exc}\n")  # `serve` stops on this status at the child's first run
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
@@ -302,7 +310,6 @@ def serve_page(
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
         harness=config.harness,
-        views=config.views,
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         dispatch=dispatcher(log, config.session_harness().local_id),
         tell_holder=teller(log, feed),

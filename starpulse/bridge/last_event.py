@@ -11,7 +11,6 @@ and on an alert or a deploy component that has posted no event."""
 
 from sqlalchemy import Engine, func, select
 
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.bridge.subjects import token
 from starpulse.event_log.incident_scope import wait_key
 from starpulse.event_log.machine_refs import id_of
@@ -44,22 +43,17 @@ def _parts(subject: str) -> tuple[str, str, str]:
 def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
     """The state and the checks event (`passed`, `failing`, `pending` or `none`) of pull request `number` as the pull store
     last read it, None when it holds none, or when two repositories hold one of that number: a subject names no repository,
-    so no row is the one it means. The checks are the board's verdict: a rollup of another head is `pending`."""
+    so no row is the one it means. The checks are its verdict record's: `pending` for a pull request no event has judged."""
     c = pull_requests.c
-    newest = (
-        select(c.state, c.checks, c.head, c.rollup, c.required)
-        .where(c.number == int(number))
-        .order_by(c.fetched_at.desc())
-        .limit(1)
-    )
+    newest = select(c.state, c.verdict).where(c.number == int(number)).order_by(c.fetched_at.desc()).limit(1)
     with engine.connect() as db:
         if len(db.execute(select(c.repo).where(c.number == int(number)).distinct().limit(2)).all()) > 1:
             return None
         row = db.execute(newest).first()
     if row is None:
         return None
-    verdict = checks_verdict(row.state, row.checks, row.head, row.rollup, row.required)
-    return row.state, "passed" if verdict == "pass" else verdict
+    checks = (row.verdict or {}).get("checks", "pending")
+    return row.state, "failing" if checks == "failed" else checks
 
 
 def _stored_run(engine: Engine, entity: str, run: str) -> str:
@@ -104,8 +98,8 @@ def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str |
     entity, run, event = _parts(subject)
     if entity == "pr":
         found = _pull(engine, run)
-        merged, rollup = found or (None, None)
-        met = merged == "MERGED" if event == "merged" else rollup == event.removeprefix("checks.")
+        merged, checks = found or (None, None)
+        met = merged == "MERGED" if event == "merged" else checks == event.removeprefix("checks.")
         return (event, None) if met else (None, None)
     last = _stored(engine, entity, _stored_run(engine, entity, run))
     if last is None or last[2] < since or token(last[0].removeprefix("PR_").lower()) != event:

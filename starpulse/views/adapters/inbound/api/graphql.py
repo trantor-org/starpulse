@@ -321,22 +321,18 @@ def _kept(feed: Any, change: dict, narrowing: Mapping[str, Any]) -> dict:
     return change if kept else {**change, "task": None, "settled": None, "machineTask": None}
 
 
-def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str]) -> tuple[str, str]:
+def _label(payload: dict, document: DocumentNode | None) -> tuple[str, str]:
     """The metric's `operation` and `root`, never a client-chosen name. `root` is the root fields the operation selects
-    (`board+tasks`). `operation` is the name a view declares, else the schema's `root.child` fields selected
-    (`task.spend`); more than `_LABEL_FIELDS` of them name only the root fields. `root` is `other` when the operation
-    selects none, and so is an `operation` no view declares."""
+    (`board+tasks`). `operation` is the schema's `root.child` fields selected (`task.spend`); more than `_LABEL_FIELDS`
+    of them name only the root fields. `root` is `other` when the operation selects none, and so is an `operation`."""
     name = payload.get("operationName")
-    named = isinstance(name, str) and any(name in task_graphql.operations(view) for view in views.values())
     operation = get_operation_ast(document, name if isinstance(name, str) else None) if document else None
     if operation is None:
-        return (name if named else "other"), "other"
+        return "other", "other"
     root_type = SCHEMA.subscription_type if operation.operation is OperationType.SUBSCRIPTION else SCHEMA.query_type
     roots = root_type.fields  # type: ignore[union-attr]
     selected = [s for s in operation.selection_set.selections if isinstance(s, FieldNode) and s.name.value in roots]
     root_names = "+".join(sorted({root.name.value for root in selected})) or "other"
-    if named:
-        return name, root_names
     parts = []
     for root in selected:
         fields = getattr(get_named_type(roots[root.name.value].type), "fields", {})
@@ -349,11 +345,10 @@ def _label(payload: dict, document: DocumentNode | None, views: Mapping[str, str
 
 
 @lru_cache(maxsize=64)  # a client picks the query, so the memo is bounded
-def _checked(text: str, stored: bool = False) -> tuple[DocumentNode, list[GraphQLError]]:
-    """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms. A
-    stored view's text is not validated: `api_worker` refused it at its start if the schema rejects it."""
+def _checked(text: str) -> tuple[DocumentNode, list[GraphQLError]]:
+    """`text` parsed, and the errors the schema's validation finds in it: once a query, as each costs a list read ms."""
     document = parse(text)
-    return document, [] if stored else _coded(validate(SCHEMA, document))
+    return document, _coded(validate(SCHEMA, document))
 
 
 def _coded[E: GraphQLError](errors: list[E]) -> list[E]:
@@ -362,13 +357,6 @@ def _coded[E: GraphQLError](errors: list[E]) -> list[E]:
         if error.original_error is None and "code" not in (error.extensions or {}):
             error.extensions = {**(error.extensions or {}), "code": "GRAPHQL_VALIDATION_FAILED"}
     return errors
-
-
-def read_views(views: Mapping[str, str]) -> None:
-    """Fill the memos a request reads for each stored view, so the first request parses none of them again."""
-    for text in views.values():
-        _checked(text, True)
-        task_graphql.operations(text)
 
 
 def _middleware(resolve: Callable[..., Any], parent: Any, info: Any, **args: Any) -> Any:
@@ -486,10 +474,10 @@ async def _run(request: Request, labels: list[str], client: str) -> Response:
     document, errors = None, []
     if isinstance(payload, dict) and isinstance(payload.get("query"), str):
         try:
-            document, errors = _checked(payload["query"], payload["query"] in api.services.views.values())
+            document, errors = _checked(payload["query"])
         except GraphQLError as error:  # a parse error, answered as a validation one
             errors = [error]
-        labels[:] = _label(payload, document, api.services.views)
+        labels[:] = _label(payload, document)
         operation = get_operation_ast(document, payload.get("operationName")) if document else None
         trace.get_current_span().set_attributes(
             {

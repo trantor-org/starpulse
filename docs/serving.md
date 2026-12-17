@@ -734,7 +734,7 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
 #            | { to = "Done", while = true }   ... and a write that leaves the task in Done
 #            | { write = true }                every write, whatever the task's state
-#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, no_added_dependency, pull_proof, matrix_profile, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, pulls_changed, archive_cited, or all_of, any_of, exactly_one,
+#   require  = one primitive: field, label, section, body, block, dependencies, checklist, readable, retained, no_implied_dependency, no_added_dependency, pull_proof, matrix_profile, pulls_linked, pulls_ready, pulls_failing, pulls_merged, pulls_clear, lens_verdict, archive_cited, or all_of, any_of, exactly_one,
 #              none_of over a list of them
 #   unless_actor = ["temporal/reconciler"]         actors the rule does not judge: operator, agent, <instance>/<workflow>
 # [[board.guards]]
@@ -876,7 +876,6 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `github_token_env` (text): The name of an environment variable holding a GitHub token. `serve` exports its value as `GITHUB_TOKEN` and `GH_TOKEN` before it starts any worker, so the GitHub reads and the child processes sign in with it; unset, or naming an unset variable, leaves both as they were. The value is the name, never the token.
 - `runs` (list of `[[runs]]` table): One instance of a runs adapter per `[[runs]]` table.
 - `producers` (list of `[[producers]]` table): A system that posts machine events as CloudEvents (see docs/sources.md, Post machine events as CloudEvents). The JetStream ingest applies nothing until one is declared. A producer writes only the machines and actors listed here.
-- `views` (list of `[[views]]` table): One view per `[[views]]` table: the GraphQL document its page runs at `/graphql`.
 - `repos` (list of `[[repos]]` table): A repository whose merges apply through the parent's pin bump rather than a run of their own.
 - `ci` (`[ci]` table): Draws each task's pull-request CI as a sub-flow of these Board states.
 - `release` (`[release]` table): Releases Waiting tasks natively. With the table present, `serve` moves a Waiting task to Ready once every task it depends on is Done (see Release); with no `[release]` table it releases none. The board must edit tasks and draw `waiting` and `ready` lanes, else `serve` refuses to start.
@@ -954,11 +953,6 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `domains` (table of list of text or table of list of text): How the page groups this instance's workflows: each domain is a list of workflow names, or a table of process name to workflow list.
 - `start_url` (text): Where this instance's runner starts a run; the jobs page's Run in <runner> link opens it.
 - `commit` (`[runs.commit]` table): The run parameters that carry what a run applies. Each key names a parameter; a key left out is a parameter this instance has none of.
-
-#### [[views]]
-
-- `name` (text, required): The view's name, which `GET /api/views/<name>` reads its document by; unique.
-- `query` (text, required): The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) the page runs in order right after it, and a named subscription for the changes after them. StarPulse ships no view, and the page reads none: the Star Map and the Kanban draw their View models (`GET /api/views/<key>/model`), so an entry changes nothing there. The api worker parses it and validates it against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the operation names label `/graphql`'s request metrics.
 
 #### [worker_memory.<context>]
 

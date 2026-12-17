@@ -13,7 +13,7 @@ from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
 from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
-from starpulse.contracts.api.dto.graphql import GraphqlResponse, ViewShown
+from starpulse.contracts.api.dto.graphql import GraphqlResponse
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
@@ -133,7 +133,6 @@ BODIES: dict[str, Any] = {
     "doc_archive": Accepted | ApiError,
     "doc_batch": DocsBatched | ApiError,
     "graphql": GraphqlResponse | ApiError,
-    "view": ViewShown | ApiError,
     "view_model": ViewModel | JobsViewModel | ClustersViewModel | ProgressViewModel | ApiError,
     "view_rows": RowsViewModel | ApiError,
     "ingest": Accepted | ApiError,
@@ -193,7 +192,7 @@ TAGS = {
     "docs": "Docs",
     "jobs": "Workflows and their runs",
     "admin": "Admin's settings (the scheduler, display and theme)",
-    "views": "The queries views store",
+    "views": "The View models the page draws (retiring)",
     "graphql": "Task reads by a GraphQL query",
     "intake": "Events and webhooks that feed the board",
     "doctor": "The diagnostics of the server",

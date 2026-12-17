@@ -6,8 +6,8 @@ is the refusal every writer, the CLI's and the page's, answers with. A primitive
 `{field: {...}}`, `{label: {...}}`,
 `{dependencies: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
-`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}` (with `added: true`, only the pull requests the write adds to `references`), `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{pulls_changed: {...}}` (these four read the stored pull requests the task's
-`references` cite, never GitHub), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
+`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}` (with `added: true`, only the pull requests the write adds to `references`), `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{lens_verdict: {...}}` (the first four read the verdict record of each pull request the task
+links, never GitHub; the last reads the task's qa machine), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
 the task as it was before the write (a create had none, so it holds). A write carries the actor that makes it
 (`operator`, `agent`, or `<instance>/<workflow>` as a machine's `writers` spell it), which `unless_actor` exempts.
 
@@ -15,18 +15,17 @@ the task as it was before the write (a create had none, so it holds). A write ca
 of a lane move (`to`, `from`) an actor in `warned_actors` breaks are returned in `warned` and the write lands.
 """
 
+import itertools
 import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from fnmatch import fnmatchcase
 from functools import lru_cache
 from typing import Any, NamedTuple
 
 from starpulse.board.model import criteria, entry, readable
 from starpulse.board.model.entry import Cells, keyed
 from starpulse.contracts.classification import from_labels
-from starpulse.github.model.pulls import pull_page
 
 __all__ = [
     "Governing",
@@ -51,9 +50,12 @@ class Record:
     state_of: Callable[[str], str | None] = lambda _: None
     #: The task as it was before the write, None for a create; the `before` primitive reads it.
     earlier: Record | None = None
-    #: The stored pull request `(repository, number)` as `{draft, checks, body, files}`, or None when the store holds
-    #: none (`files` is None for a record saved before the store kept them); the `pulls_*` primitives read it.
-    pull_of: Callable[[str, int, str | None], Mapping[str, Any] | None] = lambda _repo, _number, _settle: None
+    #: The verdict record of the pull request `(repository, number)` as `{number, state, draft, checks, settled, conflict,
+    #: threads}`, or None when the store holds none; the `pulls_*` primitives read it.
+    pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
+    #: The steps of the task's row on a machine, `{state, event}` oldest first (the machine and the task's key are the
+    #: arguments), none when the machine holds no row of it; the `lens_verdict` primitive reads the qa machine's.
+    trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The ids of the open tasks whose front matter field (first argument) holds a value (second), none for a board with no tasks.
     holders: Callable[[str, str], list[str]] = lambda _field, _value: []
     #: The `dependencies` of each task named by an id (any case) of the collection, by id, none for an id no task has;
@@ -176,7 +178,7 @@ def _not_matching(spec: Mapping[str, Any], kind: str, label: str, where: str) ->
     def clean(record: Record, text: str) -> bool:
         own = str(record.front.get("id") or "").strip()
         if except_self and own:
-            text = re.sub(rf"(?<![\w-]){re.escape(own)}(?![\w-])", "", text, flags=re.I)
+            text = re.sub(rf"(?<![\w-]){re.escape(own)}(?![\w-])", "", text, flags=re.IGNORECASE)
         if not settled:
             return not unwanted.search(text)
         return all(record.state_of(found.group()) in record.keys(settled) for found in unwanted.finditer(text))
@@ -458,12 +460,12 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
     def named(line: str, repo: str, number: str, alone: bool) -> bool:
         owner, _, name = repo.partition("/")
         spelled = [
-            rf"{re.escape(pull_page(repo, number))}(?!\d)",
+            rf"github\.com/{re.escape(repo)}/pull/{number}(?!\d)",
             rf"(?<![\w/#-])(?:{re.escape(owner)}/)?{re.escape(name)}#{number}(?!\d)",
         ]
         if alone:  # a bare number names the one pull request that holds it
             spelled.append(rf"(?<![\w/#-])#{number}(?!\d)")
-        return any(re.search(text, line, re.I) for text in spelled)
+        return any(re.search(text, line, re.IGNORECASE) for text in spelled)
 
     def holds(record: Record) -> bool:
         links = [(repo, str(number)) for _, repo, number in _linked(record)]
@@ -489,7 +491,7 @@ def _archive_cited(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, {*_ARCHIVE_CITED_KEYS, *_ARCHIVE_CITED_RETIRED}, where, "archive_cited")
     if missing := [key for key in _ARCHIVE_CITED_KEYS if not spec.get(key)]:
         raise ValueError(f"{where}: archive_cited needs {', '.join(missing)}")
-    asking = re.compile(rf"(?:{'|'.join(map(re.escape, spec['prefixes']))})[ \t]*(.*)", re.S)
+    asking = re.compile(rf"(?:{'|'.join(map(re.escape, spec['prefixes']))})[ \t]*(.*)", re.DOTALL)
     exempt = {state.casefold() for state in spec["exempt"]}
 
     def holds(record: Record) -> bool:
@@ -498,9 +500,9 @@ def _archive_cited(spec: Mapping[str, Any], where: str) -> Primitive:
         if asked is None or record.state.casefold() in exempt:
             return True
         states = [pull["state"] for pull in _pulls(record) if pull is not None]
-        if all(state == "CLOSED" for state in states):
+        if all(state == "closed" for state in states):
             return True
-        return "MERGED" not in states and bool(asked.group(1).strip())
+        return "merged" not in states and bool(asked.group(1).strip())
 
     return holds
 
@@ -521,22 +523,24 @@ def _retired(_spec: Mapping[str, Any], _where: str) -> Primitive:
     return lambda _record: False
 
 
+def _lapsed(_spec: Mapping[str, Any], _where: str) -> Primitive:
+    """A primitive no board reads any more, which a policy stored before the change still names: it loads and holds."""
+    return lambda _record: True
+
+
 def _linked(record: Record, roles: Collection[str] = ("delivers", "cites")) -> list[tuple[str, str, int]]:
     """The pull requests the task has a link of one of `roles` to, as `(role, repository, number)`."""
     return [link for link in record.linked(str(record.front.get("uuid") or "")) if link[0] in roles]
 
 
-def _pulls(
-    record: Record, settle: str | None = None, roles: Collection[str] = ("delivers", "cites")
-) -> list[Mapping[str, Any] | None]:
-    """The stored pull request of each pull request the task links, None for one the store does not hold; `settle`
-    names the stored field (`mergeable` or `files`) the lookup corrects from GitHub."""
-    return [record.pull_of(repo, number, settle) for _, repo, number in _linked(record, roles)]
+def _pulls(record: Record, roles: Collection[str] = ("delivers", "cites")) -> list[Mapping[str, Any] | None]:
+    """The verdict record of each pull request the task links, None for one the store does not hold."""
+    return [record.pull_of(repo, number) for _, repo, number in _linked(record, roles)]
 
 
 def _counted(pulls: list[Mapping[str, Any] | None]) -> list[Mapping[str, Any] | None]:
     """The cited pull requests a gate judges: the closed ones are skipped while another is not closed."""
-    return [pull for pull in pulls if pull is None or pull["state"] != "CLOSED"] or pulls
+    return [pull for pull in pulls if pull is None or pull["state"] != "closed"] or pulls
 
 
 _PULL_PAGE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
@@ -548,9 +552,7 @@ def _added_pulls(record: Record) -> list[Mapping[str, Any] | None]:
         set(_PULL_PAGE.findall("\n".join(_values(record.earlier.front.get("references"))))) if record.earlier else set()
     )
     cited = _PULL_PAGE.findall("\n".join(_values(record.front.get("references"))))
-    return [
-        record.pull_of(repo, int(number), None) for repo, number in dict.fromkeys(cited) if (repo, number) not in kept
-    ]
+    return [record.pull_of(repo, int(number)) for repo, number in dict.fromkeys(cited) if (repo, number) not in kept]
 
 
 def _pulls_ready(spec: Mapping[str, Any], where: str) -> Primitive:
@@ -564,8 +566,8 @@ def _pulls_ready(spec: Mapping[str, Any], where: str) -> Primitive:
         return all(
             pull is not None
             and (
-                pull["state"] == "MERGED"
-                or (pull["state"] == "OPEN" and not pull["draft"] and pull["checks"] == "pass")
+                pull["state"] == "merged"
+                or (pull["state"] == "open" and not pull["draft"] and pull["checks"] == "passed")
             )
             for pull in _counted(pulls)
         )
@@ -581,14 +583,14 @@ def _pulls_linked(spec: Mapping[str, Any], where: str) -> Primitive:
 def _pulls_failing(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_failing")
     return lambda record: any(
-        pull is not None and pull["state"] == "OPEN" and pull["checks"] == "failing" for pull in _pulls(record)
+        pull is not None and pull["state"] == "open" and pull["checks"] == "failed" for pull in _pulls(record)
     )
 
 
 def _pulls_merged(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_merged")
     return lambda record: any(
-        pull is not None and pull["state"] == "MERGED" for pull in _pulls(record, roles=("delivers",))
+        pull is not None and pull["state"] == "merged" for pull in _pulls(record, roles=("delivers",))
     )  # a cited pull request is another task's delivery
 
 
@@ -596,97 +598,56 @@ def _pulls_clear(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_clear")
 
     def holds(record: Record) -> bool:
-        pulls = _pulls(record, settle="mergeable")
         return all(
             pull is not None
-            and (pull["state"] == "MERGED" or (not pull["threads"] and pull["mergeable"] == "MERGEABLE"))
-            for pull in _counted(pulls)
+            and (
+                pull["state"] == "merged" or (not pull["threads"] and pull["conflict"] not in ("conflicted", "unknown"))
+            )
+            for pull in _counted(_pulls(record))
         )
 
     return holds
 
 
-class _PullsChanged:
-    """A `pulls_changed` primitive: holds unless a cited pull request changed a glob's file without the evidence, and
-    `broken` names the `parts` (a name for a regular expression) each refused open body lacks."""
+class _LensVerdict:
+    """A `lens_verdict` primitive: holds unless a qa lens ran on the task and gave no pass, and no checked criterion
+    carries the evidence (`matches`). `machine` is the qa machine, `state` the state its round stands at for the lens,
+    `started` the event that records the lens launched and `passed` the one that records its pass; a lens that never
+    started has nothing to judge, and one that started is judged by the last of its steps."""
 
     def __init__(self, spec: Mapping[str, Any], where: str) -> None:
-        _unknown(spec, {"files", "except_files", "matches", "merged_matches", "parts"}, where, "pulls_changed")
-        self._globs = spec.get("files")
-        if (
-            not isinstance(self._globs, list)
-            or not self._globs
-            or not all(isinstance(glob, str) for glob in self._globs)
-        ):
-            raise ValueError(f"{where}: pulls_changed needs `files`, a list of globs a changed file is matched against")
-        self._except = spec.get("except_files", [])  # globs a changed file is skipped for, though `files` names it
-        if not isinstance(self._except, list) or not all(isinstance(glob, str) for glob in self._except):
-            raise ValueError(f"{where}: pulls_changed `except_files` is a list of globs")
+        _unknown(spec, {"machine", "state", "started", "passed", "matches"}, where, "lens_verdict")
+        for key in ("machine", "state", "started", "passed", "matches"):
+            if not isinstance(spec.get(key), str) or not spec[key]:
+                raise ValueError(f"{where}: lens_verdict needs `{key}`, a non-empty string")
+        self._spec = spec
         try:
             self._wanted = re.compile(spec["matches"])
-        except KeyError as error:
-            raise ValueError(
-                f"{where}: pulls_changed needs `matches`, the regular expression the evidence carries"
-            ) from error
-        except (re.error, TypeError) as error:
-            raise ValueError(f"{where}: pulls_changed `matches` is not a regular expression: {error}") from error
-        try:
-            self._merged_wanted = re.compile(spec.get("merged_matches", spec["matches"]))
-            parts = spec.get("parts", {})
-            self._parts = {str(name): re.compile(pattern) for name, pattern in parts.items()}
-        except (re.error, TypeError, AttributeError) as error:
-            raise ValueError(
-                f"{where}: pulls_changed `merged_matches` or `parts` is not a regular expression: {error}"
-            ) from error
-
-    def _unevidenced(self, record: Record) -> list[Mapping[str, Any]] | None:
-        """The changed pull requests whose body lacks the evidence, empty when the rule holds, None when it cannot clear."""
-        if any(self._wanted.search(text) for text in _values(record.front.get("checked_criteria"))):
-            return []  # a checked criterion is evidence whatever the delivery changed, so unknown files cannot fail it closed
-        pulls = _pulls(
-            record, settle="files", roles=("delivers",)
-        )  # a cited pull request is another task's to evidence
-        if any(pull is None for pull in pulls):
-            return None  # the store holds no such pull request: the rule cannot clear, so it fails closed
-        declared = _values(record.front.get("modified_files"))  # stands for a record no read of GitHub listed files for
-        if not declared and any(pull["files"] is None for pull in pulls):
-            return None  # no file list to match for a pull request: the rule cannot clear, so it fails closed
-        changed = [
-            pull
-            for pull in pulls
-            if any(
-                any(fnmatchcase(path, glob) for glob in self._globs)
-                and not any(fnmatchcase(path, glob) for glob in self._except)
-                for path in (declared if pull["files"] is None else pull["files"])
-            )
-        ]
-        return [
-            pull
-            for pull in changed
-            if (self._merged_wanted if pull["state"] == "MERGED" else self._wanted).search(pull["body"]) is None
-        ]
+        except re.error as error:
+            raise ValueError(f"{where}: lens_verdict `matches` is not a regular expression: {error}") from error
 
     def __call__(self, record: Record) -> bool:
-        return self._unevidenced(record) == []
-
-    def broken(self, record: Record) -> str:
-        """Which `parts` each refused pull request body lacks, or "" when none is named."""
-        lacking = [
-            (pull, [name for name, part in self._parts.items() if not part.search(pull["body"])])
-            for pull in self._unevidenced(record) or ()
+        if any(self._wanted.search(text) for text in _values(record.front.get("checked_criteria"))):
+            return True
+        trail = record.trail_of(self._spec["machine"], str(record.front.get("id") or ""))
+        started = [i for i, step in enumerate(trail) if step["event"] == self._spec["started"]]
+        if not started:
+            return True
+        passed = [
+            i
+            for i, (before, step) in enumerate(itertools.pairwise(trail), 1)
+            if step["event"] == self._spec["passed"] and before["state"].removesuffix("_dirty") == self._spec["state"]
         ]
-        return "; ".join(
-            f"PR #{pull['number']} body lacks {', '.join(missing)}" for pull, missing in lacking if missing
-        )
+        return bool(passed) and passed[-1] > started[-1]
 
 
-def _pulls_changed(spec: Mapping[str, Any], where: str) -> Primitive:
-    return _PullsChanged(spec, where)
+def _lens_verdict(spec: Mapping[str, Any], where: str) -> Primitive:
+    return _LensVerdict(spec, where)
 
 
 def _found(primitive: Primitive, record: Record) -> str:
-    """What a `readable`, `names_ids` or `pulls_changed` primitive finds broken in `record`, "" for any other primitive or a record that holds."""
-    return primitive.broken(record) if isinstance(primitive, _Readable | _NamesIds | _PullsChanged) else ""
+    """What a `readable` or `names_ids` primitive finds broken in `record`, "" for any other primitive or a record that holds."""
+    return primitive.broken(record) if isinstance(primitive, _Readable | _NamesIds) else ""
 
 
 #: How many description verdicts a `readable` primitive keeps.
@@ -747,7 +708,8 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "pulls_failing": _pulls_failing,
     "pulls_merged": _pulls_merged,
     "pulls_clear": _pulls_clear,
-    "pulls_changed": _pulls_changed,
+    "lens_verdict": _lens_verdict,
+    "pulls_changed": _lapsed,
 }
 _NAMES = ", ".join([*_KINDS, "before", *_COMBINATORS])
 
@@ -899,16 +861,27 @@ def standing_verdict(
     def unread(task: str) -> None:
         read.append(task)
 
-    def unread_pull(repo: str, number: int, _settle: str | None) -> None:
+    def unread_pull(repo: str, number: int) -> None:
         read.append(f"{repo}#{number}")
+
+    def unread_trail(machine: str, task: str) -> list[dict[str, Any]]:
+        read.append(f"{machine}:{task}")
+        return []
 
     def unread_links(uuid: str) -> list[tuple[str, str, int]]:
         read.append(uuid)
         return []
 
-    before = Record(front, body, unread, pull_of=unread_pull, linked=unread_links, key_of=key_of)
+    before = Record(front, body, unread, pull_of=unread_pull, trail_of=unread_trail, linked=unread_links, key_of=key_of)
     after = Record(
-        enter({**front, "status": lane}), body, unread, before, unread_pull, linked=unread_links, key_of=key_of
+        enter({**front, "status": lane}),
+        body,
+        unread,
+        before,
+        unread_pull,
+        trail_of=unread_trail,
+        linked=unread_links,
+        key_of=key_of,
     )
     broken = []
     for rule in rules:

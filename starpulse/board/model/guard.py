@@ -20,8 +20,10 @@ class Guard:
     rules: Sequence[rules.Rule] = ()
     #: The state of another task (a dependency a rule reads), or None when the board has none.
     state_of: Callable[[str], str | None] = lambda _: None
-    #: The stored pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.
-    pull_of: Callable[[str, int, str | None], Mapping[str, Any] | None] = lambda _repo, _number, _settle: None
+    #: The verdict record of the pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.
+    pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
+    #: The steps of a task's row on a machine (`rules.Record.trail_of`), none when the board holds no row.
+    trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The names a task's `type` may take; empty accepts any.
     types: tuple[str, ...] = ()
     #: The Waiting lane id and the Ready status, which a write leaving a task in Waiting must be able to move on to.
@@ -136,6 +138,7 @@ class Guard:
                 body,
                 self.state_of,
                 pull_of=self.pull_of,
+                trail_of=self.trail_of,
                 holders=self.holders,
                 dependencies_of=self.dependencies_of,
                 matrix=self.matrix,

@@ -5,8 +5,9 @@ A lane move of the board (`board:lanes`) is `task.<task>.moved`; a CI pipeline's
 pull request, else `task.<task>.<event>`; a machine event of a run alone, and every stream not named here, has no
 subject. The pull request number comes from the event's `data.pr`, else from the `/pull/<n>` the `ci` machine puts in
 its event id. `<event>` is the event lowercased without a leading `PR_`, so the `pull-request`
-machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. The `pr-checks` machine is the exception: its
-`CHECK_REPORTED` is `pr.<number>.check.<data.name>` and its `ROLLUP_<STATE>` is `pr.<number>.checks.<state>`.
+machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. Two machines are the exception: the `pr-checks`
+machine's `CHECK_REPORTED` is `pr.<number>.check.<data.name>`, and the `pull-request` machine's checks verdict
+(`CHECKS_PENDING`, `CHECKS_PASSED` and `CHECKS_FAILED`) is `pr.<number>.checks.<pending|passed|failing>`.
 The `alert` machine's `FIRING` and `RESOLVED`, keyed by the rule as their run, are `alert.<rule>.firing` and `.resolved`.
 The `alert-notice` machine's `NOTICE_RECEIVED`, keyed by the digest of the notice as its run, is `alert-notice.<digest>.notice_received`.
 The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.<component>.applied`.
@@ -58,6 +59,10 @@ def pull_of(text: str) -> str | None:
     return found.group(1) if found else None
 
 
+#: The checks state each `pull-request` checks event publishes as.
+_VERDICTS = {"checks_pending": "pending", "checks_passed": "passed", "checks_failed": "failing"}
+
+
 def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -> str | None:
     """The subject of `entry` on `board`, or None when the bridge does not publish it. A task's subjects carry the
     UUID `uuid_of` gives its key, the key itself when it gives none."""
@@ -84,9 +89,9 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
         named = token((fields.get("data") or {}).get("name") or "")
         if not number:
             return None
-        if event == "check_reported":
-            return f"starpulse.{board}.pr.{number}.check.{named}" if named else None
-        return f"starpulse.{board}.pr.{number}.checks.{event.removeprefix('rollup_')}"
+        return f"starpulse.{board}.pr.{number}.check.{named}" if event == "check_reported" and named else None
+    if number and fields.get("machine") == "pull-request" and event in _VERDICTS:
+        return f"starpulse.{board}.pr.{number}.checks.{_VERDICTS[event]}"
     if number:
         return f"starpulse.{board}.pr.{number}.{event}"
     return task_subject(board, uuid_of(str(fields.get("task") or "")), event)

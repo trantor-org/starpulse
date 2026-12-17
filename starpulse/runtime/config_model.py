@@ -136,29 +136,6 @@ class RunsInstanceFile(_Table):
         return self
 
 
-class ViewFile(_Table):
-    """One `[[views]]` table."""
-
-    model_config = ConfigDict(title="[[views]]")
-
-    name: str = Field(
-        min_length=1,
-        pattern=r"^[^/]+$",
-        description="The view's name, which `GET /api/views/<name>` reads its document by; unique.",
-    )
-    query: str = Field(
-        description=(
-            "The one GraphQL document the view runs at `/graphql`: a fragment of the fields its card reads, a "
-            "named query for the first load, optionally further named queries of machine rows (`tasks { machineTasks }`) "
-            "the page runs in order right after it, and a named subscription for the changes after them. StarPulse ships "
-            "no view, and the page reads none: the Star Map and the Kanban draw their View models "
-            "(`GET /api/views/<key>/model`), so an entry changes nothing there. The api worker parses it and validates it "
-            "against the task schema (`schemas/tasks.graphql`) at startup and refuses to serve a bad one; the "
-            "operation names label `/graphql`'s request metrics."
-        )
-    )
-
-
 class ProducerFile(_Table):
     """One `[[producers]]` table."""
 
@@ -579,9 +556,6 @@ class ConfigFile(_Table):
             "until one is declared. A producer writes only the machines and actors listed here."
         ),
     )
-    views: list[ViewFile] = Field(
-        default=[], description="One view per `[[views]]` table: the GraphQL document its page runs at `/graphql`."
-    )
     repos: list[RepoFile] = Field(
         default=[],
         description=("A repository whose merges apply through the parent's pin bump rather than a run of their own."),
@@ -682,8 +656,6 @@ class ConfigFile(_Table):
             raise ValueError(f"repos entry {dup} is configured twice")
         if dup := _repeated([producer.name for producer in self.producers]):
             raise ValueError(f"producer {dup} is configured twice")
-        if dup := _repeated([view.name for view in self.views]):
-            raise ValueError(f"view {dup} is configured twice")
         for at, producer in enumerate(self.producers):
             if shared := next((p for p in self.producers[:at] if p.token_env == producer.token_env), None):
                 raise ValueError(

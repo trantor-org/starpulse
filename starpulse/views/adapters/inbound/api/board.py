@@ -1,6 +1,6 @@
 """What the page asks of the Board and its deployment.
 
-- `GET /api/board`: the prefix of the board's task keys and which State plays which part.
+- `GET /api/board`: the prefix of the board's task keys, which State plays which part and the Views `board.yaml` declares.
 - `GET /api/doctor`: the contract report.
 - `GET /api/health`: 200 when the server can serve the board, 503 naming each component that is not ready. With
   `Accept: text/event-stream`: the components, build and restarting as a `next` event, again each time one changes.
@@ -40,7 +40,11 @@ def task_prefix(feed: BoardFeed) -> str:
 @answers("board_read")
 def board(request: Request) -> BoardRead:
     feed = seams(request).feed
-    return BoardRead(taskPrefix=task_prefix(feed), roles=Roles.model_validate(feed.roles.wire()))
+    return BoardRead(
+        taskPrefix=task_prefix(feed),
+        roles=Roles.model_validate(feed.roles.wire()),
+        views=feed.machines.get("board", {}).get("views", {}),
+    )
 
 
 @answers("doctor")
@@ -73,7 +77,7 @@ def routes(api: Api) -> list[ApiRoute]:
         return put_harnesses(client(request), whole(request), settings, api.services.scheduler)
 
     return [
-        ReadRoute("/board", board, op=Op("The board's task prefix and state roles", BODIES["board_read"])),
+        ReadRoute("/board", board, op=Op("The board's task prefix, state roles and views", BODIES["board_read"])),
         ReadRoute("/doctor", doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(
             "/health",

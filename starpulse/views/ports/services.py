@@ -86,8 +86,6 @@ class Services:
     scrape_cache_s: float = 0.0
     #: The series every `serve` process counts with prometheus_client, from its multiprocess files.
     worker_metrics: Callable[[], str] | None = None
-    #: Each configured view's stored GraphQL document by view name.
-    views: Mapping[str, str] = field(default_factory=dict)
     alert_owner_metrics: Callable[[], str] | None = None
     flow_aggregate_metrics: Callable[[], str] | None = None
     autopilot_metrics: Callable[[], str] | None = None

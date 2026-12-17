@@ -7,7 +7,6 @@ from typing import Any
 
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.legacy_lanes import PARKED_PHASE
-from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.model.phase import phase_of
 lazy from starpulse.contracts.adapters import Move
 
@@ -65,15 +64,12 @@ def done_ids(snapshot: dict[str, Any]) -> set[str]:
 
 
 def _stored_pull(pull: dict[str, Any]) -> dict[str, Any] | None:
-    """A pull request as a task record stores it (repo, number, state and a check list, no url) in the shape a view
-    reads; one with a url is kept as stored, one naming neither a url nor a repo and number is dropped."""
-    if pull.get("url"):
-        return pull
-    if not (pull.get("repo") and pull.get("number")):
+    """A pull request as a task record stores it, in the shape a view reads: the page it names, and merged or closed by its
+    verdict `state` unless the record says so; one naming no page is dropped."""
+    if not pull.get("url"):
         return None
     state = pull.get("state")
-    url = pull_url(pull["repo"], pull["number"])
-    return {**pull, "url": url, "merged": state == "MERGED", "closed": state == "CLOSED", "checks": ""}
+    return {"merged": state == "merged", "closed": state == "closed", "checks": "", **pull}
 
 
 def cold_agent(task_id: str, record: dict[str, Any], done: str, entered: float | None = None) -> dict[str, Any]:

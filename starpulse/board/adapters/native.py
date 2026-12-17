@@ -8,7 +8,6 @@ creates the board, empty, when its directory is absent. `NativeBoard` is the onl
 import hashlib
 import json
 import logging
-import os
 import re
 import shutil
 import tempfile
@@ -51,7 +50,6 @@ from starpulse.board.model.bindings import Policy, Watches, guards_of, waits_of
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import DEPENDENCY_REMOVED
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.writes import (
     COMMENT_CAP,
     FLAGGED,
@@ -75,7 +73,7 @@ from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
-lazy from starpulse.github.adapters.outbound.rest import connect, get
+lazy from starpulse.event_log.readmodel.read_model import ReadModel  # it imports the models of every context
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:
@@ -176,87 +174,61 @@ class PullReads(Protocol):
     def verdicts(self, repo: str, number: int) -> Any: ...
 
 
-#: GitHub lists a pull request's files `_FILES_PAGE` to a page and stops at 3000.
-_FILES_PAGE, _FILES_PAGES = 100, 30
-
-
-#: The stored label of each conflict verdict the forge answers; an unknown one names none.
-_STORED_LABEL = {"mergeable": "MERGEABLE", "conflicted": "CONFLICTING"}
-
-
-def _forge_mergeable(reads: PullReads | None, repo: str, number: int) -> str | None:
-    """The stored label of the open pull request's conflict verdict the forge answers now, None when it is unreadable, has
-    none yet, or the pull request ended: the forge posts that end as its event, so the stored label stands until it lands."""
+def _settled_conflict(reads: PullReads | None, repo: str, number: int) -> str | None:
+    """The conflict verdict the forge answers now for an open pull request, None when it is unreadable, has none yet, or the
+    pull request ended: the forge posts that end as its event, so the stored verdict stands until it lands."""
     if reads is None:
         return None
     try:
         found = reads.verdicts(repo, number)
     except OSError:
         return None
-    return _STORED_LABEL.get(found.conflict) if found.state == "open" else None
+    return found.conflict if found.state == "open" and found.conflict != "unknown" else None
 
 
-def _github_files(repo: str, number: int) -> list[str] | None:
-    """The paths pull request `number` changes, None when GitHub is unreadable or its listing is cut at its cap."""
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    transport = connect(token, HOOK_TIMEOUT, caller="native")
-    paths: list[str] = []
-    try:
-        for page in range(1, _FILES_PAGES + 1):
-            items = get(transport, f"/repos/{repo}/pulls/{number}/files?per_page={_FILES_PAGE}&page={page}").get(
-                "items", []
-            )
-            paths += [item["filename"] for item in items]
-            if len(items) < _FILES_PAGE:
-                return paths
-    except OSError:
-        pass
-    return None
+def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
+    """A lookup of the verdict record of the stored pull request `(repository, number)` as `{number, state, draft, checks,
+    settled, conflict, threads}`, None when the store holds none. A row no event has judged yet reads the verdicts every
+    pull request starts with (checks pending, conflict unknown) beside the state, draft flag and thread count it holds.
+    An open pull request whose conflict verdict is still unknown reads the forge's answer instead: the event that carries it
+    can trail the save of the pull request. A board that has not started has no store."""
 
-
-def _pull_of(store: _Store) -> Callable[[str, int, str | None], dict[str, Any] | None]:
-    """A lookup of the stored pull request `(repository, number)` as `{state, draft, checks, threads, mergeable, body, files}`,
-    None when the store holds none; `files` is None for a record saved before the store kept them. A board that has not started has no store.
-    With `settle="mergeable"`, an open pull request whose stored `mergeable` is not `MERGEABLE` reads GitHub's answer instead: GitHub sends no
-    event when a push clears a conflict, so the stored flag can outlive it. With `settle="files"`, a pull request whose `files` is None
-    reads GitHub's listing instead: the pulls consumer can lag the pull request's first delivery. An unreadable GitHub leaves the stored value."""
-
-    def read(repo: str, number: int, settle: str | None) -> dict[str, Any] | None:
+    def read(repo: str, number: int) -> dict[str, Any] | None:
         if store.engine is None:
             return None
-        columns = (
-            pull_requests.c.state,
-            pull_requests.c.is_draft,
-            pull_requests.c.checks,
-            pull_requests.c.head,
-            pull_requests.c.rollup,
-            pull_requests.c.required,
-            pull_requests.c.threads,
-            pull_requests.c.mergeable,
-            pull_requests.c.body,
-            pull_requests.c.detail,
+        query = select(
+            pull_requests.c.state, pull_requests.c.is_draft, pull_requests.c.threads, pull_requests.c.verdict
         )
-        query = select(*columns).where(pull_requests.c.repo == repo, pull_requests.c.number == number)
+        query = query.where(pull_requests.c.repo == repo, pull_requests.c.number == number)
         with store.engine.connect() as db:
             row = db.execute(query).first()
         if row is None:
             return None
-        mergeable = row.mergeable
-        if settle == "mergeable" and row.state == "OPEN" and mergeable != "MERGEABLE":
-            mergeable = _forge_mergeable(store.reads() if store.reads else None, repo, number) or mergeable
-        files = (row.detail or {}).get("files")
-        if settle == "files" and files is None:
-            files = _github_files(repo, number)
-        return {
-            "number": number,
-            "state": row.state,
+        verdict = row.verdict or {
+            "state": row.state.lower(),
             "draft": row.is_draft,
-            "checks": checks_verdict(row.state, row.checks, row.head, row.rollup, row.required),
-            "threads": row.threads,
-            "mergeable": mergeable,
-            "body": row.body,
-            "files": files,
+            "checks": "pending",
+            "settled": False,
+            "conflict": "unknown",
+            "unresolved": row.threads,
         }
+        pull = {key: verdict[key] for key in ("state", "draft", "checks", "settled", "conflict")}
+        if pull["state"] == "open" and pull["conflict"] == "unknown":
+            pull["conflict"] = _settled_conflict(store.reads() if store.reads else None, repo, number) or "unknown"
+        return {"number": number, **pull, "threads": verdict["unresolved"]}
+
+    return read
+
+
+def _trail_of(store: _Store) -> Callable[[str, str], list[dict[str, Any]]]:
+    """A lookup of the steps (`state` and `event`, oldest first) of the row a machine holds for the task of a key, none when
+    it holds no row or the board has not started."""
+
+    def read(machine: str, task: str) -> list[dict[str, Any]]:
+        if store.engine is None or not task:
+            return []
+        row = ReadModel(store.engine).machine_task(machine, task)
+        return row["trail"] if row else []
 
     return read
 
@@ -1622,6 +1594,7 @@ class NativeBoard:
             governing,
             _state_from(view),
             pull_of=_pull_of(store),
+            trail_of=_trail_of(store),
             linked=_linked(store),
             types=get_args(TaskType),
             effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
