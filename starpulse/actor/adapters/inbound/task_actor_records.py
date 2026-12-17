@@ -1,6 +1,7 @@
 """What a change of a task's record or of the board's watches touches in the actor's indexes."""
 
 import re
+import time
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,7 @@ from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.event_log import Entry
 
 #: The facts a comment or a description write alone raises, which the view does not show.
 _COMMENTED = frozenset(
@@ -73,11 +75,13 @@ class RecordsMixin:
         dependency stays open for criteria its dependent may not need."""
         observed = self._clock()
         name, agent = data["id"], data["agent"]
+        self._outcomes[name] = ("quiet", time.time())
         if agent is not None and self._quiet(name, agent):
             return
         with self._lock:
             before = self._open.seen.get(name)
             if agent is None:  # merged or gone: the tasks that waited on it may now proceed
+                self._outcomes[name] = ("derived", time.time())
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
                 return
@@ -93,7 +97,9 @@ class RecordsMixin:
             pushable = bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
                 return
-            if before == now and (pushable or regated):
+            unsettled = before == now and (pushable or regated)
+            self._outcomes[name] = ("unsettled" if unsettled else "derived", time.time())
+            if unsettled:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
             self._index(agent)
@@ -134,6 +140,18 @@ class RecordsMixin:
             if before is not None and lane and now[0] == self._feed.roles.done:
                 self._wake_citing(name)
             self.touch(events, observed)
+
+    def _count_write(self: TaskActor, entry: Entry) -> None:
+        """Count one write of a task record (a `task:changes` entry) with what the task's record change handled after it
+        led to, taken once: one handled before the write, or none, counts it `unmatched`."""
+        written = entry.fields
+        name = self._feed.current_id(written["task"])
+        outcome, handled = self._outcomes.pop(name, ("unmatched", entry.at))
+        if handled < entry.at:  # the change of an earlier write, which this write's own change has not followed
+            outcome = "unmatched"
+        lane = self._open.seen.get(name, ("",))[0]
+        fields = ",".join(written.get("fields", ()))
+        self.metrics.changes.labels(lane, written.get("writer", ""), fields, outcome).inc()
 
     def _quiet(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
         """Whether a record change leaves everything `_changed` compares as it was, read without the lock so the

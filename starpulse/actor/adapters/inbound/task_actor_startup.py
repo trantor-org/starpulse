@@ -170,6 +170,8 @@ class StartupMixin:
             keys = [(repo, number) for repo, number in fields["pulls"]]
             self._store.refresh(keys)  # the entry can be read before the saving thread has taken its own rows
             self._read_pulls_of(keys, missed, observed)
+        elif entry.stream == fact_streams.TASKS and not missed:
+            self._count_write(entry)  # the feed's delta derives it
         elif not missed:
             return  # the feed's deltas and the policy follower handle one published while the actor runs
         elif entry.stream == fact_streams.TASKS:

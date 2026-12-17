@@ -10,6 +10,7 @@ so rather than answer from an empty one.
 """
 
 import json
+import logging
 import threading
 from collections.abc import Callable, Collection
 from typing import Any
@@ -21,13 +22,16 @@ from starpulse.event_log import kept
 from starpulse.event_log.bucket import Bucket, Changes
 from starpulse.event_log.wake import StopEvent
 
-__all__ = ["MACHINES", "Latest", "of", "use"]
+__all__ = ["MACHINES", "Latest", "of", "use", "warm"]
 
 #: The machines whose rows are kept here, not in `machine_tasks`.
 MACHINES = frozenset({"harness"})
 
+logger = logging.getLogger(__name__)
+
 _LATEST: WeakKeyDictionary[Engine, Latest] = WeakKeyDictionary()
 _OPEN: list[Callable[[], Bucket]] = []
+_OF = threading.Lock()  # opening a bucket takes a while: two threads asking for one engine's rows must open one
 
 
 def use(open_bucket: Callable[[], Bucket]) -> None:
@@ -38,11 +42,27 @@ def use(open_bucket: Callable[[], Bucket]) -> None:
 
 def of(engine: Engine) -> Latest:
     """The latest rows of the database `engine` is open on."""
-    if (held := _LATEST.get(engine)) is None:
-        if not _OPEN:
-            raise RuntimeError("no bucket holds the latest rows: the process never called latest.use")
-        held = _LATEST[engine] = Latest(_OPEN[0]())
-    return held
+    with _OF:
+        if (held := _LATEST.get(engine)) is None:
+            if not _OPEN:
+                raise RuntimeError("no bucket holds the latest rows: the process never called latest.use")
+            held = _LATEST[engine] = Latest(_OPEN[0]())
+        return held
+
+
+def warm(engine: Engine) -> None:
+    """Load every row of `engine`'s database in the background, so the first reader finds them held: the load takes
+    seconds over a full bucket, which a reader on a start's critical path would wait out. A reader that comes first waits
+    on the one load; a failed load is logged, and the first reader loads again."""
+
+    def load() -> None:
+        try:
+            for machine in MACHINES:
+                of(engine).agents(machine)
+        except Exception:
+            logger.warning("the latest rows were not warmed; the first read loads them", exc_info=True)
+
+    threading.Thread(target=load, name="latest-warm", daemon=True).start()
 
 
 class Latest:
