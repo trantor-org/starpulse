@@ -9,9 +9,9 @@ from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.metrics.adapters.outbound import sieve
-from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge
 from starpulse.pulls.adapters.inbound.pull_reader import JUDGED
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
+from starpulse.pulls.ports.forge import ForgeReads
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -33,10 +33,11 @@ class PullReadsMixin:
         store: PullStore,
         awaits: Sequence[str],
         owner_source: str,
-        live_pull: Callable[[str, int], Mapping[str, Any]] | None,
+        forge: ForgeReads | None,
     ) -> None:
-        #: GitHub's pull request now, read once before an idle settle parks a task on one the store still holds open.
-        self._live_pull = live_pull
+        #: The forge's verdicts on a pull request now, asked once before an idle settle parks a task on one the store still
+        #: holds open.
+        self._forge = forge
         self._owner_source = owner_source
         #: The machines whose unfinished placement of a task holds its settled session (`awaits`).
         self._awaiting = tuple(awaits)
@@ -173,27 +174,28 @@ class PullReadsMixin:
         records = {url: self._record(url) for url in self._own_prs(agent)}
         return {url: record["headRefOid"] for url, record in records.items() if record}
 
-    def _apply_unseen_merge(self: TaskActor, name: str) -> None:
-        """Before the settle that would park `name`, store the merge GitHub reports now for a ready pull request of its
-        own, as GitHub can first send the `closed` delivery minutes after the merge. A failed read says nothing."""
+    def _merged_on_forge(self: TaskActor, name: str) -> bool:
+        """Before the settle that would park `name`, ask the forge whether a ready pull request of its own merged, as
+        GitHub can first send the `closed` delivery minutes after the merge, and say whether one did. The forge posts the
+        merge as its event, whose projection derives the task, so the settle parks nothing. A failed read says nothing."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
-            if self._live_pull is None or not agent:
-                return
+            if self._forge is None or not agent:
+                return False
             _, count = self._memory.resumes(name, self._nudge_key(agent))
             if count < _ONE_TRY:
-                return
+                return False
             records = [self._record(url) for url in self._own_prs(agent)]
+        merged = False
         for record in records:
             if not record or record["state"] != "OPEN" or record["isDraft"]:
                 continue
             repo, number = record["repo"], record["number"]
             try:
-                pull = self._live_pull(repo, number)
-                if pull.get("merged"):
-                    apply_merge(self._store, repo, number, pull, self._wall())
+                merged |= self._forge.verdicts(repo, number).state == "merged"
             except Exception as error:
                 logger.warning("task actor: cannot read whether %s#%s merged: %s", repo, number, error)
+        return merged
 
     def _progress(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a task's progress reads: each submachine placement and the time of its last step, and the head of each own

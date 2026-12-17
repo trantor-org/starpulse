@@ -165,6 +165,7 @@ def detail(request: Request) -> TaskDetail:
             "spend": _spend(api, key),
             "lanePath": history.lane_paths([past])[past],
             "planRevisions": history.plan_revisions(past),
+            "sessions": len(history.sessions([past])[past]),
             "creation": history.creation(past),
             "machineTasks": rows,
             "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),

@@ -2,7 +2,8 @@
 import type { CreateRequest, DependencyMark } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import type { Incident, SpendPhase } from "../../api";
+import type { Incident, RowsViewModel, SpendPhase } from "../../api";
+import { traceUrl } from "../../api/viewModel";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -284,7 +285,7 @@ export function labelRuleError(label: string): string {
 export const LEVELS = ["high", "medium", "low"];
 
 /** A task's rows on a machine but the board, as its Detail answers them: `active` is when the machine last moved it. */
-export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source"> & { active: number | null };
+export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | "trail"> & { active: number | null };
 
 /** The members of a task's Detail the modal draws, as `GET /api/tasks/{id}` answers them. */
 export interface TaskDetail {
@@ -318,21 +319,35 @@ export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetc
   return (await fetchDetail(id, fetcher))?.record ?? null;
 }
 
-/** The Detail's machine rows as the Kanban's machine rows hold them. */
-export const machineRows = (detail: TaskDetail): KanbanTask["machines"] => detail.machineTasks.map(({ active, ...row }) => ({ ...row, at: active ?? 0 }));
+/** The task's whole trail on each machine, by machine, from the Star Map's task trace; null when it cannot be read. */
+export async function fetchTrails(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<Map<string, KanbanTask["machines"][number]["trail"]> | null> {
+  try {
+    const response = await fetcher(traceUrl(id), { signal });
+    return response.ok ? new Map(((await response.json()) as RowsViewModel).model.rows.map((r) => [r.machine, r.trail])) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A machine row the Detail serves: its trail is not among its fields, so one not yet read leaves the held row's. */
+export type ReadRow = Omit<KanbanTask["machines"][number], "trail"> & { trail?: KanbanTask["machines"][number]["trail"] };
+
+/** The Detail's machine rows as the Kanban's machine rows hold them, each with its whole trail once `trails` is read. */
+export const machineRows = (detail: TaskDetail, trails: Awaited<ReturnType<typeof fetchTrails>> = null): ReadRow[] =>
+  detail.machineTasks.map(({ active, ...row }) => ({ ...row, at: active ?? 0, ...(trails && { trail: trails.get(row.machine) ?? [] }) }));
 
 /**
  * The rows `read` for a task over those the view's stream `held`: one a machine, the read one unless the held one has moved since,
  * whose later steps then follow the read trail: a first load cuts a held trail short and a move builds only its own step.
  */
-export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machines"]): KanbanTask["machines"] {
+export function mergeRows(read: ReadRow[], held: KanbanTask["machines"]): KanbanTask["machines"] {
   const rows = new Map(held.map((r) => [r.machine, r]));
   for (const r of read) {
     const had = rows.get(r.machine);
-    if (!had || r.at >= had.at) rows.set(r.machine, { ...had, ...r });
+    if (!had || r.at >= had.at) rows.set(r.machine, { trail: [], ...had, ...r });
     else {
       const since = had.trail.filter((s) => s.at > r.at);
-      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...r.trail, ...since] });
+      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...(r.trail ?? had.trail.filter((s) => s.at <= r.at)), ...since] });
     }
   }
   return [...rows.values()];

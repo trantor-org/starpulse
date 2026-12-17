@@ -273,8 +273,8 @@ class TrailStep(_Api):
     id: str | None = None
 
 
-class MachineTask(_Api):
-    """One task of a machine other than the board, as the stored body draws it under `machine`."""
+class MachineRow(_Api):
+    """One task of a machine other than the board, as the stored body draws it under `machine`, less its trail."""
 
     machine: str
     id: ID
@@ -284,6 +284,11 @@ class MachineTask(_Api):
     state: str
     steps: int
     active: AwareDatetime
+
+
+class MachineTask(MachineRow):
+    """One task of a machine other than the board, as the stored body draws it under `machine`."""
+
     trail: list[TrailStep]
 
 

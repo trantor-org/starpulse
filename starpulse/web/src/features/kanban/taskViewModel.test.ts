@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, labelRuleError, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchTrails, labelRuleError, machineRows, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 
 const record = {
   title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -400,6 +400,26 @@ describe("a task's rows read over those the stream held", () => {
     const held = [{ machine: "ci", state: "s3", at: 3, steps: 1, trail: [step(3)] }];
 
     expect(mergeRows(read, held)).toEqual([{ machine: "ci", state: "s3", at: 3, steps: 3, trail: [step(1), step(2), step(3)] }]);
+  });
+
+  it("keeps the held trail of a row whose whole trail is not read yet, and draws the read one once it is", () => {
+    const detail = { machineTasks: [{ machine: "ci", state: "s2", steps: 2, active: 2 }] } as unknown as Parameters<typeof machineRows>[0];
+    const held = [{ machine: "ci", state: "s2", at: 2, steps: 2, trail: [step(2)] }];
+
+    expect(mergeRows(machineRows(detail), held)[0].trail).toEqual([step(2)]);
+    expect(mergeRows(machineRows(detail, new Map([["ci", [step(1), step(2)]]])), held)[0].trail).toEqual([step(1), step(2)]);
+  });
+});
+
+describe("a task's whole trails", () => {
+  it("are read by machine from GET /api/views/star-map/tasks/{id}/model, and are null when that read fails", async () => {
+    const asked: string[] = [];
+    const fetcher = async (url: string) => { asked.push(url); return new Response(JSON.stringify({ model: { rows: [{ machine: "ci", trail: [{ state: "s", event: "E", at: 1 }] }] } })); };
+
+    expect(await fetchTrails("TASK-1", fetcher)).toEqual(new Map([["ci", [{ state: "s", event: "E", at: 1 }]]]));
+    expect(asked).toEqual(["/api/views/star-map/tasks/TASK-1/model"]);
+    expect(await fetchTrails("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
+    expect(await fetchTrails("TASK-1", async () => { throw new TypeError("offline"); })).toBeNull();
   });
 });
 

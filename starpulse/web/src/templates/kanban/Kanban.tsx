@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import {
   ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, DetailCache, SearchClear,
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
-  codeParts, dropAsks, fetchDetail, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
+  codeParts, dropAsks, fetchDetail, fetchTrails, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
   linkedTask, loadPrefs, machineRows, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
   showAll, stackStep, standingOf, startLane, startable, targets, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
   withRecordPulls, withoutFilters, workedTotal,
@@ -377,6 +377,7 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
   const [record, setRecord] = useState<TaskRecord | null>(() => read?.detail.record ?? null);
   // a read that fails is shown, with a retry, rather than leaving the modal busy for good
   const [failed, setFailed] = useState(false);
+  const [trails, setTrails] = useState<Awaited<ReturnType<typeof fetchTrails>>>(null);
   const [attempt, setAttempt] = useState(0);
   const [saves, setSaves] = useState(0);
   // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
@@ -389,6 +390,8 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
     // one that failed is read once more rather than shown
     const ahead = held && !usedHeld.current ? held.read.then((d) => d ?? fetchDetail(streamed.id)) : fetchDetail(streamed.id);
     usedHeld.current = true;
+    // the Detail serves no trail: each machine's whole one is read from the task's trace, and drawn once it lands
+    void fetchTrails(streamed.id).then((t) => { if (current && t) setTrails(t); });
     void ahead.then((d) => {
       // the first read of a record, or a retry's, replaces it; a read after a save or a move leaves the base an edit diffs against
       const adopt = recordRead.current !== attempt;
@@ -403,9 +406,9 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
   const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.detail)) : streamed;
   const detail = read?.detail ?? null;
   const full = useMemo(() => {
-    const withRows = { ...task, machines: detail ? mergeRows(machineRows(detail), task.machines) : task.machines };
+    const withRows = { ...task, machines: detail ? mergeRows(machineRows(detail, trails), task.machines) : task.machines };
     return record ? withRecordPulls(withRows, record, roles) : withRows;
-  }, [task, detail, record, roles]);
+  }, [task, detail, trails, record, roles]);
   return (
       <TaskView task={full} tasks={tasks} record={record} detail={detail} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
         milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}

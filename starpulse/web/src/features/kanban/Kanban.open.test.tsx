@@ -39,9 +39,13 @@ const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEven
 /** A Task's Detail as GET /api/tasks/{id} answers it, less the Summary fields no section of the modal reads. */
 const detailOf = (over: object = {}) => ({
   record, planRevisions: 2, moves: [], spend: [], incident: null,
-  machineTasks: [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }],
+  machineTasks: [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50 }],
   ...over,
 });
+
+const TRACE = /^\/api\/views\/star-map\/tasks\/[^/]+\/model$/;
+/** The task's trace as GET /api/views/star-map/tasks/{id}/model answers it: each machine's whole trail. */
+const traceOf = (rows: object[] = [{ machine: "build", trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ model: { rows } }) });
 
 /** What a request asks for: `record TASK-N` for a task's Detail, else its URL. */
 const asked = (url: string): string => {
@@ -56,6 +60,7 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   fetched = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (TRACE.test(url)) return traceOf();
     fetched.push(asked(url));
     return recordReply;
   }));
@@ -75,12 +80,12 @@ describe("opening a task's modal", () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
-      return { ok: true, status: 200, json: async () => detailOf() };
+      return TRACE.test(url) ? traceOf() : { ok: true, status: 200, json: async () => detailOf() };
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/tasks/TASK-3"]);
+    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/views/star-map/tasks/TASK-3/model"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("revised 2×");
     expect(dialog()?.textContent).toContain("RED_PROVEN");
@@ -109,9 +114,10 @@ describe("opening a task's modal", () => {
     const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
-    vi.stubGlobal("fetch", vi.fn(async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
-      return { ok: true, status: 200, json: async () => detailOf({ machineTasks: read }) };
+      if (TRACE.test(url)) return traceOf(read);
+      return { ok: true, status: 200, json: async () => detailOf({ machineTasks: read.map(({ trail: _whole, ...rest }) => rest) }) };
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
