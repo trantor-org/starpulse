@@ -25,6 +25,7 @@ vi.mock("./render/boardFeed", () => ({
 }));
 vi.mock("./lazyViews", () => ({
   Kanban: () => <div id="kb" />,
+  Clusters: () => <div id="cl" />,
   Dags: () => <div id="dg" />,
   AdminPage: () => <div id="admin" />,
   OrbitCard: () => <div id="og" />,

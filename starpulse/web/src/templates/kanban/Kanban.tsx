@@ -625,9 +625,11 @@ const LIFT_PX = 5;
  * `searchSlot` is the navigator's search slot, where the text search draws; `onQuery` hears what it holds.
  * `outlineSlot` is the navigator's outline slot, where the milestone outline draws and sets the Milestone filter.
  */
-function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, spot = null, note, opening = null, records: adopted }: {
+function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, spot = null, note, opening = null, modalOnly = false, records: adopted }: {
   hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; starMap: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
   spot?: string | null; note?: (why: string | null) => void; opening?: { id: string } | null;
+  /** Draws the dialogs alone, for a view that opens a task's modal over itself: the Clusters view's leaf click. */
+  modalOnly?: boolean;
   /** The records the boot read ahead, which this keeps rather than starting its own. */
   records?: DetailCache;
 }) {
@@ -640,7 +642,7 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   // a direct link commits its modal first: the cards follow in a render of their own, which the modal's first paint does not wait on.
   // The modal needs the snapshot's card, so that render is the one the snapshot lands in: the board waits there, not at the mount.
   const [direct] = useState(() => openTask.get() !== null);
-  const drawBoard = useDeferredValue(!direct || hud.tree !== null, !direct);
+  const drawBoard = useDeferredValue(!direct || hud.tree !== null, !direct) && !modalOnly;
   const [records] = useState(() => adopted ?? new DetailCache());
   // the card the pointer rests on, and the timer that draws its modal hidden once it has rested; the record read on hover
   // fills that modal when it lands, so a slow server delays the record, never the drawing
@@ -771,7 +773,7 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     if (spotDrawn) document.querySelector<HTMLElement>(`#cols .card[data-id="${spot}"]`)?.scrollIntoView({ block: "nearest" });
   }, [spot, spotDrawn]);
   // each click is a new object, so the same line clicked twice opens it twice; a task with no card opens no modal
-  const opened = useRef(opening);
+  const opened = useRef(modalOnly ? null : opening);
   useLayoutEffect(() => {
     if (opening === opened.current) return;
     opened.current = opening;
@@ -934,7 +936,8 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
   }, [stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, starMap, setPrefs, setArchiving, setToast, setEdited]);
   return (
-    <main id="kb" className={compact ? "compact" : undefined}>
+    <main id={modalOnly ? "kbm-host" : "kb"} className={compact ? "compact" : undefined}>
+      {!modalOnly && (<>
       <header><span className="title">Kanban</span><span className="count">{view.shown} open · {hud.doneCount} done</span></header>
       {active && searchSlot && createPortal(
         <div className="fw">
@@ -1053,6 +1056,7 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
           <Card task={heldTask} now={now} names={hud.names} roles={roles} compact={compact} marks={{}} onOpen={() => {}} dismiss={() => {}} style={{ width: held.w }} />
         </div>
       )}
+      </>)}
       {active && started.asking && (
         <StartQuestion asking={started.asking} harnesses={started.harnesses} names={hud.names} canStart={starts.canStart()} pick={(change) => starts.pick(change)}
           start={() => answer("1")} manual={() => answer("2")} cancel={() => answer("Escape")} />

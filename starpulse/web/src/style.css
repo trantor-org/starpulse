@@ -1304,3 +1304,47 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 #kbm.thm .nudges .nk { color: var(--ink-3); min-width: 4.5em; }
 #kbm.thm .nudges li i { width: 9px; height: 9px; border-radius: 2px; }
 #kbm.thm .nudges code { font-size: calc(10px * var(--fs)); color: var(--ink-3); }
+
+/* Clusters (features/clusters): the star chart of the linked open tasks. Every colour is a theme token; a sector's hue is set on its paths as --hue. */
+#cl { position: fixed; z-index: 3; top: 0; bottom: 0; left: var(--nav); right: var(--rail); overflow: hidden; }
+#cl-svg { display: block; }
+#cl .sky circle { fill: var(--ink); }
+#cl .rim :is(line, circle) { stroke: var(--slate); stroke-width: .8; }
+#cl .rim line { stroke-width: .7; }
+#cl .cell { fill: var(--hue); fill-opacity: .03; stroke: var(--hue); stroke-opacity: .22; stroke-width: .6; transition: fill-opacity .18s, stroke-opacity .18s; }
+#cl .groups path { fill: none; stroke: var(--hue); stroke-opacity: .35; stroke-width: .8; pointer-events: none; }
+#cl .groups .sector { stroke-opacity: .6; stroke-width: 1.1; }
+#cl-svg.hovering .star > .cell { fill-opacity: .015; }
+#cl-svg .star.hot > .cell { fill-opacity: .2; stroke-opacity: .9; stroke-width: 1; }
+#cl-svg .star.up > .cell { fill-opacity: .09; stroke-opacity: .5; }
+#cl-svg .star.dn > .cell { fill-opacity: .09; stroke-opacity: .5; stroke-dasharray: 3 3; }
+#cl .star .dot, #cl .star .cell-n { pointer-events: none; }
+#cl .dot { fill: var(--ink); transition: opacity .18s; }
+#cl .dot[data-role=waiting] { fill-opacity: .75; }
+#cl .dot[data-role=ready] { fill: var(--ready); } #cl .dot[data-role=working] { fill: var(--run); } #cl .dot[data-role=review] { fill: var(--agent); }
+#cl .dot[data-role=attention] { fill: var(--fail); } #cl .dot[data-role=done] { fill: var(--ok); }
+#cl .cell-n { font: 300 calc(12.5px * var(--fs)) Inter, system-ui, sans-serif; letter-spacing: .6px; fill: var(--ink); fill-opacity: .58; stroke: none; pointer-events: none; }
+#cl .sec-l { font: 300 calc(12.5px * var(--fs)) Inter, system-ui, sans-serif; letter-spacing: .24em; text-transform: uppercase; fill: var(--hue); stroke: none; }
+#cl-svg.hovering .star:not(.hot, .up, .dn) .dot { opacity: .35; }
+#cl-svg.hovering .star:not(.hot, .up, .dn) .cell-n { fill-opacity: .22; }
+#cl .star:is(:hover, .hot, .up, .dn) .cell-n { fill-opacity: .95; }
+#cl-crumb { position: absolute; left: 24px; top: 18px; right: 24px; z-index: 1; font-size: calc(13px * var(--fs)); color: var(--ink); }
+#cl-crumb .up { padding: 0; border: 0; background: none; font: inherit; color: var(--agent-text); }
+#cl-crumb .note { margin-left: 10px; font-size: calc(11px * var(--fs)); color: var(--muted); }
+#cl-hint { position: absolute; left: 24px; right: 24px; bottom: 16px; z-index: 1; font-size: calc(10.5px * var(--fs)); color: var(--faint); }
+#cl .cl-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; font-size: calc(13px * var(--fs)); color: var(--muted); }
+#cl-tip { position: fixed; z-index: 50; max-width: 340px; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--slate) 18%, transparent);
+  background: color-mix(in srgb, var(--surface) 95%, transparent); font-size: calc(11px * var(--fs)); line-height: 1.5; pointer-events: none; }
+#cl-tip .tip-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 3px; }
+#cl-tip .tip-h b { font: 400 calc(12px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; color: var(--ink-3); }
+#cl-tip .tip-l { font-size: calc(11px * var(--fs)); color: var(--ink); }
+#cl-tip .tip-l[data-role=ready] { color: var(--ready); } #cl-tip .tip-l[data-role=working] { color: var(--run); } #cl-tip .tip-l[data-role=review] { color: var(--agent); }
+#cl-tip .tip-l[data-role=attention] { color: var(--fail); } #cl-tip .tip-l[data-role=done] { color: var(--ok); }
+#cl-tip .tip-t { margin-bottom: 7px; font-size: calc(12px * var(--fs)); line-height: 1.45; color: var(--ink); }
+#cl-tip .tip-g { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; color: var(--ink-2); }
+#cl-tip .tip-g span:nth-child(odd) { color: var(--muted); }
+#cl-tip .tip-act { margin-top: 7px; font-size: calc(10.5px * var(--fs)); color: var(--agent-text); }
+#nav .cl-glyph { border: 0; border-radius: 0; fill: none; stroke: currentColor; stroke-width: 1.1; }
+#nav .views .node .n .new { font-style: normal; font-size: calc(9px * var(--fs)); letter-spacing: .14em; color: var(--agent-text); border: 1px solid color-mix(in srgb, var(--agent) 40%, transparent); border-radius: 4px; padding: 1px 5px; }
+#kbm-host { position: fixed; z-index: 40; inset: 0; pointer-events: none; }
+#kbm-host > * { pointer-events: auto; }

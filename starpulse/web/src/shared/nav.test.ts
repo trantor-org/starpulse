@@ -34,6 +34,7 @@ describe("the view in the address", () => {
   it("opens the Admin view for ?view=admin, beside the other parameters", () => {
     expect(viewOf("?view=admin")).toBe("admin");
     expect(viewOf("?view=jobs")).toBe("jobs");
+    expect(viewOf("?view=clusters")).toBe("clusters");
     expect(viewOf("?view=dags")).toBe("jobs");
     expect(viewOf("?demo&view=admin")).toBe("admin");
     expect(viewSearch("?demo", "admin")).toBe("?demo&view=admin");

@@ -21,7 +21,9 @@ import { useBoardDrawn } from "./shared/boardDrawn";
 import { boardCount } from "./host/derive";
 import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
-import { AdminPage, Dags, Kanban, prefetchViews } from "./lazyViews";
+import { AdminPage, Clusters, Dags, Kanban, prefetchViews } from "./lazyViews";
+import { ClustersGlyph } from "./features/clusters/ClustersGlyph";
+import { roleOf } from "./features/kanban/kanbanModel";
 import { boardView, onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
 import { usePhone } from "./shared/usePhone";
 import { renderer as makeRenderer } from "./render/renderer";
@@ -58,6 +60,8 @@ export function App() {
   // a hovered Recent line lights its task on the view showing: the Kanban hears it as a task to spot and says why it has no card
   const [line, setLine] = useState<string | null>(null), [spotted, setSpotted] = useState<string | null>(null);
   const [why, setWhy] = useState<string | null>(null), [opening, setOpening] = useState<{ id: string } | null>(null);
+  // a leaf of the Clusters view opens its modal over the view, drawn by a Kanban that holds only its dialogs
+  const [leaf, setLeaf] = useState<{ id: string } | null>(null);
   // the Kanban's text search draws in the navigator's search slot
   const [searchSlot, setSearchSlot] = useState<HTMLElement | null>(null);
   // and the Jobs view's filter draws in the same section, above the run-pressure cards
@@ -164,6 +168,8 @@ export function App() {
     if (view === "jobs" && !renderer.current) held?.feed?.wantJobs();
   }, [view, held]);
 
+  const toneOf = useCallback((state: string) => roleOf(hud.roles, state), [hud.roles]);
+
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {
     choose("star-map");
@@ -189,6 +195,12 @@ export function App() {
         <Suspense fallback={null}>
           <Kanban hud={hud} moves={moves} starts={starts} compact={prefs.density === "compact"} searchSlot={searchSlot} outlineSlot={outlineSlot} starMap={flyToLane}
             spot={spotted} note={setWhy} opening={opening} records={held?.records} />
+        </Suspense>
+      </Kept>
+      <Kept name="clusters" on={view === "clusters"}>
+        <Suspense fallback={null}>
+          <Clusters roleOf={toneOf} open={(id) => setLeaf({ id })} />
+          {leaf && <Kanban modalOnly hud={hud} moves={moves} starts={starts} compact={false} searchSlot={null} outlineSlot={null} starMap={flyToLane} opening={leaf} records={held?.records} />}
         </Suspense>
       </Kept>
       <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} filterSlot={dgSlot} /></Suspense></Kept>
@@ -256,6 +268,7 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
       <nav id="pnav" ref={bar} aria-label="Views">
         {tab("star-map", "Star Map", <svg className="g" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" /><ellipse cx="12" cy="12" rx="10.6" ry="3.9" transform="rotate(-28 12 12)" strokeWidth="1.5" /><circle cx="20.6" cy="3.6" r="1.1" fill="currentColor" stroke="none" /></svg>, props.phone)}
         {tab("kanban", "Kanban", <svg className="g kb" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="2.5" height="10" rx=".6" /><rect x="4.75" y="1" width="2.5" height="7" rx=".6" /><rect x="8.5" y="1" width="2.5" height="4.5" rx=".6" /></svg>)}
+        {tab("clusters", "Clusters", <ClustersGlyph />, props.phone)}
         {tab("jobs", "Jobs", <svg className="g dg" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 9.5 5 3.2 8.6 5.4 10.4 2" /><circle cx="2" cy="9.5" r="1.3" /><circle cx="5" cy="3.2" r="1.3" /><circle cx="8.6" cy="5.4" r="1.1" /><circle cx="10.4" cy="2" r=".9" /></svg>)}
         {tab("admin", "Admin", <svg className="g" width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="1.8" /><path d="M6 .9v1.6M6 9.5v1.6M.9 6h1.6M9.5 6h1.6M2.4 2.4l1.1 1.1M8.5 8.5l1.1 1.1M2.4 9.6l1.1-1.1M8.5 3.5l1.1-1.1" /></svg>)}
         <button className="more" aria-label="More: search, status and the rest of the navigator" aria-expanded={sheet} onClick={() => setSheet(true)}><svg className="g" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /></svg><span>More</span><i className={`dot ${props.hud.live}`} /></button>
@@ -315,6 +328,11 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
       </section>
       <section className="views">
         <h3>Views</h3>
+        <button className={`node${view === "kanban" ? " on here" : ""}`} title="Kanban" onClick={() => choose("kanban")}>
+          <svg className="g kb-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="2.5" height="10" rx=".6" /><rect x="4.75" y="1" width="2.5" height="7" rx=".6" /><rect x="8.5" y="1" width="2.5" height="4.5" rx=".6" /></svg>
+          <span className="t">Kanban</span>
+          <span className="n">{boardCount(hud.cards, hud.roles) || ""}</span>
+        </button>
         <button className={`node${view === "star-map" ? " on here" : ""}`} title={phone ? "Star Map is desktop-only" : "Star Map"} disabled={phone} onClick={() => open(BOARD)}>
           <i className="g orbit">
             <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
@@ -326,10 +344,10 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
           <span className="t">Star Map</span>
           <span className="n" />
         </button>
-        <button className={`node${view === "kanban" ? " on here" : ""}`} title="Kanban" onClick={() => choose("kanban")}>
-          <svg className="g kb-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="2.5" height="10" rx=".6" /><rect x="4.75" y="1" width="2.5" height="7" rx=".6" /><rect x="8.5" y="1" width="2.5" height="4.5" rx=".6" /></svg>
-          <span className="t">Kanban</span>
-          <span className="n">{boardCount(hud.cards, hud.roles) || ""}</span>
+        <button className={`node${view === "clusters" ? " on here" : ""}`} title={phone ? "Clusters is desktop-only" : "Clusters"} disabled={phone} onClick={() => choose("clusters")}>
+          <ClustersGlyph />
+          <span className="t">Clusters</span>
+          <span className="n"><i className="new">NEW</i></span>
         </button>
         <button className={`node${view === "jobs" ? " on here" : ""}`} title="Jobs" onClick={() => choose("jobs")}>
           <svg className="g dg-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 9.5 5 3.2 8.6 5.4 10.4 2" /><circle cx="2" cy="9.5" r="1.3" /><circle cx="5" cy="3.2" r="1.3" /><circle cx="8.6" cy="5.4" r="1.1" /><circle cx="10.4" cy="2" r=".9" /></svg>
@@ -337,7 +355,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
           <span className="n">{hud.dags.length || ""}</span>
         </button>
       </section>
-      {view !== "admin" && (
+      {view !== "admin" && view !== "clusters" && (
         <section className="away has-x search">
           {view === "kanban" ? <div key="kb" ref={slot} /> : view === "jobs" ? <div key="dg" ref={dgSlot} /> : <>
             <input id="q" ref={searchBox} type="search" placeholder="search…" title="Search tasks, States and lifecycle machines" aria-label="Search tasks, States and lifecycle machines" autoComplete="off" value={query}
