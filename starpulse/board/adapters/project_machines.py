@@ -130,6 +130,10 @@ def draw(flows: Mapping[str, Compiled], qualify: Qualify, workflows: Collection[
         body["next"] = declared.get("next")
         if "star_map" in declared:
             body["starMap"] = declared["star_map"]
+        if "views" in declared:
+            if name != "board":
+                raise ValueError(f"{name}: declares views, which only the Board file (board.yaml) declares")
+            body["views"] = declared["views"]
         for key in ("type", "parents"):
             if key in declared:
                 body[key] = declared[key]

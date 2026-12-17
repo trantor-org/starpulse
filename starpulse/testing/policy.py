@@ -58,11 +58,11 @@ def refusal(
     actor: str,
     *,
     linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: (),
-    pull_of: Callable[[str, int, str | None], Mapping[str, Any] | None] = lambda _repo, _number, _settle: None,
+    pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None,
 ) -> str | None:
     """The reason of the first of the `declared` guards the write by `actor` from `before` (None: a create) to `after` breaks, or None.
 
-    `linked` gives the pull requests a task of a UUID links to, and `pull_of` the stored pull request of a repository and number.
+    `linked` gives the pull requests a task of a UUID links to, and `pull_of` the verdict record of the pull request of a repository and number.
     """
     earlier = rules.Record(before) if before is not None else None
     held = rules.Record(after, linked=linked, pull_of=pull_of)
@@ -132,6 +132,7 @@ def broken(
     graph: Mapping[str, Sequence[str]] | None = None,
     matrix: Mapping[str, Mapping[str, str]] | None = None,
     pull: Mapping[str, Any] | None = None,
+    trail: Sequence[Mapping[str, Any]] = (),
     states: Mapping[str, str] | None = None,
     delivers: Sequence[tuple[str, str]] | None = None,
     pull_url: re.Pattern[str] = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)"),
@@ -140,7 +141,8 @@ def broken(
 
     The typed keys the write path derives (criteria, comments, the ask, the plan and notes) are read from `body` and
     `earlier_body`. `holders` answers the open tasks whose field holds a value, `graph` each task's dependencies,
-    `states` another task's state, `pull` the stored pull request every `delivers` link reaches, and `delivers` the
+    `states` another task's state, `pull` the verdict record of the pull request every `delivers` link reaches, `trail` the
+    steps of the task's row on any machine, and `delivers` the
     `(repository, number)` links of the task (the pull request URLs in its `references` when none).
     """
     declared = rules.load(guards_of(policy_of(bindings)))
@@ -160,7 +162,8 @@ def broken(
             after,
             body,
             holders=holders,
-            pull_of=lambda _repo, _number, _settle: pull,
+            pull_of=lambda _repo, _number: pull,
+            trail_of=lambda _machine, _task: trail,
             linked=lambda _uuid: [("delivers", repo, int(number)) for repo, number in cited],
         ),
         earlier=earlier,

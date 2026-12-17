@@ -117,6 +117,13 @@
         }
       }
     },
+    "views": {
+      "description": "The Board file's Views: each pairs a page Template with the REST list and detail reads it makes. A load refuses a View naming a path or filter the OpenAPI document lacks, a machine no file declares or a lane the Board lacks. Only the Board file declares them.",
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/view"}
+    },
     "submachines": {
       "description": "Machines that open under one of this machine's states, each a sibling file named by its stem.",
       "type": "array",
@@ -228,6 +235,42 @@
           "pattern": "^[A-Za-z0-9_-]+(/[A-Za-z0-9_./-]+)?$"
         },
         "trigger": {"type": "string", "minLength": 1}
+      }
+    },
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template", "list", "detail"],
+      "properties": {
+        "template": {"description": "The page Template, the in-tree page code that draws this View.", "$ref": "#/$defs/name"},
+        "list": {
+          "description": "The list read: its `path` and the `filters` it sends, each a query name of that path. A value is what the View always sends (a lane id for `state`); null leaves the value to the page.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {"type": "string", "pattern": "^/api/"},
+            "filters": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "oneOf": [
+                  {"type": ["string", "number", "boolean", "null"]},
+                  {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+                ]
+              }
+            }
+          }
+        },
+        "detail": {"description": "The detail read's path, `{id}`-style parameters as the OpenAPI document names them.", "type": "string", "pattern": "^/api/"},
+        "machines": {
+          "description": "The machines a Card's status line shows, by name.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/name"}
+        }
       }
     },
     "submachine": {

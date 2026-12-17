@@ -32,7 +32,6 @@ from starpulse.board.model.adapter_types import module_name
 from starpulse.board.model.commit_keys import CommitKeys
 from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
-from starpulse.contracts import task_graphql
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
 from starpulse.event_log.location import database_url
@@ -180,8 +179,6 @@ class Config:
     """The history store's SQLAlchemy URL; None keeps it in a SQLite file beside the config."""
     session_start_url: str | None = None
     """The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); none: the built-in tmux starter."""
-    views: Mapping[str, str] = field(default_factory=task_graphql.shipped_views)
-    """The GraphQL document of each view by its name: the shipped ones, each `[[views]]` entry replacing or adding one."""
     producers: tuple[Producer, ...] = ()
     """The systems that post machine events as CloudEvents, each with its token variable, machines and actors."""
     repos: tuple[Repo, ...] = ()
@@ -557,6 +554,8 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             )
     if spec := os.environ.get(REHEARSE_ENV):
         raw = rehearsal(raw, json.loads(spec))
+    if "views" in raw:
+        raise ConfigError("[[views]] removed: declare Views under `views:` in the Board file (board.yaml)", ["views"])
     if "triggers" in raw:
         raise ConfigError("[[triggers]] removed in 0.4: start runs from your orchestrator", ["triggers"])
     for key in raw:
@@ -579,7 +578,6 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         database_url=file.database_url,
         session_start_url=file.session_start_url,
         producers=_producers(file.producers),
-        views=task_graphql.shipped_views() | {view.name: view.query for view in file.views},
         start_sessions=file.start_sessions,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),

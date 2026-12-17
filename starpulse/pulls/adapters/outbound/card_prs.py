@@ -7,15 +7,13 @@ from typing import Any
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.github.model.pulls import pull_at
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-
-#: The fields of a stored pull request: the card's own; the drawer's others (`body`, `files`, ...) are read when asked.
-CARD = ("repo", "number", "state", "isDraft", "mergeable", "checks", "threads", "mergedAt", "mergeSha")
+from starpulse.pulls.model.verdict import card
 
 
 def card_prs(pulls: PullStore, links: list[str]) -> list[dict[str, Any]]:
     """The stored pull requests the pages `links` name, each as its card draws it; one the store holds none of is left out."""
     cited = [at for at in map(pull_at, links) if at]
-    return [{key: record.get(key) for key in CARD} for at in cited for record in pulls.find(at.repo, at.number, bodies=False)]
+    return [card(record) for at in cited for record in pulls.find(at.repo, at.number, bodies=False)]
 
 
 def restater(
@@ -42,4 +40,6 @@ def restater(
 
 def saved(model: ReadModel, restate: Callable[[Iterable[str]], None]) -> Callable[[list[tuple[str, int]]], None]:
     """The listener of the pull store's saves (`PullStore.subscribe_saves`): it restates each task citing a saved pull request."""
-    return lambda keys: restate(task for repo, number in keys for task in model.citing(f"change:github:{repo}:{number}"))
+    return lambda keys: restate(
+        task for repo, number in keys for task in model.citing(f"change:github:{repo}:{number}")
+    )

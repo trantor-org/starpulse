@@ -9,6 +9,7 @@ from pydantic.json_schema import SkipJsonSchema
 from starpulse.contracts.api._base import _Request
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
+_WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 _EVENT = r"^[A-Za-z][A-Za-z0-9_]*$"
 _IDENTIFIER = r"^[a-z][a-z0-9_]*$"
 _UUID = r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
@@ -135,6 +136,20 @@ class MachinePolicy(_Request):
         return self
 
 
+class MachineViewList(_Request):
+    path: Annotated[str, Field(pattern=r"^/api/")]
+    filters: dict[str, Scalar | list[Text] | None] | None = Field(None, min_length=1)
+
+
+class MachineView(_Request):
+    """One Board file View: its Template, its list and detail reads and the machines its Card's status line shows."""
+
+    template: Annotated[str, Field(pattern=_WORDS)]
+    machines: Annotated[list[Annotated[str, Field(pattern=_WORDS)]], Field(min_length=1)] | None = None
+    read: MachineViewList = Field(alias="list")
+    detail: Annotated[str, Field(pattern=r"^/api/")]
+
+
 class MachineDefinition(_Request):
     """A machine document: its states, the events that move a task between them, and what it declares around them."""
 
@@ -156,6 +171,7 @@ class MachineDefinition(_Request):
     launches: dict[str, MachineLaunch] | None = Field(None, min_length=1)
     policy: MachinePolicy | None = None
     star_map: MachineStarMap | None = None
+    views: dict[Annotated[str, Field(pattern=_WORDS)], MachineView] | None = Field(None, min_length=1)
 
     def document(self) -> dict[str, JsonValue]:
         """The document as written: the keys the caller named, under their names in the file."""

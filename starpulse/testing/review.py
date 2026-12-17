@@ -30,24 +30,21 @@ def review_after_push(
     config: Path,
     bindings: Sequence[Mapping[str, Any]],
     *,
-    stored: str,
-    github: str | None,
+    conflict: str = "mergeable",
     only: str = "pulls_clear",
     positions: tuple[int, ...] = (),
     reason: str = "what a page or dashboard draws",
-    files: Sequence[str] | None = (),
-    github_files: list[str] | None = None,
+    trail: Sequence[Mapping[str, str]] = (),
     title: str = "Title",
     description: str = "Why",
     criterion: str = "",
-    body: str = "",
 ) -> Written:
     """The write that moves `task-1` from In Progress to Review as an agent, judged by the rules of `bindings` that read the pull request.
 
-    The rules kept are those at `positions`, else those requiring `only` (the `pulls_changed` ones also naming `reason`),
-    with no actor exempt. The task, on the board `config` declares in `base`, delivers pull request 5 of `acme/app`, which the
-    store holds as `stored` mergeable with `files` changed, a `body` and green checks; GitHub says `github` and `github_files`.
-    The `criterion` is checked on the task. The result is `Written`: `ok`, and the board's `output` when it refuses.
+    The rules kept are those at `positions`, else those requiring `only` (the `lens_verdict` ones also naming `reason`),
+    with no actor exempt. The task, on the board `config` declares in `base`, delivers pull request 5 of `acme/app`, whose
+    verdict record the store holds with a `conflict` verdict and green checks; the qa machine holds the `trail` of steps
+    (`state` and `event`, oldest first) for the task. The `criterion` is checked on the task. The result is `Written`: `ok`, and the board's `output` when it refuses.
     """
     declared = policy_of(bindings)
     clear = [
@@ -56,7 +53,7 @@ def review_after_push(
         if (
             rule.position in positions
             if positions
-            else only in rule.require and (only != "pulls_changed" or reason in rule.reason)
+            else only in rule.require and (only != "lens_verdict" or reason in rule.reason)
         )
     ]
     assert clear
@@ -94,16 +91,27 @@ def review_after_push(
                 "number": 5,
                 "state": "OPEN",
                 "is_draft": False,
-                "mergeable": stored,
+                "mergeable": "UNKNOWN",  # the column is still kept; no rule reads it
                 "base": "main",
                 "head": "abc",
-                "body": body,
+                "body": "",
                 "checks": "pass",
                 "required": [],
                 "threads": 0,
                 "updated_at": "2026-11-02T00:00:00Z",
                 "fetched_at": 0.0,
-                "detail": {"files": files},
+                "verdict": {
+                    "state": "open",
+                    "draft": False,
+                    "head": "abc",
+                    "branch": "",
+                    "checks": "passed",
+                    "settled": True,
+                    "conflict": conflict,
+                    "unresolved": 0,
+                    "merge_commit": "",
+                    "merged_at": None,
+                },
             },
         )
     engine.dispose()
@@ -113,8 +121,7 @@ def review_after_push(
     # one synchronous scan: a watch thread would race the move's History append
     with (
         mock.patch.object(native_scan.NativeScan, "start", lambda self, scanned=None: self.scan()),
-        mock.patch.object(native, "_forge_mergeable", lambda reads, repo, number: github),
-        mock.patch.object(native, "_github_files", lambda repo, number: github_files),
+        mock.patch.object(native.ReadModel, "machine_task", lambda _self, machine, task: {"trail": list(trail)}),
     ):
         board.start(Placed().draw(), "test", log)
         import_task_files(Path(board.source), log.engine)

@@ -67,7 +67,8 @@ CHECKS = frozenset(
         "pulls_ready",
         "pulls_failing",
         "pulls_clear",
-        "pulls_changed",
+        "pulls_changed",  # retired: a stored policy that still names it loads, and it holds
+        "lens_verdict",
         "pulls_merged",
         "readable",
     }

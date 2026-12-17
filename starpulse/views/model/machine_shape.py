@@ -12,7 +12,7 @@ from starpulse.contracts.api.dto.machine_definition import MachineDefinition, Ma
 
 _LINK = ("machine", "state", "exits", "routes", "when", "skill")
 _LAYOUT = ("main_line", "tiers", "rests")
-_UNSHAPED = ("migrations", "bindings", "cues", "policy", "star_map")
+_UNSHAPED = ("migrations", "bindings", "cues", "policy", "star_map", "views")
 
 #: The machine every board has, which the others hang off.
 BOARD = "board"
@@ -88,7 +88,7 @@ def _rows(grouped: Mapping[str, Iterable[Mapping[str, Any]]], key: str) -> list[
 
 def document(machine: MachineRecord, documents: Documents, replaces: str | None = None) -> dict[str, Any]:
     """The document `machine` writes over the one `documents` holds under `replaces`, which it keeps the `migrations`,
-    `bindings`, `cues`, `policy` and `star_map` of, as the structured shape carries none. It is validated as a machine file. Raises ValueError for a row that names no key or one
+    `bindings`, `cues`, `policy`, `star_map` and `views` of, as the structured shape carries none. It is validated as a machine file. Raises ValueError for a row that names no key or one
     twice, a `layout` key no machine file holds, a parent link the parent's document does not hold, or a document
     the machine file schema refuses."""
     if extra := machine.layout.keys() - set(_LAYOUT):
