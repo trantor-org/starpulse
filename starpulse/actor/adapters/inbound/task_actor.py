@@ -265,7 +265,7 @@ class TaskActor(
         self._session_gone = session_gone
         self._endings = Ends()
         #: Every task's memory in one read, each one kept and not yet written in place of its record's.
-        self._memories = (lambda: self._memory.over(memories())) if memories else None
+        self._memories = (lambda: self._memory.over(memories)) if memories else None
         #: The writes of a pass held under the lock land once it lets go (`TimedLock`'s `released`).
         self._memory = TaskMemory(
             self._read,

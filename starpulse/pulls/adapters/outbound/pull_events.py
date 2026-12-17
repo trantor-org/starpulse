@@ -347,11 +347,12 @@ class RecordProjection:
                 or (name in self._deltas and name[1] == "PUSHED" and at < ((found["detail"] or {}).get("headAt") or 0))  # a delivery applied after this push already named the head it made
             )  # fmt: skip
             record = found or opened(repo, number, self._body(key), at)
-            # the verdict record is the events' alone: a delivery the forge fields already hold changes none of it
-            verdict = self._judged(record, name, fields, at)
+            delta = {} if stale or name not in self._deltas else self._deltas[name](record, fields, at)
+            # the verdict record is the events' alone: a delivery the forge fields already hold changes none of it; its
+            # `detail` is built on the delta's, so a close or a merge keeps the CI detail it wrote
+            verdict = self._judged(record | delta, name, fields, at)
             if stale and not verdict:
                 return None
-            delta = {} if stale or name not in self._deltas else self._deltas[name](record, fields, at)
             stamps = (
                 {} if stale else {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}
             )  # a late event never ages it
@@ -362,12 +363,26 @@ class RecordProjection:
 
     def _judged(self, record: Record, name: tuple[str, str], fields: Mapping[str, Any], at: float) -> Record:
         """The record's new verdict when `name` says something of it, else nothing."""
+        if name not in self._verdicts:
+            return {}
         detail = record.get("detail") or bare_detail(at)
-        if name not in self._verdicts or at < detail.get("verdictAt", 0):
-            return {}  # an event older than the last verdict one is already in it, as a replay of the log is
+        held = detail.get("verdictAt") or {}
+        # one time per field, so an event of one never discards the newer say of another; a record kept with one time for all fields has it for each
+        times = held if isinstance(held, Mapping) else dict.fromkeys(Verdict.model_fields, held)
         current = verdict_of(record)
-        merged = Verdict.model_validate(current | self._verdicts[name](current, fields, at)).model_dump()
-        return {"verdict": merged, "detail": detail | {"verdictAt": at}} if merged != record.get("verdict") else {}
+        # a field's event older than the last that said something of it is already in it, as a replay of the log is
+        said = {
+            field: value
+            for field, value in self._verdicts[name](current, fields, at).items()
+            if at >= times.get(field, 0)
+        }
+        merged = Verdict.model_validate(current | said).model_dump()
+        stamped = times | dict.fromkeys(
+            said, at
+        )  # an answer of the value held still dates the field, so an older one cannot replace it
+        if merged == record.get("verdict") and stamped == times:
+            return {}
+        return {"verdict": merged, "detail": detail | {"verdictAt": stamped}}
 
     @staticmethod
     def _rolled(fields: Mapping[str, Any]) -> bool:

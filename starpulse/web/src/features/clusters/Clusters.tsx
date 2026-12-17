@@ -94,6 +94,7 @@ export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names
           void pull();
         }
       } else if (found) {
+        wanted = Math.max(wanted, c.position); // a read in flight that began before it would otherwise replace the recolour
         const next = recoloured(held, found.id, found.state, lanes.current.names[found.state] ?? found.state);
         held = next;
         setRead((p) => p && { ...p, model: next });

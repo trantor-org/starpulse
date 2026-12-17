@@ -606,9 +606,16 @@ class ReadModel:
         found: Sequence[Any] = []
         if machine not in latest.MACHINES:
             params: dict[str, Any] = {}
-            if only_task is not None and machine is None and part is None and since is not None and keep_open:
+            if (
+                only_task is not None
+                and machine is None
+                and part is None
+                and since is not None
+                and keep_open
+                and live_since is not None  # a missing window is refused by `_placed`, never read as the whole history
+            ):
                 statement = _placed_of(keep_open)
-                params = {"task": only_task, "since": since, "live_since": live_since or 0}
+                params = {"task": only_task, "since": since, "live_since": live_since}
             else:
                 statement = self._placed(machine, since, keep_open, live_since, only_task, part)
                 if since is None:
