@@ -6,6 +6,7 @@ import zlib
 from collections.abc import Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
+from functools import cache
 from typing import Any, cast
 
 from pydantic_core import from_json, to_json
@@ -58,6 +59,36 @@ _MACHINE_COLUMNS = (
     _mt.trail,
     _mt.step_data,
 )
+
+
+def _windowed(statement: Select, live: Select, since: Any) -> CompoundSelect:
+    """`statement`'s rows of the live tasks `live` names, with those of the rest placed at or after `since`."""
+    return union_all(
+        statement.where(_mt.task_id.in_(live)),
+        statement.where(_mt.active_at >= since, or_(_mt.task_id.is_(None), _mt.task_id.not_in(live))),
+    )
+
+
+#: One task's row on every machine, and the lane it holds the task in, of the task named `task`, in the live window or placed at or after
+#: `since`: `ReadModel._placed` for the one task a Detail read asks, built once per done lane since building it per call cost more than running it.
+@cache
+def _placed_of(done: str) -> CompoundSelect:
+    live = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_at.type)).where(
+        task_uuid.of(bindparam("task")) == queries.UUID
+    )
+    statement = select(*_MACHINE_COLUMNS).where(
+        or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
+    )
+    return _windowed(statement, live, bindparam("since", type_=_mt.active_at.type))
+
+
+@cache
+def _live_of(done: str) -> Select:
+    """The key of the task named `task` when it is live (`queries.live`)."""
+    alive = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_at.type))
+    return select(queries.ID).where(bindparam("task") == queries.ID, queries.UUID.in_(alive))
+
+
 #: One task's row on a machine, built once: the history writer reads it in an append's transaction, under the write lock.
 _AGENT = select(*_MACHINE_COLUMNS).where(
     _mt.machine_id == machine_refs.id_of(bindparam("machine")),
@@ -133,7 +164,7 @@ class ReadModel:
     def dependents(self, done: str, since: float, ids: Collection[str]) -> list[str]:
         """The live Tasks that list a Task `ids` name as a dependency, in id order."""
         with self._reading() as db:
-            return list(db.execute(queries.dependents_of(done, since, ids)).scalars())
+            return list(db.exec_driver_sql(*hot_sql.dependents(ids, done, since)).scalars())
 
     def listed(
         self,
@@ -556,10 +587,7 @@ class ReadModel:
         if live_since is None:
             raise ValueError("keep_open needs live_since, the start of the live window")
         live = queries.live_uuids(keep_open, live_since)
-        return union_all(
-            statement.where(mt.task_id.in_(live)),
-            statement.where(mt.active_at >= since, or_(mt.task_id.is_(None), mt.task_id.not_in(live))),
-        )
+        return _windowed(statement, live, since)
 
     def _machine_rows(
         self,
@@ -572,11 +600,16 @@ class ReadModel:
     ) -> list[tuple[str, dict[str, Any]]]:
         found: Sequence[Any] = []
         if machine not in latest.MACHINES:
-            statement = self._placed(machine, since, keep_open, live_since, only_task, part)
-            if since is None:
-                statement = statement.order_by(_MACHINE_COLUMNS[0], _MACHINE_COLUMNS[1])
+            params: dict[str, Any] = {}
+            if only_task is not None and machine is None and part is None and since is not None and keep_open:
+                statement = _placed_of(keep_open)
+                params = {"task": only_task, "since": since, "live_since": live_since or 0}
+            else:
+                statement = self._placed(machine, since, keep_open, live_since, only_task, part)
+                if since is None:
+                    statement = statement.order_by(_MACHINE_COLUMNS[0], _MACHINE_COLUMNS[1])
             with self._reading() as db:
-                found = db.execute(statement).all()
+                found = db.execute(statement, params).all()
             if since is not None:
                 # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
                 found = sorted(found, key=lambda row: row[:2])
@@ -606,11 +639,14 @@ class ReadModel:
         names = latest.MACHINES if machine is None else latest.MACHINES & {machine}
         live: set[str] = set()
         if names and since is not None and keep_open is not None:
-            alive = select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
             with self._reading() as db:
-                live = set(
-                    db.execute(alive if only_task is None else alive.where(queries.ID.in_((only_task,)))).scalars()
-                )
+                if only_task is None:
+                    alive = select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
+                    live = set(db.execute(alive).scalars())
+                else:
+                    live = set(
+                        db.execute(_live_of(keep_open), {"task": only_task, "live_since": live_since or 0}).scalars()
+                    )
         return [
             (name, agent)
             for name in sorted(names)

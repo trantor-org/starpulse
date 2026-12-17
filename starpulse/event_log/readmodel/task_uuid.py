@@ -97,6 +97,7 @@ def move(db: Connection, moved: list[dict[str, str]]) -> None:
         db.execute(statement, moved)
 
 
+@cache
 def _adoptions() -> tuple[Executable, ...]:
     statements: list[Executable] = []
     for name, extra in (("machine_events", {}), (machine_tasks.name, {"subject_kind": "task"})):

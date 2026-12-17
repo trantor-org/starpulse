@@ -15,6 +15,7 @@ import logging
 import threading
 from collections.abc import Callable, Collection, Mapping
 from functools import cache
+from itertools import chain
 from typing import Any
 
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
@@ -156,7 +157,8 @@ class SignalFolds:
         self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
         self._state = state
-        self._peers: dict[str, list] = {}  # the weights kept under `PEER_STATE`, by task
+        # the weights kept under `PEER_STATE`, by task: when it entered a state, and each (task, phase) with its (profile, wte), ready to join
+        self._peers: dict[str, tuple[float, list[tuple[tuple[str, str], tuple[str, float]]]]] = {}
         self._in_cell = in_cell or (
             lambda *_: {}
         )  # the board's tasks, of those with rows, in a (kind, size) cell, by id
@@ -178,7 +180,8 @@ class SignalFolds:
             if value is None:
                 peers.pop(task, None)
             else:
-                peers[task] = json.loads(value)
+                entered, phases = json.loads(value)
+                peers[task] = entered, [((task, phase), (profile, wte)) for phase, (profile, wte) in phases.items()]
         self._peers = peers  # swapped whole and never changed after, so a read on another thread sees one map
 
     def task_spend(self, task: str, since: float, before: float | None = None) -> Spend:
@@ -209,7 +212,7 @@ class SignalFolds:
         held = stays.of_tasks(self._engine, tasks, live=True)
         cutoff = self._counted_once_since
         early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
-        recent: dict[str, list] = {}
+        recent: dict[str, tuple[float, list]] = {}
 
         @cache
         def peers_of(cells_of: frozenset[tuple[str, int]]) -> tuple[dict[str, Mapping[str, Any]], Weighed]:
@@ -218,9 +221,7 @@ class SignalFolds:
             peers: dict[str, Mapping[str, Any]] = {}
             for cell in cells_of:
                 peers |= in_cell(cell)
-            return peers, {
-                (peer, phase): (profile, wte) for peer in peers for phase, (profile, wte) in recent[peer][1].items()
-            }
+            return peers, dict(chain.from_iterable(recent[peer][1] for peer in peers))
 
         in_cell = cache(lambda cell: self._in_cell(cell, list(recent)))
         found: dict[str, Spend] = {}

@@ -68,6 +68,7 @@ from starpulse.views.application.commands.guard import (
     REPLAY_WAIT_S,
     Who,
     batched,
+    held_state,
     held_task,
     holder_refusal,
     is_holder,
@@ -400,11 +401,11 @@ def _archive_one(
     feed: BoardFeed, archive: Callable[..., Written], edit: Callable[..., Written], task: str, reason: str, who: Who
 ) -> Archived:
     """Archive one `task` for `delete_task`."""
-    if (agent := held_task(feed, task, lean=True)) is None:
+    if (state := held_state(feed, task)) is None:
         if feed.is_archived(task):
             return Archived(task=task, requested=False)  # a retry of a write that applied
         raise not_held(feed, task)
-    requested = who.actor == AGENT and agent["state"] != feed.roles.done
+    requested = who.actor == AGENT and state != feed.roles.done
     if requested:
         # the comment opens as an archive's does, so the board's archive rule asks the same reason of the request
         asked = LaneRequest("archive", who.created_by, reason.strip())

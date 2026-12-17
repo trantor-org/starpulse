@@ -59,7 +59,24 @@ _COLUMNS = (
     )
     + f', {ARCHIVED_SQL} AS "archived"'
 )
-_TASK = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+
+
+def _listing(table: Table, fields: tuple[str, ...], order: str) -> str:
+    """The JSON array of the `table` rows the Task's UUID names, each an object of `fields`, ordered by `order`."""
+    pairs = ", ".join(f"'{field}', \"{field}\"" for field in fields)
+    return (
+        f'(SELECT json_group_array(json_object({pairs}) ORDER BY {order}) FROM "{table.name}"'
+        f' WHERE "task_id" = "{tasks.name}"."{tasks.c.uuid.name}")'
+    )
+
+
+#: One statement for the Task, its criteria (`_criteria`) and, unless a write's lean read leaves them out, its comments
+#: (`_comments`): each a JSON array the read loads, in the order their own reads gave.
+_CRITERIA_OF = _listing(criteria, ("kind", "n", "text", "checked", "evidence"), '"kind", "n"')
+_COMMENTS_OF = _listing(comments, ("at", "actor", "text", "created"), '"n"')
+_FROM = f' FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
+_TASK_LEAN = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria"{_FROM}'
+_TASK = f'SELECT {_COLUMNS}, {_CRITERIA_OF} AS "_criteria", {_COMMENTS_OF} AS "_comments"{_FROM}'
 #: The three reads of many tasks at once, their keys bound as one JSON list, so no list is too long to bind.
 _LISTED = "IN (SELECT value FROM json_each(:keys))"
 _TASKS = f'SELECT {_COLUMNS} FROM "{tasks.name}" WHERE "key" {_LISTED}'
@@ -71,7 +88,7 @@ _CRITERIA = (
 _COMMENTS = (
     f'SELECT "task_id", "at", "actor", "text", "created" FROM "{comments.name}" WHERE "task_id" {{}} ORDER BY "n"'
 )
-_ONE, _MANY = ((_CRITERIA.format(keys), _COMMENTS.format(keys)) for keys in ("= :uuid", _LISTED))
+_MANY = (_CRITERIA.format(_LISTED), _COMMENTS.format(_LISTED))
 _LAST_COMMENT = select(func.max(comments.c.n)).where(comments.c.task_id == bindparam("uuid"))
 #: What a save runs, built once: building a statement costs more than running it, and a write pays it each time. A row
 #: folded under the key before its Task gave a UUID is replaced by the row under that UUID.
@@ -222,13 +239,11 @@ def load_at(db: Connection, task_id: str, *, with_comments: bool = True) -> tupl
 
     Without `with_comments` the row lists no comments, so a fold onto it lists only the ones it adds, which `save_all`
     numbers after those stored: a write's read, which never reads a long comment list to add one."""
-    found = db.exec_driver_sql(_TASK, {"id": task_id}).mappings().first()
+    found = db.exec_driver_sql(_TASK if with_comments else _TASK_LEAN, {"id": task_id}).mappings().first()
     if found is None:
         return None, 0
     found = fixed_sql.decode(tasks, found)
-    criteria_of, comments_of = _ONE
-    items = db.exec_driver_sql(criteria_of, {"uuid": found["uuid"]}).mappings()
-    notes = db.exec_driver_sql(comments_of, {"uuid": found["uuid"]}).mappings() if with_comments else []
+    items, notes = json.loads(found.pop("_criteria")), json.loads(found.pop("_comments", "[]"))
     return _row(found, items, notes), found["seq"]
 
 
@@ -272,10 +287,18 @@ def after(db: Connection, seq: int, limit: int) -> list[tuple[Row, int]]:
     return [(row, position) for task_id, position in found.all() if (row := load(db, task_id)) is not None]
 
 
-def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced: Collection[str] = ()) -> None:
+def save_all(
+    db: Connection,
+    folded: Mapping[str, tuple[Row, int]],
+    *,
+    replaced: Collection[str] = (),
+    unchanged: Collection[str] = (),
+) -> None:
     """Replace each Task's row and criteria with its row, folded from its stream up to its stream position, and add the
     comments it lists after those stored: one statement per table. The comments of a stream in `replaced` replace the
-    stored ones instead: its row was folded from its first Event, or from an Event that set the whole list."""
+    stored ones instead: its row was folded from its first Event, or from an Event that set the whole list. A task key in
+    `unchanged` is one whose stored row, read in this transaction, already lists the criteria and dependencies it
+    folded to, so its child rows are left as they are."""
     items = [(row, seq, _uuid(row, stream)) for stream, (row, seq) in folded.items()]
     if not items:
         return
@@ -324,8 +347,9 @@ def save_all(db: Connection, folded: Mapping[str, tuple[Row, int]], *, replaced:
     )
     # a new row has no children to drop; a Task given a new key still holds its rows under its UUID
     stored_before = {uuid for row, _, uuid in items if row["id"] in stored or uuid in held}
-    _save_criteria(db, [(uuid, row["criteria"]) for row, _, uuid in items], stored_before)
-    _save_dependencies(db, [(uuid, row["dependencies"]) for row, _, uuid in items], stored_before)
+    changing = [(row, uuid) for row, _, uuid in items if moved or row["id"] not in unchanged]
+    _save_criteria(db, [(uuid, row["criteria"]) for row, uuid in changing], stored_before)
+    _save_dependencies(db, [(uuid, row["dependencies"]) for row, uuid in changing], stored_before)
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])

@@ -120,6 +120,30 @@ def _left(row: Alias | Table) -> ColumnElement:
     )
 
 
+#: Every lane change of the tasks `uuids` names, with the lane each came from: built once, since building it per call cost more than running it.
+_LANE_PATHS = (
+    select(
+        _machine_events.c.task_id,
+        epoch(_machine_events.c.occurred_at),
+        _left(_machine_events),
+        machine_refs.key_of(_machine_events.c.state_id),
+        _machine_events.c.actor,
+    )
+    .where(_LANE, _machine_events.c.task_id.in_(bindparam("uuids", expanding=True)))
+    .order_by(*_STEP_ORDER)
+)
+
+#: The time, state and machine version of each lane the task named `task` entered: built once, like `_LANE_PATHS`.
+_LANE_POINTS = (
+    select(
+        epoch(_machine_events.c.occurred_at),
+        machine_refs.key_of(_machine_events.c.state_id),
+        machine_refs.hash_of(_machine_events.c.machine_version_id),
+    )
+    .where(_LANE, _machine_events.c.task_id == task_uuid.of(bindparam("task")))
+    .order_by(*_STEP_ORDER)
+)
+
 #: The `<source>/` a lane change's event id starts with, None for any: built once, with the statements below, since
 #: building a statement per call cost more than running it.
 _SOURCE = bindparam("source", type_=String())
@@ -523,19 +547,13 @@ class HistoryStore:
 
     def lane_paths(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `lane_path`, read for all of them in two statements: the UUID each key names, then their lane changes."""
-        c, keys = _machine_events.c, list(dict.fromkeys(tasks))
+        keys = list(dict.fromkeys(tasks))
         if not keys:
             return {}
         paths: dict[str, list[tuple]] = {task: [] for task in keys}
         with self.engine.connect() as db:
             uuids = dict(zip(db.execute(select(*(task_uuid.of(task) for task in keys))).one(), keys, strict=True))
-            rows = db.execute(
-                select(
-                    c.task_id, epoch(c.occurred_at), _left(_machine_events), machine_refs.key_of(c.state_id), c.actor
-                )
-                .where(_LANE, c.task_id.in_(uuids))
-                .order_by(*_STEP_ORDER)
-            ).all()
+            rows = db.execute(_LANE_PATHS, {"uuids": list(uuids)}).all()
         for uuid, *row in rows:
             paths[uuids[uuid]].append(tuple(row))
         return {task: _lane_hops(found) for task, found in paths.items()}
@@ -606,19 +624,9 @@ class HistoryStore:
         """The task's points, oldest first, as `{at, machine, event, state, version}`: each machine event on a drawn
         machine, from its stored point, and each lane the task entered (machine `board`, no event), with the state and
         machine version stored when it was recorded. A row recorded before they were kept is placed on the drawn machine, and has no version."""
-        uuid = task_uuid.of(task)
-        lane = _machine_events.c
         with self.engine.connect() as db:
             moves = trajectory_rows.of_task(db, task)
-            lanes = db.execute(
-                select(
-                    epoch(lane.occurred_at),
-                    machine_refs.key_of(lane.state_id),
-                    machine_refs.hash_of(lane.machine_version_id),
-                )
-                .where(_LANE, lane.task_id == uuid)
-                .order_by(*_STEP_ORDER)
-            ).all()
+            lanes = db.execute(_LANE_POINTS, {"task": task}).all()
         tables = {
             name: Transitions(machine) for name, machine in self._machines.items() if name in {m.machine for m in moves}
         }

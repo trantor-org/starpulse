@@ -168,7 +168,7 @@ def held_tasks() -> Select[Any, Any, str]:
     return select(tasks.c.id.label("task"), STATE, STATE_KEY).where(tasks.c.archived_at.is_(None))
 
 
-def live_uuids(done: str, since: float) -> Select[Any]:
+def live_uuids(done: str, since: float | BindParameter[Any]) -> Select[Any]:
     """The UUIDs of the live Tasks (`live`)."""
     return select(tasks.c.uuid).where(live(done, since))
 
@@ -252,19 +252,6 @@ def live_values(done: str, since: float, column: str) -> Select[Any, Any]:
     """The live Tasks' ids, each with its `column` and nothing else, in id order."""
     value = DEPENDENCIES if column == "dependencies" else tasks.c[column]
     return select(tasks.c.id, value).where(live(done, since)).order_by(tasks.c.id)
-
-
-def dependents_of(done: str, since: float, ids: Collection[str]) -> Select[Any]:
-    """The live Tasks that list a Task `ids` name, an id of any case, as a dependency, in id order."""
-    target = tasks.alias("target")
-    return (
-        select(tasks.c.id)
-        .join(dependencies, dependencies.c.task_id == tasks.c.uuid)
-        .join(target, target.c.uuid == dependencies.c.depends_on_task_id)
-        .where(live(done, since), func.lower(target.c.id).in_([name.lower() for name in ids]))
-        .distinct()
-        .order_by(tasks.c.id)
-    )
 
 
 def live_criteria(done: str, since: float, only: str | None = None) -> Select[Any]:
