@@ -139,7 +139,9 @@ class Guard:
                 holders=self.holders,
                 dependencies_of=self.dependencies_of,
                 matrix=self.matrix,
-                linked=self.linked,
+                linked=self.linked
+                if earlier is not None
+                else lambda _uuid: (),  # a created task has linked no pull request
                 key_of=self.key_of,
             )
             verdict = rules.evaluate(self.rules, earlier, after, actor, self.warn_actors)

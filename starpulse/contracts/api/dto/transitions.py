@@ -30,7 +30,7 @@ class SpendPhase(_Api):
         "once per machine tracking the task: its steps, tokens and `wte` read high."
     )
     norm_wte: float | None = Field(
-        description="The sum of `phase_norm_wte` over the task's phases; null when any is null."
+        description="The sum of `phase_norm_wte` over the task's phases, null when any is null; for a task with no `qa` or `deliver` phase, the median whole-task `wte` of its cell."
     )
     above_norm: bool = Field(description="`task_wte` is over three times `norm_wte`.")
     phase_norm_wte: float | None = Field(

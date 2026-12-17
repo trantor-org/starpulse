@@ -4,6 +4,7 @@ A worker `serve` supervises also stops when its stdin pipe from `serve` closes, 
 `watch_supervisor` starts that watch as the process starts, so a worker still starting when `serve` dies ends too.
 """
 
+import gc
 import os
 import signal
 import subprocess
@@ -210,6 +211,7 @@ def hold(stop: StopEvent, reload: Callable[[], None]) -> None:
 
     The wait is a read of the signal wakeup pipe, not an `Event`: a handler runs between two bytecodes of the main
     thread, and `Event.set` takes a lock that a wait interrupted there still holds."""
+    gc.freeze()  # the worker has started: what it loaded lives as long as it does, so no collection walks it again
     woken, wake = os.pipe()
     os.set_blocking(wake, False)
     signal.set_wakeup_fd(wake)

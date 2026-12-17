@@ -105,7 +105,7 @@ when the window is longer than the folded history or the instance receives no te
   recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there.
   `norm_profile`: the pair of the cell used, `mixed` for the fallback pooling every pair, null with no norm. `phase_above_norm`: `wte` is over 3 times it. `norm_wte`: the sum
   of `phase_norm_wte` over the phases the task ran (null when any is null), so a task that ran qa is weighed against
-  peers' qa. `above_norm`: `task_wte` is over 3 times `norm_wte`.
+  peers' qa; a task that ran neither qa nor deliver takes its cell's median whole-task `wte` instead. `above_norm`: `task_wte` is over 3 times `norm_wte`.
 - `overcounted`: true when two of the task's events before `[analytics] counted_once_since` hold spend. Until an
   install reaches that time's fix, a model call is stored once per machine tracking the task, so `steps`, the tokens and
   `wte` read high; the stored rows are left as written. Set the key to when this install upgraded; without it no task is

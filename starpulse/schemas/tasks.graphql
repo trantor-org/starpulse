@@ -1035,7 +1035,7 @@ type SpendPhase {
   overcounted: Boolean!
 
   """
-  The sum of `phase_norm_wte` over the task's phases; null when any is null.
+  The sum of `phase_norm_wte` over the task's phases, null when any is null; for a task with no `qa` or `deliver` phase, the median whole-task `wte` of its cell.
   """
   norm_wte: Float
 
