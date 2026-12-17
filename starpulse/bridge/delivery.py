@@ -58,6 +58,8 @@ class Event:
     body: bytes
     #: Whether a subject the consumer subscribed names this event itself, rather than only a wildcard covering it.
     named: bool = True
+    #: The origins (a task, `explicit`, `default`) of the consumer's subscription whose subjects cover this event.
+    origins: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,7 @@ class JetStreamMailbox:
     def fetch(self, name: str) -> Fetched:
         held = []
         asked: set[str] = set()
+        origins: dict[str, set[str]] = {}
 
         async def read(js):  # noqa: ANN001, ANN202
             pull = await js.pull_subscribe_bind(name, self._stream)
@@ -179,7 +182,8 @@ class JetStreamMailbox:
                 batch = await pull.fetch(_BATCH, timeout=_FETCH_TIMEOUT_S)
                 info = await js.consumer_info(self._stream, name)
                 # not the filters: they leave out a named subject a wildcard also covers
-                asked.update(*subscription_of(info).origins.values())
+                origins.update(subscription_of(info).origins)
+                asked.update(*origins.values())
                 for message in batch:
                     if info.created and _one_time(message.subject) and message.metadata.timestamp < info.created:
                         await message.ack()
@@ -196,5 +200,15 @@ class JetStreamMailbox:
             for message in held:
                 await message.ack()
 
-        events = [Event(message.subject, message.data, _named(message.subject, asked)) for message in held]
+        events = [
+            Event(
+                message.subject,
+                message.data,
+                _named(message.subject, asked),
+                frozenset(
+                    o for o, held_subjects in origins.items() if any(covers(s, message.subject) for s in held_subjects)
+                ),
+            )
+            for message in held
+        ]
         return Fetched(events, lambda: self._link.run(acknowledge))

@@ -30,6 +30,11 @@ its own work, parking on the owner at the step that needs the broken thing; one 
 whose owner task is done or archived are acked with no line. A consumer hears an incident once, known by its subject and
 owner task (a board-down one by its `INCIDENT_FRESH_S` window).
 
+A topic incident (any topic but `global`) that a holder hears only through its kind's `topics` reaches it only while its
+task is In Progress with an open pull request, the one state it can block: otherwise it is acked with no line, and an
+incident opened while the task was in another lane is not replayed when it returns. `incident.global.>` and a topic the
+session subscribed to with `board_subscribe` reach it in every lane.
+
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the
 store holds a different head for that pull request: a push already answered it, and the bridge's lag or a consumer's
 replay would otherwise wake the session to re-check a resolved conflict. A head the store does not know sends the line.
@@ -44,7 +49,8 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path
 
 from starpulse.bridge.delivery import Event, Route, session_event
-from starpulse.bridge.subjects import INCIDENT
+from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
+from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.bucket import Bucket
@@ -188,6 +194,24 @@ def _parked(event: Event, lane_of: Callable[[str], str | None] | None, working: 
     return lane_of(parts[-2]) not in (working, "unknown")
 
 
+def _unblocking(
+    event: Event,
+    lane_of: Callable[[str], str | None] | None,
+    working: str | None,
+    open_pull: Callable[[str], bool] | None,
+) -> bool:
+    """A topic incident the session hears only through its tasks' kind `topics`, none of them In Progress with an open pull request."""
+    if lane_of is None or working is None or open_pull is None or not event.subject.startswith(INCIDENT):
+        return False
+    if (
+        event.subject.startswith(GLOBAL_INCIDENTS.removesuffix(">"))
+        or not event.origins
+        or event.origins & {EXPLICIT, DEFAULT}
+    ):
+        return False
+    return not any(lane_of(task) in (working, "unknown") and open_pull(task) for task in event.origins)
+
+
 def _unasked(event: Event) -> bool:
     return not event.named and session_event(event.subject)
 
@@ -279,6 +303,7 @@ def route(
     quiet: Mapping[str, Collection[str]] | None = None,
     head: Callable[[str, int], str | None] | None = None,
     lane_of: Callable[[str], str | None] | None = None,
+    open_pull: Callable[[str], bool] | None = None,
     roles: Callable[[], StateRoles] = lambda: StateRoles({}, {}),
     closed: Callable[[str], bool] | None = None,
     frozen: Callable[[str], bool] | None = None,
@@ -294,7 +319,8 @@ def route(
     the last of each subject. `lane_of` is a task's lane now: a `holder_resume` or
     `review_refused` for a task not In Progress (a restart redelivers a resume whose ack was lost after the task
     parked; a refusal queued behind a busy holder is moot once the repaired task moved to review) is acked with no
-    line. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
+    line. `open_pull` is whether a task has an open pull request: a topic incident heard only through a kind's `topics` is acked with
+    no line unless one of those tasks is In Progress with one. A routed registration is copied to `registry.routed()`, which `forget_ended` clears, so one gone for any
     other cause, across a restart too, is put back from that copy while the harness still reports its session on the
     same socket, else logged once. `roles` are the board machine's, which say where a task is worked and where its work is finished. `frozen` is
     whether a task is frozen: its session is halted, so its feedback waits unacked (the server redelivers it) until the
@@ -353,6 +379,7 @@ def route(
                 and not _closed(event, closed)
                 and not _passed(event, head)
                 and not _parked(event, lane_of, stated.working)
+                and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)
             ]
             held = [event for event in sent if _held(event, frozen)]

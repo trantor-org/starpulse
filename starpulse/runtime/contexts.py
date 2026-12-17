@@ -313,6 +313,12 @@ def default_starters(
             built = shared.peek()
             return built is not None and (built[1].is_done(task) or built[1].is_archived(task))
 
+        def open_pull(task: str) -> bool:
+            built = shared.peek()
+            return built is None or any(
+                pull.get("state") == "OPEN" for pull in built[1].stored_prs([task]).get(task, [])
+            )
+
         def frozen(task: str) -> bool:
             built = shared.peek()
             row = built[1].task(task, lean=True) if built else None
@@ -365,6 +371,7 @@ def default_starters(
                 config.bridge.quiet_moves,
                 lambda repo, number: stored_head(log.engine, repo, number),
                 lane_of,
+                open_pull,
                 lambda: shared()[1].roles,
                 closed,
                 frozen=frozen,
