@@ -5,7 +5,7 @@ One script times a running page against its latency budget and another loads it 
 
 | Script | Measures | Needs |
 | --- | --- | --- |
-| `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms (16.7 ms a frame) | a running StarPulse and Google Chrome |
+| `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms for a request and a stream, 200 ms for a page surface (first paint, view switch, task modal, fly-to), 16.7 ms a frame | a running StarPulse and Google Chrome |
 | `load.py` | a Locust crowd of viewers, each holding the `health` subscription open and reading the `/api` routes: per-route p50, p95 and p99 and the subscription's first event, against 50 ms | a running StarPulse |
 
 Run them from the repository root after `uv sync`; `page_latency.py` and `load.py` also need `uv sync --group bench`.
@@ -72,8 +72,7 @@ before reading one slow row as a regression.
 count), so one starved run on a loaded runner neither fails a row nor hides a slow one; the row's note lists every
 run's p95.
 `--ceiling "ROW=MS"` holds a row with a known overrun to MS instead of 50: the row still fails past it and its note
-says it is over the budget until its fix lands. The gate holds the first paint of the board at 120 ms (79 ms p95 on a
-quiet slot) until page work cuts it; drop the flag then.
+says it is over the budget until its fix lands.
 `--judge KIND` (repeatable; `request`, `connect`, `stream`, `interaction`, `frame`) judges only the rows of those kinds:
 the rest print with a `not judged` note and never fail the run, for a host whose CPU cannot hold the page's paint and
 interaction rows but can hold its routes and stream deliveries. An untimed request still fails the run.
@@ -85,7 +84,7 @@ interaction rows but can hold its routes and stream deliveries. An untimed reque
 Trantor's nightly `starpulse-latency` Temporal command job runs `ci/latency_gate.sh` against main; pull requests do not, because on the shared `validate` lane it was the slowest job and
 red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
 request handler, a month of lane history for about 160 tasks, 16 milestones and 24 docs on a native board,
-and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with two ceilings (the board's first paint at 450 ms, and the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
+and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with one ceiling (the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
 and fails on a row over budget. `ci/seeded_server.py` runs the same server by hand:
 
 ```sh
