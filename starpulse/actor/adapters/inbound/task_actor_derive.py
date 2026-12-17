@@ -156,28 +156,32 @@ class DeriveMixin:
                 finally:
                     CATCHING.reset(token)
             return False
-        digest = self._digest(agent)
-        passing = PASS.set(this := Pass())
-        if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
-            self._memory.keep(
-                name, fault=None
-            )  # the task left the faulted lane: a fault met again on its return is written again
-        started = self._clock()
+        passing = PASS.set(this := Pass())  # from here the pass reads the task's record once
         try:
-            with self._memory.batched():  # the facts' holds merge: one that undoes another's leaves nothing to write
-                moved = self._derive_waits(name, agent, observed, digest)
-        except Exception as error:
-            moved = self._fault(agent, "derive", error)
+            digest = self._digest(agent)
+            if (fault := self._memory.of(name).get("fault")) and fault[0] != agent["state"]:
+                self._memory.keep(
+                    name, fault=None
+                )  # the task left the faulted lane: a fault met again on its return is written again
+            started = self._clock()
+            try:
+                with (
+                    self._memory.batched()
+                ):  # the facts' holds merge: one that undoes another's leaves nothing to write
+                    moved = self._derive_waits(name, agent, observed, digest)
+            except Exception as error:
+                moved = self._fault(agent, "derive", error)
+            finally:
+                self._timed_derive(agent["state"], this.hooked, self._clock() - started)
+            self._feed.repin()
+            kept = self._memory.of(name)
+            if this.unsettled or "pin_held" in kept or "move_refused" in kept:
+                self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
+            else:
+                self._derived[name] = digest
+            return moved
         finally:
-            self._timed_derive(agent["state"], this.hooked, self._clock() - started)
-        self._feed.repin()
-        kept = self._memory.of(name)
-        if this.unsettled or "pin_held" in kept or "move_refused" in kept:
-            self._derived.pop(name, None)  # its hold, failure or refusal can end with no fact of the task changing
-        else:
-            self._derived[name] = digest
-        PASS.reset(passing)
-        return moved
+            PASS.reset(passing)
 
     def _derive_waits(self: TaskActor, name: str, agent: dict[str, Any], observed: float, digest: str) -> bool:
         """Write the first move the task's lane waits on whose fact holds, and say whether one was written. A move already

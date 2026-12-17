@@ -5,7 +5,14 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
-from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, _unpinned_why, logger, note_unsettled
+from starpulse.actor.adapters.inbound.task_actor_shared import (
+    ACTOR,
+    BOARD,
+    _unpinned_why,
+    forgetting,
+    logger,
+    note_unsettled,
+)
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
 from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, locked, moved_by
@@ -40,7 +47,7 @@ class WriteMixin:
     ) -> None:
         #: The Board machine's guard of each edge `(lane, event)` that declares one, as `{"if": when, "unless": when}`.
         self._guards = guards
-        self._edit = edit
+        self._edit = forgetting(edit)  # a pass reads again the records its write changed
         self._judge = judge
 
     def _write(

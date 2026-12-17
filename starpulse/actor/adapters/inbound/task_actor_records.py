@@ -76,7 +76,7 @@ class RecordsMixin:
         that the change follows: one at or before the row version the change read, `version` (none: a change no
         write made)."""
         name = data["id"]
-        outcome = self._rederived(name, data["agent"])
+        outcome = self._rederived(name, data["agent"], self._remembered(name, data))
         paired, waiting = self._outcomes.setdefault(name, (deque(maxlen=_PAIRED), []))
         if (version := data.get("version", 0)) <= (paired[-1][0] if paired else 0):
             return  # a redraw of a version already handled was made by no write of its own
@@ -86,12 +86,24 @@ class RecordsMixin:
         for written in due:
             self._count(name, written, outcome)
 
-    def _rederived(self: TaskActor, name: str, agent: dict[str, Any] | None) -> str:
+    def _remembered(self: TaskActor, name: str, data: Mapping[str, Any]) -> bool:
+        """Whether the change is one write of the task's memory alone, which only the actor writes: the row version one
+        past the last change read, with the memory there (`memory`, its digest) changed. A change folding two writes, or
+        one the feed told without them, is none."""
+        version, memory = data.get("version", 0), data.get("memory")
+        last = self._open.memories.get(name)
+        if memory is None or (last is not None and version <= last[0]):
+            return False
+        self._open.memories[name] = (version, memory)
+        return last is not None and version == last[0] + 1 and memory != last[1]
+
+    def _rederived(self: TaskActor, name: str, agent: dict[str, Any] | None, remembered: bool) -> str:
         """Re-derive what a change of one task's record touches: the task itself when its lane, dependencies, pull
         requests or checked criteria changed, and the tasks depending on it when its lane or checked criteria did: a
-        dependency stays open for criteria its dependent may not need. Say what the change led to."""
+        dependency stays open for criteria its dependent may not need. A lane a comment alone can move derives on any
+        other change but the actor's own memory write (`remembered`). Say what the change led to."""
         observed = self._clock()
-        if agent is not None and self._quiet(name, agent):
+        if agent is not None and self._quiet(name, agent, remembered):
             return "quiet"
         with self._lock:
             before = self._open.seen.get(name)
@@ -108,7 +120,7 @@ class RecordsMixin:
                 criteria.expect_dates(agent["start_criteria"])
             ) != self._open.dates.get(name, ())
             waits = self._waits.get(agent["state"], {})
-            pushable = bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
+            pushable = not remembered and bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
                 return "quiet"
             unsettled = before == now and (pushable or regated)
@@ -174,10 +186,11 @@ class RecordsMixin:
         fields = ",".join(written.get("fields", ()))
         self.metrics.changes.labels(lane, written.get("writer", ""), fields, outcome).inc()
 
-    def _quiet(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
+    def _quiet(self: TaskActor, name: str, agent: dict[str, Any], remembered: bool) -> bool:
         """Whether a record change leaves everything `_changed` compares as it was, read without the lock so the
         changes nothing waits on never queue behind it (an echo of the actor's own memory write is one)."""
-        if self._open.seen.get(name) != _view(agent) or _COMMENTED.intersection(self._waits.get(agent["state"], {})):
+        commented = not remembered and _COMMENTED.intersection(self._waits.get(agent["state"], {}))
+        if self._open.seen.get(name) != _view(agent) or commented:
             return False
         held = self._memory.of(name).get("lint_held")
         if held is not None and held != digest(_lint_record(agent)):
@@ -250,6 +263,7 @@ class RecordsMixin:
         self._deadlines.cancel(_RETRY + name)
         self._retries.owed.pop(name, None)
         self._open.dates.pop(name, None)
+        self._open.memories.pop(name, None)
         self._unwatch(name)
 
     def _dependents(self: TaskActor, name: str) -> set[str]:

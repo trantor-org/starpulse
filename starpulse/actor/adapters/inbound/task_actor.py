@@ -72,7 +72,7 @@ from starpulse.actor.adapters.inbound.task_actor_queries import QueriesMixin
 from starpulse.actor.adapters.inbound.task_actor_records import RecordsMixin
 from starpulse.actor.adapters.inbound.task_actor_restart import RestartMixin
 from starpulse.actor.adapters.inbound.task_actor_session_rows import SessionRowsMixin
-from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD
+from starpulse.actor.adapters.inbound.task_actor_shared import ACTOR, BOARD, read_in_pass
 from starpulse.actor.adapters.inbound.task_actor_start import StartMixin
 from starpulse.actor.adapters.inbound.task_actor_startup import StartupMixin
 from starpulse.actor.adapters.inbound.task_actor_threads import Ends, Hooks, Pressure, Retries
@@ -256,7 +256,7 @@ class TaskActor(
         self._policy = policy
         #: Stores the `holds` link of a session to a task, or with None removes it: the assignee renders that link.
         self._hold = hold
-        self._read = read
+        self._read = read_in_pass(read, lambda: self._memory.landed)
         self._idle = self._holder_wake if idle == IN_PROCESS else idle
         #: Ends a task's holder session once idle (`[bridge] end`), and the lanes where a task's session is ended.
         self._end = end
@@ -264,9 +264,14 @@ class TaskActor(
         #: Whether a session's process no longer runs, given its id; a name that is no session is never gone.
         self._session_gone = session_gone
         self._endings = Ends()
-        self._memories = memories
+        #: Every task's memory in one read, each one kept and not yet written in place of its record's.
+        self._memories = (lambda: self._memory.over(memories())) if memories else None
+        #: The writes of a pass held under the lock land once it lets go (`TimedLock`'s `released`).
         self._memory = TaskMemory(
-            read, lambda name, memory: self._edit_or_owe(name, {"actorMemory": memory}, ""), remember
+            self._read,
+            lambda name, memory: self._edit_or_owe(name, {"actorMemory": memory}, ""),
+            remember,
+            deferring=lambda: self._lock.owned(),
         )
         self._unfinished = unfinished
         #: The parent's declared `(name, path)` submodules: with them and `board_repo`, a task citing pull requests has its
@@ -328,7 +333,7 @@ class TaskActor(
         self._watching = Watching()
         self._gate = PinGate(feed, store, repos, pin_rule, pins, live)
         self._port = ActorFacts(self)
-        self._lock = TimedLock(clock, self.metrics.lock_hold, self.metrics.lock_blocked)
+        self._lock = TimedLock(clock, self.metrics.lock_hold, self.metrics.lock_blocked, self._memory.flush)
         self._log = log
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
