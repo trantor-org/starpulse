@@ -162,7 +162,11 @@ class EventStore:
         written = self._swap(db, subject_id, expected_version, written, standing)
         stored = [_stored(row) for row in written]
         moments.raise_events(db, written)  # the Events and the moments they raise land together, or neither does
-        changes.raise_change(db, changes.TASKS, {"task": subject_id})
+        changes.raise_change(
+            db,
+            changes.TASKS,
+            {"task": subject_id, "writer": written[-1]["actor"] if written else "", "fields": _changed_fields(written)},
+        )
         if fold:
             fold_appended(db, stored)  # and the row they leave
         return stored
@@ -236,3 +240,14 @@ def _check(type: str, payload: Mapping[str, Any]) -> None:
 def _stored(row: Mapping[str, Any]) -> StoredEvent:
     values = {name: row[name] for name in StoredEvent.__dataclass_fields__ if name != "position"}
     return StoredEvent(position=row["id"], **values)
+
+
+def _changed_fields(written: Sequence[Mapping[str, Any]]) -> list[str]:
+    # each field an edit set, and the type of every other Event: what a count of the writes groups by
+    return sorted(
+        {
+            name
+            for row in written
+            for name in (row["type"] == "FieldsEdited" and row["payload"].get("changes") or (row["type"],))
+        }
+    )

@@ -175,14 +175,18 @@ def default_starters(
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
         from starpulse.bridge.board_changes import BoardChanges
+        from starpulse.event_log import latest
         from starpulse.runtime import buckets
         from starpulse.runtime.writer_followers import feed_followers
 
-        return board_worker.start(
+        reload = board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
             followers=feed_followers(adapters, buckets.state(config)), ready=shared.publish,
             snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
+        # the scheduler's first pass reads every harness row; a standby has seconds to load them first
+        latest.warm(log.engine)
+        return reload
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.account_room import account_room

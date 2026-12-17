@@ -13,6 +13,7 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, gene
 __all__ = [
     "AWAIT_MISSES_METRIC",
     "BUCKETS_S",
+    "CHANGES_METRIC",
     "DERIVE_METRIC",
     "HANDOFF_METRIC",
     "HOOK_SINCE_METRIC",
@@ -49,6 +50,7 @@ RECOVERY_FINISHED_METRIC = "starpulse_task_actor_recovery_finished"
 MERGED_WAITING_METRIC = "starpulse_task_actor_merged_review_waiting"
 DERIVE_METRIC = "starpulse_task_actor_derive_seconds"
 TOUCH_METRIC = "starpulse_task_actor_touches_total"
+CHANGES_METRIC = "starpulse_task_actor_changes_total"
 IDLE_HOLDERS_METRIC = "starpulse_task_actor_idle_holders"
 IDLE_SINCE_METRIC = "starpulse_task_actor_idle_holder_since_timestamp_seconds"
 READY_METRIC = "starpulse_task_actor_ready_tasks"
@@ -147,6 +149,12 @@ class ActorMetrics:
         )
         self.touches = counter(
             TOUCH_METRIC, "Times a source touched a task to derive it, by the lane the task was in.", ["lane", "source"]
+        )
+        self.changes = counter(
+            CHANGES_METRIC,
+            "Task record writes the task actor heard, by the task's lane, the writer, the fields written and what the "
+            "change led to: quiet, unsettled, derived, or unmatched when no record change was handled for it.",
+            ["lane", "writer", "fields", "outcome"],
         )
         self.read_errors = counter(
             READ_ERRORS_METRIC, "Reads of a pull request's facts or of main's health that failed, by read.", ["read"]

@@ -353,6 +353,8 @@ class TaskActor(
         self._unread_settles: dict[str, list[Any]] = {}
         #: Open tasks still to watch and derive on the watches a policy write left.
         self._rewatch: set[str] = set()
+        #: What each task's last record change led to and when it was handled, until a write it follows is counted.
+        self._outcomes: dict[str, tuple[str, float]] = {}
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
         #: Set once the start has indexed the open tasks and read their pull requests.
