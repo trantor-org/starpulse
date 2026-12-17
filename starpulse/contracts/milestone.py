@@ -30,9 +30,9 @@ class Milestone(BaseModel):
 ALIASES: dict[str, dict[str, str]] = {"response": {"id": "uuid", "key": "id"}, "column": {"id": "uuid", "key": "id"}}
 
 #: Per surface, the fields it holds that are not milestone data: a response's keys a file's rename left (a row is never
-#: renamed), a row's last write.
+#: renamed) and its task counts, a row's last write.
 EXTRA: dict[str, frozenset[str]] = {
-    "response": frozenset({"aliases"}),
+    "response": frozenset({"aliases", "done", "total"}),
     "column": frozenset({"at", "version"}),
 }
 

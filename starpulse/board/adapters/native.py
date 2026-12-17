@@ -1732,8 +1732,8 @@ class NativeBoard:
         self._restore = history.recorded(_restorer(shelf, migrations, gate))
         self._reopen = reopening(history.recorded(_reopener(shelf, roles, gate)))
         self._retire = history.recorded(_retirer(shelf, roles))
-        self._milestones = stored_milestones.lister(stored)
-        self._read_milestone = stored_milestones.reader(stored)
+        self._milestones = stored_milestones.lister(stored, roles.done)
+        self._read_milestone = stored_milestones.reader(stored, roles.done)
         self._create_milestone = stored_milestones.creator(stored)
         self._milestone_log: EventLog | None = None  # the log a created milestone's open move is published on
         self._reads_of: Callable[[EventLog], PullReads] | None = None

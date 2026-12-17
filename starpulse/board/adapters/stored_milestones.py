@@ -17,6 +17,7 @@ from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import upcast
+from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
 from starpulse.event_log.tables import documents, milestones
 
 __all__ = ["archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
@@ -40,27 +41,41 @@ def _description(record: Mapping[str, Any]) -> str:
     ).strip()
 
 
-def _record(row: Any, specs: Collection[str]) -> dict[str, Any]:
-    """The row's fields and the docs it owns as its specs, an ADR link stored as a doc's file path before links were ids
-    read as its id."""
+def _record(row: Any, specs: Collection[str], counts: tuple[int, int]) -> dict[str, Any]:
+    """The row's fields, its `done` and `total` task counts, and the docs it owns as its specs, an ADR link stored as a
+    doc's file path before links were ids read as its id."""
     held = sorted(dict.fromkeys(specs), key=lambda doc: int(doc.removeprefix("doc-") or 0))  # a doc's number
     fields = {"id": row.key, "uuid": row.id, "specs": held} | {
         field: upcast(row._mapping[field]) if field in _LISTS else row._mapping[field] for field in _FIELDS
     }
     # a row is never renamed: it carries no keys a rename left
-    return {**fields, "aliases": [], "description": _description(fields), "archived": bool(row.archived)}
+    return {
+        **fields,
+        "aliases": [],
+        "description": _description(fields),
+        "archived": bool(row.archived),
+        "done": counts[1],
+        "total": counts[0],
+    }
 
 
-def _records(db: Connection, *where: Any) -> list[dict[str, Any]]:
-    """The milestones `where` keeps, each with its specs, read on one statement: a row per milestone, its doc keys one
-    JSON array."""
-    owned = (
-        select(func.json_group_array(documents.c.key))
-        .where(documents.c.milestone_id == milestones.c.id)
-        .scalar_subquery()
-        .label("spec_keys")
-    )
-    return [_record(row, json.loads(row.spec_keys)) for row in db.execute(select(milestones, owned).where(*where))]
+#: The doc keys a milestone owns as one JSON array, built once: a read pays neither building the subquery nor its cache key.
+_OWNED = (
+    select(func.json_group_array(documents.c.key))
+    .where(documents.c.milestone_id == milestones.c.id)
+    .scalar_subquery()
+    .label("spec_keys")
+)
+
+
+def _records(db: Connection, done: str | None, *where: Any) -> list[dict[str, Any]]:
+    """The milestones `where` keeps, each with its specs and its unarchived tasks, all and those in the `done` lane, read
+    on one statement: a row per milestone, its doc keys one JSON array."""
+    asked = select(milestones, _OWNED, MILESTONE_COUNTS).where(*where)
+    return [
+        _record(row, json.loads(row.spec_keys), json.loads(row.counts))
+        for row in db.execute(asked, {"finished": done or ""})
+    ]
 
 
 def _named(milestone: str) -> Any:
@@ -86,27 +101,27 @@ def _value(field: str, value: Any) -> Any:
     return value.strip()
 
 
-def lister(engine: Engines) -> Callable[[], list[Mapping[str, Any]]]:
-    """A board reader of every open milestone by ascending number."""
+def lister(engine: Engines, done: str | None) -> Callable[[], list[Mapping[str, Any]]]:
+    """A board reader of every open milestone by ascending number, each counting its tasks in the `done` lane."""
 
     def listed() -> list[Mapping]:
         if (bound := engine()) is None:
             return []
         with bound.connect() as db:
-            held = _records(db, milestones.c.archived.is_(False))
+            held = _records(db, done, milestones.c.archived.is_(False))
         return sorted(held, key=lambda record: _number(record["id"]))
 
     return listed
 
 
-def reader(engine: Engines) -> Callable[[str], Mapping[str, Any] | None]:
-    """A board reader of one milestone's record, an archived one's included, or None."""
+def reader(engine: Engines, done: str | None) -> Callable[[str], Mapping[str, Any] | None]:
+    """A board reader of one milestone's record, an archived one's included, or None; it counts its tasks in the `done` lane."""
 
     def read(milestone: str, /) -> Mapping | None:
         if (bound := engine()) is None:
             return None
         with bound.connect() as db:
-            found = _records(db, _named(milestone))
+            found = _records(db, done, _named(milestone))
         return found[0] if found else None
 
     return read
@@ -223,7 +238,7 @@ def restorer(engine: Engines, restore_doc: Callable[..., Written]) -> Callable[[
         if not _write(bound, row, {"archived": False}):
             return _moved(milestone)
         with bound.connect() as db:
-            specs = _records(db, milestones.c.id == row.id)[0]["specs"]
+            specs = _records(db, None, milestones.c.id == row.id)[0]["specs"]
         for spec in specs:
             restore_doc(spec)
         return Written(True, f"Restored milestone {milestone}")
