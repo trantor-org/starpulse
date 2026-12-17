@@ -10,13 +10,15 @@ import logging
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, delete, select
+from sqlalchemy import Connection, Engine, Select, bindparam, delete, select
 from sqlalchemy.dialects import sqlite
+from sqlalchemy.dialects.sqlite import Insert
 
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log.event_log import insert_event
+from starpulse.event_log.event_log import queue_event
 from starpulse.event_log.tables import run_history, runs, workflows
 from starpulse.runs.model import job_rows, run_events, run_fold
 from starpulse.runs.model.run_fold import UNSETTLED, Rows
@@ -41,7 +43,7 @@ def record(log: EventLog, event_id: str, fields: Mapping[str, Any]) -> bool:
     false, with nothing written, when the store would not take it."""
     try:
         with log.engine.begin() as db:
-            insert_event(db, run_events.STREAM, fields, event_id)
+            queue_event(db, run_events.STREAM, fields, event_id)
             append(db, event_id, fields)
     except Exception as exc:
         logger.warning("run history: append of %s failed: %s", event_id, exc)
@@ -54,17 +56,16 @@ def append(db: Connection, event_id: str, entry: Mapping[str, Any]) -> None:
     """Add `entry` to the history and fold it onto the rows it moves in `db`'s transaction; an entry the history holds
     folds nothing again."""
     held = db.execute(
-        sqlite.insert(run_history)
-        .values(
-            event_id=event_id,
-            event=entry["event"],
-            instance=entry["instance"],
-            workflow=entry["workflow"],
-            run_id=entry.get("run_id"),
-            occurred_at=entry["time"],
-            payload=dict(entry),
-        )
-        .on_conflict_do_nothing(index_elements=["event_id"])
+        _APPEND,
+        {
+            "event_id": event_id,
+            "event": entry["event"],
+            "instance": entry["instance"],
+            "workflow": entry["workflow"],
+            "run_id": entry.get("run_id"),
+            "occurred_at": entry["time"],
+            "payload": dict(entry),
+        },
     )
     if not held.rowcount:
         return
@@ -72,11 +73,13 @@ def append(db: Connection, event_id: str, entry: Mapping[str, Any]) -> None:
     rows, key = Rows(), (*flow, entry.get("run_id", ""))
     if found := _load(db, runs, key, _RUN_KEY):
         rows.runs[key] = found
-    if found := _load(db, workflows, flow, _FLOW_KEY):
-        rows.workflows[flow] = found
+    found_flow = _load(db, workflows, flow, _FLOW_KEY)
+    if found_flow:
+        rows.workflows[flow] = found_flow
     run_fold.apply(rows, entry)
     _save(db, runs, _RUN_KEY, rows.runs)
-    _save(db, workflows, _FLOW_KEY, rows.workflows)
+    if rows.workflows[flow] != found_flow:  # a step event leaves a workflow the model holds as it is
+        _save(db, workflows, _FLOW_KEY, rows.workflows)
 
 
 def refold(db: Connection) -> tuple[int, int]:
@@ -244,12 +247,26 @@ def _id(*key: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(map(str, key))))
 
 
-def _load(db: Connection, table: Any, key: tuple[str, ...], names: tuple[str, ...]) -> dict[str, Any] | None:
-    found = (
-        db.execute(select(table).where(*(table.c[name] == value for name, value in zip(names, key, strict=True))))
-        .mappings()
-        .first()
+#: The statements of an append, each built once: they run under the store's write lock, where building one costs more than
+#: running it.
+_APPEND = sqlite.insert(run_history).on_conflict_do_nothing(index_elements=["event_id"])
+
+
+@cache
+def _selecting(table: Any, names: tuple[str, ...]) -> Select[Any]:
+    return select(table).where(*(table.c[name] == bindparam(name) for name in names))
+
+
+@cache
+def _upserting(table: Any, names: tuple[str, ...], columns: tuple[str, ...]) -> Insert:
+    insert = sqlite.insert(table)
+    return insert.on_conflict_do_update(
+        index_elements=list(names), set_={name: insert.excluded[name] for name in columns}
     )
+
+
+def _load(db: Connection, table: Any, key: tuple[str, ...], names: tuple[str, ...]) -> dict[str, Any] | None:
+    found = db.execute(_selecting(table, names), dict(zip(names, key, strict=True))).mappings().first()
     if found is None:
         return None
     return _row(found, names)
@@ -257,6 +274,4 @@ def _load(db: Connection, table: Any, key: tuple[str, ...], names: tuple[str, ..
 
 def _save(db: Connection, table: Any, names: tuple[str, ...], rows: Mapping[Any, dict[str, Any]]) -> None:
     for key, row in rows.items():
-        values = {**dict(zip(names, key, strict=True)), **row}
-        insert = sqlite.insert(table).values(id=_id(*key), **values)
-        db.execute(insert.on_conflict_do_update(index_elements=list(names), set_=row))
+        db.execute(_upserting(table, names, tuple(row)), {"id": _id(*key), **dict(zip(names, key, strict=True)), **row})

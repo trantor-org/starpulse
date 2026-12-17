@@ -25,6 +25,6 @@ CHECKS = "checks:main"
 
 def raise_change(db: Connection, stream: str, fields: Mapping[str, Any]) -> None:
     """Insert the entry of one change on `stream` in `db`'s transaction, so it lands with the change or not at all."""
-    from starpulse.event_log.event_log import insert_event  # the log imports the stores that raise changes
+    from starpulse.event_log.event_log import queue_event  # the log imports the stores that raise changes
 
-    insert_event(db, stream, fields, f"{stream}:{uuid.uuid4().hex}")
+    queue_event(db, stream, fields, f"{stream}:{uuid.uuid4().hex}")

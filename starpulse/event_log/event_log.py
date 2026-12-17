@@ -148,8 +148,12 @@ def use_pool_role(role: str) -> None:
 _AWAIT_COMMIT = f'DELETE FROM "{event_outbox.name}" WHERE 0'
 
 
+#: The `Entry.id` of an outbox row `queue_event` has queued: no cursor is past 0.
+QUEUED = 0
+
+
 class Entry(NamedTuple):
-    """One row of the log: `id` is the cursor to resume after."""
+    """One row of the log: `id` is the cursor to resume after, `QUEUED` for an outbox row its commit has yet to insert."""
 
     id: int
     stream: str
@@ -728,6 +732,19 @@ _INSERT_EVENT = (
 )
 
 
+def _place_statement() -> sqlite.Insert:
+    return (
+        sqlite.insert(event_outbox)
+        .values(seq=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {event_outbox.name})"), at=_NOW)
+        .on_conflict_do_nothing()
+        .returning(event_outbox.c.seq, epoch(event_outbox.c.at))
+    )
+
+
+#: `queue_event`'s write at the commit, built once like `_INSERT_EVENT`: it runs under the write lock too.
+_PLACE_EVENT = _place_statement()
+
+
 def _preferences_row(db: Connection) -> UiPreferences:
     row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
     return UiPreferences() if row is None else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
@@ -756,6 +773,18 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     db.info.setdefault(_OUTBOX_INFO, []).append(Entry(cursor, stream, key, values["fields"], values["at"]))
     db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
     return cursor, True
+
+
+def queue_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> None:
+    """Queue the outbox row of event `key` to be inserted by `db`'s commit, with the commit's moment as its `at`, so the
+    row costs one statement where `insert_event` and its stamp cost two; a row still holding `key` is not inserted again.
+    The caller learns neither the cursor nor whether the row was new: `insert_event` is for a caller that needs them. A
+    connection of an engine without `store_engine`'s commit hook inserts the row at once, as `insert_event` does."""
+    if not event.contains(db.engine, "commit", _stamp_commit):
+        insert_event(db, stream, fields, key)
+        return
+    db.info.setdefault(_OUTBOX_INFO, []).append(Entry(QUEUED, stream, key, dict(fields), 0.0))
+    db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
 
 
 def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
@@ -811,13 +840,33 @@ def _rewind_savepoint(db: Connection, name: str, _context: object) -> None:
 
 def _stamp_commit(db: Connection) -> None:
     """Set the `at` of the outbox rows this transaction inserted to now, the last moment before they commit, so an
-    event's publish latency and age never count its writer's transaction."""
+    event's publish latency and age never count its writer's transaction, and insert the rows it queued with that `at`."""
     ids = db.info.pop(_UNSTAMPED_INFO, None)
     db.info[_COMMITTING_INFO] = ids  # the rows this COMMIT takes, which `_forget_refused_commit` drops if it fails
-    if ids:
-        stamp = update(event_outbox).where(event_outbox.c.event_id.in_(ids)).values(at=_NOW)
+    if not ids:
+        return
+    rows = db.info[_OUTBOX_INFO]
+    inserted = [row.event_id for row in rows if row.id != QUEUED and row.event_id in ids]
+    if any(row.id == QUEUED for row in rows):
+        db.info[_OUTBOX_INFO] = [placed for row in rows if (placed := _place(db, row)) is not None]
+    if inserted:
+        stamp = update(event_outbox).where(event_outbox.c.event_id.in_(inserted)).values(at=_NOW)
         at = dict(db.execute(stamp.returning(event_outbox.c.event_id, epoch(event_outbox.c.at))).all())
         db.info[_OUTBOX_INFO] = [row._replace(at=at.get(row.event_id, row.at)) for row in db.info[_OUTBOX_INFO]]
+
+
+def _place(db: Connection, row: Entry) -> Entry | None:
+    """The queued `row` inserted, or None when the outbox holds its event still; a row already inserted is as it is."""
+    if row.id != QUEUED:
+        return row
+    values = {
+        "stream": row.stream,
+        "event_id": row.event_id,
+        "fields": row.fields,
+        "claimed_by": db.info.get(_CLAIM_INFO),
+    }
+    placed = db.execute(_PLACE_EVENT, values).first()
+    return None if placed is None else row._replace(id=placed[0], at=placed[1])
 
 
 def read_only_engine(url: str) -> Engine:
