@@ -16,6 +16,7 @@ made again carries it and the server applies the write once; after an answer the
 import asyncio
 import http.client
 import json
+import logging
 import os
 import re
 import subprocess
@@ -596,11 +597,17 @@ def _unworked(base: str) -> set[str]:
     return {roles["initial"], roles["final"], roles["done"]} - {None}
 
 
-def lane_of(base: str, task: str) -> str | None:
-    """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked."""
+def lane_of(base: str, task: str, cut_off: threading.Event | None = None) -> str | None:
+    """The lane the board holds `task` in, archived (a finished one) or not; None when it holds none or cannot be asked,
+    which warns and sets `cut_off`, so the next board read tells the session its tools changed."""
     try:
         items = agent_wire.read_json(base, f"/api/tasks?{urllib.parse.urlencode({'ids': task, 'limit': 1})}")["items"]
-    except agent_wire.CliError:
+    except agent_wire.CliError as exc:
+        logging.getLogger(__name__).warning(
+            "the lane of %s could not be read, so its tools are the unworked list: %s", task, exc
+        )
+        if cut_off:
+            cut_off.set()
         return None
     return items[0]["state"] if items else None
 
@@ -723,7 +730,7 @@ def session_tools(
         task,
         # a write changes the Board machine with no restart, so only callers asking together share the read
         lambda: reads.once("lanes", lambda: served_lanes(server), keep=False),
-        lambda: lane_of(server, task) if task else None,
+        lambda: lane_of(server, task, reads.cut_off) if task else None,
         # only an exit tool writes through this, and a session on no task is listed none
         lambda body: agent_wire.patch(server, f"/api/tasks/{task}", {**body, **writer}),
         lambda name: _skill_text(root, name) if root else f"Invoke the skill `{name}`.",
