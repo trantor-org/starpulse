@@ -8,7 +8,7 @@ import pkg from "../../../package.json?raw";
 
 const sources = import.meta.glob<string>("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
-let host: HTMLElement;
+let host: HTMLElement, slot: HTMLElement;
 const open = vi.fn();
 const q = (sel: string) => host.querySelector<SVGElement | HTMLElement>(sel);
 const qa = (sel: string) => [...host.querySelectorAll<SVGElement | HTMLElement>(sel)];
@@ -30,9 +30,12 @@ const rightClick = (el: Element) => {
 beforeEach(async () => {
   open.mockClear();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(clustersRead()), { status: 200 })));
-  host = (await mountAsync(<Clusters roleOf={(s) => ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s]} open={open} />)).host;
+  slot = document.body.appendChild(document.createElement("section"));
+  host = (await mountAsync(<Clusters roleOf={(s) => ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s]} open={open} blockersSlot={slot} />)).host;
 });
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => { slot.remove(); vi.unstubAllGlobals(); });
+const rows = () => [...slot.querySelectorAll<HTMLElement>(".lb-row")];
+const read = () => rows().map((r) => [r.querySelector(".id")!.textContent, r.querySelector(".w")!.textContent, Math.round(parseFloat(r.querySelector<HTMLElement>(".bar > i")!.style.width))]);
 
 describe("the Clusters view at rest", () => {
   it("reads the model once and draws one outline per cell, a firmer one per sector, and the sector names on the rim", () => {
@@ -173,6 +176,42 @@ describe("drilling", () => {
     expect(q("#cl-tip .tip-act")!.textContent).toBe("click to drill into the 1 tasks it holds");
     over(star("TASK-13"));
     expect(q("#cl-tip .tip-act")!.textContent).toBe("click to open the task");
+  });
+});
+
+describe("Biggest blockers in the navigator", () => {
+  it("reads the model's board ranking as rows of id, count and a bar scaled to the top row, with no title text", () => {
+    expect(slot.querySelector("h3")!.textContent).toBe("Biggest blockerstasks held");
+    expect(read()).toEqual([["TASK-10", "3", 100], ["TASK-11", "1", 33], ["TASK-20", "1", 33]]);
+    expect(rows().every((r) => !r.hasAttribute("title") && r.textContent!.length < 20)).toBe(true);
+  });
+
+  it("narrows to the drilled sector, then the subtree, and drilling out restores the wider list", () => {
+    click(star("TASK-13"));
+    expect(read().map(([id]) => id)).toEqual(["TASK-10", "TASK-11"]);
+    click(star("TASK-11"));
+    expect(read()).toEqual([["TASK-11", "1", 100]]);
+    rightClick(q("#cl")!);
+    expect(read().map(([id]) => id)).toEqual(["TASK-10", "TASK-11"]);
+    click(qa("#cl-crumb .up")[0]);
+    expect(read().map(([id]) => id)).toEqual(["TASK-10", "TASK-11", "TASK-20"]);
+  });
+
+  it("lights the row's chain in the chart as a cell hover does, without a tooltip, and clears it as the pointer leaves", () => {
+    const row = rows()[1];
+    act(() => void row.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    expect(qa("#cl .star.hot").map((s) => s.getAttribute("data-id"))).toEqual(["TASK-11"]);
+    expect(qa("#cl .star.up")).toHaveLength(2);
+    expect(qa("#cl .star.dn").map((s) => s.getAttribute("data-id"))).toEqual(["TASK-12"]);
+    expect(q("#cl-tip")).toBeNull();
+    act(() => void row.dispatchEvent(new PointerEvent("pointerout", { bubbles: true })));
+    expect(q("#cl-svg")!.classList.contains("hovering")).toBe(false);
+  });
+
+  it("opens the task at a click on its row, and leaves the chart where it was", () => {
+    click(rows()[1]);
+    expect(open).toHaveBeenCalledWith("TASK-11");
+    expect(crumb()).toBe("Clusters9 open · 6 linked");
   });
 });
 

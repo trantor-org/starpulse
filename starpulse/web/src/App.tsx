@@ -1,5 +1,5 @@
 // The page's DOM around the canvas: the left navigator, always open,
-// the right rail (recent moves), and the
+// the right rail (recent moves, or the Clusters view's open incidents), and the
 // tooltip and panel the renderer fills. The canvas is the renderer's; this reads
 // what it publishes and asks it to move.
 import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -23,7 +23,7 @@ import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
 import { AdminPage, Clusters, Dags, Kanban, prefetchViews } from "./lazyViews";
 import { ClustersGlyph } from "./features/clusters/ClustersGlyph";
-import { roleOf } from "./features/kanban/kanbanModel";
+import { openIncidents, roleOf } from "./features/kanban/kanbanModel";
 import { boardView, onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
 import { usePhone } from "./shared/usePhone";
 import { renderer as makeRenderer } from "./render/renderer";
@@ -68,6 +68,8 @@ export function App() {
   const [dgSlot, setDgSlot] = useState<HTMLElement | null>(null);
   // and its milestone outline draws in the outline slot below it, where Layers draw on the Star Map
   const [outlineSlot, setOutlineSlot] = useState<HTMLElement | null>(null);
+  // and the Clusters view's Biggest blockers draw in the section the navigator holds for them
+  const [blockersSlot, setBlockersSlot] = useState<HTMLElement | null>(null);
   const prefs = useSyncExternalStore(admin.subscribe, admin.get);
   // a bare address opens the view the Admin chose; one that names a view opens that
   const [chosen, setView] = useState<ViewName>(() => viewOf(location.search, retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn));
@@ -180,7 +182,7 @@ export function App() {
   return (
     <>
       {!held && <canvas ref={canvas} id="c" />}
-      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} choose={choose} open={open}
+      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} blockersSlot={setBlockersSlot} choose={choose} open={open}
         spot={(t) => renderer.current?.spot(t)} selectTask={(id) => renderer.current?.selectTask(id)} />
       <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
@@ -199,13 +201,13 @@ export function App() {
       </Kept>
       <Kept name="clusters" on={view === "clusters"}>
         <Suspense fallback={null}>
-          <Clusters roleOf={toneOf} open={(id) => setLeaf({ id })} />
+          <Clusters roleOf={toneOf} open={(id) => setLeaf({ id })} blockersSlot={blockersSlot} />
           {leaf && <Kanban modalOnly hud={hud} moves={moves} starts={starts} compact={false} searchSlot={null} outlineSlot={null} starMap={flyToLane} opening={leaf} records={held?.records} />}
         </Suspense>
       </Kept>
       <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} filterSlot={dgSlot} /></Suspense></Kept>
       <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
-      <Rail shown={shell} hud={hud} note={view === "kanban" && line && why ? { key: line, text: why } : null}
+      <Rail shown={shell} hud={hud} incidents={view === "clusters" ? openIncidents(hud.cards, hud.roles).map((t) => t.id) : null} openTask={(id) => setLeaf({ id })} note={view === "kanban" && line && why ? { key: line, text: why } : null}
         can={(l) => (view === "kanban" ? !!l.task : view === "star-map" && !!l.task)}
         spot={(l) => {
           setLine(l?.key ?? null);
@@ -277,8 +279,8 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
   );
 }
 
-function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, choose, open, spot, selectTask }: {
-  hud: HudState; jobsData: DagData | null; view: ViewName; phone: boolean; slot: (el: HTMLElement | null) => void; dgSlot: (el: HTMLElement | null) => void; outlineSlot: (el: HTMLElement | null) => void; choose: (v: ViewName) => void; open: (p: Path) => void;
+function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, blockersSlot, choose, open, spot, selectTask }: {
+  hud: HudState; jobsData: DagData | null; view: ViewName; phone: boolean; slot: (el: HTMLElement | null) => void; dgSlot: (el: HTMLElement | null) => void; outlineSlot: (el: HTMLElement | null) => void; blockersSlot: (el: HTMLElement | null) => void; choose: (v: ViewName) => void; open: (p: Path) => void;
   spot: (target: Target | null) => void; selectTask: (id: string) => void;
 }) {
   const [{ query }, keep] = useFilters(STARMAP_PREFS_KEY, NO_STARMAP_FILTERS), setQuery = (v: string) => keep({ query: v });
@@ -370,6 +372,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
         </section>
       )}
       {view === "kanban" && <section className="away outline" ref={outlineSlot} />}
+      {view === "clusters" && <section className="away leaderboard" ref={blockersSlot} />}
       {view === "jobs" && <><Queues pools={hud.pools} /><DagPressure data={jobsData} /></>}
       {view === "star-map" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
       <section className="views admin-sec">
@@ -383,10 +386,19 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
   );
 }
 
-/** The right rail: the recent events, the same in every view. */
-export function Rail({ shown = true, ...body }: { shown?: boolean } & Parameters<typeof RailBody>[0]) {
+/** The right rail: the recent events, or in the Clusters view only the open incidents, `incidents` being the owners' ids. */
+export function Rail({ shown = true, incidents = null, openTask, ...body }: { shown?: boolean; incidents?: string[] | null; openTask?: (id: string) => void } & Parameters<typeof RailBody>[0]) {
   // the frame is always there (the canvas ends at its edge); `shown` fills it
-  return <aside id="rail">{shown && <RailBody {...body} />}</aside>;
+  return <aside id="rail">{shown && (incidents ? <OpenIncidents ids={incidents} open={openTask!} /> : <RailBody {...body} />)}</aside>;
+}
+
+function OpenIncidents({ ids, open }: { ids: string[]; open: (id: string) => void }) {
+  return (
+    <section className="incidents">
+      <h3>Open incidents</h3>
+      {ids.length ? ids.map((id) => <button key={id} type="button" className="inc" onClick={() => open(id)}>{id}</button>) : <div className="none">none</div>}
+    </section>
+  );
 }
 
 function RailBody({ hud, ...feed }: { hud: HudState } & Omit<Parameters<typeof FeedLines>[0], "lines">) {

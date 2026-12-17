@@ -56,6 +56,9 @@ export function scopeOf(model: ClustersModel, trail: Trail): Scope {
   return { sector, cell: cell.cell, ...drilled(cell.cell.drill, holding(cell.cell.children)) };
 }
 
+/** The ranking the model sent for the scope: the board's, the drilled sector's or the drilled task's, in the model's order. */
+export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["blockers"] => (scope.cell ?? scope.sector ?? model).blockers;
+
 /** The chart's circle in the stage, as the mockup places it: inside a margin of 56 px above, 34 below and 20 aside, 34 px in from the
  * nearer edge for the rim and its names, and 6 px below the middle; `at` moves a point of the unit circle onto it. */
 export function circleOf(stage: Stage) {

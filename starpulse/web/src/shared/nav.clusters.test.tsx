@@ -86,6 +86,43 @@ describe("?view=clusters", () => {
   });
 });
 
+describe("the Clusters view's navigator and rail", () => {
+  const rail = () => q("#rail")!.textContent;
+
+  it("draws Biggest blockers under the views, in place of the search, and the rail reads only Open incidents, none", async () => {
+    await start("?view=clusters");
+
+    expect(q("#q")).toBeNull();
+    expect([...host.querySelectorAll("#nav .leaderboard .lb-row .id")].map((e) => e.textContent)).toEqual(["TASK-10", "TASK-11", "TASK-20"]);
+    expect(rail()).toBe("Open incidentsnone");
+  });
+
+  it("lights a hovered row's chain in the chart", async () => {
+    await start("?view=clusters");
+    await act(async () => void host.querySelectorAll("#nav .lb-row")[1].dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+
+    expect([...host.querySelectorAll('#cl .star.hot')].map((e) => e.getAttribute("data-id"))).toEqual(["TASK-11"]);
+  });
+
+  it("lists each open incident's owner in the rail, as a row that opens the task, and not a finished one", async () => {
+    await start("?view=clusters");
+    act(() => stores[0].set({ cards: [card("TASK-12", "ready", { labels: ["incident"] }), card("TASK-13", LIFECYCLE_ROLES.done!, { labels: ["incident"] }), card("TASK-14", "ready")] }));
+    await settle();
+
+    expect([...host.querySelectorAll("#rail .inc")].map((e) => e.textContent)).toEqual(["TASK-12"]);
+    expect(rail()).not.toContain("none");
+    await act(async () => void host.querySelector("#rail .inc")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(q("#kbm [role=dialog]")!.getAttribute("aria-label")).toContain("TASK-12");
+  });
+
+  it("keeps the recent events in the rail on the other views", async () => {
+    await start("?view=star-map");
+
+    expect(rail()).toContain("Recent");
+    expect(rail()).not.toContain("Open incidents");
+  });
+});
+
 describe("a leaf of the Clusters view", () => {
   it("opens the Kanban's task modal over the view, which keeps its drill, and Escape closes it back to the same drill", async () => {
     await start("?view=clusters");

@@ -4,7 +4,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import type { Incident, SpendPhase } from "../../api";
 import type { Judged } from "./move";
-import type { KanbanTask } from "./kanbanModel";
+import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
 
 export interface Item { n: number; text: string; checked: boolean }
@@ -547,9 +547,6 @@ export const HOLDS_SHOWN = 6;
 
 /** One task the rail's Dependencies section names: its id, its title and lane, or null for both when it is not on the board; `owner` when it owns an incident. */
 export interface DepRow { id: string; title: string | null; lane: string | null; owner?: boolean }
-
-/** The label a task carries while it owns an incident. */
-export const INCIDENT_LABEL = "incident";
 
 /** A task's row among `tasks`, one not among them left to be read from its record. */
 export function depRow(tasks: Map<string, KanbanTask>): (id: string) => DepRow {
