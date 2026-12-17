@@ -20,6 +20,7 @@ from starpulse.event_log.claude_sessions import (
 
 _BRIDGE_FIELD = re.compile(r'"bridgeSessionId"\s*:\s*"([^"]+)"')
 _NAME_FIELD = re.compile(r'"agentName"\s*:\s*"([^"]+)"')
+_CONTINUED_FIELD = re.compile(r'"continuedInSessionId"\s*:\s*"([^"]+)"')
 _TASK_NAME = re.compile(r"task-\d+", re.IGNORECASE)
 _HEAD_BYTES = 16 * 1024
 
@@ -42,22 +43,24 @@ def _task_name(name: str) -> str:
 
 
 @functools.lru_cache(maxsize=8192)
-def _declared(path: Path, mtime_ns: int, size: int) -> tuple[frozenset[str], frozenset[str]]:
-    """The bridge ids and task names a transcript declares, read once per version of the file."""
+def _declared(path: Path, mtime_ns: int, size: int) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
+    """The bridge ids, task names and continuing session ids a transcript declares (a `/model` switch writes
+    `continued-in` into the old transcript), read once per version of the file."""
     text = _ends(path)
     matches = map(BRIDGE_ID.fullmatch, _BRIDGE_FIELD.findall(text))
     return (
         frozenset(match[1] for match in matches if match),
         frozenset(filter(None, map(_task_name, _NAME_FIELD.findall(text)))),
+        frozenset(_CONTINUED_FIELD.findall(text)),
     )
 
 
-def _declared_in(path: Path | None) -> tuple[frozenset[str], frozenset[str]]:
+def _declared_in(path: Path | None) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
     try:
         stat = path.stat() if path else None
     except FileNotFoundError:
         stat = None
-    return _declared(path, stat.st_mtime_ns, stat.st_size) if path and stat else (frozenset(), frozenset())
+    return _declared(path, stat.st_mtime_ns, stat.st_size) if path and stat else (frozenset(), frozenset(), frozenset())
 
 
 class ClaudeCodeIdentity:

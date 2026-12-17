@@ -233,7 +233,7 @@ def follow_holder_idle(
         elif event in (ENDED, STARTED):
             heard(task, event, at, session=_session_of(entry))
         else:
-            heard(task, event, at, waiting=event == SETTLED and _waiting(data))
+            heard(task, event, at, session=_session_of(entry), waiting=event == SETTLED and _waiting(data))
 
     def run() -> None:
         behind.since(started)  # trailing from the call until the lookup below is done
