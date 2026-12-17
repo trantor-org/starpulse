@@ -1,4 +1,4 @@
-name: github-pull-request
+name: pull-request
 states:
   start: {initial: true}
   open: {}

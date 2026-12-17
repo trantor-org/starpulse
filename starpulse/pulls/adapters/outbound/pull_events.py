@@ -36,14 +36,14 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 
 JOBS_STREAM = "ci:jobs"
 MACHINE_STREAM = "machine:events"
-GITHUB_MACHINE = "github-pull-request"
+PULL_MACHINE = "pull-request"
 JOB_MACHINE = "ci-job"
 CHECKS_MACHINE = "pr-checks"
 JOB_RESULTS = {"succeeded": "pass", "failed": "failing"}  # a canceled or unknown job says nothing of its check
 JOB_EVENTS = {"JOB_SUCCEEDED": "succeeded", "JOB_FAILED": "failed"}  # a `ci-job` event as the result `ci:jobs` names
-CLOSING = {(GITHUB_MACHINE, "PR_MERGED"), (GITHUB_MACHINE, "PR_CLOSED")}
-REOPENING = (GITHUB_MACHINE, "PR_REOPENED")
-MERGING = (GITHUB_MACHINE, "PR_MERGED")
+CLOSING = {(PULL_MACHINE, "PR_MERGED"), (PULL_MACHINE, "PR_CLOSED")}
+REOPENING = (PULL_MACHINE, "PR_REOPENED")
+MERGING = (PULL_MACHINE, "PR_MERGED")
 ROLLUPS = {(CHECKS_MACHINE, f"ROLLUP_{state}") for state in ("PASSED", "FAILING", "PENDING")}
 REPORTED = (CHECKS_MACHINE, "CHECK_REPORTED")
 REPORT_RESULTS = {"passed": "pass", "failing": "failing", "pending": "pending"}
@@ -160,13 +160,13 @@ def _mergeability(value: str) -> Callable[[Record, Mapping[str, Any], float], Re
 
 #: What each event causes in the record, by (machine, event); a push leaves the head to the next `ci:jobs` entry.
 _DELTAS: dict[tuple[str, str], Callable[[Record, Mapping[str, Any], float], Record]] = {
-    (GITHUB_MACHINE, "PR_OPENED"): lambda *_: {"state": "OPEN"},
+    (PULL_MACHINE, "PR_OPENED"): lambda *_: {"state": "OPEN"},
     REOPENING: reopened,
-    (GITHUB_MACHINE, "CONFLICTED"): _mergeability("CONFLICTING"),
-    (GITHUB_MACHINE, "MERGEABLE"): _mergeability("MERGEABLE"),
-    (GITHUB_MACHINE, "THREADS_CHANGED"): _threads,
-    (GITHUB_MACHINE, "PR_MERGED"): _closed("MERGED"),
-    (GITHUB_MACHINE, "PR_CLOSED"): _closed("CLOSED"),
+    (PULL_MACHINE, "CONFLICTED"): _mergeability("CONFLICTING"),
+    (PULL_MACHINE, "MERGEABLE"): _mergeability("MERGEABLE"),
+    (PULL_MACHINE, "THREADS_CHANGED"): _threads,
+    (PULL_MACHINE, "PR_MERGED"): _closed("MERGED"),
+    (PULL_MACHINE, "PR_CLOSED"): _closed("CLOSED"),
 }
 
 

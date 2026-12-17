@@ -16,7 +16,7 @@ __all__ = [
 ]  # fmt: skip
 
 SOURCE = "github"
-MACHINE = "github-pull-request"
+MACHINE = "pull-request"
 #: The consumer that turns deliveries into machine events.
 CONSUMER = "events"
 #: The events the consumer holds a row for: those that report a pull request fact or a workflow run, and the `status` a

@@ -1,4 +1,4 @@
-"""The `github-pull-request` THREADS_CHANGED of a pull request a review comment arrived on.
+"""The `pull-request` THREADS_CHANGED of a pull request a review comment arrived on.
 
 The pulls consumer keeps the unresolved threads from the deliveries themselves, so the event carries the stored count.
 Its id names the delivery, so a delivery read again collapses on it.

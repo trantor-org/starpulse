@@ -17,7 +17,7 @@ from starpulse.machine_engine.model.snapshot import describe
 
 #: The machine files beside the package: `adapters/runs/` is two levels below them.
 MACHINES = Path(__file__).parents[3] / "machines"
-PULL_REQUEST = load_machine(MACHINES / "github-pull-request.yaml")
+PULL_REQUEST = load_machine(MACHINES / "pull-request.yaml")
 CI_JOB = load_machine(MACHINES / "ci-job.yaml")
 PR_CHECKS = load_machine(MACHINES / "pr-checks.yaml")
 GITHUB_MACHINES = {m.name: describe(m.machine) for m in (PULL_REQUEST, CI_JOB, PR_CHECKS)}
@@ -88,18 +88,16 @@ class GitHubAdapter:
                 "time": epoch_of(stamp),
             }
 
-        events = [event("github-pull-request", "PR_OPENED", pull["user"]["login"], pull["created_at"], "")]
+        events = [event("pull-request", "PR_OPENED", pull["user"]["login"], pull["created_at"], "")]
         checks = bundle["check_runs"]["check_runs"]
         if checks and all(check["status"] == "completed" for check in checks):
             passed = all(check["conclusion"] in _PASSING for check in checks)
             name = "CHECKS_PASSED" if passed else "CHECKS_FAILED"
             events.append(
-                event(
-                    "github-pull-request", name, "github", max(c["completed_at"] for c in checks), pull["head"]["sha"]
-                )
+                event("pull-request", name, "github", max(c["completed_at"] for c in checks), pull["head"]["sha"])
             )
         if pull["merged_at"]:
-            events.append(event("github-pull-request", "PR_MERGED", "github", pull["merged_at"], ""))
+            events.append(event("pull-request", "PR_MERGED", "github", pull["merged_at"], ""))
         elif pull["closed_at"]:
-            events.append(event("github-pull-request", "PR_CLOSED", "github", pull["closed_at"], ""))
+            events.append(event("pull-request", "PR_CLOSED", "github", pull["closed_at"], ""))
         return sorted(events, key=lambda e: e["time"])

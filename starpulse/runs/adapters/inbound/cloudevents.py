@@ -36,6 +36,7 @@ posts the batch again and the log keeps each entry once).
 """
 
 import json
+import logging
 import time
 from collections.abc import Callable, Mapping
 from importlib import import_module
@@ -61,6 +62,11 @@ if TYPE_CHECKING:  # annotation only: the event log opens the database stack
 #: The structured and batch content types the ingest takes.
 SINGLE = "application/cloudevents+json"
 BATCH = "application/cloudevents-batch+json"
+logger = logging.getLogger(__name__)
+
+#: A machine name an earlier release drew, by the name it goes by now: an event under the old one is written as the new
+#: one, and a producer may list either, until Trantor's producers send the new name.
+RENAMED = {"github-pull-request": "pull-request"}
 #: The largest `data` object accepted, as JSON text: a machine event carries a pointer, not a payload.
 MAX_DATA = 8 * 1024
 
@@ -87,6 +93,7 @@ class CloudEventsIngest:
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
     ) -> None:
+        self._noted: set[tuple[str, str]] = set()  # the producers already logged for sending a renamed machine
         self._producers, self._tokens, self._log, self._machines, self._clock = (
             producers,
             dict(tokens),
@@ -238,16 +245,20 @@ class CloudEventsIngest:
         """The `machine:events` fields of one machine CloudEvent."""
         if event.machine is None or event.actor is None:
             raise _Refused(400, "a machine event names its machine and actor")
-        if event.machine not in producer.machines:
+        machine = RENAMED.get(event.machine, event.machine)
+        if machine not in {RENAMED.get(name, name) for name in producer.machines}:
             raise _Refused(403, f"producer {producer.name} may not write machine {event.machine}")
+        if machine != event.machine and (producer.name, event.machine) not in self._noted:
+            self._noted.add((producer.name, event.machine))
+            logger.warning("producer %s sent machine %s; it is %s now", producer.name, event.machine, machine)
         if event.actor not in producer.actors:
             raise _Refused(403, f"producer {producer.name} may not write as {event.actor}")
-        self._declared(event.machine, event.type, event.actor)
+        self._declared(machine, event.type, event.actor)
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
         return {
             "event_id": f"{producer.name}/{event.id}",
-            "machine": event.machine,
+            "machine": machine,
             "event": event.type,
             **({"task": event.subject} if event.subject is not None else {"run": event.run}),
             "actor": event.actor,

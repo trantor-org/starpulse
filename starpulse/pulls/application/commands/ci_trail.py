@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 MACHINE = "ci"
 ACTOR = "github"
 #: The pull request's own machine, which the events consumer drops suite passes from; a pass in this trail is its pass.
-PULL_MACHINE = "github-pull-request"
+PULL_MACHINE = "pull-request"
 #: Conclusions of a finished check suite that fail a push; cancelled, skipped, neutral and stale suites decide nothing.
 _FAILED = frozenset({"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"})
 _DECIDING = _FAILED | {"SUCCESS"}

@@ -228,7 +228,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
         database_url(config.database_url, base),
         {
             **machines,
-            **{name: GITHUB_MACHINES[name] for name in ("github-pull-request", "pr-checks")},
+            **{name: GITHUB_MACHINES[name] for name in ("pull-request", "pr-checks")},
             **MILESTONE_MACHINES,
         },
     )

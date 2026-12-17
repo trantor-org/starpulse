@@ -180,7 +180,7 @@ authentication: keep `host` on loopback or a network you trust, and have the pro
 
 ### Turn deliveries into machine events and pull requests
 
-With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
+With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["pull-request"]`,
 `actors = ["github"]`), the `pulls` child also runs the `events` consumer (`github-events`), which publishes
 one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>.github.<type>.<task>` on the `[bridge]`
 `port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment, the stream keeps every delivery.
@@ -207,7 +207,7 @@ A consumer that is down delays its work only: the stream holds its messages.
    The `pull-reads` consumer takes only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
    thread of its own, so a push's compare per open pull request never holds up a `pulls` write. A push to a base branch
    also asks GitHub whether each open pull request it may have moved still merges. GitHub sends no delivery for that, so
-   when the answer differs from the record's for the same head, the consumer posts the `github-pull-request` machine's
+   when the answer differs from the record's for the same head, the consumer posts the `pull-request` machine's
    `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
 5. The reads' cursors and ETags live in the `github-reads` NATS key-value bucket, one JSON value `{"cursor", "etag"}` per name.
 
@@ -526,7 +526,7 @@ Pull request events reach the event log through the App webhook: point the App's
 failed delivery is redelivered when the receiver starts ([Redeliver failed deliveries when the receiver
 starts](#redeliver-failed-deliveries-when-the-receiver-starts)).
 
-- **`github-pull-request` machine.** `PR_OPENED`, then `CHECKS_PASSED` or `CHECKS_FAILED` once every check run on the
+- **`pull-request` machine.** `PR_OPENED`, then `CHECKS_PASSED` or `CHECKS_FAILED` once every check run on the
   head commit has completed, then `PR_MERGED` or `PR_CLOSED`.
 - **Keys.** Link the pull request's URL to the task as a reference. The consumer selects the unarchived task whose
   references hold that URL and keys the event by it; a branch name alone is not enough. With no task linked it retries,

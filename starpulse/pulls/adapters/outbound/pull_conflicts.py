@@ -1,4 +1,4 @@
-"""The `github-pull-request` CONFLICTED and MERGEABLE of a pull request whose mergeability a push to its base moved.
+"""The `pull-request` CONFLICTED and MERGEABLE of a pull request whose mergeability a push to its base moved.
 
 GitHub sends no delivery when a base push makes an open pull request conflict, so the push's pull reads judge each
 one it may have moved (`pull_reads.refresh`) and hand the answer here. An answer the record already holds for its head
