@@ -21,17 +21,23 @@ _DAY = 86400.0
 
 
 def task_list(
-    asked: TaskListRequest, feed: BoardFeed, worked: Worked, now: float, position: Callable[[], int]
+    asked: TaskListRequest,
+    feed: BoardFeed,
+    worked: Worked,
+    now: float,
+    position: Callable[[], int],
+    rows: Callable[[int], None],
 ) -> bytes | TaskCount:
     """The page of Tasks `asked` for as its JSON bytes, holding the stream `position` it was read at, or with `limit=0`
-    their count; 422 for a pull or cursor the list does not take."""
+    their count; `rows` is told how many Tasks the page holds. 422 for a pull or cursor the list does not take."""
     selection = selection_of(asked, feed, now)
     if not asked.limit:
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    items, following = feed.summaries(selection, asked.limit, worked, after)
-    return b'{"items":%s,"next":%s,"position":%d}' % (items.encode(), to_json(_cursor(following)), at)
+    items, following = feed.summary_rows(selection, asked.limit, worked, after)
+    rows(len(items))
+    return b'{"items":[%s],"next":%s,"position":%d}' % (",".join(items).encode(), to_json(_cursor(following)), at)
 
 
 class TaskChanges:

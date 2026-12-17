@@ -69,6 +69,18 @@ class SummaryMethods(ViewMethods):
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
         `after` of the following page, None when this is the last. `worked` reads the closed stays of those in the working
         lane, the only Cards that draw them. `skip` names fields the caller does not read, which SQL then does not write."""
+        items, following = self.summary_rows(selection, limit, worked, after, skip)
+        return f"[{','.join(items)}]", following
+
+    def summary_rows(
+        self,
+        selection: Selection,
+        limit: int,
+        worked: Worked,
+        after: tuple[float, str] | None = None,
+        skip: Collection[str] = (),
+    ) -> tuple[list[str], tuple[float, str] | None]:
+        """`summaries`, each Task's object apart, for a caller that counts them."""
         rows = self._read_model.page(
             self._roles.done or "",
             self.done_since(),
@@ -85,7 +97,7 @@ class SummaryMethods(ViewMethods):
         working = [row.id for row in rows if row.lane == self._roles.working]
         stays = worked(working, self._roles.working) if working else {}
         # each row's object less its `}`, then the held fields' object less its `{`
-        return f"[{','.join(row.card[:-1] + ',' + self._held_fields(row, stays) for row in rows)}]", following
+        return [row.card[:-1] + "," + self._held_fields(row, stays) for row in rows], following
 
     def assignees(self) -> list[str]:
         """Every id a task is held under."""

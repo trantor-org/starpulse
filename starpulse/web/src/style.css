@@ -1349,6 +1349,5 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 #cl-tip .tip-g span:nth-child(odd) { color: var(--muted); }
 #cl-tip .tip-act { margin-top: 7px; font-size: calc(10.5px * var(--fs)); color: var(--agent-text); }
 #nav .cl-glyph { border: 0; border-radius: 0; fill: none; stroke: currentColor; stroke-width: 1.1; }
-#nav .views .node .n .new { font-style: normal; font-size: calc(9px * var(--fs)); letter-spacing: .14em; color: var(--agent-text); border: 1px solid color-mix(in srgb, var(--agent) 40%, transparent); border-radius: 4px; padding: 1px 5px; }
 #kbm-host { position: fixed; z-index: 40; inset: 0; pointer-events: none; }
 #kbm-host > * { pointer-events: auto; }

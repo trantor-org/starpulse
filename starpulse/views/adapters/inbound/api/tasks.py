@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from opentelemetry import trace
 from pydantic_core import from_json, to_json
 from starlette.requests import Request
 from starlette.responses import Response
@@ -105,7 +106,16 @@ def listed(request: Request) -> TaskCount | Encoded:
     api = seams(request)
 
     asked = checked_query(TaskListRequest, query(request))
-    found = task_list(asked, api.feed, api.history.worked, api.clock(), partial(stream_position, api))
+    span = trace.get_current_span()  # the read's own: its query names and rows say which reads are the slow ones
+    span.set_attribute("starpulse.query_shape", ",".join(sorted(asked.model_fields_set)) or "none")
+    found = task_list(
+        asked,
+        api.feed,
+        api.history.worked,
+        api.clock(),
+        partial(stream_position, api),
+        lambda rows: span.set_attribute("starpulse.rows", rows),
+    )
     # a page is already the JSON the document declares; the server's middleware compresses it for a caller that takes gzip
     return Encoded(found, None) if isinstance(found, bytes) else found
 

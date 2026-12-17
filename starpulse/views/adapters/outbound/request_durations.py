@@ -49,7 +49,8 @@ _bytes = Histogram(
 )
 
 
-def _caller(client: str) -> str:
+def caller(client: str) -> str:
+    """`client` when it is a first-party client in `CALLERS`, else `other`."""
     return client if client in CALLERS else "other"
 
 
@@ -74,13 +75,13 @@ def observe(
     for a read that is no GraphQL request. `root` is that request's root fields (`board+tasks`, or `other`), empty for a
     read that is no GraphQL request."""
     params = "present" if query_string else "none"
-    _durations.labels(route, params, _shape(accepted, query_string), _caller(client), operation, root).observe(seconds)
+    _durations.labels(route, params, _shape(accepted, query_string), caller(client), operation, root).observe(seconds)
 
 
 def observe_response(client: str, operation: str, rows: int, size: int) -> None:
     """Observes the `rows` and `size` bytes one `/graphql` query of `operation` returned to `client`."""
-    _rows.labels(operation, _caller(client)).observe(rows)
-    _bytes.labels(operation, _caller(client)).observe(size)
+    _rows.labels(operation, caller(client)).observe(rows)
+    _bytes.labels(operation, caller(client)).observe(size)
 
 
 def exposition() -> str:
