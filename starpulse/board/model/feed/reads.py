@@ -1,5 +1,7 @@
 """Feed reads: a task, its moves and the machine tasks the page shows."""
 
+import hashlib
+import json
 import re
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
@@ -15,6 +17,13 @@ from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.readmodel.read_model import ReadModel
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+def _memory_digest(memory: Mapping[str, Any]) -> str:
+    """A digest of a task's actor memory, which a delta carries so the actor tells its own memory write apart."""
+    return hashlib.sha1(json.dumps(memory, sort_keys=True, default=str).encode(), usedforsecurity=False).hexdigest()[
+        :12
+    ]
 
 
 class ReadMethods:
@@ -149,7 +158,7 @@ class ReadMethods:
 
     def follow_read_model(self, limit: int = 1000, *, states_only: bool = False) -> int:
         """Publish a `task` delta for each Task the read model changed since the last call, an archived one as gone, each
-        carrying the count archived today, and return how many; each write is followed by a call, so a page open on `tasks` sees the change.
+        carrying the count archived today, the row's version and a digest of its actor memory, and return how many; each write is followed by a call, so a page open on `tasks` sees the change.
 
         With `states_only` each delta carries the agent the summary alone draws (its state and labels, no moves, readable
         verdict, activity or count), which the one query of the pass reads: a follower that asks nothing more of a
@@ -188,6 +197,7 @@ class ReadMethods:
                     "settled": settled,
                     "archived_today": archived_today,
                     "version": summary["version"],
+                    "memory": _memory_digest(summary["actor_memory"]),
                 },
             )
         if changed:

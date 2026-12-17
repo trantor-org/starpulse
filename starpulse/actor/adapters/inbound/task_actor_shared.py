@@ -2,7 +2,7 @@
 
 import hashlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
@@ -22,15 +22,48 @@ HOLDER_RESUME = "HOLDER_RESUME"
 
 class Pass:
     """What the derivation running now did: whether it called a board hook, and whether it could not settle (a transient
-    write failure, a hold it could not read), which keeps its digest from being kept as settled."""
+    write failure, a hold it could not read), which keeps its digest from being kept as settled; and each task record it
+    read, which it reads once (`read_in_pass`)."""
 
-    __slots__ = ("hooked", "unsettled")
+    __slots__ = ("hooked", "records", "unsettled")
 
     def __init__(self) -> None:
         self.hooked = self.unsettled = False
+        self.records: dict[str, tuple[int, Mapping[str, Any] | None]] = {}
 
 
 PASS: ContextVar[Pass | None] = ContextVar("pass", default=None)
+
+
+def read_in_pass(
+    read: Callable[[str], Mapping[str, Any] | None], landed: Callable[[], int]
+) -> Callable[[str], Mapping[str, Any] | None]:
+    """`read`, answered within a derivation from the record it read first, so a pass judging many facts reads each task's
+    record once; a board write in the pass forgets them (`forgetting`), and so does a memory write another thread
+    landed since (`landed` counts them)."""
+
+    def reading(name: str) -> Mapping[str, Any] | None:
+        if (now := PASS.get()) is None:
+            return read(name)
+        stamp, held = landed(), now.records.get(name)
+        if held is None or held[0] != stamp:
+            held = now.records[name] = (stamp, read(name))
+        return held[1]
+
+    return reading
+
+
+def forgetting(edit: Callable[..., Written]) -> Callable[..., Written]:
+    """`edit`, after which the derivation running now reads each record again."""
+
+    def editing(*args: Any, **kwargs: Any) -> Written:
+        try:
+            return edit(*args, **kwargs)
+        finally:
+            if (now := PASS.get()) is not None:
+                now.records.clear()
+
+    return editing
 
 
 def note_hooked() -> None:
