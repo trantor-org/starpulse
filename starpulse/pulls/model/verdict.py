@@ -9,7 +9,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["Verdict", "seeded"]
+from starpulse.board.model.rollup import checks_verdict
+
+__all__ = ["Verdict", "seeded", "verdict_of"]
 
 
 class Verdict(BaseModel):
@@ -32,17 +34,33 @@ class Verdict(BaseModel):
 
 _STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
 _CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
+_CHECKS = {"pass": "passed", "failing": "failed"}
+
+
+def verdict_of(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The verdict record of a pull request record: the one its events projected, else the one its forge fields seed."""
+    return record.get("verdict") or seeded(record)
 
 
 def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The verdict of a record no event has judged yet, from the forge fields the record holds until its readers move;
-    its checks are pending until the adapter reports them."""
+    """The verdict of a record no event has judged yet, from the forge fields the record holds until its readers move:
+    its checks are its head's rollup, and a failure is settled once no required check is pending."""
+    checks = _CHECKS.get(
+        checks_verdict(
+            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
+        ),
+        "pending",
+    )
     return Verdict.model_validate(
         {
             "state": _STATES[record["state"]],
             "draft": record["isDraft"],
             "head": record["headRefOid"],
             "branch": record.get("headRefName") or "",
+            "checks": checks,
+            "settled": checks == "passed"
+            or checks == "failed"
+            and not any(check["result"] == "pending" for check in record["requiredChecks"]),
             "conflict": _CONFLICTS.get(record["mergeable"], "unknown"),
             "unresolved": record["threads"],
             "merge_commit": record["mergeSha"] or "",

@@ -18,9 +18,9 @@ from starpulse.board.model.markdown import (
     REOPEN_CLEARED,
     attention_ask,
 )
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
+from starpulse.pulls.model.verdict import verdict_of
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -301,19 +301,21 @@ def unpushed(facts: TaskFacts, agent: Agent) -> bool:
     return all(facts.head_pushed_at(url) < pushback for url in opened)
 
 
+#: What an unready reason calls each checks verdict that holds a pull request back.
+_UNREADY = {"pending": "pending", "failed": "failing", "passed": "passed"}
+
+
 def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list[str]:
-    """The conditions that keep a pull request record from being ready: draft, conflicting, a mergeability GitHub has not
-    settled, checks that are not passed, a criterion the task still owes, or a head not pushed since the pushback."""
-    verdict = checks_verdict(
-        record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-    )
+    """The conditions that keep a pull request record from being ready: draft, conflicting, a conflict verdict still
+    unknown, checks that are not passed, a criterion the task still owes, or a head not pushed since the pushback."""
+    verdict = verdict_of(record)
     return [
         reason
         for reason, holds in (
             ("draft", record["isDraft"]),
-            ("conflicting", record["mergeable"] == "CONFLICTING"),
-            ("mergeability not settled", record["mergeable"] not in ("MERGEABLE", "CONFLICTING")),
-            (f"checks {verdict}", verdict != "pass"),
+            ("conflicting", verdict["conflict"] == "conflicted"),
+            ("mergeability not settled", verdict["conflict"] == "unknown"),
+            (f"checks {_UNREADY[verdict['checks']]}", verdict["checks"] != "passed"),
             (OPEN_CRITERIA_HOLD, held),
             ("head not pushed since the pushback", stale),
         )
@@ -613,8 +615,8 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The ready or merged pull requests when the task cites one and no open one of them is unready, else None; a
     closed pull request is no delivery and holds nothing. A task with a criterion it still owes
     (`owed`) stays put until it is checked or struck through. After a pushback needing a commit, an open pull request is ready only on a
-    head pushed after it: work checked but never pushed is not on it. An open pull request is ready only when it does not conflict with its base and the rollup of
-    its current head says every required check passed (`checks_verdict`): a required check not posted is not green,
+    head pushed after it: work checked but never pushed is not on it. An open pull request is ready only when its conflict verdict is not conflicted
+    and its checks verdict is passed: a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
     request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
@@ -654,7 +656,7 @@ def open_pulls(
     for url in facts.own_prs(agent):
         record = facts.record(url)
         if record is not None and record["state"] == "OPEN" and problem(record):
-            parts.append(f"{record['repo']}#{record['number']} at {record['headRefOid'][:12]}")
+            parts.append(f"{record['repo']}#{record['number']} at {verdict_of(record)['head'][:12]}")
     if not parts:
         return None
     proof = "; ".join(parts)
@@ -667,12 +669,7 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         facts,
         agent,
         "Pull request checks failed",
-        lambda record: (
-            checks_verdict(
-                record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-            )
-            == "failing"
-        ),
+        lambda record: verdict_of(record)["checks"] == "failed",
     )
 
 
@@ -696,7 +693,7 @@ def pr_draft(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 
 def _conflicts(record: dict[str, Any]) -> bool:
-    return record["mergeable"] == "CONFLICTING"
+    return verdict_of(record)["conflict"] == "conflicted"
 
 
 def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -738,7 +735,7 @@ def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
         bool(urls)
         and unready(facts, agent) is None
         and all(
-            (record := facts.record(url)) and record["state"] == "OPEN" and seen.get(url) == record["headRefOid"]
+            (record := facts.record(url)) and record["state"] == "OPEN" and seen.get(url) == verdict_of(record)["head"]
             for url in urls
         )
     )
