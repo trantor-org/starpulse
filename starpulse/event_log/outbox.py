@@ -239,6 +239,11 @@ def relay(log: EventLog, stream: Stream) -> None:
                     _give_up(log, log.claim, failed)  # an acked row among them is already deleted
                     break
                 except Exception as exc:
+                    if (
+                        log.file and not Path(log.file).exists()
+                    ):  # nothing is left to settle into; a reachable store keeps its retry
+                        logger.info("event outbox: relay stops settling: its store %s is gone", log.file)
+                        return
                     logger.warning("event outbox: relay could not settle its rows; retrying: %s", exc)
                     # adr-exempt: retry
                     time.sleep(RETRY_DELAY)
