@@ -9,6 +9,7 @@ from starpulse.github.model.checks import rollup
 from starpulse.github.model.events import Fact, cloudevent
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.pulls.model.verdicts import Verdicts
+from starpulse.pulls.ports.forge import PullMissing
 
 __all__ = ["GitHubReads"]
 
@@ -33,7 +34,12 @@ class GitHubReads:
         self._transport, self._reader, self._ingest, self._links = transport, GitHubReader(transport), ingest, links
 
     def verdicts(self, repo: str, number: int) -> Verdicts:
-        pull = self._reader.pull(repo, number)
+        try:
+            pull = self._reader.pull(repo, number)
+        except GitHubError as error:
+            if error.status == 404:
+                raise PullMissing(f"{repo}#{number}") from error
+            raise
         sha = pull["head"]["sha"]
         required = self._reader.required(repo, pull["base"]["ref"])
         results = self._reader.results(repo, sha, required)

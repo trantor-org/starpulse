@@ -376,9 +376,11 @@ def start_delivery(
                 TaskLinks(log.engine),
                 pulls,
                 {"github": GitHubAdapter()},
-                GitHubReader(
-                    connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask")
-                ).pull,
+                GitHubReads(
+                    connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask"),
+                    LogIngest(log),
+                    PullLinks(feed),
+                ),
                 identity.current().live,
             ),
             answer_start=lambda ask: answer_start(

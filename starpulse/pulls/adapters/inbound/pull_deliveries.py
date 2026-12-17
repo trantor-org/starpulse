@@ -1,6 +1,5 @@
 """The `pulls` consumer: each saved delivery the spec's Field Sources table names writes the PR store's record of a pull
-request a task links (the adapter drops the rest before this runs), and a link's own read (`read_in`) writes the record of
-the pull request it links.
+request a task links (the adapter drops the rest before this runs).
 
 A `pull_request` delivery carries the whole pull request, but each action writes only the fields the spec's Field Sources table
 names for it. Each row ends in what an edit writes (title, body, base) and the head, so an `edited` or `synchronize`
@@ -45,7 +44,6 @@ __all__ = [
     "head_moved",
     "note_merges",
     "read",
-    "read_in",
 ]
 
 logger = logging.getLogger(__name__)
@@ -330,16 +328,6 @@ def apply(
     if amended is not None:
         amended()
     return True
-
-
-def read_in(store: PullStore, repository: str, pull: Mapping[str, Any], now: float) -> bool:
-    """Write the record of the pull request GitHub answered with `pull`, read once when a task linked it, as a reconcile
-    row writes it, and say whether it wrote. The deliveries before the link were dropped, so this is the state they
-    would have written; a record a later delivery already wrote stands."""
-    body = json.dumps({"pull_request": pull}).encode()
-    return apply(
-        store, Delivery(f"link-read:{repository}#{pull['number']}", "pull_request", "reconciled", repository, body), now
-    )
 
 
 def handle(

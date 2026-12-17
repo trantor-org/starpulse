@@ -1,8 +1,7 @@
 """A task's pull request links: the task actor stores one only on the request of the session that holds the task."""
 
 import logging
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -15,10 +14,8 @@ from starpulse.contracts.api.dto.errors import InvalidBody
 from starpulse.contracts.api.dto.requests import LinkAsk
 from starpulse.event_log import link_events
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.github.adapters.outbound.rest import GitHubError
-from starpulse.pulls.adapters.outbound.github import GitHubAdapter
+from starpulse.pulls.ports.forge import Changes, ForgeReads, PullMissing
 from starpulse.views.application.commands.guard import EDIT_LOCK, RELEASED_ASSIGNEE, held_task, not_held
-lazy from starpulse.pulls.adapters.inbound.pull_deliveries import read_in
 lazy from starpulse.sessions.identity import same_session
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, and moves imports the scheduler
@@ -28,10 +25,7 @@ if TYPE_CHECKING:  # annotation only: the pull store opens the database stack, a
 logger = logging.getLogger(__name__)
 
 #: The forge adapters by instance name: the one place a URL turns into a change reference and back.
-type Forges = Mapping[str, GitHubAdapter]
-
-#: One pull request's GitHub record, as `(repository, number)` reads it; raises `GitHubError`.
-type ReadPull = Callable[[str, int], dict[str, Any]]
+type Forges = Mapping[str, Changes]
 
 
 def _text(ref: ChangeRef) -> str:
@@ -70,41 +64,38 @@ def _target(request: LinkAsk, forges: Forges) -> ChangeRef:
     raise LinkRefused("unrecognised-url", {"error": "; ".join(reasons), "url": request.url, "adapters": list(forges)})
 
 
-def _require_open(named: ChangeRef, ref: str, pulls: PullStore, read_pull: ReadPull) -> dict[str, Any] | None:
-    """The GitHub read of the pull request, None when the store holds it; raises `LinkRefused` for one that is missing or
-    merged. The store (webhook deliveries of a linked pull request) answers, and GitHub is read once only for one the
-    store lacks, as every pull request is before a task links it."""
+def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeReads) -> None:
+    """Raise `LinkRefused` for a pull request that is missing or merged. The store (webhook deliveries of a linked pull
+    request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
+    links it."""
     repo, _, number = named.id.rpartition(":")
-    pull = None
     if records := pulls.find(repo=repo, number=int(number), bodies=False):
         merged = records[0]["state"] == "MERGED"
     else:
         try:
-            pull = read_pull(repo, int(number))
-            merged = bool(pull.get("merged"))
-        except GitHubError as error:
-            if error.status != 404:
-                raise LinkRefused(
-                    "pull-unreadable", {"error": f"{ref} could not be read from GitHub: {error}", "ref": ref}
-                ) from None
+            merged = reads.verdicts(repo, int(number)).state == "merged"
+        except PullMissing:
             raise LinkRefused(
                 "pull-missing", {"error": f"{ref} is a pull request GitHub does not know", "ref": ref}
+            ) from None
+        except OSError as error:
+            raise LinkRefused(
+                "pull-unreadable", {"error": f"{ref} could not be read from GitHub: {error}", "ref": ref}
             ) from None
     if merged:
         raise LinkRefused(
             "pull-merged", {"error": f"{ref} is already merged: only an unmerged pull request is linked", "ref": ref}
         )
-    return pull
 
 
-def _head_branch(named: ChangeRef, pulls: PullStore, read_pull: ReadPull) -> str:
-    """The head branch of the pull request `named`, from the store, else read from GitHub; empty when neither says."""
+def _head_branch(named: ChangeRef, pulls: PullStore, reads: ForgeReads) -> str:
+    """The head branch of the pull request `named`, from the store, else read from the forge; empty when neither says."""
     repo, _, number = named.id.rpartition(":")
     if (records := pulls.find(repo=repo, number=int(number), bodies=False)) and (branch := records[0]["headRefName"]):
         return str(branch)
     try:
-        return str((read_pull(repo, int(number)).get("head") or {}).get("ref") or "")
-    except GitHubError:
+        return reads.verdicts(repo, int(number)).head_branch
+    except OSError:
         return ""
 
 
@@ -173,7 +164,7 @@ def _release(
     tasks: ReadModel,
     links: TaskLinks,
     pulls: PullStore,
-    read_pull: ReadPull,
+    reads: ForgeReads,
     live: Live,
 ) -> bool:
     """Whether the `delivers` link of `named` was taken off the task of UUID `owner` for the task `asker`: only when the
@@ -184,7 +175,7 @@ def _release(
     holder = str((held_task(feed, handle, lean=True) or {}).get("assignee") or "")
     if holder and holder != RELEASED_ASSIGNEE and live(holder):
         return False
-    if keys.for_branch(_head_branch(named, pulls, read_pull)) != keys.canonical(asker):
+    if keys.for_branch(_head_branch(named, pulls, reads)) != keys.canonical(asker):
         return False
     if links.remove(owner, "delivers", _text(named), who) is not None:
         logger.info("%s's delivers link of %s moves to %s, asked by %s", handle, _text(named), asker, who)
@@ -200,7 +191,7 @@ def write_link(
     links: TaskLinks,
     pulls: PullStore,
     forges: Forges,
-    read_pull: ReadPull,
+    reads: ForgeReads,
     live: Live,
 ) -> dict[str, Any]:
     """The link `request` asks for the task `token` names, written now or already stored; raises `LinkRefused`."""
@@ -210,11 +201,11 @@ def write_link(
     try:
         with EDIT_LOCK:
             _require_holder(feed, handle, request.session, request.harness)
-            read = _require_open(named, ref, pulls, read_pull)
+            _require_open(named, ref, pulls, reads)
             try:
                 link, written = links.put(uuid, request.role, ref, who)
             except DeliveredElsewhere as other:
-                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, read_pull, live):
+                if not _release(other.task, handle, named, who, feed, tasks, links, pulls, reads, live):
                     raise
                 link, written = links.put(uuid, request.role, ref, who)
     except DeliveredElsewhere as other:
@@ -226,11 +217,7 @@ def write_link(
             "handle": str(owner["id"]) if owner is not None else other.task,
         }
         raise LinkRefused("delivered-elsewhere", body) from None
-    # a read the store still lacks is a first attempt's, which failed after its link was stored
-    if written or read is not None:
-        if read is not None:  # the deliveries before the link were dropped, so this read is the pull request's state
-            repo, _, number = named.id.rpartition(":")
-            read_in(pulls, repo, read | {"number": int(number)}, time.time())
+    if written:
         feed.relinked(handle)
     return _link(link, handle, forges)
 
@@ -262,7 +249,7 @@ def answer_link(
     links: TaskLinks,
     pulls: PullStore,
     forges: Forges,
-    read_pull: ReadPull,
+    reads: ForgeReads,
     live: Live,
 ) -> tuple[str, str, dict[str, Any]]:
     """The answer to the link ask `ask` (a `link-requested` entry's fields): the event it is published as, the task key it
@@ -275,7 +262,7 @@ def answer_link(
         if ask.get("event") == link_events.UNREQUESTED:
             link = remove_link(request, token, feed, tasks, links, forges)
             return link_events.REMOVED, link["handle"], {**link, "request": ask["request"]}
-        link = write_link(request, token, feed, tasks, links, pulls, forges, read_pull, live)
+        link = write_link(request, token, feed, tasks, links, pulls, forges, reads, live)
     except (LinkRefused, ValidationError) as fault:
         refused = (
             fault
