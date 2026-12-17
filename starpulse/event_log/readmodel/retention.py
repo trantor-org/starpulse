@@ -3,7 +3,7 @@
 import time
 from pathlib import Path
 
-from sqlalchemy import Engine, column, delete, exists, or_, select, table
+from sqlalchemy import Engine, delete, exists, or_, select
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.event_log.readmodel.queries import state_named
@@ -16,24 +16,16 @@ __all__ = ["naming_task", "prune"]
 _RETAIN = 30 * 86400.0
 #: The tasks one write transaction deletes, so a writer waits on the prune only that long.
 _BATCH = 200
-#: The tables with a column naming a task by its UUID but no key to `tasks`, so deleting its row leaves theirs.
-BY_UUID = {
-    "machine_events": "task_id",
-    "machine_tasks": "task_id",
-    "session_tasks": "task_id",
-}
 
 
 def naming_task() -> dict[str, str]:
-    """Each table the prune deletes a task's rows from, by the column naming it: the tables whose key to `tasks` cascades
-    from its row, and those it deletes itself."""
-    cascading = {
+    """Each table whose key to `tasks` cascades from a task's row, by the column naming it."""
+    return {
         key.parent.table.name: key.parent.name
         for held in metadata.tables.values()
         for key in held.foreign_keys
         if key.column.table is tasks and key.ondelete == "CASCADE"
     }
-    return cascading | BY_UUID
 
 
 def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: float | None = None) -> int:
@@ -51,9 +43,6 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
             db.exec_driver_sql("BEGIN IMMEDIATE")  # no task leaves Done or Archived between its choice and its delete
             uuids = db.execute(select(tasks.c.uuid.label("uuid")).where(*gone).limit(_BATCH)).scalars().all()
             owned = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
-            for name, held in BY_UUID.items():
-                rows = table(name, column(held))
-                db.execute(delete(rows).where(rows.c[held].in_(uuids)))
             db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
         for path in owned if root is not None else ():  # once the rows are gone: a file outlives a rolled-back delete
             (root / path).unlink(missing_ok=True)
