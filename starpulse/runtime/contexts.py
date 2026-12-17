@@ -46,8 +46,9 @@ _JOIN_S = 5.0
 
 #: How long a thread keeps the interpreter before another may take it, in seconds. The default 5 ms made a thread that
 #: calls SQLite many times per event wait that long for each call behind a CPU-bound context: 305 events/s alone
-#: fell to 4 with two such threads.
-SWITCH_INTERVAL_S = 0.0005
+#: fell to 4 with two such threads. At 0.1 ms the commit-to-ack time of an event beside three CPU-bound threads fell from
+#: 26 to 16 ms at the median and 45-50 to 30 ms at p95 (0.5 ms before), for about 12% of what eight such threads compute.
+SWITCH_INTERVAL_S = 0.0001
 
 
 #: The context that starts first: the others wait for its first start, so a replaced process folds the Board before

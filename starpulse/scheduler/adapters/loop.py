@@ -24,7 +24,7 @@ import queue
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
@@ -237,21 +237,24 @@ class Loop:
         use: dict[str, float] = {}
         now = self._clock()
         agents = self._open_agents()
+        waiting = self._waiting()
         for task, run in list(self._running.items()):
-            if self._at_work(task, run, agents, now):
+            if self._at_work(task, run, agents, now, waiting):
                 use[run.harness] = use.get(run.harness, 0.0) + 1
-        for task in self._held_outside():
+        for task in self._held_outside(waiting):
             harness = parked.harness if (parked := self._parked.get(task)) else DEFAULT_HARNESS
             use[harness] = use.get(harness, 0.0) + 1
         return use
 
-    def _at_work(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
+    def _at_work(
+        self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float, waiting: Container[str]
+    ) -> bool:
         """Whether a run's session holds a slot: its task is held In Progress, or still in the eligible lane with its start
         or last harness event or OTel record inside `STALE_S`. A task in any other lane holds none: its session is reaped or about to be.
         A run whose task was claimed then returned to the eligible lane holds none either: its session let the task go.
         A session at a prompt that never claimed its task is a resident process doing no work."""
         state = agents[task]["state"] if task in agents else None
-        if task in start_requests.waiting(self._bucket):
+        if task in waiting:
             return False  # its start waits for room: no session yet, so no slot, and it did not claim the task
         if state == self._working:
             run.claimed = True
@@ -273,18 +276,19 @@ class Loop:
         """When `task`'s session last moved the harness machine (`seen` is its row) or sent an OTel record."""
         return max(seen["active"] if seen else 0.0, session_activity.entry(self._bucket, task)["at"])
 
-    def _gone(self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float) -> bool:
+    def _gone(
+        self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float, waiting: Container[str]
+    ) -> bool:
         """Whether a run's task sits in a lane the loop admits from and its session has made no move inside `STALE_S`: the
         session ended without a Stop, so the run is no longer in flight and the task is Ready work again."""
         agent = agents.get(task)
-        return agent is not None and agent["state"] == self._lane and not self._at_work(task, run, agents, now)
+        return agent is not None and agent["state"] == self._lane and not self._at_work(task, run, agents, now, waiting)
 
-    def _held_outside(self) -> set[str]:
+    def _held_outside(self, waiting: Container[str]) -> set[str]:
         """The In Progress tasks `_running` does not hold that a session holds, idle on a wake or mid-turn: an idle session
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
         task sent back with no live session is Ready work (`_candidate`) or waits for its start, not a held one."""
         live = self._live()
-        waiting = self._waiting()
         ended = self._feed.ended_in(HARNESS.name, self._working)
         return {
             agent["id"]
@@ -499,7 +503,7 @@ class Loop:
                 stale = max(run.started_at, self._heard(task, seen)) + STALE_S + 1
                 if stale > now:
                     due.append(stale)
-                elif self._gone(task, run, self._open_agents(), now):
+                elif self._gone(task, run, self._open_agents(), now, self._waiting()):
                     due.append(now)
         return max(0.0, min(due) - now) if due else None
 
@@ -518,7 +522,7 @@ class Loop:
         """
         sessions = []
         agents = self._open_agents()
-        counted = self._held_outside()
+        counted = self._held_outside(self._waiting())
         held = {task: run for task, run in list(self._parked.items()) if task in counted}
         for task, run in [*list(self._running.items()), *held.items()]:
             agent = agents.get(task)
@@ -560,9 +564,10 @@ class Loop:
         row is an empty set."""
         now = self._clock()
         agents = self._open_agents()
+        waiting = self._waiting()
         for task, fields in self._state.inflight().items():
             run = _run_from(fields)
-            if run is not None and (fields.get("stopped") or not self._gone(task, run, agents, now)):
+            if run is not None and (fields.get("stopped") or not self._gone(task, run, agents, now, waiting)):
                 (self._parked if fields.get("stopped") else self._running)[task] = run
         self._starts = self._state.starts()
         names = sorted({*self._running, *self._parked})
@@ -624,6 +629,7 @@ class Loop:
     def _finish(self, now: float, agents: Mapping[str, Mapping[str, Any]]) -> None:
         """Record each run whose task has left the eligible lane and In Progress, or whose session stopped with the task
         still there, and free its capacity."""
+        waiting = self._waiting() if self._running else frozenset[str]()
         for task, run in list(self._running.items()):
             agent = agents.get(task)
             state = agent["state"] if agent else None
@@ -634,7 +640,7 @@ class Loop:
             if state not in (self._lane, self._working):
                 self._close(task, run, state or "closed", now)
                 continue
-            if self._gone(task, run, agents, now):
+            if self._gone(task, run, agents, now, waiting):
                 if not run.claimed:
                     self._end(task)
                 self._close(task, run, SESSION_GONE, now)

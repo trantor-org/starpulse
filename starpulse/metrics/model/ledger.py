@@ -25,7 +25,7 @@ not kept.
 """
 
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from typing import Any, NamedTuple
 
@@ -44,16 +44,18 @@ class Folded(NamedTuple):
     `settled` of them the settled ones; `carry`, the carry at the end of the open rows; `done`, the totals of the rows
     ahead of `rows`, no longer kept; `compacted`, the times of the compactions the export brought to a bound session;
     `closed`, the cases this fold's settled rows ended, each reported by the one fold that ends it, and `cut_short`, the
-    case a session that ended left open (it ends with the session, so a second end reports none)."""
+    case a session that ended left open (it ends with the session, so a second end reports none); `tail`, the signals the
+    state keeps raw, by key, for the next fold to take as `built` instead of building each again from the stored fields."""
 
     state: dict[str, Any]
     rows: list[dict[str, Any]]
     carry: dict[str, Any]
     settled: int
     done: dict[str, Any]
-    compacted: tuple[float, ...] = ()
-    closed: tuple[dict[str, Any], ...] = ()
-    cut_short: dict[str, Any] | None = None
+    compacted: tuple[float, ...]
+    closed: tuple[dict[str, Any], ...]
+    cut_short: dict[str, Any] | None
+    tail: dict[str, Signal]
 
 
 def _carry() -> dict[str, Any]:
@@ -140,6 +142,7 @@ def apply(
     ended: bool = False,
     *,
     bound: str | None,
+    built: Mapping[str, Signal] | None = None,
 ) -> Folded:
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
@@ -152,7 +155,8 @@ def apply(
         if (cut is None or s.time > cut) and s.key not in known:
             known[s.key] = None
             fresh.append(s)
-    raw = sorted([*map(signal_of, tail), *fresh], key=lambda s: s.time)
+    built = built or {}
+    raw = sorted([*(built.get(s["key"]) or signal_of(s) for s in tail), *fresh], key=lambda s: s.time)
     settled, carry = held["rows"], held["carry"]
     p = len(raw) if ended else _settle_point(raw, bool(settled or done))
     if p:
@@ -173,7 +177,8 @@ def apply(
     if after:
         stored["done"] = after
     compacted = tuple(s.time for s in fresh if s.kind == "compaction") if bound else ()
-    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted, tuple(cases), cut_short)
+    kept = {s.key: s for s in raw[p:]}
+    return Folded(stored, [*settled, *open_rows], end, len(settled), before, compacted, tuple(cases), cut_short, kept)
 
 
 def _done_with(held: dict[str, Any], rows: list[dict[str, Any]], case: dict[str, Any] | None) -> dict[str, Any]:
