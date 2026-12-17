@@ -149,6 +149,6 @@ class Changes(_Fields, total=False):
 class TaskChanges(Changes, total=False):
     """What a `PATCH` of a task changes: an edit's fields, and the three states it sets once, which have no base."""
 
-    archived: Literal[False]
+    archived: StrictBool
     completed: Literal[True]
     retired: Literal[True]

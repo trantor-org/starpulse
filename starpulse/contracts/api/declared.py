@@ -103,6 +103,7 @@ BODIES: dict[str, Any] = {
     "task_batch": TasksBatched | ApiError,
     "task_patch": Edited
     | StaleEdit
+    | Archived
     | Restored
     | Retired
     | Reopened

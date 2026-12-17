@@ -814,6 +814,9 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _completed(task, feed, board.complete)
     if "retired" in changes:
         return _retired(task, board.retire)
+    if changes.get("archived") is True:
+        with _read_once(task, feed, board):
+            return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
     if _reopens(request, feed):
         if comment or changes.keys() - {"status", "archived"}:
             raise ReopenWithOthers().refused()

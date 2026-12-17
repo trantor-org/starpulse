@@ -16,11 +16,11 @@ export const archiveWarnings = (task: KanbanTask, roles: Roles): ArchiveWarnings
   session: task.lane === roles.working ? task.live : null,
 });
 
-/** Archive one task, recording `reason` as its comment when it is not empty; a refusal comes back as a value, never a throw. */
+/** Archive one task by patching `archived: true`, recording `reason` as its comment when it is not empty; a refusal comes back as a value, never a throw. */
 export async function postArchive(task: string, reason: string, fetcher: typeof apiFetch = apiFetch): Promise<ArchiveResult> {
   let response: Response;
   try {
-    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason, actor: PAGE_ACTOR }) });
+    response = await fetcher(`/api/tasks/${encodeURIComponent(task)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ changes: { archived: true }, ...(reason.trim() ? { reason } : {}), actor: PAGE_ACTOR }) });
   } catch {
     return { ok: false, reason: "The task writer could not be reached; the task was not archived.", skill: "" };
   }
