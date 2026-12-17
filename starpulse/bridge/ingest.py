@@ -1,8 +1,14 @@
 """The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>` and the server applies it.
 
+The stream also takes `ingest.<board>.<source>.<type>.<task>`, the subject producers move to, on which the NATS server
+filters what a consumer reads before Python sees it: the server's consumer reads only its producers' sources there. A
+message on `ingest.<board>` is applied as before and counted (`starpulse_ingest_old_subject_total{source}`), so the
+producers still on it show until none is.
+
 A message is the ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
-actors and the append are its own. The stream keeps a message until `apply` settles it: an
+actors and the append are its own. The stream keeps a message until `apply` settles it, or for `MAX_AGE_S` when no
+consumer filters its subject: an
 accepted event is acknowledged, a refused one is logged with its type, machine and subject and dropped (no producer is waiting to be told), and one the
 event log did not take is delivered again. One message is in flight at a time and the backlog waits in the stream: a
 message queued in the client behind a slow apply would pass its ack wait and be delivered, and applied, again. A message the log never takes therefore holds back those behind it.
@@ -11,15 +17,18 @@ message queued in the client behind a slow apply would pass its ack wait and be 
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from typing import Any
 
 from nats.errors import MaxPayloadError
-from nats.js.api import ConsumerConfig
+from nats.js.api import ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
+from prometheus_client import CollectorRegistry, Counter
 
+from starpulse.bridge.durable import MAX_AGE_S
 from starpulse.bridge.publisher import Publisher, Unavailable
+from starpulse.event_log.incident_scope import token
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
 
 logger = logging.getLogger(__name__)
@@ -27,6 +36,13 @@ logger = logging.getLogger(__name__)
 CONTENT_TYPE = "application/cloudevents+json"
 DURABLE = "ingest"
 Request = Callable[[str | None, str | None, bytes], tuple[int, dict[str, Any]]]
+METRICS = CollectorRegistry()
+_old = Counter(
+    "starpulse_ingest_old_subject",
+    "Messages applied from the old ingest.<board> subject, by the source they name",
+    ["source"],
+    registry=METRICS,
+)
 
 
 def stream(board: str) -> str:
@@ -37,6 +53,21 @@ def subject(board: str) -> str:
     return f"ingest.{board}"
 
 
+def filters(board: str, sources: Collection[str]) -> list[str]:
+    """The server consumer's filter subjects: `ingest.<board>` and each of `sources`' own, or every source's."""
+    return [subject(board), *([f"ingest.{board}.{token(s)}.>" for s in sources] or [f"ingest.{board}.>"])]
+
+
+def stream_config(board: str) -> StreamConfig:
+    return StreamConfig(
+        name=stream(board),
+        subjects=[subject(board), f"ingest.{board}.>"],
+        retention=RetentionPolicy.WORK_QUEUE,
+        storage=StorageType.FILE,
+        max_age=MAX_AGE_S,
+    )
+
+
 class Producer:
     """Publishes CloudEvents to `board`'s ingest as the producer holding `token`; the connection opens on the first post."""
 
@@ -45,7 +76,7 @@ class Producer:
             subject(board),
             {"Authorization": f"Bearer {token}", "Content-Type": CONTENT_TYPE},
         )
-        self._link = Publisher(url, stream(board), [self._subject], work_queue=True)
+        self._link = Publisher(url, stream(board), [], config=stream_config(board))
 
     def post(self, event: dict[str, Any]) -> int:
         """201 once the stream holds `event`, 413 when it is over the server's payload limit, 0 when the server is unreachable.
@@ -65,22 +96,29 @@ class Producer:
         self._link.close()
 
 
-def _named(raw: bytes) -> str:
+def _event(raw: bytes) -> dict[str, Any]:
     try:
         event = json.loads(raw)
     except ValueError:
-        return ""
-    if not isinstance(event, dict):
+        return {}
+    return event if isinstance(event, dict) else {}
+
+
+def _named(raw: bytes) -> str:
+    if not (event := _event(raw)):
         return ""
     named = " ".join(f"{key}={event[key]!r}" for key in ("type", "machine", "subject") if key in event)
     return f" [{named}]"
 
 
-def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
-    """Apply what producers publish to `board`'s ingest through `ingest` until `stop` is set, waiting for a server that is down."""
-    link = Publisher(url, stream(board), [subject(board)], work_queue=True)
+def apply(url: str, board: str, ingest: Request, stop: StopEvent, sources: Collection[str] = ()) -> None:
+    """Apply what `sources` (every producer when empty) publish to `board`'s ingest through `ingest` until `stop` is set,
+    waiting for a server that is down."""
+    link, wanted = Publisher(url, stream(board), [], config=stream_config(board)), filters(board, sources)
 
     async def receive(message: Any) -> None:
+        if message.subject == wanted[0]:
+            _old.labels(str(_event(message.data).get("source", ""))).inc()
         headers = message.headers or {}
         try:
             status, body = await asyncio.get_running_loop().run_in_executor(
@@ -101,17 +139,18 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent) -> None:
 
     async def subscribe(js: Any) -> Any:
         # `subscribe` keeps an existing consumer's config, and an update still redelivers all it holds unacknowledged, so
-        # one with another limit is deleted: the work-queue stream keeps those messages for its successor
+        # one with another limit or other filters is deleted: the work-queue stream keeps those messages for its successor
         with suppress(NotFoundError):
-            if (await js.consumer_info(stream(board), DURABLE)).config.max_ack_pending != 1:
+            held = (await js.consumer_info(stream(board), DURABLE)).config
+            if held.max_ack_pending != 1 or (held.filter_subjects or [held.filter_subject]) != wanted:
                 await js.delete_consumer(stream(board), DURABLE)
         return await js.subscribe(
-            subject(board),
+            wanted[0],
             durable=DURABLE,
             stream=stream(board),
             cb=receive,
             manual_ack=True,
-            config=ConsumerConfig(max_ack_pending=1),
+            config=ConsumerConfig(max_ack_pending=1, filter_subjects=wanted),
         )
 
     try:

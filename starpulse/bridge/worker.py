@@ -125,13 +125,14 @@ def start(
     running: Callable[[str], bool] | None = None,
     *,
     state: Bucket,
+    sources: Collection[str] = (),
 ) -> Callable[[], None]:
     """Start the bridge over `log` for `board`, ending when `stop` is set; `feed()` is the board's read side. Return its reload.
     The board-down incidents it takes are asked of the task actor through `state` (`incident_requests`).
 
     `route` finds how to reach a session's consumer: with it, the events waiting on a consumer it knows are delivered
     (`bridge.delivery`); `running` says whether a consumer's session runs, so a routeless one that does leaves delivery behind. `settle` runs after each lane move and `reconcile`. `registered` runs when the delivery starts and each time a session registers. `events` applies what producers publish to the
-    board's ingest (`bridge.ingest`); without it none is applied.
+    board's ingest (`bridge.ingest`), the NATS server filtering out every source but `sources` (none: every one); without it none is applied.
     """
     stream = f"starpulse-{board}"
     url = f"nats://127.0.0.1:{port}"
@@ -187,6 +188,6 @@ def start(
     ).start()
     if events:
         threading.Thread(
-            target=ingest.apply, args=(url, board, events, stop), name="bridge-ingest", daemon=True
+            target=ingest.apply, args=(url, board, events, stop, sources), name="bridge-ingest", daemon=True
         ).start()
     return lambda: logger.info("reload: the bridge reads [bridge] at start; restart serve to apply a change")
