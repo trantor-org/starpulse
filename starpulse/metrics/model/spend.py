@@ -15,6 +15,9 @@ is weighed against peers' qa; a task that ran neither `qa` nor `deliver` (typica
 in `implement`) takes instead its cell's whole-task median, the median of the peers' summed phase `wte` (their main
 profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is `above_norm`.
 
+A phase's `background_models` are the `models` every step of which was a background call (a side request with no
+subagent: the harness's own prompt suggestion or session title), still counted in its steps, tokens and `wte`.
+
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 """
 
@@ -45,6 +48,8 @@ def wte(tokens: Mapping[str, int]) -> float:
 
 
 _FIELDS = (*CLASSES, "steps", "compactions", "wte")
+#: `_FIELDS` and the steps of them that were background calls, which a phase reports as the models only they used.
+_COUNTED = (*_FIELDS, "background")
 _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 #: The phase machine's states that are a phase of their own.
 _OWN_PHASES = PHASES[2:]
@@ -56,11 +61,11 @@ _WHOLE = "whole"
 
 def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
     """The totals of the Stays `held` per model and effort pair."""
-    sums: dict[tuple[str, str | None], dict[str, float]] = defaultdict(lambda: dict.fromkeys(_FIELDS, 0))
+    sums: dict[tuple[str, str | None], dict[str, float]] = defaultdict(lambda: dict.fromkeys(_COUNTED, 0))
     for stay in held:
         for pair in stay["spend"]:
             into = sums[pair["model"], pair["effort"]]
-            for name in _FIELDS:
+            for name in _COUNTED:
                 into[name] += pair.get(_STORED_NAME.get(name, name), 0)
     return sums
 
@@ -79,7 +84,7 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     sums = {name: _totals(stays) for name, stays in own.items()}
     for taken in sums.values():
         for pair, row in taken.items():
-            for name in _FIELDS:
+            for name in _COUNTED:
                 rest[pair][name] -= row[name]
     found = {"setup": sums["setup"], "implement": rest, **{name: sums[name] for name in _OWN_PHASES}}
     rows = {}
@@ -89,9 +94,13 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
             continue
         spent = {pair: row for pair, row in pairs.items() if row["steps"] > 0}
         main = max(spent, key=lambda pair: spent[pair]["wte"], default=("", ""))
+        unseen = defaultdict[str, float](float)  # a model's steps that were no background call
+        for (model, _), row in spent.items():
+            unseen[model] += row["steps"] - row["background"]
         rows[name] = {
             **total,
-            "models": sorted({model for model, _ in spent}),
+            "models": sorted(unseen),
+            "background_models": sorted(model for model, steps in unseen.items() if steps <= 0),
             "profile": profile_of(main[0], main[1] or ""),
         }
     return rows

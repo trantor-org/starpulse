@@ -6,7 +6,7 @@ import { TaskView } from "./TaskView";
 import sheet from "../../style.css?raw";
 import { detailOf, props, record } from "../../tests/taskViewFixtures";
 
-const row = { task: "TASK-1", phase: "implement", steps: 3, compactions: 2, models: ["claude-sonnet-5-5"], wte: 900, task_wte: 900, norm_wte: null, above_norm: false, no_norm_reason: "under 5 peers in kind × size" };
+const row = { task: "TASK-1", phase: "implement", steps: 3, compactions: 2, models: ["claude-sonnet-5-5"], background_models: [], wte: 900, task_wte: 900, norm_wte: null, above_norm: false, no_norm_reason: "under 5 peers in kind × size" };
 
 /** The Spend section's boxes, without their text: every line has one fixed height, so equal boxes are an equal height. */
 const boxes = (host: Element) => {

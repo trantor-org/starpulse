@@ -694,7 +694,7 @@ describe("the task view's Pull requests rail", () => {
 
   it("draws Reading spend for a task opened over another instead of the first task's rows", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
+    const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], background_models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
     const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
     try {
       await act(async () => root.render(<TaskView {...props({ detail: detailOf(record, { spend: rows as never }) })} />));

@@ -3,7 +3,8 @@
 A command is validated against the active version and its Event records that version's hash, so a replay reads each
 Event under the definition that wrote it. A change that drops a State holding live Tasks is accepted only with a
 `migrations` mapping, and then every affected Task gets a `Remapped` Event in the same transaction that activates the
-new version: one stale Task rolls the whole change back.
+new version: one stale Task rolls the whole change back. That transaction also raises one `machine-definition` `ACTIVATED`
+entry on `machine:events`, which the NATS bridge publishes, so a reader that caches a definition drops it on the event.
 
 A version's hash is its definition's digest, which ignores much of a document, a State's label among it. A document
 that differs from the one kept under that digest gets a hash of the digest and itself, so the edit is a version.
@@ -21,7 +22,7 @@ from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.contracts.stamps import utc
-from starpulse.event_log import machine_refs
+from starpulse.event_log import changes, events, machine_refs
 from starpulse.event_log.held import forget
 from starpulse.event_log.store import state_rows
 from starpulse.event_log.store.event_store import EventStore, NewEvent, StaleVersion, StoredEvent
@@ -144,6 +145,10 @@ class MachineRegistry:
                     self._store.append("task", task.id, task.version, [remap], connection=db)
                 elif self._store.head_in(db, "task", task.id) != task.version:
                     raise StaleVersion(f"{task.id}: its stream moved after it was read at version {task.version}")
+            fields = events.fields_of(
+                events.DEFINITIONS, events.ACTIVATED, actor="starpulse", run=name, data={"hash": digest}
+            )
+            changes.raise_change(db, events.STREAM, fields)
             if within is not None:
                 within(db)
             return digest if revision is None else str(revision(db, digest))

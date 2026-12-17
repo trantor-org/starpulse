@@ -99,7 +99,7 @@ when the window is longer than the folded history or the instance receives no te
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.
-- `compactions`: the compactions that fell in the phase. `models`: the models used.
+- `compactions`: the compactions that fell in the phase. `models`: the models used. `background_models`: the `models` every request of which was a background call, one Claude Code makes beside the work with no subagent behind it (a prompt suggestion, a session title); they stay counted in `steps`, the tokens and `wte`, and the task view's Spend section names them apart, as `background:`. A request recorded before the count was kept reads as no background call.
 - `task_wte`: `wte` over the task's phases in the window. `phase_norm_wte`: the median `wte` of the tasks of its kind and size that
   ran this phase mostly on the same `<model>-<effort>` (the pair that spent the most `wte`, each `unknown` when the harness
   recorded none); a pair with under 5 such tasks falls back to the kind and size cell, and null under 5 there.

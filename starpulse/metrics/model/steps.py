@@ -48,6 +48,7 @@ def _step(task: str | None, s: Signal) -> dict[str, Any]:
         "model": s.model,
         "effort": s.effort,
         "origin": s.origin,
+        "background": s.origin == "side" and not s.agent_id,
         "skill": NO_SKILL,
         "activities": [],
         "keys": [],

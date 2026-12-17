@@ -24,6 +24,10 @@ class SpendPhase(_Api):
     wte: float = Field(description="Uncached input + 1.25 x cache write + 0.1 x cache read + 5 x output.")
     compactions: int = Field(description="The compactions that fell in the phase.")
     models: list[str]
+    background_models: list[str] = Field(
+        description="The `models` every request of which was a background call: one Claude Code makes beside the work, "
+        "with no subagent behind it (a prompt suggestion, a session title). Still counted in `steps`, the tokens and `wte`."
+    )
     task_wte: float = Field(description="`wte` summed over the task's phases.")
     overcounted: bool = Field(
         description="The task holds spend recorded before `[analytics] counted_once_since`, when a model call was stored "
