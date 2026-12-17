@@ -79,7 +79,7 @@ class PinGate:
                 ]
                 records = list(map(_projected, [child, *bumps]))
                 projected = {record["url"]: record for record in records}
-                linked = link(projected, self._repos, self._pins.pointer, self._pins.reaches)
+                linked = link(projected, self._repos, self._pins)
                 applied = linked[records[0]["url"]].get("applied_by")
                 if not applied and not self._at_head(found[1], child["mergeSha"], path):
                     if failing := self._pins.failing():

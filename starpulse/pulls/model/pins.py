@@ -2,10 +2,10 @@
 
 A `[[repos]]` entry says a repository's merges reach live state through the parent's pin bump: the parent merge whose
 submodule pointer first contains the child's merge commit. `link` finds that merge; the pointer and containment
-reads are GitHub calls, so `GitHub` memoizes them (a commit's pointer and a pair of commits never change) and the
-caller runs `link` on the timer that projects pull requests, never under the feed's lock. The answers are saved with
-the Board (`answers`), and `GitHub` takes them back before its first read (`saved`), whoever makes it, so a restart
-asks GitHub for none of them again.
+reads are the commits port's, which `GitHub` answers and memoizes (a commit's pointer and a pair of commits never
+change), and the caller runs `link` on the timer that projects pull requests, never under the feed's lock. The answers
+are saved with the Board (`answers`), and `GitHub` takes them back before its first read (`saved`), whoever makes it,
+so a restart asks GitHub for none of them again.
 """
 
 import re
@@ -17,7 +17,7 @@ from typing import Protocol
 
 from starpulse.github.model.pulls import PullAt, pull_at
 
-__all__ = ["LiveBuild", "Pins", "Repo", "build_commit", "contained", "link", "running_commit"]
+__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "build_commit", "contained", "link", "running_commit"]
 
 @dataclass(frozen=True)
 class Repo:
@@ -52,12 +52,21 @@ def running_commit() -> str | None:
     return build_commit(metadata.version("starpulse"))
 
 
-class Pins(Protocol):
-    """The two reads `link` needs from the parent and the child repositories."""
+class Commits(Protocol):
+    """What the pin rule asks of a forge: the submodule pointer at a commit and whether one commit contains another.
+    Pulls' forge port for it (`pulls.ports.forge`); declared here because the model sits below the ports."""
 
-    def pointer(self, repo: str, sha: str, path: str) -> str | None: ...
+    def pointer(self, repo: str, sha: str, path: str) -> str | None:
+        """The commit the repository (`owner/name`) pins at submodule `path` as of `sha`, None when unreadable."""
+        ...
 
-    def reaches(self, repo: str, sha: str, pointer: str) -> bool: ...
+    def reaches(self, repo: str, sha: str, pointer: str) -> bool:
+        """Whether commit `pointer` of the repository contains `sha`."""
+        ...
+
+
+class Pins(Commits, Protocol):
+    """The commits port, and the reads of the default branch's head and of the reads that failed."""
 
     def head(self, repo: str) -> str | None: ...
 
@@ -67,15 +76,13 @@ class Pins(Protocol):
 def link(
     pulls: Mapping[str, Mapping],
     repos: Sequence[Repo],
-    pointer: Callable[[str, str, str], str | None],
-    reaches: Callable[[str, str, str], bool],
+    commits: Commits,
 ) -> dict[str, dict]:
     """`pulls` (records by URL) with `applied_by` on each merged pull request of a declared repository.
 
     `applied_by` is the merge commit of the earliest later merge in any other repository whose submodule pointer at
-    the declared path contains the child's merge commit, or None while no such merge exists. `pointer(repo, sha, path)`
-    is the commit the parent (`owner/name`) pins at `path` as of `sha`, None when unreadable; `reaches(repo, sha,
-    pointer)` says whether commit `pointer` of the child (`owner/name`) contains `sha`.
+    the declared path contains the child's merge commit, or None while no such merge exists. `commits` answers the
+    pointer a parent pins and whether it contains the child's merge.
     """
     pinned = {repo.name: repo.path for repo in repos}
 
@@ -102,8 +109,8 @@ def link(
         for later, parent_found, parent in parents:
             if later < at:
                 continue
-            at_parent = pointer(parent_found.repo, parent["merge_sha"], path)
-            if at_parent and reaches(found.repo, child["merge_sha"], at_parent):
+            at_parent = commits.pointer(parent_found.repo, parent["merge_sha"], path)
+            if at_parent and commits.reaches(found.repo, child["merge_sha"], at_parent):
                 applied = parent["merge_sha"]
                 break
         out[child["url"]]["applied_by"] = applied

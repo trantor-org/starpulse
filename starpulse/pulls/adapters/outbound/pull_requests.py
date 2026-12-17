@@ -190,7 +190,7 @@ class PullRequests:
         which lands on the rows as they are by then, so a save during the walk is not undone."""
         wanted, stored = self._rows()
         if self._repos:
-            linked = link(self._last, self._repos, self._pins.pointer, self._pins.reaches)
+            linked = link(self._last, self._repos, self._pins)
             with self._lock:
                 for url, row in self._last.items():
                     self._carry_applied_by(row, linked.get(url, {}))

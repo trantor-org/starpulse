@@ -60,6 +60,7 @@ from starpulse.event_log.follower_wakes import WAKES
 from starpulse.event_log.lock_holders import log_holders_on_lock
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.signals import Signals, read_value
+from starpulse.event_log.store_commits import COMMITS
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
     epoch,
@@ -768,6 +769,7 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
         engine = create_engine(url, connect_args=connect_args, pool_size=size, max_overflow=overflow)
     event.listen(engine, "connect", _sqlite_pragmas)
     event.listen(engine, "commit", _stamp_commit)
+    event.listen(engine, "commit", lambda _: COMMITS.inc())
     event.listen(engine, "rollback", _forget_unstamped)
     event.listen(engine, "handle_error", _forget_refused_commit)
     event.listen(engine, "savepoint", _mark_savepoint)

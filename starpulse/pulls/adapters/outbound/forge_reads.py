@@ -1,0 +1,82 @@
+"""The GitHub adapter of the reads port: one pull request's verdicts from GitHub now, and its end posted as the event the
+webhook would have produced."""
+
+from typing import Any, Literal, cast
+
+from starpulse.github.adapters.outbound.head_reader import GitHubReader
+from starpulse.github.adapters.outbound.rest import GitHubError, Transport
+from starpulse.github.model.checks import rollup
+from starpulse.github.model.events import Fact, cloudevent
+from starpulse.github.ports.events import Ingest, Links
+from starpulse.pulls.model.verdicts import Verdicts
+
+__all__ = ["GitHubReads"]
+
+#: GitHub's `mergeable`: null while it computes.
+_CONFLICT: dict[bool | None, Literal["mergeable", "conflicted", "unknown"]] = {
+    True: "mergeable",
+    False: "conflicted",
+    None: "unknown",
+}
+_THREADS = (
+    "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name)"
+    "{pullRequest(number:$number){reviewThreads(first:100,after:$after)"
+    "{pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
+)
+
+
+class GitHubReads:
+    """Reads over `transport`, signed in with a token that can read rules, check runs, statuses and pull requests. A
+    refused or unreachable read, or an ingest that refuses the end, raises, so the caller asks again."""
+
+    def __init__(self, transport: Transport, ingest: Ingest, links: Links) -> None:
+        self._transport, self._reader, self._ingest, self._links = transport, GitHubReader(transport), ingest, links
+
+    def verdicts(self, repo: str, number: int) -> Verdicts:
+        pull = self._reader.pull(repo, number)
+        sha = pull["head"]["sha"]
+        required = self._reader.required(repo, pull["base"]["ref"])
+        results = self._reader.results(repo, sha, required)
+        merged = bool(pull.get("merged"))
+        found = Verdicts(
+            state="merged" if merged else "open" if pull["state"] == "open" else "closed",
+            draft=bool(pull.get("draft")),
+            head_sha=sha,
+            head_branch=pull["head"].get("ref", ""),
+            checks=cast(Literal["pending", "passed", "failing"], rollup(required, results)),
+            settled="pending" not in {results.get(name, "pending") for name in required},
+            conflict=_CONFLICT[pull.get("mergeable")],
+            threads=self._threads(repo, number),
+            merge_commit=pull.get("merge_commit_sha") if merged else None,
+            merged_at=pull.get("merged_at"),
+        )
+        self._post_end(repo, number, pull, found)
+        return found
+
+    def _threads(self, repo: str, number: int) -> int:
+        owner, name = repo.split("/")
+        unresolved, after = 0, None
+        while True:
+            variables = {"owner": owner, "name": name, "number": number, "after": after}
+            status, body = self._transport("POST", "/graphql", {"query": _THREADS, "variables": variables})
+            if status != 200 or body.get("errors"):
+                raise GitHubError(status, "/graphql", str(body.get("errors", "")))
+            page = body["data"]["repository"]["pullRequest"]["reviewThreads"]
+            unresolved += sum(not each["isResolved"] for each in page["nodes"])
+            if not page["pageInfo"]["hasNextPage"]:
+                return unresolved
+            after = page["pageInfo"]["endCursor"]
+
+    def _post_end(self, repo: str, number: int, pull: dict[str, Any], found: Verdicts) -> None:
+        """Post the merge or the close a pull request linked to a task has, keyed as `events.facts_of` keys the delivery."""
+        if found.state == "merged" and found.merge_commit:
+            fact = Fact("PR_MERGED", repo, number, found.merge_commit)
+        elif found.state == "closed":
+            stamp = pull.get("closed_at")
+            fact = Fact("PR_CLOSED", repo, number, f"{found.head_sha}@{stamp}" if stamp else found.head_sha)
+        else:
+            return
+        if (task := self._links.task_for(repo, number)) is None:
+            return
+        if (status := self._ingest.post(cloudevent(fact, task))) != 201:
+            raise OSError(f"{repo}#{number}: the ingest answered {status} to {fact.event}")
