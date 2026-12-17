@@ -483,11 +483,24 @@ def local_ids(sessions: Path, bridges: Collection[str]) -> set[str]:
     return {str(record.get("sessionId", "")) for record in records}
 
 
+def _place(root: Path, session: str, cwd: object) -> None:
+    """Adds to the last listing the transcript a running session's `cwd` places it at, when the listing lacks it: a
+    session started since then is read by one stat, not by listing every project directory again."""
+    kept = _LISTINGS.get(root)
+    if kept is None or not cwd or session in kept[1] or not SESSION_ID.fullmatch(session):
+        return
+    path = root / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session}.jsonl"
+    if path.exists():
+        with _LISTING:
+            kept[1].setdefault(session, []).append(path)
+
+
 def holder_activity(transcripts: Path, sessions: Path, assignee: str, *, now: float) -> dict[str, Any] | None:
     """`session_activity` of the session holding a task, whether its assignee is the local session id or the claude.ai
     URL of its bridge, with that local id as `session`; None when the holder is not a running session with a transcript."""
     session = local_id(sessions, assignee)
-    if session and record_of(sessions, session) is not None:
+    if session and (record := record_of(sessions, session)) is not None:
+        _place(transcripts, session, record.get("cwd"))
         key = (transcripts, session)  # its transcript may have appeared since a read missed it: look again sooner
         if key in _MISSES:
             _MISSES[key] = min(_MISSES[key], _MISSES[key] - MISS_TTL_S + RUNNING_MISS_TTL_S)
