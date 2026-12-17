@@ -22,26 +22,40 @@ _MARK = (
     .where(event_outbox.c.event_id == bindparam("of_event"), event_outbox.c.placed.is_not(True))
     .values(placed=True)
 )
+_REPLACED = delete(machine_tasks).where(
+    machine_tasks.c.machine_id == bindparam("machine_id"),
+    or_(machine_tasks.c.task_id == _NAMED, machine_tasks.c.run == bindparam("task")),
+)
+_PLACED = {
+    True: insert(machine_tasks).values(
+        machine_id=bindparam("machine_id"), state_id=bindparam("state_id"), subject_kind="task", task_id=_NAMED
+    ),
+    False: insert(machine_tasks).values(
+        machine_id=bindparam("machine_id"), state_id=bindparam("state_id"), subject_kind="run", run=bindparam("task")
+    ),
+}
+_LOADED = select(machine_tasks, machine_refs.key_of(machine_tasks.c.state_id).label("state")).where(
+    machine_tasks.c.machine_id == machine_refs.id_of(bindparam("machine")),
+    or_(machine_tasks.c.task_id == task_uuid.of(bindparam("task")), machine_tasks.c.run == bindparam("task")),
+)
 
 
 def save(db: Connection, machine: str, key: str, agent: Mapping[str, Any], *, task: bool) -> None:
     """Make `agent` the row `machine` holds for `key`, a task's (named by its UUID) when `task`, else a run's; an agent
     that is `gone` leaves none. The machine and its state must have rows."""
     refs = machine_refs.ids(db, machine, agent["state"])
-    values = [{"task": key, "machine_version_id": refs.machine_version_id} | columns_of(agent)]
-    named = task_uuid.of(bindparam("task"))
-    db.execute(
-        delete(machine_tasks).where(
-            machine_tasks.c.machine_id == refs.machine_id,
-            or_(machine_tasks.c.task_id == named, machine_tasks.c.run == bindparam("task")),
-        ),
-        values,
-    )
+    values = [
+        {
+            "task": key,
+            "machine_id": refs.machine_id,
+            "state_id": refs.state_id,
+            "machine_version_id": refs.machine_version_id,
+        }
+        | columns_of(agent)
+    ]
+    db.execute(_REPLACED, values)
     if not agent.get("gone"):  # a session that ended leaves no row
-        subject = (
-            {"subject_kind": "task", "task_id": named} if task else {"subject_kind": "run", "run": bindparam("task")}
-        )
-        db.execute(insert(machine_tasks).values(machine_id=refs.machine_id, state_id=refs.state_id, **subject), values)
+        db.execute(_PLACED[task], values)
 
 
 class MachinePlacer:
@@ -97,12 +111,7 @@ class MachinePlacer:
     @staticmethod
     def _load(db: Connection, machine: str, task: str) -> dict | None:
         """The agent a machine last placed the task as, or None when it has no row."""
-        row = db.execute(
-            select(machine_tasks, machine_refs.key_of(machine_tasks.c.state_id).label("state")).where(
-                machine_tasks.c.machine_id == machine_refs.id_of(machine),
-                or_(machine_tasks.c.task_id == task_uuid.of(task), machine_tasks.c.run == task),
-            )
-        ).first()
+        row = db.execute(_LOADED, {"machine": machine, "task": task}).first()
         return agent_of(machine, task, row) if row else None
 
 
