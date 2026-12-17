@@ -396,18 +396,15 @@ export function docLinks(record: Pick<TaskRecord, "milestone" | "documentation">
   return links;
 }
 
-/** Milliseconds a record read while the pointer rested on its card stays fresh enough for its modal to draw without reading again. */
+/** Milliseconds a record read ahead of its modal (the boot's read of a linked task) stays fresh enough for the modal to draw without reading again. */
 export const READ_AHEAD_MS = 10_000;
-
-/** Milliseconds the pointer rests on a card before its modal is drawn hidden, so a pointer passing over cards draws none. */
-export const PRE_DRAW_REST_MS = 80;
 
 /** A Detail read ahead: when it was asked for, the read, and its result once that has landed. */
 export interface HeldDetail { at: number; lane?: string; read: Promise<TaskDetail | null>; got?: TaskDetail | null }
 
 /**
- * Records read while the pointer rests on a card, so the click draws the whole record at once instead of the snapshot's
- * entry and a request later. A read is held for `READ_AHEAD_MS`, as fresh as a modal opened when the hover began.
+ * Records read ahead of their modal (the boot's read of a linked task), so it draws the whole record at once instead of the snapshot's
+ * entry and a request later. A read is held for `READ_AHEAD_MS`, as fresh as a modal opened when it began.
  */
 export class DetailCache {
   private held = new Map<string, HeldDetail>();

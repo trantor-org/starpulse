@@ -9,7 +9,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
-import { PRE_DRAW_REST_MS, DetailCache, type TaskRecord } from "./taskViewModel";
+import { DetailCache, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
@@ -35,8 +35,6 @@ const cardOf = (id: string) => host.querySelector<HTMLElement>(`#cols .card[data
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
-const leave = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
-const rest = () => act(async () => { await new Promise((r) => setTimeout(r, PRE_DRAW_REST_MS + 20)); for (let i = 0; i < 5; i++) await Promise.resolve(); });
 
 /** A Task's Detail as GET /api/tasks/{id} answers it, less the Summary fields no section of the modal reads. */
 const detailOf = (over: object = {}) => ({
@@ -88,27 +86,20 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).toContain("RED_PROVEN");
   });
 
-  it("reads the Detail once for a press that follows the hover, the drag's verdicts and the modal alike", async () => {
+  it("sends no read for a hover, a focus or a press, and one for the click", async () => {
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
     act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
-    hover(cardOf("TASK-1"));
-    act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
-    await settle();
-    act(() => cardOf("TASK-1").click());
-    await settle();
+    const el = cardOf("TASK-1");
+    hover(el);
+    act(() => el.focus());
+    act(() => void el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(fetched).toEqual([]);
 
+    act(() => el.click());
+    await settle();
     expect(fetched).toEqual(["record TASK-1"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-  });
-
-  it("reads the record when a card is pressed or focused, before the click lands", async () => {
-    act(() => void cardOf("TASK-1").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
-    await settle();
-    expect(fetched).toEqual(["record TASK-1"]);
-
-    act(() => cardOf("TASK-2").focus());
-    await settle();
-    expect(fetched).toEqual(["record TASK-1", "record TASK-2"]);
   });
 
   it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
@@ -131,31 +122,23 @@ describe("opening a task's modal", () => {
   });
 
   it("draws the held record's notes at once when it is past the fresh window, then reads it again", async () => {
-    // focus reads ahead without arming the pre-draw rest timer, which on a loaded runner would draw the modal before the click
-    act(() => cardOf("TASK-1").focus());
+    const boot = new DetailCache();
+    boot.readAhead("TASK-1");
     await settle();
+    fetched.length = 0;
+    act(() => root.unmount());
+    root = createRoot(host);
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
     const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockReturnValue(undefined);
     try {
       act(() => cardOf("TASK-1").click());
       expect(dialog()?.textContent).toContain("the full record's notes");
       // the second read starts after the modal's effect runs, however many ticks a loaded runner takes to get there
-      await act(() => vi.waitFor(() => expect(fetched).toHaveLength(2)));
+      await act(() => vi.waitFor(() => expect(fetched).toHaveLength(1)));
     } finally {
       fresh.mockRestore();
     }
-  });
-
-  it("reads the record while the pointer rests on the card, so the click draws the full record without another request", async () => {
-    hover(cardOf("TASK-1"));
-    await settle();
-    expect(fetched).toEqual(["record TASK-1"]);
-
-    act(() => cardOf("TASK-1").click());
-
-    expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    await settle();
-    expect(fetched).toEqual(["record TASK-1"]);
   });
 
   it("draws a record the boot read ahead at once, with no second request", async () => {
@@ -175,7 +158,7 @@ describe("opening a task's modal", () => {
     expect(fetched).toEqual([]);
   });
 
-  it("marks the modal busy until a record no hover read ahead arrives", async () => {
+  it("marks the modal busy until a record no read ahead arrives", async () => {
     act(() => cardOf("TASK-2").click());
 
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
@@ -233,8 +216,13 @@ describe("opening a task's modal", () => {
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
     vi.mocked(fetch).mockImplementationOnce(async (url) => { fetched.push(asked(String(url))); throw new TypeError("network"); });
-    hover(cardOf("TASK-1"));
-    await rest();
+    const boot = new DetailCache();
+    boot.readAhead("TASK-1");
+    await settle();
+    act(() => root.unmount());
+    root = createRoot(host);
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
     act(() => cardOf("TASK-1").click());
     await settle();
 
@@ -242,94 +230,6 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("the full record's notes");
     expect(fetched).toEqual(["record TASK-1", "record TASK-1"]);
-  });
-
-  it("reads the record again when the read ahead fails after the modal was drawn ahead, rather than showing that failure", async () => {
-    let fail: (e: unknown) => void = () => {};
-    vi.mocked(fetch).mockImplementationOnce((url) => {
-      fetched.push(asked(String(url)));
-      return new Promise((_, reject) => { fail = reject; });
-    });
-    hover(cardOf("TASK-1"));
-    await rest();
-    expect(dialog()?.getAttribute("aria-busy")).toBe("true");
-    await act(async () => { fail(new TypeError("network")); });
-    await settle();
-    act(() => cardOf("TASK-1").click());
-    await settle();
-
-    expect(dialog()?.querySelector("[role=alert]")).toBeNull();
-    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    expect(dialog()?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["record TASK-1", "record TASK-1"]);
-  });
-
-  it("draws a rested card's modal hidden and inert, so the click shows that same dialog instead of building one", async () => {
-    hover(cardOf("TASK-1"));
-    await rest();
-
-    const drawn = dialog();
-    expect(drawn).not.toBeNull();
-    expect(drawn?.closest("[inert]")).not.toBeNull();
-    expect(drawn?.getAttribute("aria-busy")).toBe("false");
-    act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(dialog()).toBe(drawn);
-
-    act(() => cardOf("TASK-1").click());
-
-    expect(dialog()).toBe(drawn);
-    expect(drawn?.closest("[inert]")).toBeNull();
-    expect(drawn?.textContent).toContain("the full record's notes");
-  });
-
-  it("shows the modal drawn ahead without drawing its tree again, at the click or after it", async () => {
-    hover(cardOf("TASK-1"));
-    await rest();
-    expect(dialog()).not.toBeNull();
-    vi.mocked(TaskView).mockClear();
-
-    act(() => cardOf("TASK-1").click());
-    expect(TaskView).not.toHaveBeenCalled();
-    await rest();
-    expect(TaskView).not.toHaveBeenCalled();
-    // the modal now covers the card, so the browser ends its hover: a board render that changes nothing the modal shows
-    leave(cardOf("TASK-1"));
-    expect(TaskView).not.toHaveBeenCalled();
-  });
-
-  it("draws a rested card's modal before its record lands, and fills it when the record lands after the click", async () => {
-    let land: (v: unknown) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn((url: string) => {
-      fetched.push(asked(url));
-      return new Promise((resolve) => { land = resolve; });
-    }));
-    hover(cardOf("TASK-1"));
-    await rest();
-
-    const drawn = dialog();
-    expect(drawn?.closest("[inert]")).not.toBeNull();
-    expect(drawn?.getAttribute("aria-busy")).toBe("true");
-    act(() => cardOf("TASK-1").click());
-    expect(dialog()).toBe(drawn);
-
-    await act(async () => { land(recordReply); for (let i = 0; i < 5; i++) await Promise.resolve(); });
-    expect(drawn?.getAttribute("aria-busy")).toBe("false");
-    expect(drawn?.textContent).toContain("the full record's notes");
-    expect(fetched).toEqual(["record TASK-1"]);
-  });
-
-  it("draws no modal for a pointer that passes over a card without resting, and drops the hidden one when the pointer leaves", async () => {
-    hover(cardOf("TASK-1"));
-    leave(cardOf("TASK-1"));
-    await rest();
-    expect(dialog()).toBeNull();
-
-    hover(cardOf("TASK-2"));
-    await rest();
-    expect(dialog()).not.toBeNull();
-    leave(cardOf("TASK-2"));
-    await settle();
-    expect(dialog()).toBeNull();
   });
 
   it("leaves the board's cards undrawn as the modal opens and closes", async () => {

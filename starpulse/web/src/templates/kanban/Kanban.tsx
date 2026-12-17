@@ -1,9 +1,9 @@
 // The Kanban view: the Board's open tasks as six columns of milestone buckets, with drag and modal moves and sessions started from a card.
 // Its host (host/kanban.ts) answers what it draws; this draws it and keeps the operator's Interaction state.
-import { Fragment, memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, PRE_DRAW_REST_MS, READ_AHEAD_MS, DetailCache, SearchClear,
+  ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, DetailCache, SearchClear,
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
   codeParts, dropAsks, fetchDetail, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
   linkedTask, loadPrefs, machineRows, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
@@ -104,13 +104,13 @@ function StartNote({ failed, names, dismiss }: { failed: Failed; names: Record<s
 export type Chain = "self" | "alone" | "holds" | "waits";
 
 /** A task card; compact keeps the id, pull request, title and machine line and drops the footer of labels, dependencies, model and assignee. */
-export function Card({ task, holds = 0, chain, under = false, links, cross, onCross, now, marks, names, roles, compact = false, onOpen, onPress, onPlay, onHover, onAhead, dismiss, dismissStart, style }: {
+export function Card({ task, holds = 0, chain, under = false, links, cross, onCross, now, marks, names, roles, compact = false, onOpen, onPress, onPlay, onHover, dismiss, dismissStart, style }: {
   task: KanbanTask; holds?: number; chain?: Chain;
   /** Whether this card sits under a stack's top card, and while that stack is unstacked the open tasks it waits on. */
   under?: boolean; links?: string[];
   /** The Waiting blockers in other milestones, each drawn as a link badge in the footer that opens that task through `onCross`. */
   cross?: KanbanTask[]; onCross?: (id: string) => void; now: number; marks: Marks; names: Record<string, string>; roles: Roles; compact?: boolean; onOpen: () => void; onPress?: (e: React.PointerEvent<HTMLDivElement>) => void;
-  onPlay?: () => void; onHover?: (on: boolean) => void; onAhead?: () => void; dismiss: () => void; dismissStart?: () => void; style?: CSSProperties;
+  onPlay?: () => void; onHover?: (on: boolean) => void; dismiss: () => void; dismissStart?: () => void; style?: CSSProperties;
 }) {
   const live = task.live, claim = marks.claim, fault = actorFault(task.pauseReason);
   const playing = onPlay && !claim && startLane(task, roles);
@@ -119,7 +119,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
   const working = roles.working ? task.moves[roles.working] : undefined;
   const guard = working?.allowed === false ? working.reason : "";
   return (
-    <div className={cls} role="button" tabIndex={0} data-id={task.id} style={style} title={task.frozen ? frozenNote(task.frozen) : chain === "self" ? "outlined: Waiting tasks it holds and open tasks it waits on" : undefined} onClick={onOpen} onPointerDown={(e) => { onAhead?.(); onPress?.(e); }} onFocus={onAhead}
+    <div className={cls} role="button" tabIndex={0} data-id={task.id} style={style} title={task.frozen ? frozenNote(task.frozen) : chain === "self" ? "outlined: Waiting tasks it holds and open tasks it waits on" : undefined} onClick={onOpen} onPointerDown={onPress}
       onPointerEnter={onHover && (() => onHover(true))} onPointerLeave={onHover && (() => onHover(false))}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onOpen())}>
       <div className="top">
@@ -251,7 +251,7 @@ function PhaseTrack({ at, hot }: { at: PhaseAt; hot: boolean }) {
 }
 
 /** How a stack's cards are drawn: the card for a task, with what the stack adds to it. */
-const HANDLERS = new Set(["onCross", "onOpen", "onPress", "onPlay", "onHover", "onAhead", "dismiss", "dismissStart"]);
+const HANDLERS = new Set(["onCross", "onOpen", "onPress", "onPlay", "onHover", "dismiss", "dismissStart"]);
 const same = (a: unknown, b: unknown) => {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => x === b[i]);
@@ -557,20 +557,11 @@ interface Press {
 /** The task whose modal is open. The Kanban only writes it and the modal host alone reads it, so opening or closing a task leaves the board undrawn. */
 class OpenTask {
   private fns = new Set<() => void>();
-  private pre: string | null = null;
   constructor(private id: string | null) {}
   get = () => this.id;
-  /** The task whose modal is drawn hidden ahead of its click, while no modal is open. */
-  ahead = () => this.pre;
   set = (id: string | null) => {
     if (id === this.id) return;
     this.id = id;
-    this.pre = null;
-    this.fns.forEach((fn) => fn());
-  };
-  ready = (id: string | null) => {
-    if (this.id !== null || id === this.pre) return;
-    this.pre = id;
     this.fns.forEach((fn) => fn());
   };
   subscribe = (fn: () => void) => {
@@ -580,15 +571,10 @@ class OpenTask {
 }
 
 /**
- * The open task's modal, drawn by `draw`; a Done task the snapshot leaves out opens from its record, and any other with no card opens no modal. While none is open, the modal of the card the
- * pointer rests on is drawn hidden and inert, so its click only shows it. That draw is a transition: a click landing first
- * draws the modal itself, as it would with nothing ahead.
- */
+ * The open task's modal, drawn by `draw`; a Done task the snapshot leaves out opens from its record, and any other with no card opens no modal. */
 function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; cards: KanbanTask[]; roles: Roles; records: DetailCache; draw: (task: KanbanTask) => ReactNode }) {
   const id = useSyncExternalStore(store.subscribe, store.get);
-  const [ahead, setAhead] = useState(store.ahead);
-  useEffect(() => store.subscribe(() => startTransition(() => setAhead(store.ahead()))), [store]);
-  const card = cards.find((t) => t.id === (id ?? ahead));
+  const card = cards.find((t) => t.id === id);
   const [offBoard, setOffBoard] = useState<{ id: string; task: KanbanTask | null; active: boolean } | null>(null);
   const [shown, setShown] = useState<KanbanTask | undefined>(undefined);
   const missing = id !== null && !card ? id : null;
@@ -610,9 +596,8 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
   const held = (!settled || (!settled.task && settled.active)) && shown?.id === missing ? shown : undefined;
   const task = card ?? settled?.task ?? held;
   if (task !== shown) setShown(task);
-  // the same element while the task and `draw` hold, so the click that shows the modal drawn ahead changes `inert` and leaves its tree undrawn
   const modal = useMemo(() => task && draw(task), [task, draw]);
-  return task ? <div className="mh" inert={id === null}>{modal}</div> : null;
+  return task ? <div className="mh">{modal}</div> : null;
 }
 
 /** Pixels a press travels before it lifts the card instead of opening it. */
@@ -644,24 +629,6 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   const [direct] = useState(() => openTask.get() !== null);
   const drawBoard = useDeferredValue(!direct || hud.tree !== null, !direct) && !modalOnly;
   const [records] = useState(() => adopted ?? new DetailCache());
-  // the card the pointer rests on, and the timer that draws its modal hidden once it has rested; the record read on hover
-  // fills that modal when it lands, so a slow server delays the record, never the drawing
-  const resting = useRef<{ id: string | null; timer?: ReturnType<typeof setTimeout> }>({ id: null });
-  const rest = (id: string, on: boolean, lane: string) => {
-    clearTimeout(resting.current.timer);
-    if (!on) {
-      if (resting.current.id === id) resting.current = { id: null };
-      if (openTask.ahead() === id) openTask.ready(null);
-      return;
-    }
-    records.readAhead(id, undefined, lane);
-    resting.current = { id, timer: setTimeout(() => {
-      openTask.ready(id);
-      // a modal drawn ahead keeps the record it was drawn with: past the read-ahead window, the click reads it again
-      resting.current.timer = setTimeout(() => openTask.ahead() === id && openTask.ready(null), READ_AHEAD_MS);
-    }, PRE_DRAW_REST_MS) };
-  };
-  useEffect(() => () => clearTimeout(resting.current.timer), []);
   const [menu, setMenu] = useState<MenuName | null>(null);
   const [typing, setTyping] = useState(false);
   const [pick, setPick] = useState(0);
@@ -691,7 +658,7 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     const timer = setInterval(tick, 30_000);
     return () => { clearTimeout(catchUp); clearInterval(timer); };
   }, [active]);
-  // a scrolling column stands its cards aside, so those passing under a still pointer neither light, read nor draw ahead
+  // a scrolling column stands its cards aside, so those passing under a still pointer do not light
   useScrollRest(columns, ".body");
   // what the operator chose is kept for the next visit; a deep link's filters are the first thing kept
   useEffect(() => savePrefs(storage, prefs), [storage, prefs]);
@@ -839,15 +806,6 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
     const box = e.currentTarget.getBoundingClientRect();
     const p: Press = { task: t, kinds: targets(t, lanes), x: e.clientX, y: e.clientY, dx: e.clientX - box.left, dy: e.clientY - box.top, w: box.width, lifted: false };
     press.current = p;
-    // the streamed card leaves the guards unjudged: the drag offers the verdicts of the task's Detail once they arrive, from the read the press
-    // began (or the hover before it) when it lands, else from the guards' own read, so one press asks the server for the task once
-    const ahead = records.fresh(t.id, t.lane);
-    void (ahead ? ahead.read.then((detail) => (detail ? standingOf(detail) : moves.guarded(t.id))) : moves.guarded(t.id)).then((fresh) => {
-      if (!fresh || press.current !== p) return;
-      p.task = judgedBy(t, fresh);
-      p.kinds = targets(p.task, lanes);
-      setLift((l) => (l && l.id === t.id ? { ...l, kinds: p.kinds } : l));
-    });
     const overOf = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>(".col")?.dataset.lane ?? null;
     const end = () => {
       removeEventListener("pointermove", onMove);
@@ -863,6 +821,13 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
         if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < LIFT_PX) return;
         p.lifted = true;
         setLift({ id: t.id, kinds: p.kinds, over: null, w: p.w });
+        // the streamed card leaves the guards unjudged: the drag offers the verdicts of the task's Detail once they arrive; a press that never lifts reads nothing
+        void moves.guarded(t.id).then((fresh) => {
+          if (!fresh || press.current !== p) return;
+          p.task = judgedBy(t, fresh);
+          p.kinds = targets(p.task, lanes);
+          setLift((l) => (l && l.id === t.id ? { ...l, kinds: p.kinds } : l));
+        });
         setOpen(null);
         setMenu(null);
         return;
@@ -916,15 +881,15 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   const drawCard: DrawCard = (t, extra) => (
     <BoardCard key={t.id} task={t} holds={holds.get(t.id)} chain={chain?.(t.id)} cross={view.cross.get(t.id)} onCross={setOpen} {...extra} now={now} names={hud.names} roles={roles} compact={compact} marks={{ ...marksOf(t.id), lifted: lift?.id === t.id || held?.id === t.id }}
       style={bounced === t.id ? { animation: "kb-shake .65s" } : undefined}
-      onOpen={openCard(t.id)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)} onAhead={() => records.readAhead(t.id, undefined, t.lane)}
-      onHover={(on) => { rest(t.id, on, t.lane); setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
+      onOpen={openCard(t.id)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)}
+      onHover={(on) => { setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
       dismiss={() => moves.dismiss(t.id)} dismissStart={() => starts.dismiss(t.id)} />
   );
   // phone width: the lane showing, the working lane first as the lane a phone is most often opened to check, else the board's first
   const [phoneLane, setPhoneLane] = useState<string | null>(null);
   const wanted = phoneLane ?? roles.working;
   const shownLane = view.columns.some((c) => c.id === wanted) ? wanted : view.columns[0]?.id;
-  // the same function until something the modal draws changes: the board renders again as its cover ends the card's hover, and that must not draw the modal
+  // the same function until something the modal draws changes: a board render that changes nothing the modal shows must not draw it
   const drawModal = useCallback((task: KanbanTask) => {
     const taskStack = stackWith(task.id);
     return <Modal key={task.id} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
