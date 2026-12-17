@@ -81,14 +81,14 @@ describe("the Star Map's later reads", () => {
     document.body.innerHTML = "";
   });
 
-  async function open() {
+  async function open(sky: Snapshot = SNAP) {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
     const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! });
     r.start();
     await vi.advanceTimersByTimeAsync(0);
-    push.handlers!.snapshot(SNAP);
+    push.handlers!.snapshot(sky);
     await vi.advanceTimersByTimeAsync(200);
     return r;
   }
@@ -131,6 +131,36 @@ describe("the Star Map's later reads", () => {
     answer(new Response("{}", { status: 500 }));
     await vi.advanceTimersByTimeAsync(100);
     expect(cell()).toBe("could not be read");
+    r.stop();
+  });
+
+  /** The Board's task in Review is also in the ci machine its state opens, whose ledger runs across the top of the Review level. */
+  const ledgerSnap = {
+    ...SNAP,
+    flows: [SNAP.flows[0], { ...SNAP.flows[1], agents: [{ ...task("TASK-1", "passing"), task: "TASK-1", active: 1_699_999_900, steps: 1, trail: [{ state: "passing", event: "PASS", at: 1_699_999_900 }] }] }],
+  } as unknown as Snapshot;
+
+  it("is not drawn again by a later snapshot once the map has moved to another level", async () => {
+    const r = await open(ledgerSnap);
+    const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
+    r.go([...BOARD, { kind: "state", id: "review" }]);
+    await vi.advanceTimersByTimeAsync(2500);
+    const probe = () => (window as unknown as { flowProbe: () => { targets: { name: string; x: number; y: number }[] } }).flowProbe();
+    probe(); // the ledger's drawing loads on its first use
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(500);
+    const dot = probe().targets.find((t) => t.name === "TASK-1")!;
+    const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    expect(panel.classList.contains("open")).toBe(true);
+
+    r.go(BOARD);
+    push.handlers!.snapshot(ledgerSnap);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(panel.classList.contains("open")).toBe(false);
     r.stop();
   });
 });
