@@ -39,7 +39,10 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import quote
 
 from sqlalchemy import (
+    ColumnElement,
     Engine,
+    Update,
+    bindparam,
     create_engine,
     delete,
     event,
@@ -722,6 +725,19 @@ _SAVEPOINTS_INFO = "outbox.savepoints"
 _NOW = literal_column("strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'")
 
 
+#: The stamp of a commit's outbox rows, built once: it runs before every commit, under the write lock.
+def _stamp(now: ColumnElement[str]) -> Update:
+    return (
+        update(event_outbox)
+        .where(event_outbox.c.event_id.in_(bindparam("ids", expanding=True)))
+        .values(at=now)
+        .returning(event_outbox.c.event_id, epoch(event_outbox.c.at))
+    )
+
+
+_STAMP = _stamp(_NOW)
+
+
 #: `insert_event`'s write, built once: every append runs it under the write lock, where building it costs more than
 #: running it.
 _INSERT_EVENT = (
@@ -850,8 +866,7 @@ def _stamp_commit(db: Connection) -> None:
     if any(row.id == QUEUED for row in rows):
         db.info[_OUTBOX_INFO] = [placed for row in rows if (placed := _place(db, row)) is not None]
     if inserted:
-        stamp = update(event_outbox).where(event_outbox.c.event_id.in_(inserted)).values(at=_NOW)
-        at = dict(db.execute(stamp.returning(event_outbox.c.event_id, epoch(event_outbox.c.at))).all())
+        at = dict(db.execute(_STAMP, {"ids": inserted}).all())
         db.info[_OUTBOX_INFO] = [row._replace(at=at.get(row.event_id, row.at)) for row in db.info[_OUTBOX_INFO]]
 
 

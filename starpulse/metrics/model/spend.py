@@ -11,7 +11,9 @@ cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind
 has, per phase, a `phase_norm_wte`, the median `wte` of that phase over the cell's tasks that ran it; a row whose
 profile cell is under `MIN_N` falls back to the mixed kind x size cell, and its `norm_profile` says which cell it
 took (its own profile, `mixed`, or null with no norm). A phase over `FLAG_RATIO` times it is `phase_above_norm`. A task's `norm_wte` sums the norms of the phases it ran, so a qa round
-is weighed against peers' qa, and a task over `FLAG_RATIO` times it is `above_norm`.
+is weighed against peers' qa; a task that ran neither `qa` nor `deliver` (typically one closed with no PR, all its spend
+in `implement`) takes instead its cell's whole-task median, the median of the peers' summed phase `wte` (their main
+profile's cell with `MIN_N` of them, else the mixed one). A task over `FLAG_RATIO` times its `norm_wte` is `above_norm`.
 
 A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the phase, each `unknown` when unrecorded.
 """
@@ -46,6 +48,10 @@ _FIELDS = (*CLASSES, "steps", "compactions", "wte")
 _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 #: The phase machine's states that are a phase of their own.
 _OWN_PHASES = PHASES[2:]
+#: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
+_REVIEWED = ("qa", "deliver")
+#: The norm cells' phase key for a task's whole spend.
+_WHOLE = "whole"
 
 
 def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
@@ -142,18 +148,27 @@ def task_spend(
     read = {cell for cell in cells.values() if cell[0]}  # only these cells' norms are read, so no other peer is grouped
     own: dict[tuple[Any, str, str], list[float]] = defaultdict(list)
     mixed: dict[tuple[Any, str], list[float]] = defaultdict(list)
+    spent: dict[str, list[tuple[str, float]]] = defaultdict(list)  # each read task's (profile, wte) per phase
     for (task, phase), row in rows.items():
         if (cell := cells[task]) in read:
             own[(cell, phase, row["profile"])].append(row["wte"])
             mixed[(cell, phase)].append(row["wte"])
+            spent[task].append((row["profile"], row["wte"]))
     read_phases = {phase for _, phase in rows}
     for (task, phase), (profile, wte) in others.items():
-        if phase in read_phases and task not in total:
+        if task not in total:
             if task not in cells:
                 cells[task] = cell_of(tasks, task) or (None, None)
             if (cell := cells[task]) in read:
-                own[(cell, phase, profile)].append(wte)
-                mixed[(cell, phase)].append(wte)
+                spent[task].append((profile, wte))
+                if phase in read_phases:
+                    own[(cell, phase, profile)].append(wte)
+                    mixed[(cell, phase)].append(wte)
+    main = {task: _main_profile(phased) for task, phased in spent.items()}
+    for task, phased in spent.items():
+        whole = sum(wte for _, wte in phased)
+        own[(cells[task], _WHOLE, main[task])].append(whole)
+        mixed[(cells[task], _WHOLE)].append(whole)
 
     def in_cell(cell: tuple[str, int] | None, phase: str, profile: str) -> tuple[float | None, str | None]:
         if cell is None:
@@ -173,9 +188,14 @@ def task_spend(
     phase_norms: dict[str, list[float | None]] = defaultdict(list)
     for (task, _), (value, _) in norm.items():
         phase_norms[task].append(value)
-    task_norm = {
-        task: None if None in norms else sum(n for n in norms if n is not None) for task, norms in phase_norms.items()
-    }
+    reached = {task for task, phase in rows if phase in _REVIEWED}
+
+    def norm_of_task(task: str, norms: list[float | None]) -> float | None:
+        if task not in reached:
+            return in_cell(cell_of(tasks, task), _WHOLE, main.get(task, ""))[0]
+        return None if None in norms else sum(n for n in norms if n is not None)
+
+    task_norm = {task: norm_of_task(task, norms) for task, norms in phase_norms.items()}
     return [
         {
             "task": task,

@@ -176,30 +176,31 @@ def default_starters(
     def board(own: threading.Event) -> Callable[[], None]:
         from starpulse.board.bin import board_worker
         from starpulse.bridge.board_changes import BoardChanges
-        from starpulse.event_log import latest
         from starpulse.runtime import buckets
         from starpulse.runtime.writer_followers import feed_followers
 
-        reload = board_worker.start(
+        return board_worker.start(
             config, path, base, log, own, load=load, assemble=assemble, history_store=history_store, follow=follow,
             followers=feed_followers(adapters, buckets.state(config)), ready=shared.publish,
             snapshots=BoardChanges(f"nats://127.0.0.1:{config.bridge.port}", config.bridge.board), go=go,
         )  # fmt: skip
-        # the scheduler's first pass reads every harness row; a standby has seconds to load them first
-        latest.warm(log.engine)
-        return reload
 
     def scheduler(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge.account_room import account_room
+        from starpulse.event_log import latest
         from starpulse.runtime import buckets
         from starpulse.runtime.assembly import scheduler_board
         from starpulse.scheduler.bin import scheduler_worker
 
-        return scheduler_worker.start(
+        reload = scheduler_worker.start(
             config, path, base, log, own, load=load,
             worker_board=lambda *_: scheduler_board(config, base, log, own),
             delivered=own_pull_merged, rooms=account_room, state=buckets.state(config),
         )  # fmt: skip
+        # Loading every harness row holds the GIL for seconds, which the first pass's JetStream round trips would wait out:
+        # started beside it, the pass took 8 s, not 2. The first reader of every row finds them held.
+        latest.warm(log.engine)
+        return reload
 
     def runs(own: threading.Event) -> Callable[[], None]:
         from starpulse.runs.bin import runs_worker

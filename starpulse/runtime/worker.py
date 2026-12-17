@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.views.bin import api_worker
 
         def serving(environ: MutableMapping[str, str]) -> None:
+            gc.freeze()  # what the boot loaded lives as long as the process: no collection walks it again
             gc.enable()
             announce_ready(environ)
 
