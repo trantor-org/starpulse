@@ -191,10 +191,13 @@ A consumer that is down delays its work only: the stream holds its messages.
    40 deliveries; a delivery GitHub or the store refuses for good (400, 403 or 413) is dead-lettered at once.
 2. `pull_request` opened, reopened, closed and merged give `PR_OPENED`, `PR_REOPENED`, `PR_CLOSED` and `PR_MERGED`, and
    an edit that changed the body gives `PR_EDITED`, which asks the store to read that pull request from GitHub, and a
-   conversion to draft gives `PR_DRAFTED`, which a policy can bind to;
-   a failed `check_suite` or `check_run` gives `CHECKS_FAILED` (a passing suite gives none: the ci trail writes `CHECKS_PASSED`). The
-   event id is a SHA-256 over repository, number, event type and the head or merge SHA (the check suite id for
-   `CHECKS_*`), so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
+   conversion to draft gives `PR_DRAFTED`, which a policy can bind to; opening a pull request or pushing to it
+   (`synchronize`) also gives `PUSHED` with the head commit (`key`) and its `branch`. A check delivery on a head gives the head's checks
+   verdict from its rollup of the required checks: `CHECKS_PENDING` while one has not finished and none failed,
+   `CHECKS_PASSED` once all passed, `CHECKS_FAILED` once one failed, with `settled` false until every required check has finished
+   and true after, so a verdict is published again when only `settled` changes (the ci trail also writes `CHECKS_PASSED`). After a
+   new head, the pull reads answer whether it merges (`MERGEABLE` or `CONFLICTED`) from the head and the base tip. The
+   event id is a SHA-256 over repository, number, event type and the head or merge SHA, so a repeated fact collapses on the ingest. The subject is the unarchived task whose references hold
    the pull request URL. A delivery about one pull request that no task links (`pull_request`, review comment or
    thread) is dropped before any consumer reads it, with no row, retry or log; a `check_suite` or `check_run` naming only
    unlinked pull requests, and a bot's pull request, are acked as `no-task` at once. Writing a link reads the pull request
@@ -526,8 +529,10 @@ Pull request events reach the event log through the App webhook: point the App's
 failed delivery is redelivered when the receiver starts ([Redeliver failed deliveries when the receiver
 starts](#redeliver-failed-deliveries-when-the-receiver-starts)).
 
-- **`pull-request` machine.** `PR_OPENED`, then `CHECKS_PASSED` or `CHECKS_FAILED` once every check run on the
-  head commit has completed, then `PR_MERGED` or `PR_CLOSED`.
+- **`pull-request` machine.** `PR_OPENED` and `PUSHED`, then `CHECKS_PENDING` until the required checks of the head
+  finish, `CHECKS_PASSED` or `CHECKS_FAILED` (with `settled`), `MERGEABLE` or `CONFLICTED` for the head, then
+  `PR_MERGED` or `PR_CLOSED`. The pull store keeps these as each pull request's verdict record (`pull_requests.verdict`,
+  the closed `Verdict` type of `starpulse.pulls.model.verdict`) beside its forge fields.
 - **Keys.** Link the pull request's URL to the task as a reference. The consumer selects the unarchived task whose
   references hold that URL and keys the event by it; a branch name alone is not enough. With no task linked it retries,
   then skips the delivery as `no-task`.

@@ -9,8 +9,11 @@ states:
 events:
   PR_OPENED:
     - {from: start, to: open}
+    - {from: open, to: open}  # GitHub may deliver the first pending checks before the opening
     - {from: checks_failed, to: checks_failed}  # GitHub may deliver the first checks before the opening
     - {from: checks_passed, to: checks_passed}
+  CHECKS_PENDING:
+    - {from: [start, open, checks_failed, checks_passed], to: open}  # no verdict until the checks finish
   CHECKS_PASSED:
     - {from: [start, open, checks_failed, checks_passed], to: checks_passed}
   CHECKS_FAILED:
@@ -26,6 +29,10 @@ events:
     - {from: checks_failed, to: checks_failed}
     - {from: checks_passed, to: checks_passed}
   MERGEABLE:
+    - {from: open, to: open}
+    - {from: checks_failed, to: checks_failed}
+    - {from: checks_passed, to: checks_passed}
+  PUSHED:
     - {from: open, to: open}
     - {from: checks_failed, to: checks_failed}
     - {from: checks_passed, to: checks_passed}
@@ -48,11 +55,15 @@ writers:
   PR_REOPENED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request reopened delivery"}]
   PR_EDITED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request edited delivery that changed the body"}]
   PR_DRAFTED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request converted_to_draft delivery"}]
+  PUSHED: [{actor: github, trigger: "the events consumer, from a saved GitHub pull_request opened or synchronize delivery"}]
+  CHECKS_PENDING:
+    - {actor: github, trigger: "the events consumer, when a head's required checks have not all finished and none failed"}
   CHECKS_PASSED:
     - {actor: github, trigger: "the ci trail, when a task pull request's required checks turn green"}
+    - {actor: github, trigger: "the events consumer, when every required check of a head passed"}
   CHECKS_FAILED:
-    - {actor: github, trigger: "the events consumer, from a saved GitHub check_suite or check_run failure delivery"}
-  CONFLICTED: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
-  MERGEABLE: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base"}]
+    - {actor: github, trigger: "the events consumer, when a required check of a head failed; `settled` once every required check has finished"}
+  CONFLICTED: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base or a new head"}]
+  MERGEABLE: [{actor: github, trigger: "the pull reads, from GitHub's mergeable answer after a push to the base or a new head"}]
   THREADS_CHANGED:
     - {actor: github, trigger: "the pulls consumer, from a saved GitHub pull_request_review_comment delivery"}

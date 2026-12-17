@@ -102,6 +102,7 @@ class PullRequestRow(_Row):
     unresolved: list[UnresolvedThread] | None
     title: str | None
     rollup: dict[str, JsonValue] | None
+    verdict: dict[str, JsonValue] | None
 
 
 class SessionTaskRow(_Row):

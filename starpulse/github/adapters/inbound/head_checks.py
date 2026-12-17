@@ -28,6 +28,9 @@ from starpulse.github.ports.events import Head, Links, Published, Reader
 __all__ = ["HeadChecks", "Plan"]
 
 MACHINE = "pr-checks"
+PULL_MACHINE = "pull-request"
+#: The checks verdict event of each rollup state.
+_VERDICTS = {"pending": "CHECKS_PENDING", "passed": "CHECKS_PASSED", "failing": "CHECKS_FAILED"}
 #: The `pull_request` actions that move a head or make it ready, and so call for a fresh rollup.
 _HEAD_MOVED = frozenset({"opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft"})
 _FINAL = frozenset({"passed", "failing"})
@@ -50,15 +53,17 @@ def _put(cache: dict[Any, Any], key: Any, value: Any) -> None:
         del cache[next(iter(cache))]
 
 
-def _event(kind: str, task: str, identity: tuple[object, ...], data: dict[str, Any]) -> dict[str, Any]:
+def _event(
+    kind: str, task: str, identity: tuple[object, ...], data: dict[str, Any], machine: str = MACHINE
+) -> dict[str, Any]:
     digest = hashlib.sha256("\0".join(map(str, (kind, *identity))).encode()).hexdigest()
     return {
         "specversion": "1.0",
-        "id": f"{SOURCE}:{MACHINE}:{digest[:40]}",
+        "id": f"{SOURCE}:{machine}:{digest[:40]}",
         "source": SOURCE,
         "type": kind,
         "subject": task,
-        "machine": MACHINE,
+        "machine": machine,
         "actor": SOURCE,
         "data": data,
     }
@@ -101,6 +106,7 @@ class HeadChecks:
         self._required: dict[tuple[str, str], frozenset[str]] = {}
         self._last: dict[tuple[str, int], tuple[str, str, str]] = {}
         self._pushed: dict[tuple[str, int], str] = {}
+        self._told: dict[tuple[str, int], tuple[str, str, bool]] = {}
 
     def _required_of(self, repository: str, base: str, *, fresh: bool) -> frozenset[str]:
         if fresh or (repository, base) not in self._required:
@@ -207,6 +213,7 @@ class HeadChecks:
         )
         events: list[dict[str, Any]] = []
         rolled: dict[tuple[str, int], tuple[str, str, str]] = {}
+        told: dict[tuple[str, int], tuple[str, str, bool]] = {}
         bases = {head.base for head in heads if links.task_for(repository, head.number) is not None}
         required_by = {base: self._required_of(repository, base, fresh=fresh) for base in sorted(bases)}
         named = {head.number: self._head_required(repository, head.ref) for head in heads}
@@ -245,6 +252,10 @@ class HeadChecks:
             ):  # a check posted again: the head's run restarted, so its failures are being redone
                 results.update({name: "pending" for name, seen in results.items() if seen == "failing"})
             state, unfinished = self._rollup(required, results)
+            verdict = (sha, state, all(results.get(name) in _FINAL for name in required))  # settled: all have finished
+            if verdict != self._told.get((repository, head.number)):
+                told[repository, head.number] = verdict
+                events.append(self._verdict(task, repository, head.number, verdict, key))
             refailed = (
                 state == "failing" and report is not None and report.state == "failing" and report.name in required
             )
@@ -264,7 +275,22 @@ class HeadChecks:
             if refailed and report is not None:
                 data |= {"check": report.name, "at": report.at or None}  # the wake line reads alike without them
             events.append(_event(f"ROLLUP_{state.upper()}", task, (repository, head.number, sha, state, key), data))
-        return Plan(events, lambda: self._last.update(rolled))
+
+        def settle() -> None:
+            self._last.update(rolled)
+            self._told.update(told)
+
+        return Plan(events, settle)
+
+    @staticmethod
+    def _verdict(task: str, repository: str, number: int, verdict: tuple[str, str, bool], key: str) -> dict[str, Any]:
+        """The head's checks verdict as a `pull-request` event; only a failure carries `settled`. The id names the
+        delivery's check too, so a head that fails again after a rerun is another event."""
+        sha, state, settled = verdict
+        data = {"repository": repository, "pull_request": number, "key": sha}
+        if state == "failing":
+            data["settled"] = settled
+        return _event(_VERDICTS[state], task, (repository, number, sha, state, settled, key), data, PULL_MACHINE)
 
     @staticmethod
     def _rollup(required: frozenset[str], seen: dict[str, str]) -> tuple[str, list[str]]:

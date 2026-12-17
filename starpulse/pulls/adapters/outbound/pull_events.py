@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
+from starpulse.pulls.model.verdict import Verdict, seeded
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
@@ -170,6 +171,77 @@ _DELTAS: dict[tuple[str, str], Callable[[Record, Mapping[str, Any], float], Reco
 }
 
 
+def _said(fields: Mapping[str, Any], name: str) -> str:
+    """What the event says under `name`, at the top level or under `data`, as text."""
+    data = fields.get("data")
+    return str(fields.get(name, data.get(name, "") if isinstance(data, Mapping) else ""))
+
+
+Patch = Callable[[Record, Mapping[str, Any], float], Record]
+
+
+def _checks(checks: str, settled: bool | None = None) -> Patch:
+    def patch(verdict: Record, fields: Mapping[str, Any], _at: float) -> Record:
+        head = _said(fields, "key")
+        if head and verdict["head"] and head != verdict["head"]:
+            return {}  # the checks of a head the pull request has left say nothing of the new one
+        say = settled if settled is not None else _said(fields, "settled").lower() == "true"
+        return {"head": head or verdict["head"], "checks": checks, "settled": say}
+
+    return patch
+
+
+def _answer(conflict: str) -> Patch:
+    def patch(verdict: Record, fields: Mapping[str, Any], _at: float) -> Record:
+        head = _said(fields, "key").partition("@")[0]
+        return {} if head and verdict["head"] and head != verdict["head"] else {"conflict": conflict}
+
+    return patch
+
+
+def _new_head(verdict: Record, fields: Mapping[str, Any], _at: float) -> Record:
+    head = _said(fields, "key")
+    if not head or head == verdict["head"]:
+        return {}
+    return {
+        "head": head,
+        "branch": _said(fields, "branch"),
+        "checks": "pending",
+        "settled": False,
+        "conflict": "unknown",
+    }
+
+
+def _ended(state: str) -> Patch:
+    def patch(_verdict: Record, fields: Mapping[str, Any], at: float) -> Record:
+        merged = {"merge_commit": _said(fields, "key"), "merged_at": iso_utc(at)} if state == "merged" else {}
+        return {"state": state} | merged
+
+    return patch
+
+
+#: What each event says of the verdict record, by (machine, event): the head a push made, its checks and conflict
+#: verdicts, and the pull request's state, draft flag and unresolved threads.
+_VERDICTS: dict[tuple[str, str], Patch] = {
+    (PULL_MACHINE, "PR_OPENED"): _ended("open"),
+    REOPENING: _ended("open"),
+    (PULL_MACHINE, "PR_CLOSED"): _ended("closed"),
+    (PULL_MACHINE, "PR_MERGED"): _ended("merged"),
+    (PULL_MACHINE, "PR_DRAFTED"): lambda *_: {"draft": True},
+    (PULL_MACHINE, "PUSHED"): _new_head,
+    (PULL_MACHINE, "CHECKS_PENDING"): _checks("pending", False),
+    (PULL_MACHINE, "CHECKS_PASSED"): _checks("passed", True),
+    (PULL_MACHINE, "CHECKS_FAILED"): _checks("failed"),
+    (PULL_MACHINE, "CONFLICTED"): _answer("conflicted"),
+    (PULL_MACHINE, "MERGEABLE"): _answer("mergeable"),
+    (PULL_MACHINE, "THREADS_CHANGED"): lambda _v, fields, _at: {"unresolved": int(_said(fields, "unresolved"))},
+}
+#: The events of a pull request that name it, so a task citing two applies each to the one named.
+_NAMING = {
+    (PULL_MACHINE, event) for event in ("PUSHED", "CHECKS_PENDING", "CHECKS_PASSED", "CHECKS_FAILED", "PR_DRAFTED")
+}
+
+
 def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     data = fields.get("data")
     if isinstance(data, Mapping) and data.get("sha") and data["sha"] == record["headRefOid"]:
@@ -189,6 +261,7 @@ _TASK_DELTAS = {
     # read of that head begun before the push and saved after it never reads green again
     "PUSHED": _pushed,
 }
+_TASK_VERDICTS: dict[str, Patch] = {"PR_READY": lambda *_: {"draft": False}}
 _DELTAS |= dict.fromkeys(ROLLUPS, _rollup)
 _DELTAS[REPORTED] = _reported
 
@@ -208,12 +281,11 @@ class RecordProjection:
         self._changed = changed
         self._readied: dict[str, tuple[tuple[str, str], str, Mapping[str, Any], float]] = {}
         #: Each event of a task's phase machines (`BoardFeed.delivery_phase`, `phase_machine`) patches a cited record too.
+        phases = [machine for machine in (feed.delivery_phase, feed.phase_machine) if machine]
         self._deltas = _DELTAS | {
-            (machine, event): delta
-            for machine in (feed.delivery_phase, feed.phase_machine)
-            if machine
-            for event, delta in _TASK_DELTAS.items()
+            (machine, event): delta for machine in phases for event, delta in _TASK_DELTAS.items()
         }
+        self._verdicts = _VERDICTS | {(machine, event): v for machine in phases for event, v in _TASK_VERDICTS.items()}
 
     def _cited(self, key: str) -> list[tuple[str, int]]:
         """The pull requests the task cites, as (repository, number)."""
@@ -238,7 +310,8 @@ class RecordProjection:
         key = fields.get("task")
         if key in self._readied and self._cited(key):
             self._project(*self._readied.pop(key))
-        if name not in self._deltas or not key or (name in ROLLUPS | {REPORTED} and not self._rolled(fields)):
+        known = name in self._deltas or name in self._verdicts
+        if not known or not key or (name in ROLLUPS | {REPORTED} and not self._rolled(fields)):
             return
         try:
             at = float(fields["time"])
@@ -261,18 +334,33 @@ class RecordProjection:
         # read under the store's lock, so a delivery naming the head between a read and the save is never written over
 
         def change(found: Record | None) -> Record | None:
-            if found and at < found["fetchedAt"] and name != MERGING and name not in ROLLUPS:
-                return None  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
-            if name in ROLLUPS and found and at < ((found.get("rollup") or {}).get("at") or 0):
-                return None  # an older rollup, of a head the pull request has since left, must not replace the newer verdict
-            if name[1] == "PUSHED" and found and at < ((found["detail"] or {}).get("headAt") or 0):
-                return None  # a delivery applied after this push already named the head it made
+            stale = bool(found) and (
+                (at < found["fetchedAt"] and name != MERGING and name not in ROLLUPS)  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
+                or (name in ROLLUPS and at < ((found.get("rollup") or {}).get("at") or 0))  # an older rollup, of a head the pull request has since left, must not replace the newer verdict
+                or (name in self._deltas and name[1] == "PUSHED" and at < ((found["detail"] or {}).get("headAt") or 0))  # a delivery applied after this push already named the head it made
+            )  # fmt: skip
             record = found or opened(repo, number, self._body(key), at)
-            stamps = {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}  # a late event never ages it
-            patched = record | self._deltas[name](record, fields, at) | stamps
+            # the verdict record is the events' alone: a delivery the forge fields already hold changes none of it
+            verdict = self._judged(record, name, fields, at)
+            if stale and not verdict:
+                return None
+            delta = {} if stale or name not in self._deltas else self._deltas[name](record, fields, at)
+            stamps = (
+                {} if stale else {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}
+            )  # a late event never ages it
+            patched = record | delta | verdict | stamps
             return patched if not found or patched != record else None
 
         return self._store.amend(repo, number, change)
+
+    def _judged(self, record: Record, name: tuple[str, str], fields: Mapping[str, Any], at: float) -> Record:
+        """The record's new verdict when `name` says something of it, else nothing."""
+        detail = record.get("detail") or bare_detail(at)
+        if name not in self._verdicts or at < detail.get("verdictAt", 0):
+            return {}  # an event older than the last verdict one is already in it, as a replay of the log is
+        current = record.get("verdict") or seeded(record)
+        merged = Verdict.model_validate(current | self._verdicts[name](current, fields, at)).model_dump()
+        return {"verdict": merged, "detail": detail | {"verdictAt": at}} if merged != record.get("verdict") else {}
 
     @staticmethod
     def _rolled(fields: Mapping[str, Any]) -> bool:
@@ -291,12 +379,17 @@ class RecordProjection:
         stored = {pull: self._store.find(repo=pull[0], number=pull[1]) for pull in pulls}
         wanted = "CLOSED" if name == REOPENING else "OPEN"
         candidates = [pull for pull in pulls if not stored[pull] or stored[pull][0]["state"] == wanted]
-        if name[1] == "PUSHED" and isinstance(data := fields.get("data"), Mapping) and data.get("repository"):
+        if (
+            name not in _NAMING
+            and name[1] == "PUSHED"
+            and isinstance(data := fields.get("data"), Mapping)
+            and data.get("repository")
+        ):
             pushed = str(data["repository"]).lower()  # GitHub names ignore case
             return [
                 pull for pull in candidates if pull[0].lower() == pushed
             ]  # a push to one repository leaves another's head standing
-        if name not in CLOSING | ROLLUPS | {REOPENING}:
+        if name not in CLOSING | ROLLUPS | {REOPENING} | _NAMING:
             return candidates
         if named:
             return [named] if named in candidates else []

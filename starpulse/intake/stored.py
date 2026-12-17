@@ -20,6 +20,8 @@ STORED: dict[str, dict[str, Kept]] = {
             "pull_request": "the pull request record: its number",
             "key": "the head or suite a fact is about, and the event's identity",
             "unresolved": "THREADS_CHANGED: the count a task's review gate reads",
+            "branch": "PUSHED: the head branch the verdict record keeps",
+            "settled": "CHECKS_FAILED: whether every required check has finished, which the verdict record keeps",
         },
         "pr-checks": {
             "repository": "the pull request store: the repository a check is about",
