@@ -41,7 +41,7 @@ const open = async (node: HTMLElement) => { await act(async () => node.click());
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/graphql" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/health" ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 }))));
   localStorage.clear();
   stores.length = 0;
   history.replaceState(null, "", "/?view=star-map");

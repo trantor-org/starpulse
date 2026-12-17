@@ -28,8 +28,8 @@ const HARNESSES = {
 const BY_HARNESS = { "claude-code": { use: 2, limit: 3 }, cursor: { use: 0, limit: 2 } };
 
 const waiting: ((r: ReadableStreamReadResult<Uint8Array>) => void)[] = [];
-/** Push one `scheduler` change into the subscription the card holds open. */
-const send = (data: unknown) => waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: data } })}\n\n`) });
+/** Push one `scheduler` change into the event stream the card holds open. */
+const send = (data: unknown) => waiting.pop()?.({ done: false, value: new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`) });
 let host: HTMLDivElement, root: Root, enabled: boolean, harness: string, cap: number | null, limits: Record<string, number | null>, status: () => unknown, fetcher: ReturnType<typeof vi.fn<typeof fetch>>;
 const reply = (body: unknown, code = 200) => Promise.resolve(new Response(JSON.stringify(body), { status: code }));
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
@@ -48,17 +48,15 @@ async function draw(body: Record<string, unknown> = {}, opts: { put?: () => Prom
     sessionCap: { harness, limit: cap ?? 4, source: cap === null ? "starpulse.toml" : "admin", configLimit: 4 },
     capacityLimits: Object.fromEntries([["cpu", 80], ["memory", 85]].map(([name, config]) => [name, { limit: limits[name] ?? config, source: limits[name] === null ? "starpulse.toml" : "admin", configLimit: config }])),
   });
-  /** The status as the `scheduler` query answers it: GraphQL has no maps, so `sessionsByHarness` is a list. */
+  /** The status as `GET /api/scheduler` answers it: the wire has no maps, so `sessionsByHarness` is a list. */
   const read = () => {
     const { sessionsByHarness, ...rest } = status() as { sessionsByHarness?: Record<string, object> };
-    return { data: { scheduler: { position: 3, status: { ...rest, sessionsByHarness: sessionsByHarness && Object.entries(sessionsByHarness).map(([name, use]) => ({ harness: name, ...use })) } } } };
+    return { position: 3, status: { ...rest, sessionsByHarness: sessionsByHarness && Object.entries(sessionsByHarness).map(([name, use]) => ({ harness: name, ...use })) } };
   };
   fetcher = vi.fn<typeof fetch>((url, init) => {
     if (String(url).endsWith("/api/harnesses")) return reply(HARNESSES);
-    if (String(url).endsWith("/graphql") && String(JSON.parse(String(init?.body)).query).startsWith("query")) {
-      return reply(opts.down ? { data: null, errors: [{ message: "This server has no scheduler." }] } : read());
-    }
-    if (String(url).endsWith("/graphql") && !opts.down) {
+    if (url === "/api/scheduler") return opts.down ? reply({ error: "This server has no scheduler." }, 404) : reply(read());
+    if (String(url).startsWith("/api/scheduler?from=") && !opts.down) {
       return Promise.resolve({ ok: true, status: 200, body: { getReader: () => ({ read: () => new Promise<ReadableStreamReadResult<Uint8Array>>((r) => waiting.push(r)), cancel: async () => {}, releaseLock: () => {} }) } } as unknown as Response);
     }
     if (opts.down) return reply({ error: "This server has no scheduler." }, 404);
@@ -70,7 +68,7 @@ async function draw(body: Record<string, unknown> = {}, opts: { put?: () => Prom
       if ("memoryLimit" in sent) limits.memory = sent.memoryLimit ?? null;
       if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
       if (typeof sent.harness === "string") harness = sent.harness;
-      send(read().data.scheduler.status);  // the server pushes each kept change to the open subscription
+      send(read().status);  // the server pushes each kept change to the open subscription
     }
     return reply({ autopilot: enabled, harness, quietHours: (status() as { quietHours: unknown }).quietHours, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
   });

@@ -11,7 +11,7 @@ import { laneContent } from "../features/level/machineScroll";
 import { rankRows } from "../features/level/machineRows";
 import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
-import { countText, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
+import { countText, countOn, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
 import type { BoardLevel, BoardPlace, Dag, DagStep, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
@@ -629,7 +629,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const flowsOf = (sid: string) => (SUBS[sid] || []).filter((f) => S.flows[f]);
     const subStatesOf = (f: string) => S.flows[f].machine.states.filter((q) => S.child[f]?.[q.id]);
     const deepest = (a: RawTask): { flow: string; state?: string } | null => {
-      const q = S.rides[a.id], fs = flowsOf(a.state);
+      const q = S.steps[a.id], fs = flowsOf(a.state);
       if (a.today || !q || !fs.includes(q.flow)) return null;
       if (S.child[q.flow]?.[q.state]) return { flow: q.flow, state: q.state };
       return fs.indexOf(q.flow) > 0 ? { flow: q.flow } : null;
@@ -646,7 +646,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       }).filter((p) => p.steps.length);
     };
     const phased = (sid: string, ps: ReturnType<typeof phasesOf>, a: RawTask) => {
-      const q = S.rides[a.id], f = flowsOf(sid)[0];
+      const q = S.steps[a.id], f = flowsOf(sid)[0];
       return !!q && !a.today && ps.some((p) => (q.flow === f && p.q.id === q.state) || p.child.machine === q.flow);
     };
     // a state's tasks split the same at every zoom, so the zoom search below sizes each state from one split
@@ -654,7 +654,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       states.map((st) => {
         const all = byState[st.id] || [], fs = flowsOf(st.id), ps = phasesOf(st.id), sides = ps.flatMap((p) => p.side);
         // the sun's own tasks: none in a phase, a side machine or a lifecycle's sub-state
-        const here = all.filter((a) => !sides.includes(S.rides[a.id]?.flow ?? "") && !phased(st.id, ps, a) && !deepest(a));
+        const here = all.filter((a) => !sides.includes(S.steps[a.id]?.flow ?? "") && !phased(st.id, ps, a) && !deepest(a));
         return [st.id, { fs, ps, here }];
       }),
     );
@@ -693,7 +693,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       const hOf = new Map<RawTask, HPlace>(), f0 = flowsOf(st.id)[0];
       if (f0)
         for (const a of byState[st.id] || []) {
-          const q = S.rides[a.id];
+          const q = S.steps[a.id];
           if (!q || a.today) continue;
           const ph = phs.find((p) => q.flow === f0 && p.q.id === q.state), sd = phs.find((p) => p.side.includes(q.flow)), m = S.flows[q.flow]?.machine.states.map((x) => x.id);
           if (ph) hOf.set(a, { machine: ph.child.machine, steps: ph.steps.map((x) => x.id), j: 0, ring1: true, skill: skillOf(S.flows, ph.child.machine) });
@@ -868,7 +868,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       const chains = moons.filter((p) => !p.pager).flatMap((p) => {
         const qs = S.flows[p.name].machine.states.filter((q) => S.child[p.name]?.[q.id]);
         p.chain = qs.map((q) => ({ name: `${p.name}>${q.id}`, title: q.name.replace(/^Pr /, "PR "), machine: p.name, state: q.id, flow: S.child[p.name][q.id].machine, when: S.child[p.name][q.id].when, subState: true,
-          primary: false, R: 6, x: 0, y: 0, states: {}, edges: [], n: hosted(S, p.name, sid).filter((a) => a.state === q.id).length }));
+          primary: false, R: 6, x: 0, y: 0, states: {}, edges: [], n: countOn(S, p.name, sid, q.id) }));
         if (p.chain.length) p.label = `${p.name} › ${p.chain.map((b) => b.title).join(" · ")}`;
         return p.chain;
       });

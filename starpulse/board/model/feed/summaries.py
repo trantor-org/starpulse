@@ -50,6 +50,14 @@ class SummaryMethods(ViewMethods):
 
         def done_since(self, now: float | None = None) -> float: ...
 
+    def places(self, task: str | None = None) -> list[tuple[str, str, str, float]]:
+        """Each row's machine, subject, state and the epoch it last moved (`ReadModel.places`): the rows a machine level
+        draws, a live task's and those that moved since the done keep; `task` keeps every row of that task alone."""
+        if task is not None:
+            return self._read_model.places(task=task)
+        since = self.done_since()
+        return self._read_model.places(since, self._roles.done, since)
+
     def summaries(
         self,
         selection: Selection,

@@ -11,7 +11,7 @@ vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
     push.snapshot = handlers.snapshot;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantRows: vi.fn(), wantTrace: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: () => Promise.resolve() }));
@@ -81,7 +81,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the lane change the sky holds of it and lights the hop into the state, asking for nothing", async () => {
+  it("lists the lane change the sky holds of it and lights the hop into the state, asking only for its Detail", async () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
     const { written, lines } = stubContext(cv);
@@ -97,7 +97,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     r.openTask("TASK-9");
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(asked).toEqual([]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9"]);
     expect(panel.textContent).not.toContain("history unavailable");
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("done");
     expect(lines.length).toBeGreaterThan(0);
@@ -108,7 +108,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
-    expect(asked).toEqual([]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9"]);
     r.stop();
   });
 });

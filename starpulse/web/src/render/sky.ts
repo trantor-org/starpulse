@@ -5,7 +5,7 @@ import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Column, Cue, Dag, FlowSnapshot, JobsModel, KanbanDerived, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, Writer } from "../api";
+import type { BoardLevel, Column, Counts, Cue, Dag, FlowSnapshot, JobsModel, KanbanDerived, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -70,8 +70,12 @@ export interface Sky {
   child: Record<string, Record<string, ChildLink>>;
   /** Each Backlog task's latest session on a lifecycle machine: the machine it is in and the state that machine left it in. */
   latest: Record<string, { flow: string; state: string; at: number }>;
-  /** Each Board task's place on the Star Map: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state; none for a task only a machine no link opens (the harness) has placed. */
-  rides: Record<string, { flow: string; state: string; at: number }>;
+  /** Each Board task's step: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state, as the server sent it with the card, else as the rows held place it; none for a task only a machine no link opens (the harness) has placed. */
+  steps: Record<string, { flow: string; state: string; at: number }>;
+  /** The Star Map's counts of the rows at each machine's state, by Board state; null where the read sent none, and the rows held are counted. */
+  counts: Counts | null;
+  /** The last hour's moves the Star Map's read sent: the Recent rail's lines on a page load. */
+  recent: StarMove[];
   /** Each open task's pull requests, by task id. */
   pulls: Record<string, Pull[]>;
   /** The tasks created or settled recently, which the day's arrivals and the task titles are read from. */
@@ -105,6 +109,21 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   if (host === undefined || (flow !== "ci" && Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length < 2)) return agents;
   const state = boardStates(sky.board);
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
+}
+
+/** How many rows sit on `flow` (at `state`, when named) under the Board state `host`, as `hosted` keeps them: the server's counts where the read sent them, else the rows held. */
+export function countOn(sky: Pick<Sky, "flows" | "board" | "tree" | "counts">, flow: string, host?: string, state?: string): number {
+  if (!sky.counts) {
+    const rows = hosted(sky, flow, host);
+    return state === undefined ? rows.length : rows.filter((a) => a.state === state).length;
+  }
+  const own = host !== undefined && (flow === "ci" || Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length > 1);
+  let n = 0;
+  for (const by of own ? [sky.counts[host] ?? {}] : Object.values(sky.counts)) {
+    const at = by[flow] ?? {};
+    n += state === undefined ? Object.values(at).reduce((a, b) => a + b, 0) : (at[state] ?? 0);
+  }
+  return n;
 }
 
 /** Each Board task's state by id, built once per Board: a frame asks it of every moon it draws. */
@@ -177,7 +196,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   const board = flows.board ?? EMPTY, t = tree(snap), groups = (snap.domains ?? []).map((d): Group => ({ name: d.name, dags: d.dags.map((x) => x.name), ...(d.processes && { processes: d.processes.map((p) => ({ name: p.name, dags: p.dags.map((x) => x.name) })) }) }));
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
-  const child: Sky["child"] = {}, latest: Sky["latest"] = {}, rides: Sky["rides"] = {}, active: Record<string, number> = {};
+  const child: Sky["child"] = {}, latest: Sky["latest"] = {}, steps: Sky["steps"] = {}, active: Record<string, number> = {};
   // a Review task never moves on ci, so its card reads the ci machine only where a link opens it under Review
   const opensCi = (state: string) => !!board.machine.submachines?.some((l) => l.state === state && l.machine === "ci");
   const quiet = new Set(board.agents.filter((a) => a.state === snap.roles?.review && !opensCi(a.state)).map((a) => a.id));
@@ -185,10 +204,18 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     if (f.name !== "board")
       for (const a of f.agents)
         if (a.task && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
-  // a task rides the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine)
+  // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine):
+  // the server sends it with the Star Map's card (null: the task has none), and the rows held place a card that carries no step field (the Kanban's)
   for (const a of board.agents) {
+    if (a.step !== undefined) {
+      if (a.step) {
+        steps[a.id] = { flow: a.step.machine, state: a.step.state, at: a.step.at };
+        latest[a.id] ??= steps[a.id];
+      }
+      continue;
+    }
     const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine, at = root && descend(flows, a.id, root);
-    if (at) rides[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
+    if (at) steps[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
   }
   for (const [parent, kids] of Object.entries(t.children)) for (const c of kids) (child[parent] ??= {})[c.state] = { machine: c.machine, when: c.when && `while ${c.when}` };
   return {
@@ -215,7 +242,9 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     subs: t.subs,
     child,
     latest,
-    rides,
+    steps,
+    counts: snap.counts ?? null,
+    recent: snap.recent ?? [],
     pulls: snap.pulls ?? {},
     settled: snap.settled,
     milestoneDone: snap.milestone_done ?? {},
@@ -313,7 +342,15 @@ export class Moves {
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
     // a load shows where the sky already stands: nothing in it plays
     const loading = !prev, horizon = t - HOUR - off;
-    if (loading) this.placed = S.latest;
+    if (loading) {
+      this.placed = S.latest;
+      for (const m of S.recent) {
+        const id = `${m.machine}|${m.task}|${m.at}|${m.event}`;
+        if (m.at < horizon || this.seen.has(id)) continue;
+        this.seen.add(id);
+        this.past.push({ machine: m.machine, task: m.task, at: m.at + off, stamp: m.at + off, event: m.event, to: m.to, from: m.from ?? null });
+      }
+    }
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;
       let was: Map<string, RawTask> | undefined;

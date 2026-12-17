@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import Engine
@@ -28,7 +28,7 @@ from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.write_through import RowWriter
-from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
 
 WRITER = "native-board"
 KIND = "task"
@@ -363,34 +363,36 @@ class TaskHistory:
         return contextlib.nullcontext() if self._engine is None else writing(self._engine)
 
     def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
-        """Append to each task's History a `FieldsEdited` of its `actor_memory`, every one in one transaction, and the rows
-        with them; the tasks left out, which the caller writes one at a time: a task whose row is not at its head (it
-        holds an older version) or all of them when the append fails."""
+        """Append to each task's History a `FieldsEdited` of its `actor_memory` and save the row's memory with it, each task in
+        a write transaction of its own, so the write lock is held for one task's statements and for no read of its row; the
+        heads are read before. The tasks left out, which the caller writes one at a time: a task with no row, one whose row
+        moved since its head was read, and, when a write fails, it and every task after it."""
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return set(memories)
-        left: set[str] = set()
-        appended: list[StoredEvent] = []
-        held: dict[str, tuple[Row, int]] = {}
         try:
-            with engine.begin() as db:
-                db.exec_driver_sql("BEGIN IMMEDIATE")
-                newest = rows.newest_seq(db)
-                for task, memory in memories.items():
-                    head = store.head_in(db, KIND, task)
-                    row, seq = rows.load_at(db, task, with_comments=False) if head else (None, 0)
-                    if row is None or row["version"] != head:
-                        left.add(task)
-                        continue
-                    new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
-                    written = store.append(KIND, task, head, [new], connection=db, fold=False)
-                    appended += written
-                    held[written[0].subject_id] = (row, seq)
-                # no append saved its row, so each was numbered from the same newest one: a paged reader would skip ties
-                appended = [replace(event, position=newest + place) for place, event in enumerate(appended, start=1)]
-                self._writer.write_memories(db, appended, held)
-        except OSError, SQLAlchemyError, InvalidPayload, StaleVersion:
+            with engine.connect() as db:
+                heads = {task: rows.head(db, task) for task in memories}
+        except OSError, SQLAlchemyError:
             return set(memories)
+        left = set(memories)
+        for task, memory in memories.items():
+            if (standing := heads[task]) is None:
+                continue
+            try:
+                new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
+                store.check([new])
+                with engine.begin() as db:
+                    db.exec_driver_sql("BEGIN IMMEDIATE")
+                    (event,) = store.append(
+                        KIND, task, standing[1], [new], connection=db, fold=False, standing=standing
+                    )
+                    rows.set_memory(db, event.subject_id, memory, event.at, event.position)
+            except StaleVersion:
+                continue
+            except OSError, SQLAlchemyError, InvalidPayload:
+                break
+            left.discard(task)
         return left
 
     def commented(

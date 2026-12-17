@@ -7,7 +7,7 @@ whole model again. The Clusters View model holds the open tasks that link to one
 
 from typing import Literal
 
-from pydantic import Field, JsonValue
+from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.adapters import Pool, Rerun, RunStatus
 from starpulse.contracts.api._base import _Api
@@ -44,7 +44,6 @@ class _Model(_Api):
     settled: list[SettledTask]
     milestoneDone: list[MilestoneCount]
     archivedToday: int
-    rows: list[MachineTask]
 
 
 class WaitingStack(_Api):
@@ -103,6 +102,7 @@ class KanbanDerived(_Api):
 class KanbanModel(_Model, KanbanDerived):
     columns: list[Column]
     off: list[JsonValue]
+    rows: list[MachineTask]
 
 
 class ReviewSun(_Api):
@@ -191,12 +191,42 @@ class ProgressModel(_Api):
     tasks: list[ProgressTask]
 
 
+class StarStep(_Api):
+    """A Task's step: the deepest machine linked down from its Board state that the Task has a row in, and that row's
+    state and time."""
+
+    machine: str
+    state: str
+    at: AwareDatetime
+
+
+class StarMove(_Api):
+    """One step of a row in the last hour: a line of the Recent rail."""
+
+    machine: str
+    task: str
+    event: str
+    from_: str | None = Field(
+        ..., alias="from", description="The state before, none when the hour holds no earlier step."
+    )
+    to: str
+    at: AwareDatetime
+
+
 class StarMapModel(_Model):
     layout: list[BoardLevel]
     review: ReviewLevel | None = Field(
         default=None, description="The Review level: none where the board has no Review state."
     )
-    stars: list[JsonValue]
+    stars: list[JsonValue] = Field(
+        ..., description="Every card, each with its `step` (a `StarStep`), null when it has none."
+    )
+    counts: dict[str, dict[str, dict[str, int]]] = Field(
+        ...,
+        description="How many rows sit at each state of each machine, under the Board state of each row's Task (empty for a "
+        "run's row or a Task off the Board): Board state, then machine, then state.",
+    )
+    recent: list[StarMove] = Field(..., description="The last hour's steps of every row: the Recent rail's lines.")
 
 
 class ProgressViewModel(_Api):
@@ -213,6 +243,20 @@ class ViewModel(_Api):
     template: str
     position: int
     model: KanbanModel | StarMapModel
+
+
+class RowsModel(_Api):
+    rows: list[MachineTask]
+
+
+class RowsViewModel(_Api):
+    """`GET /api/views/star-map/machines/{machine}/model`, a machine level's rows, read when the level opens, and
+    `GET /api/views/star-map/tasks/{task}/model`, one task's rows with their whole trails, read when it is hovered."""
+
+    view: str
+    template: str
+    position: int
+    model: RowsModel
 
 
 class JobFacts(_Api):

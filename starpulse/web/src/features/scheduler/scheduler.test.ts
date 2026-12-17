@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SchedulerStore, level, type Dimension } from "./scheduler";
 
-/** What the `scheduler` query's status answers: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
+/** What `GET /api/scheduler` answers as its status: the switch, harness, when the sampler last read, and each dimension's use against its limit. */
 const STATUS = {
   enabled: true,
   harness: "claude-code",
@@ -38,19 +38,19 @@ const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSO
 
 /** A `scheduler` stream that sends each change and stays open, as the server's does while idle. */
 const open = (...changes: unknown[]) =>
-  new Response(new ReadableStream({ start(c) { for (const data of changes) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: data } })}\n\n`)); } }), { headers: { "content-type": "text/event-stream" } });
+  new Response(new ReadableStream({ start(c) { for (const data of changes) c.enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(data)}\n\n`)); } }), { headers: { "content-type": "text/event-stream" } });
 const ended = () => new Response(new ReadableStream({ start: (c) => c.close() }), { headers: { "content-type": "text/event-stream" } });
-/** What a `scheduler` change carries for the same status: GraphQL has no maps, and a list a server may omit is null. */
+/** What a `scheduler` change carries for the same status: the wire has no maps, and a list a server may omit is null. */
 const CHANGE = { ...STATUS, sessionCap: null, capacityLimits: null, inFlight: null, next: null, pauses: null, blockedBy: null, sessionsByHarness: null };
 
-const query = (init?: RequestInit) => String(JSON.parse(String(init?.body)).query);
-/** The `scheduler` reads a fetcher was asked, as against the `scheduler` subscriptions it opened. */
-const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("query"));
+/** The `scheduler` reads a fetcher was asked, as against the event streams it opened. */
+const reads = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url]) => url === "/api/scheduler");
+const scheduler = (fetcher: ReturnType<typeof server>) => fetcher.mock.calls.filter(([url]) => String(url).startsWith("/api/scheduler"));
 
 /** A server that keeps the scheduler's settings as `PUT /api/admin` does and answers Admin's settings; a bad body is refused. The
- * `scheduler` query answers `status` at position 7, or `read` whole; `graphql` answers each subscription, else each open one
+ * `GET /api/scheduler` answers `status` at position 7, or `read` whole; `stream` answers each event stream, else each open one
  * carries the status after every kept PUT, as the server's push does. */
-function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown; status?: number }; graphql?: (opened: number) => Response } = {}) {
+function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown; status?: number }; stream?: (opened: number) => Response } = {}) {
   let opened = 0;
   let enabled = true;
   let harness = "claude-code";
@@ -66,10 +66,10 @@ function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown
   return vi.fn<typeof fetch>((url, init) => {
     if (opts.down) return Promise.reject(new Error("offline"));
     if (String(url).endsWith("/api/harnesses")) return answer(HARNESSES);
-    if (String(url).endsWith("/graphql") && query(init).startsWith("subscription")) return Promise.resolve((opts.graphql ?? pushed)(opened++));
-    if (String(url).endsWith("/graphql")) {
+    if (String(url).startsWith("/api/scheduler?from=")) return Promise.resolve((opts.stream ?? pushed)(opened++));
+    if (url === "/api/scheduler") {
       if (opts.read) return answer(opts.read.body, opts.read.status);
-      return answer({ data: { scheduler: { position: 7, status: opts.status ?? { ...STATUS, ...settings() } } } });
+      return answer({ position: 7, status: opts.status ?? { ...STATUS, ...settings() } });
     }
     const sent = JSON.parse(String(init?.body)) as { autopilot?: unknown; harness?: unknown; sessionCap?: unknown; cpuLimit?: unknown; memoryLimit?: unknown };
     for (const [name, value] of [["cpu", sent.cpuLimit], ["memory", sent.memoryLimit]] as const) {
@@ -87,7 +87,7 @@ function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown
     }
     if (typeof sent.autopilot === "boolean") enabled = sent.autopilot;
     if (typeof sent.harness === "string") harness = sent.harness;
-    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ data: { scheduler: { ...CHANGE, ...settings() } } })}\n\n`);
+    const change = new TextEncoder().encode(`event: next\ndata: ${JSON.stringify({ ...CHANGE, ...settings() })}\n\n`);
     for (const stream of streams) stream.enqueue(change);
     return answer({ autopilot: enabled, harness, quietHours: null, sessionCap: cap, cpuLimit: limits.cpu, memoryLimit: limits.memory, pauses: {} });
   });
@@ -96,32 +96,31 @@ function server(opts: { down?: boolean; status?: unknown; read?: { body: unknown
 describe("the Autopilot card's store", () => {
   it("follows scheduler from the position the read answered and takes each change as the card's status", async () => {
     const byHarness = [{ harness: "claude-code", use: 1, limit: 3 }, { harness: "cursor", use: 0, limit: 2 }];
-    const fetcher = server({ graphql: () => open({ ...CHANGE, enabled: false, inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: byHarness }) });
+    const fetcher = server({ stream: () => open({ ...CHANGE, enabled: false, inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: byHarness }) });
     const store = new Store(fetcher);
 
     await store.load();
     await vi.waitFor(() => expect(store.get().current?.on).toBe(false));
 
-    const [, init] = fetcher.mock.calls.find(([url, init]) => String(url).endsWith("/graphql") && query(init).startsWith("subscription"))!;
-    expect(JSON.parse(String(init?.body)).variables).toEqual({ from: 7 });
-    expect(JSON.parse(String(init?.body)).query).toContain("scheduler(from: $from)");
+    expect(fetcher).toHaveBeenCalledWith("/api/scheduler?from=7", expect.objectContaining({ headers: { accept: "text/event-stream" } }));
+    expect(fetcher.mock.calls.map(([url]) => String(url))).not.toContain("/graphql");
     expect(store.get().current).toMatchObject({ inFlight: IN_FLIGHT, next: NEXT, sessionsByHarness: { "claude-code": { use: 1, limit: 3 }, cursor: { use: 0, limit: 2 } } });
     store.dispose();
   });
 
   it("reads again at once when the position is lost, and follows from the new one", async () => {
-    const fetcher = server({ graphql: (n) => (n === 0 ? new Response("{}", { status: 410 }) : open()) });
+    const fetcher = server({ stream: (n) => (n === 0 ? new Response("{}", { status: 410 }) : open()) });
     const store = new Store(fetcher);
 
     await store.load();
     await vi.waitFor(() => expect(reads(fetcher)).toHaveLength(2));
-    await vi.waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/graphql"))).toHaveLength(4));
+    await vi.waitFor(() => expect(scheduler(fetcher)).toHaveLength(4));
     store.dispose();
   });
 
   it("reads again after a pause when the server closes the stream, and stops following once disposed", async () => {
     vi.useFakeTimers();
-    const fetcher = server({ graphql: (n) => (n === 0 ? ended() : open()) });
+    const fetcher = server({ stream: (n) => (n === 0 ? ended() : open()) });
     const store = new Store(fetcher);
 
     await store.load();
@@ -222,7 +221,7 @@ describe("the Autopilot card's store", () => {
 
   it("names why the status cannot be read", async () => {
     const down = new Store(server({ down: true }));
-    const none = new Store(server({ read: { body: { data: null, errors: [{ message: "this instance runs no scheduler" }] } } }));
+    const none = new Store(server({ read: { body: { error: "this instance runs no scheduler" }, status: 404 } }));
     const failed = new Store(server({ read: { body: {}, status: 503 } }));
 
     await down.load();

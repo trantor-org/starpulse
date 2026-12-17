@@ -8,11 +8,14 @@ from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.feed.summaries import SUMMARY_FIELDS, Worked
-from starpulse.contracts.api.dto.errors import NoView
+from starpulse.contracts.api.dto.errors import NotHere, NoView
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsChange, JobsModel
+from starpulse.contracts.stamps import iso
+from starpulse.machine_engine.model.machine_ties import derive
 from starpulse.views.application.queries.jobs_read import read_jobs, read_week
 from starpulse.views.application.queries.task_list import selection_of
+from starpulse.views.model import star_map
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.clusters import fold_clusters
 from starpulse.views.model.encoding import milestone_done, recent_settled
@@ -34,6 +37,14 @@ BUILT_IN = {
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
 _TRAIL = 5
+#: The Star Map's first frame: the board's tasks where they stand, and the moves of the last hour, which the Recent rail lists.
+_HOUR = 3600.0
+#: A row's last hour of steps, which the Recent rail lists.
+_MOVE = (
+    ("machine", "machine", None),
+    ("task", "task", None),
+    ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at"))),
+)
 _ROW = (
     *((name, name, None) for name in ("machine", "id", "title", "model", "task", "state", "steps", "active")),
     ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at", "id"))),
@@ -80,16 +91,84 @@ def view_model(
     finished = _done(feed, now)
     model = {"taskPrefix": prefix, "roles": roles, "machines": machines, **finished}
     if query == "layout":
-        # every machine's rows, each trail whole, and every card as a star: the page reads a task's place from them
+        # what the first frame draws and no row: every card as a star with its step, the rows counted at each machine's
+        # state, and the last hour's steps; a level's rows and a task's whole trail are their own reads (`machine_rows`,
+        # `task_rows`)
         review = review_level(machines[0], feed.roles.review, feed.roles.working)
-        model |= {"layout": board_layout(feed.machines, roles.get("lanes")), "review": review, "stars": cards}
-        rows = _rows(feed, None, None)
-    else:
-        columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
-        model |= {"columns": columns, "off": off, **kanban_derived(cards, roles, _done_by_milestone(finished))}
-        rows = _rows(feed, _ROW_MACHINES, _TRAIL)
+        lanes = {card["id"]: card["state"] for card in cards}
+        places = feed.places()
+        found = star_map.steps(places, {machine["name"]: machine for machine in machines}, lanes)
+        stars = [{**card, "step": _step(found.get(card["id"]))} for card in cards]
+        recent = star_map.moves(from_json(feed.machine_array(_MOVE, recent=(_HOUR, _HOUR), live=False)[0]))
+        model |= {
+            "layout": board_layout(feed.machines, roles.get("lanes")),
+            "review": review,
+            "stars": stars,
+            "counts": star_map.counts(places, lanes),
+            "recent": recent,
+        }
+        return b'%s,"model":%s}' % (to_json({"view": key, "template": template, "position": at})[:-1], to_json(model))
+    columns, off = group_by_state(cards, [(state, names[state]) for state in feed.roles.lanes])
+    model |= {"columns": columns, "off": off, **kanban_derived(cards, roles, _done_by_milestone(finished))}
+    rows = _rows(feed, _ROW_MACHINES, _TRAIL)
     head = to_json({"view": key, "template": template, "position": at})
     return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], rows)
+
+
+def task_step(task: str, lane: str, feed: BoardFeed) -> bytes:
+    """`task`'s step (`star_map.steps`) on the Board state `lane` as JSON, null when it has none: what a change of the
+    Star Map's stream carries for the Task it moved."""
+    machines = {machine["name"]: machine for machine in drawn(feed.machines)}
+    return to_json(_step(star_map.steps(feed.places(task=task), machines, {task: lane}).get(task)))
+
+
+def star_map_counts(feed: BoardFeed, worked: Worked, now: float) -> bytes:
+    """The Star Map's `counts` of the Board as it is now, as JSON: what each change of its stream carries, whole."""
+    listed, _ = feed.summaries(selection_of(TaskListRequest(), feed, now), _EVERY, worked, skip=_UNREAD)
+    lanes = {task["id"]: task["state"] for task in from_json(listed)}
+    return to_json(star_map.counts(feed.places(), lanes))
+
+
+def star_map_change(counts: Callable[[int], bytes], feed: BoardFeed) -> Callable[[int, str], bytes]:
+    """What each change of the Star Map's stream carries besides its Task: the `counts` as of the change (`counts`, which
+    every viewer shares) and the changed Task's `step`."""
+
+    def beside(position: int, task: str) -> bytes:
+        lane = (feed.task(task, lean=True) or {}).get("state", "")
+        return b',"counts":%s,"step":%s' % (counts(position), task_step(task, lane, feed))
+
+    return beside
+
+
+def _step(found: dict | None) -> dict | None:
+    return found and {**found, "at": iso(found["at"])}
+
+
+def machine_rows(machine: str, feed: BoardFeed, position: Callable[[], int]) -> bytes:
+    """The rows a Star Map level opened on `machine` draws: its own and those of every machine nested below it, each
+    trail cut to the last hour's steps; 404 for a name no drawn machine has."""
+    flows = [{"name": m["name"], "machine": m, "agents": []} for m in drawn(feed.machines)]
+    nested = derive(flows, 0.0)
+    if machine not in nested:
+        raise NotHere(noun="machine", ref=machine, known=sorted(nested)).refused()
+    at = position()
+    rows = _rows(feed, (machine, *nested[machine]["nested"]), None, recent=(None, _HOUR))
+    return _rows_model(at, rows)
+
+
+def task_rows(task: str, feed: BoardFeed, position: Callable[[], int]) -> bytes:
+    """One task's rows on every machine, each trail whole: the path and steps a hover or a click on it draws; 404 for a
+    subject with no row that names no open Board task."""
+    at = position()
+    rows, count = feed.machine_array(_ROW, task=task)
+    if not count and feed.task(task, lean=True) is None:
+        raise NotHere(noun="task", ref=task).refused()
+    return _rows_model(at, rows.encode())
+
+
+def _rows_model(at: int, rows: bytes) -> bytes:
+    head = to_json({"view": "star-map", "template": "star-map", "position": at})
+    return b'%s,"model":{"rows":%s}}' % (head[:-1], rows)
 
 
 def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> bytes:
@@ -180,7 +259,12 @@ def _done(feed: BoardFeed, now: float) -> dict[str, Any]:
     }
 
 
-def _rows(feed: BoardFeed, machines: tuple[str, ...] | None, trail: int | None) -> bytes:
+def _rows(
+    feed: BoardFeed,
+    machines: tuple[str, ...] | None,
+    trail: int | None,
+    recent: tuple[float | None, float | None] | None = None,
+) -> bytes:
     # SQLite writes them, each trail already cut: decoding every step of every row outlasts the read's 50 ms budget
-    found = (feed.machine_array(_ROW, machine, trail)[0][1:-1] for machine in machines or (None,))
+    found = (feed.machine_array(_ROW, machine, trail, recent=recent)[0][1:-1] for machine in machines or (None,))
     return f"[{','.join(rows for rows in found if rows)}]".encode()

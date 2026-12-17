@@ -25,6 +25,12 @@ const JOBS_MODEL = "/api/views/jobs/model";
 const NO_JOBS = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
 const JOBS = { view: "jobs", template: "jobs", position: 3, model: NO_JOBS };
 const PROGRESS = { layout: [], lenses: [], tasks: [] };
+/** A task's row on the build machine with a trail longer than the five steps a View model's row keeps. */
+const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
+const LEVEL_ROWS = "/api/views/star-map/machines/build/model";
+const TRACE = "/api/views/star-map/tasks/TASK-1/model";
+/** A board whose rows a build machine holds. */
+const BUILT = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "build" }] } };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 
 const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a byte at least this often
@@ -41,7 +47,7 @@ const modelOf = ({ tasks, board }: typeof READ, view: "kanban" | "star-map" = "k
   };
   return view === "kanban"
     ? { view: "kanban", template: "kanban", position: tasks.position, model: { ...shared, columns: [], off: tasks.items.map(summary) } }
-    : { view: "star-map", template: "star-map", position: tasks.position, model: { ...shared, layout: [], stars: tasks.items.map(summary) } };
+    : { view: "star-map", template: "star-map", position: tasks.position, model: { ...shared, rows: undefined, layout: [], stars: tasks.items.map(summary), counts: {}, recent: [] } };
 };
 
 /** A server's side of the page's requests: the reads answer at once, each subscription is a body the test pushes `next` frames into and that pings every PING_MS until `silent`. */
@@ -63,7 +69,7 @@ function server(read: typeof READ = READ) {
     // a view's document holds its query and its subscription both: the operation it names says which one runs
     const events = url.startsWith("/api/tasks?from=");
     const jobsEvents = url.startsWith("/api/jobs?from=");
-    const field = jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
+    const field = url === "/api/health" ? "health" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     const model = url === "/api/views/kanban/model" || url === "/api/views/star-map/model";
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
@@ -71,6 +77,7 @@ function server(read: typeof READ = READ) {
     else if (field === "tasks") rest = false;
     if (url === "/api/views/in-progress/model" && control.badProgress) return new Response("not json");
     if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
+    if (url === LEVEL_ROWS || url === TRACE) return Response.json({ view: "star-map", template: "star-map", position: 7, model: { rows: ROWS } });
     if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -97,7 +104,7 @@ function server(read: typeof READ = READ) {
     return Response.json(model ? modelOf(read, url === "/api/views/kanban/model" ? "kanban" : "star-map") : { data: read });
   };
   const push = (field: string, data: unknown) =>
-    open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(field === "jobs" || (field === "tasks" && rest) ? data : { data: { [field]: data } })}\n\n`));
+    open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(field === "jobs" || field === "health" || (field === "tasks" && rest) ? data : { data: { [field]: data } })}\n\n`));
   const end = (field: string) => {
     pings[field]();
     open[field].close();
@@ -462,6 +469,56 @@ describe("openStream", () => {
       s.push("tasks", phased("qa", 12));
       await settle();
       expect([reads(), last().progress]).toEqual([3, PROGRESS]);
+      stream.close();
+    });
+
+    it("holds the Star Map's counts and the moved task's step that each change sends, whole", async () => {
+      const { s, last, stream } = await open();
+      s.push("health", HEALTH);
+      await settle();
+      const counts = { ready: { build: { s1: 2 } } }, step = { machine: "build", state: "s1", at: 5 };
+
+      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E1", from: "s0", to: "s1", at: 5 }, counts, step });
+      await settle();
+
+      expect(last().counts).toEqual(counts);
+      expect(last().flows.find((f) => f.name === "board")!.agents[0].step).toEqual(step);
+      stream.close();
+    });
+
+    it("reads a machine level's rows once when the level is asked for, and again on the connection that follows a drop", async () => {
+      const { s, last, stream } = await open(BUILT);
+      s.push("health", HEALTH);
+      await settle();
+      const build = () => last().flows.find((f) => f.name === "build")!.agents.map((a) => a.trail?.length);
+      expect([build(), s.seen.includes(LEVEL_ROWS)]).toEqual([[], false]);
+
+      stream.wantRows("build");
+      stream.wantRows("build");
+      await settle();
+      expect([build(), s.seen.filter((q) => q === LEVEL_ROWS).length]).toEqual([[7], 1]);
+
+      s.end("health");
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      s.push("health", HEALTH);
+      await settle();
+      expect([build(), s.seen.filter((q) => q === LEVEL_ROWS).length]).toEqual([[7], 2]);
+      stream.close();
+    });
+
+    it("reads a hovered task's whole trail once, and a move it makes after keeps every step", async () => {
+      const { s, last, stream } = await open(BUILT);
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantTrace("TASK-1");
+      stream.wantTrace("TASK-1");
+      await settle();
+      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 } });
+      await settle();
+
+      const row = last().flows.find((f) => f.name === "build")!.agents[0];
+      expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([[...ROWS[0].trail.map((t) => t.event), "E7"], 1]);
       stream.close();
     });
 

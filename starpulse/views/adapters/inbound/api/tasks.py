@@ -59,6 +59,7 @@ from starpulse.views.application.commands.tasks import (
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
 from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
+from starpulse.views.application.queries.view_model import star_map_change
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.board_feed import BoardFeed
@@ -115,7 +116,14 @@ def changes(request: Request) -> Response:
     return api.streams.summary_changes(
         request,
         asked.from_,
-        TaskChanges(asked, api.feed, api.history.worked, api.clock, api.kanban.after if asked.view else None).change,
+        TaskChanges(
+            asked,
+            api.feed,
+            api.history.worked,
+            api.clock,
+            api.kanban.after if asked.view == "kanban" else None,
+            star_map_change(api.star_map.after, api.feed) if asked.view == "star-map" else None,
+        ).change,
     )
 
 
