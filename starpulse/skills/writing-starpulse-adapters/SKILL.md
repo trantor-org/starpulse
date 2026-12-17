@@ -49,7 +49,7 @@ actors = ["ci"]
 Send a CloudEvent with the producer's bearer token. A machine event carries `machine`, `type` (the event), `actor` and exactly one
 of `subject` (the task) or `run`. A run is a Step event: `type` `StepStarted` or `StepFinished`, `subject` the run's id,
 and `data` holding `workflow`, `status` (`not_started`, `queued`, `running`, `succeeded`, `failed`, `aborted` or `skipped`),
-and for a step's entry `step` with `depends` naming the steps it waits on. The run is drawn as `pushed/<source>/<workflow>`.
+and for a step's entry `step` with `depends` naming the steps it waits on.
 
 ```sh
 starpulse event emit --source ci-bot --type StepStarted --subject r1 --token-env CI_BOT_TOKEN \

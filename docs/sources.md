@@ -260,7 +260,7 @@ carries), `subject` the workflow, `data` its `workflow` and optionally `schedule
 (`key`, `repeats` and `step`, each text or null). The ingest appends every such event to the Run History in the transaction that
 publishes it, and folds it there into the `runs` and `workflows` rows (one per run, one per workflow), so a post answers 503 and
 leaves nothing when the store takes none of the three. `starpulse refold-runs` deletes those rows and folds them again from the Run
-History alone. The page draws an accepted event as `pushed/<source>/<workflow>`. A workflow no adapter lists is drawn from the
+History alone. A workflow no adapter lists is drawn from the
 step graph its events add up to, which a restart draws again from the `runs` and `workflows` rows. Each step of it also serves its
 `last` outcomes, up to five, newest first, for the runs read since the start; a pushed workflow serves no `schedule` (empty), `rerun`, `precondition` or
 `lock`. `starpulse event emit` exits 0 once JetStream stores the message, even one the
