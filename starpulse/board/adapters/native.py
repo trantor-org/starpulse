@@ -972,6 +972,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "dependencyNeeds": list(row["dependency_needs"]),
         "dependencyKinds": dict(row["dependency_kinds"]),
         "actorMemory": dict(row["actor_memory"]),
+        "seed": row.get("seed"),
         "frozen": dict(row["frozen"] or {}),
         "references": list(row["references"]),
         "documentation": upcast(row["documentation"]),

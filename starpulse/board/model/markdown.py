@@ -56,8 +56,6 @@ ARCHIVED_PREFIX = "Archived:"
 DEPENDENCY_REMOVED = "Removed dependency on"
 #: The line a close with a reason ends on: who asked, written by the server.
 REQUESTED_BY = "Requested by:"
-#: A comment the reopening check writes once its failure clears without a change: the earlier merge is the delivery again.
-REOPEN_CLEARED = "Reopen cleared:"
 #: The opener of the comment a close to Done with a reason writes, its reason after it and a
 #: `REQUESTED_BY` line naming the writer: a board's Done guard may admit a close only beside it.
 CLOSE_REASON = "Closed with a reason:"

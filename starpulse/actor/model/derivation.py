@@ -13,11 +13,7 @@ from typing import Any, NamedTuple, Protocol
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.acceptance import resolved
-from starpulse.board.model.markdown import (
-    DEPENDENCY_REMOVED,
-    REOPEN_CLEARED,
-    attention_ask,
-)
+from starpulse.board.model.markdown import attention_ask
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
 from starpulse.pulls.model.verdict import verdict_of
@@ -36,8 +32,6 @@ ARCHIVE_DROPPED = "Archive request dropped:"
 LANDED_REFUSED = "Landed-elsewhere request refused:"
 #: The opening of the comment the actor makes as it moves an answered task on.
 ANSWERED_NOTE = "Answered:"
-#: The notes the actor writes itself, which a read of the newest comment (`_opens`) passes over.
-_NOTES = (DONE_HELD, ANSWERED_NOTE, DEPENDENCY_REMOVED)
 #: The opening of the reason the task actor gives a task it parks on a failed step, a refused write or an illegal move.
 FAULT = "Task actor fault:"
 #: The line under that reason: how the operator leaves Needs attention once the cause is fixed.
@@ -141,8 +135,8 @@ class TaskFacts(Protocol):
     def own_prs(self, agent: Agent) -> list[str]: ...
     def landed(self, record: dict[str, Any]) -> bool: ...
     def memory(self, name: str) -> Mapping[str, Any]: ...
-    def comments(self, agent: Agent) -> list[str] | None: ...
     def request(self, agent: Agent) -> LaneRequest | None: ...
+    def seed(self, agent: Agent) -> Mapping[str, Any] | None: ...
     def dependency_needs(self, name: str) -> Sequence[str]: ...
     def unfinished(self, name: str) -> tuple[str, ...]: ...
     def started(self, name: str) -> bool: ...
@@ -383,14 +377,21 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 
 
 def nothing_to_fix(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether a reopened task's earlier merge is the delivery again: its newest comment (the actor's notes aside) opens
-    `REOPEN_CLEARED`, the reopening check's word that its failure cleared, or the holder's session settles on a final
-    summary recorded since the task entered the working lane, the holder finding nothing to fix. The merge alone is no
-    proof, and the holder's summary alone none while it may still be at work."""
-    if _opens(REOPEN_CLEARED)(facts, agent) is not None:
+    """Whether a reopened task's earlier merge is the delivery again: a green seed cleared the red seed that reopened it
+    (`seed_cleared`), or the holder's session settles on a final summary recorded since the task entered the working
+    lane, the holder finding nothing to fix. The merge alone is no proof, and the holder's summary alone none while it
+    may still be at work."""
+    if seed_cleared(facts, agent):
         return True
     summary = (agent.get("final_summary") or "").strip()
     return facts.settling(agent["id"]) and summary not in ("", facts.memory(agent["id"]).get("floor_summary") or "")
+
+
+def seed_cleared(facts: TaskFacts, agent: Agent) -> bool:
+    """Whether the red seed that reopened the task has a clear after it: a later green seed run contains the red commit,
+    so the failing tests pass on main."""
+    seed = facts.seed(agent)
+    return seed is not None and seed["cleared"] is not None
 
 
 def work_floor(facts: TaskFacts, agent: Agent) -> float:
@@ -577,13 +578,9 @@ def no_progress_ask(agent: Agent) -> bool:
 
 
 def cleared_merge(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether a Needs attention task holds only the actor's own no-progress ask while its newest comment opens
-    `REOPEN_CLEARED`: the merge it was reopened from closes it, and the ask gives way as a wait's does."""
-    return (
-        agent["state"] == facts.roles.attention
-        and no_progress_ask(agent)
-        and _opens(REOPEN_CLEARED)(facts, agent) is not None
-    )
+    """Whether a Needs attention task holds only the actor's own no-progress ask while a green seed cleared the red seed
+    that reopened it (`seed_cleared`): the merge it was reopened from closes it, and the ask gives way as a wait's does."""
+    return agent["state"] == facts.roles.attention and no_progress_ask(agent) and seed_cleared(facts, agent)
 
 
 def unanswered(agent: Agent) -> OperatorAsk | None:
@@ -765,19 +762,6 @@ def operator_pushback(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         return None
     listed = "; ".join(f"#{n} {text}" for n, text in open_)
     return listed, f"Sent back: open criteria {listed}"
-
-
-def _opens(marker: str) -> Callable[[TaskFacts, Agent], Held]:
-    """The fact that the task's newest comment, the actor's own notes aside, opens with `marker`: the comment and its words."""
-
-    def opens(facts: TaskFacts, agent: Agent) -> Held:
-        if (texts := facts.comments(agent)) is None:
-            facts.unsettled()
-            return None
-        newest = next((text.strip() for text in reversed(texts) if not text.startswith(_NOTES)), "")
-        return (newest, newest.removeprefix(marker).strip()) if newest.startswith(marker) else None
-
-    return opens
 
 
 def _requested(kind: str) -> Callable[[TaskFacts, Agent], Held]:
