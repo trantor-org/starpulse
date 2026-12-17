@@ -80,6 +80,7 @@ class Consumer:
         self._store, self._metrics = store, metrics
         self._durable = f"{adapter.name}-{name}"
         self._bound: tuple[Any, Any] | None = None
+        self._halted = False
 
     async def _pull(self, js: Any, wait: float) -> Any:
         if self._bound is None or self._bound[0] is not js:
@@ -110,6 +111,7 @@ class Consumer:
         try:
             self._adapter.apply(self._name, event._replace(attempt=message.metadata.num_delivered), self._store)
         except Halted:
+            self._halted = True
             return "halted"
         except PermanentError as exc:
             return self._dead_letter(message, str(exc), event.id)
@@ -132,8 +134,10 @@ class Consumer:
         return "dead"
 
     def run(self, stop: StopEvent) -> None:
-        """Apply messages until `stop` is set, waiting for a server that is down."""
-        while not stop.is_set():
+        """Apply messages until `stop` is set or an apply halted, waiting for a server that is down. A halted apply means the
+        process is stopping, and the nak it returns the message with counts as a delivery: pulling it again before `stop` is set
+        would spend the message's `retry.attempts` in seconds and dead-letter it."""
+        while not stop.is_set() and not self._halted:
             try:
                 self.step(1.0)
             except Unavailable as exc:
