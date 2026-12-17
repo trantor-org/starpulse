@@ -1,12 +1,13 @@
-// The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from the GraphQL
-// `scheduler` query, then followed on the scheduler subscription from the position it answers. A change is a PUT of /api/admin.
+// The Admin view's Scheduler card: the global switch, the harness it starts on, and what the admission loop sees, read from
+// `GET /api/scheduler`, then followed on its event stream from the position it answers. A change is a PUT of /api/admin.
 // Off stops admission only: sessions already running keep running, and the card says how many.
 import { apiFetch } from "../../api/apiFetch";
-import { follow } from "../../api/subscribe";
+import { followEvents } from "../../api/subscribe";
 import type { Admin } from "../../api";
 
 export const ROUTE = "/api/admin";
 export const HARNESSES_ROUTE = "/api/harnesses";
+const SCHEDULER_ROUTE = "/api/scheduler";
 
 /** One capacity dimension as the card draws it: what is in use against the limit admission holds it under. `detail` is the meter's tooltip. */
 export interface Dimension {
@@ -266,43 +267,31 @@ function parse(body: unknown): SchedulerState | null {
   };
 }
 
-const FIELDS = `enabled harness fullAccounts sampledAt
-  dimensions { name use limit }
-  inFlight { task title model started url }
-  next { task title verdict reason }
-  blockedBy { name use limit count }
-  pauses { harness until reason }
-  sessionsByHarness { harness use limit }
-  sessionCap { harness limit source configLimit }
-  capacityLimits { cpu { limit source configLimit } memory { limit source configLimit } }`;
-const READ = `query { scheduler { position status { ${FIELDS} } } }`;
-const SUBSCRIPTION = `subscription ($from: Int!) { scheduler(from: $from) { ${FIELDS} } }`;
-
 type Answer = { ok: true; state: SchedulerState; position: number } | { ok: false; reason: string };
 
-/** The status and the position it was read at, from the `scheduler` query. */
+/** The status and the position it was read at, from `GET /api/scheduler`. */
 async function read(fetcher: typeof apiFetch): Promise<Answer> {
   let response: Response;
   try {
-    response = await fetcher("/graphql", { method: "POST", body: JSON.stringify({ query: READ }) });
+    response = await fetcher(SCHEDULER_ROUTE);
   } catch {
     return { ok: false, reason: "the server did not answer" };
   }
   const body: unknown = await response.json().catch(() => null);
-  const errors = isRecord(body) && Array.isArray(body.errors) ? body.errors : [];
-  const error = errors.map((e) => (isRecord(e) && typeof e.message === "string" ? e.message : "")).find(Boolean);
-  if (!response.ok || error) return { ok: false, reason: error || `the server answered ${response.status}` };
-  const answered = isRecord(body) && isRecord(body.data) ? body.data.scheduler : null;
-  const state = isRecord(answered) && isRecord(answered.status) ? parse(fromChange(answered.status)) : null;
-  return state && isRecord(answered) && typeof answered.position === "number"
-    ? { ok: true, state, position: answered.position }
+  if (!response.ok) {
+    const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
+    return { ok: false, reason: error || `the server answered ${response.status}` };
+  }
+  const state = isRecord(body) && isRecord(body.status) ? parse(fromChange(body.status)) : null;
+  return state && isRecord(body) && typeof body.position === "number"
+    ? { ok: true, state, position: body.position }
     : { ok: false, reason: "the server's answer is not a scheduler status" };
 }
 
 /** How long the card waits before reading again after the server closed the stream. */
 const RETRY_MS = 3000;
 
-/** A `scheduler` status or `scheduler` change in the shape `parse` reads: GraphQL has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
+/** A `scheduler` status or `scheduler` change in the shape `parse` reads: the wire has no maps, so `sessionsByHarness` is a list, and a list a server may omit is null. */
 function fromChange(change: Record<string, unknown>): Record<string, unknown> {
   const rows = change.sessionsByHarness as { harness: string; use: number; limit: number }[] | null;
   return {
@@ -322,7 +311,7 @@ export class SchedulerStore {
   private reads = 0;
   constructor(private fetcher: typeof apiFetch = apiFetch) {}
 
-  /** Stop following the subscription and cancel a pending read; `load` starts it again. */
+  /** Stop following the event stream and cancel a pending read; `load` starts it again. */
   dispose(): void {
     this.reads++;
     clearTimeout(this.retry);
@@ -340,7 +329,7 @@ export class SchedulerStore {
     for (const fn of this.listeners) fn();
   }
 
-  /** Apply a status change from the subscription; a shape the store refuses leaves the last reading. */
+  /** Apply a status change from the event stream; a shape the store refuses leaves the last reading. */
   private accept(body: unknown): void {
     const state = parse(body);
     if (state) this.set({ current: state, unavailable: "" });
@@ -362,10 +351,8 @@ export class SchedulerStore {
       return;
     }
     this.set({ current: answer.state, unavailable: "", harnesses });
-    this.following = follow<Record<string, unknown>>(
-      SUBSCRIPTION,
-      "scheduler",
-      answer.position,
+    this.following = followEvents<Record<string, unknown>>(
+      `${SCHEDULER_ROUTE}?from=${answer.position}`,
       { change: (change) => this.accept(fromChange(change)), end: (why) => again(why === "reread" ? 0 : RETRY_MS) },
       this.fetcher,
     );
@@ -410,7 +397,7 @@ export class SchedulerStore {
       const error = isRecord(body) && typeof body.error === "string" ? body.error : "";
       return this.set({ phase: { kind: "refused", reason: error || `the server answered ${response.status}` } });
     }
-    this.set({ phase: { kind: "idle" } });  // the `scheduler` subscription carries the change to the card
+    this.set({ phase: { kind: "idle" } });  // the scheduler's event stream carries the change to the card
   }
 
   dismiss() {

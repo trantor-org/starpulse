@@ -1,4 +1,4 @@
-// The `next` events of a GraphQL subscription answered as a graphql-sse event stream.
+// The `next` events of a server-sent event stream.
 
 import { epochs } from "./instants";
 import { QUIET_MS } from "./retry";

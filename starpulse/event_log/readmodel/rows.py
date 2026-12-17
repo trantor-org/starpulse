@@ -127,6 +127,11 @@ _STANDING = (
 #: A comment moves only when its Task last changed and the position its row is folded to.
 _TOUCH = f'UPDATE "{tasks.name}" SET "updated_at" = :at, "seq" = :seq WHERE "id" = :uuid'
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
+_SET_MEMORY = (
+    update(tasks)
+    .where(tasks.c.uuid == bindparam("stored"))
+    .values(actor_memory=bindparam("memory"), updated_at=bindparam("at"), seq=bindparam("position"))
+)
 _INSERT_COMMENTS = insert(comments)
 
 
@@ -180,6 +185,12 @@ def add_comments(db: Connection, uuid: str, notes: list[dict[str, Any]], at: flo
     writing nothing else of it."""
     _add_comments(db, [(uuid, notes)])
     db.exec_driver_sql(_TOUCH, {"at": stored_time(at), "seq": seq, "uuid": uuid})
+
+
+def set_memory(db: Connection, uuid: str, memory: Mapping[str, Any], at: float, seq: int) -> None:
+    """Replace the actor memory of the row stored under `uuid`, last changed `at` and folded to `seq`, reading and writing
+    nothing else of it: the Task's version is swapped by the write that appended the Event."""
+    db.execute(_SET_MEMORY, {"stored": uuid, "memory": dict(memory), "at": at, "position": seq})
 
 
 def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:

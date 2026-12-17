@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Column as ViewColumn, KanbanDerived, ProgressModel, ProgressViewModel, ReviewLevel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Column as ViewColumn, Counts, KanbanDerived, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -10,7 +10,7 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { foldTaskChange, PROGRESS_URL, readOfModel, VIEW_MODEL_URL } from "./viewModel";
+import { foldTaskChange, levelRowsUrl, PROGRESS_URL, readOfModel, traceUrl, VIEW_MODEL_URL } from "./viewModel";
 
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale";
@@ -67,6 +67,9 @@ export interface Read {
   columns?: ViewColumn[];
   /** The Kanban's derived values as the server built them; the Star Map's read has none. */
   derived?: KanbanDerived;
+  /** The Star Map's counts and last hour of moves as the server built them; the Kanban's read has none. */
+  counts?: Counts;
+  recent?: StarMove[];
 }
 
 const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
@@ -110,6 +113,10 @@ export interface Held {
   columns: ViewColumn[];
   /** The Kanban's derived values as the server last sent them, whole; null until a Kanban read holds them. */
   derived: KanbanDerived | null;
+  /** The Star Map's counts as the server last sent them, whole; null until a Star Map read holds them. */
+  counts: Counts | null;
+  /** The last hour's moves the Star Map's read sent, which its Recent rail lists. */
+  recent: StarMove[];
   cards: Map<string, RawTask>;
   others: Map<string, Map<string, RawTask>>;
   pulls: Record<string, Pull[]>;
@@ -139,7 +146,7 @@ export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, columns: read.columns ?? [], derived: read.derived ?? null,
+    jobsRead: false, columns: read.columns ?? [], derived: read.derived ?? null, counts: read.counts ?? null, recent: read.recent ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -172,8 +179,14 @@ function upsertOther(held: Held, machine: string, t: GqlMachineTask): boolean {
   return true;
 }
 
-function holdRows(held: Held, rows: GqlRow[]): void {
-  for (const { machine, ...t } of rows) upsertOther(held, machine, t);
+/** `held` with `rows` set, a trail already held longer than the one a row brings kept; whether anything differs. */
+function holdRows(held: Held, rows: GqlRow[]): boolean {
+  let changed = false;
+  for (const { machine, ...t } of rows) {
+    const before = held.others.get(machine)?.get(t.id)?.trail ?? [];
+    changed = upsertOther(held, machine, before.length > (t.trail?.length ?? 0) ? { ...t, trail: before } : t) || changed;
+  }
+  return changed;
 }
 
 /** `held` with the Jobs View model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
@@ -205,7 +218,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, columns: held.columns, derived: held.derived,
+    jobsRead: held.jobsRead, reading, now, columns: held.columns, derived: held.derived, counts: held.counts, recent: held.recent,
   };
 }
 
@@ -238,7 +251,7 @@ export function openStream(
   post: Post = apiFetch,
   watch: Watch = (on) => openHealth(on, post),
   view: BoardView = "star-map",
-): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void } {
+): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantRows(machine: string): void; wantTrace(task: string): void } {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
@@ -249,6 +262,10 @@ export function openStream(
   /** Reads the In Progress level on the connection that is open, once; null until a connection holds the board. */
   let readProgressNow: (() => Promise<void>) | null = null;
   let progressWanted = false;
+  /** Reads a level's rows or a task's trail on the connection that is open, once each; null until a connection holds the board. */
+  let readRowsNow: ((url: string) => void) | null = null;
+  /** The levels' rows asked for: each connection reads them again, since its first read holds only what the Board draws. */
+  const rowsWanted = new Set<string>();
   let skew = 0;
   /** What is open now: closed when the connection ends, whichever of its streams ended it. */
   let open: { close(): void } | null = null;
@@ -419,7 +436,7 @@ export function openStream(
     };
     const fold = (changed: boolean) => void (changed && hand());
     const followJobsFrom = (position: number) => streams.push(followJobs(position, { jobs: (change) => fold(held!.jobs ? foldJobs(held!, applyJobsChange(held!.jobs, change)) : false), end }, post));
-    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}${name === "kanban" ? "&view=kanban" : ""}`, { change: (c) => {
+    streams.push(followEvents<TaskChange>(`/api/tasks?from=${read.tasks.position}&view=${name}`, { change: (c) => {
       const phase = held!.cards.get(c.id)?.stored?.phase;
       fold(foldTaskChange(held!, c));
       // a qa step or a Task's move between phases changes the rounds and lenses the In Progress level draws
@@ -441,9 +458,20 @@ export function openStream(
       progressAsked = true;
       await loadProgress();
     };
+    const rowsAsked = new Set<string>();
+    readRowsNow = (url) => {
+      if (rowsAsked.has(url) || over) return;
+      rowsAsked.add(url);
+      // a read that fails is asked again by the next hover or level that wants it
+      const forget = () => void rowsAsked.delete(url);
+      void post(url, { signal: stop.signal })
+        .then(async (resp) => (resp.ok ? ((await resp.json()) as RowsViewModel) : null))
+        .then((read) => (read && !over ? fold(holdRows(held!, read.model.rows as GqlRow[])) : forget()), forget);
+    };
     hand();
     if (jobsWanted) void readJobsNow();
     if (progressWanted) void readProgressNow();
+    for (const url of rowsWanted) readRowsNow(url);
   }
 
   void connect();
@@ -455,6 +483,13 @@ export function openStream(
     wantJobs() {
       jobsWanted = true;
       void readJobsNow?.();
+    },
+    wantRows(machine) {
+      rowsWanted.add(levelRowsUrl(machine));
+      readRowsNow?.(levelRowsUrl(machine));
+    },
+    wantTrace(task) {
+      readRowsNow?.(traceUrl(task));
     },
     close() {
       stop.abort();

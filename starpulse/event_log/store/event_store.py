@@ -128,6 +128,13 @@ class EventStore:
         except IntegrityError as exc:
             raise StaleVersion(f"{subject_id} moved past version {expected_version}") from exc
 
+    @staticmethod
+    def check(events: Sequence[NewEvent]) -> None:
+        """Raise `InvalidPayload` for an Event whose payload its type does not take, as `append` does before it writes: a caller
+        about to take the write lock calls it first, so the first call's building of the payload models is not under the lock."""
+        for event in events:
+            _check(event.type, event.payload)
+
     def head(self, subject_kind: str, subject_id: str) -> int:
         """The Task's row version, 0 when it has none."""
         with connected(self._engine) as db:

@@ -14,10 +14,10 @@ import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from
 import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, machineKicker, topFlow, type Level, type Path } from "./levels";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type Hop, type Planet, type Pt, type Scene, type Pager, type Star,
+  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type Hop, type Planet, type Pt, type Scene, type Pager, type Star, type MachineTask,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
-import { Moves, PULSE, TRAVEL, hosted, merge, type Move, type Sky } from "./sky";
+import { Moves, PULSE, TRAVEL, countOn, merge, type Move, type Sky } from "./sky";
 import { stillLayer } from "./stillLayer";
 import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } from "./transit";
 import { openStream, type BoardView } from "../api/stream";
@@ -27,7 +27,8 @@ import { boardTies, hangarLevel, type Ties } from "./dagTies";
 import { pivotTip, tieTip } from "./dagTieTips";
 import type { Dag, Machine, RawTask, Snapshot, Writer } from "../api";
 import { fanTip, stepStatus } from "../features/fanout/fanoutModel";
-import { esc, fanList, queueCell, runner, taskLink, taskPanel } from "./panels";
+import { esc, fanList, machinesLine, queueCell, runner, taskLink, taskPanel } from "./panels";
+import { fetchDetail } from "../features/kanban/taskViewModel";
 import { emptyFan, fanRows, queueRow, stepRuns, track, type Fan } from "../features/fanout/fan";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
@@ -77,9 +78,16 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let heldGo: Path | null = null;
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
-  function askProgress(p: Path) {
-    const last = p[p.length - 1];
-    if (last?.kind !== "state" || last.id !== latest?.roles.working) return;
+  /** The machines whose rows the levels opened so far draw: the first read holds only the Board's, so each is read as its level opens. */
+  const rowsAsked = new Set<string>();
+  function askLevel(p: Path) {
+    const last = p[p.length - 1], working = latest?.roles.working;
+    const machines = last?.kind === "machine" ? [last.flow] : last?.kind === "state" && last.id !== working ? (latest?.tree.subs[last.id] ?? []) : [];
+    for (const m of machines) {
+      rowsAsked.add(m);
+      stream?.wantRows(m);
+    }
+    if (last?.kind !== "state" || last.id !== working) return;
     progressAsked = true;
     stream?.wantProgress();
   }
@@ -245,7 +253,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
 
   // go to another level: the old level zooms through the clicked point (in) or shrinks away (out)
   function go(next: Path, fx?: number, fy?: number, then?: () => View) {
-    askProgress(next);
+    askLevel(next);
     fx ??= W / 2;
     fy ??= H / 2;
     const shot = snapshot();
@@ -424,13 +432,15 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (S?.layout.length && !latest.layout.length) return publish();
     S = latest;
     paintTable(); // a move the pinned task's run holds reaches its table
+    // an opened task's whole trail, read for the hover or click, lands in a later snapshot than its panel; a hovered one's card redraws with the scene
+    if (trailPanel) redrawTrail(trailPanel);
     if (resynced) [resynced, replace] = [false, true];
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
       const at = levelParams(location.search);
       path = heldGo ?? startPath(location.pathname, location.hash, recall<Path>("fv.path"), S.tree, at);
       heldGo = null;
-      askProgress(path);
+      askLevel(path);
       if (retired(location.pathname, location.hash)) history.replaceState(null, "", "/" + viewSearch(location.search, viewOf(location.search), prefs().opensOn));
       keep("fv.path", path);
     }
@@ -639,6 +649,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     tipLive = isLive(h);
     tipSize = tip.getBoundingClientRect();
   }
+  /** The task whose whole trail a hover or a click on `h` draws: the first read holds only its last hour's steps, so it is read then. */
+  const tracedOf = (h: Hover): string | null =>
+    h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : h.kind === "ltask" ? (h.o.agent.task ?? h.o.agent.id) : null;
+  function askTrace(h: Hover) {
+    const task = tracedOf(h);
+    if (task) stream?.wantTrace(task);
+  }
   function setHover(h: Hover | null, mx = 0, my = 0) {
     const same = h && hover && h.kind === hover.kind && h.o === hover.o;
     hover = h;
@@ -646,6 +663,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       tip.style.opacity = "0";
       return;
     }
+    if (!same) askTrace(h);
     // measured only when the text changes: reading it every frame after moving the tip forces a layout per frame
     if (!same || isLive(h) !== tipLive) retip(h);
     const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight }, railW());
@@ -714,7 +732,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         if (scene!.progress) return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
       case "moon": {
-        const o = h.o, mv = moving(o.name).length, nAgents = hosted(sky, o.name, o.parent.id).length;
+        const o = h.o, mv = moving(o.name).length, nAgents = countOn(sky, o.name, o.parent.id);
         if (o.pager) return pagerTip(o.pager);
         return `<div class="k">${esc(machineKicker(sourceOf(o.name)))} inside ${esc(o.parent.name)} · click to open it</div><div class="n">${esc(o.name)}</div>${o.nStates} states · ${nAgents} session${nAgents === 1 ? "" : "s"}${mv ? ` · ${mv} moving now` : ""}`;
       }
@@ -774,6 +792,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** Close the panel if one is open; whether one was. */
   function closePanel() {
     pin = null;
+    trailPanel = null;
     pinLedger(null);
     if (!panel.classList.contains("open")) return false;
     panel.classList.remove("open");
@@ -829,6 +848,28 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       <div class="k" style="margin-top:10px">path · ${steps.length} steps, in order</div><table class="trace">${steps.map((s) => `<tr><td>${s.n}</td><td>${s.kind === "entry" ? `<b>${esc(s.b.machine)}</b> <span class="k">entered from ${esc(stName(s.a.machine, s.a.state))}</span>` : `${esc(stName(s.a.machine, s.a.state))} → ${esc(stName(s.b.machine, s.b.state))} <span class="k">${esc(s.b.machine)}</span>`}</td><td>${hhmm(s.at)}</td></tr>`).join("")}</table>`;
     openPanel();
   }
+  /** The ledger or machine task whose open panel lists its steps: redrawn when its whole trail lands. */
+  let trailPanel: Hover | null = null;
+  /** A machine task's newest steps, from the row the sky holds now: its whole trail once read. */
+  const stepRows = (o: MachineTask) =>
+    ((S?.flows[o.machine]?.agents.find((a) => a.id === o.id)?.trail ?? o.trail) ?? []).slice(-12).map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`).join("");
+  function redrawTrail(h: Hover) {
+    if (h.kind === "mtask") {
+      const table = panel.querySelector(".steps");
+      if (table) table.innerHTML = stepRows(h.o);
+    } else if (h.kind === "ltask") {
+      const agent = S!.flows[h.o.flow]?.agents.find((a) => a.id === h.o.agent.id);
+      if (agent) openLedgerTask({ flow: h.o.flow, agent });
+    }
+  }
+  /** Each click's turn: a Detail that lands after another click opened the panel on something else is dropped. */
+  let detailTurn = 0;
+  /** A clicked task's Detail, read for the click: the machines line takes every machine it holds from it. */
+  async function showDetail(id: string) {
+    const turn = ++detailTurn, detail = await fetchDetail(id);
+    const cell = panel.querySelector<HTMLElement>(".machines");
+    if (cell && turn === detailTurn) cell.innerHTML = detail ? machinesLine(detail.machineTasks) : "could not be read";
+  }
   function click(fx: number, fy: number) {
     const h = hover, sky = S;
     const rail = scene?.top ? railHit(fx - view.x, fy) : null;
@@ -839,10 +880,12 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       return to ? setFocus(to) : undefined;
     }
     if (!h || !sky) return void closePanel();
+    askTrace(h);
     // a click anywhere on a row (its name, a state or a DAG star) opens that machine, nested or not
     if (h.kind === "row") return drill(h.o.name, fx, fy);
     if (h.kind === "rstate") return drill(scene!.top!.rows.find((r) => r.nodes.includes(h.o))!.name, fx, fy);
     pin = null;
+    trailPanel = h.kind === "ltask" || h.kind === "mtask" ? h : null;
     if (h.kind === "ltask") return openLedgerTask(h.o);
     pinLedger(null);
     if (h.kind === "galaxy") return scene!.progress ? closePanel() : push({ kind: "state", id: h.o.id }, fx, fy);
@@ -856,11 +899,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (h.kind === "dag") return openDagPanel(h.o);
     const at = subjectOf(h);
     if (at && pinnable(at)) pin = at;
-    if (h.kind === "task") panel.innerHTML = taskPanel(h.o, sky, stateName);
-    else if (h.kind === "mtask") {
+    if (h.kind === "task") {
+      panel.innerHTML = taskPanel(h.o, sky, stateName);
+      void showDetail(h.o.id);
+    } else if (h.kind === "mtask") {
       const o = h.o;
       panel.innerHTML = `<span class="x">✕</span><div class="k">${esc(taskKicker(o.machine, o._state || o.state, sourceOf(o.machine)))}</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>
-        <table>${(o.trail ?? []).slice(-12).map((t) => `<tr><td>${hhmm(t.at)}</td><td>${esc(t.event)} → ${esc(t.state)}</td></tr>`).join("")}</table>`;
+        <table class="steps">${stepRows(o)}</table>`;
     } else return;
     // the hop table sits under the facts, above the board link
     const note = panel.querySelector(".note");
@@ -1118,6 +1163,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();
+        for (const m of rowsAsked) stream.wantRows(m);
       });
       fanTimer = window.setInterval(paintFan, 1000);
     },
@@ -1193,6 +1239,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       } else if (raw) {
         pin = null;
         panel.innerHTML = taskPanel(raw, S, stateName);
+        void showDetail(id);
         openPanel();
       }
       loop.wake();

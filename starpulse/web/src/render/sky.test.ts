@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
-import { countText, HOUR, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL } from "./sky";
+import { countOn, countText, HOUR, hosted, merge, Moves, RING, stale, stateCount, todayCount, TRAVEL } from "./sky";
 import type { ActiveRun, Dag, Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -145,7 +145,7 @@ describe("the sky", () => {
   });
 });
 
-describe("the machine a task rides", () => {
+describe("a task's step", () => {
   const session = (task: string, state: string, active: number): RawTask => ({ id: `--`, title: "t", state, model: "", task, active });
   const phased = (inProgress: RawTask[], deliver: RawTask[], harness: RawTask[]) => {
     const base = snap(5000, [task("PROJ-1", "in_progress")], []);
@@ -157,20 +157,50 @@ describe("the machine a task rides", () => {
   it("is the deliver step it holds at pushed when the harness session row is newer", () => {
     const sky = phased([session("PROJ-1", "deliver", 100)], [session("PROJ-1", "pushed", 200)], [session("PROJ-1", "active", 300)]);
 
-    expect(sky.rides["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
+    expect(sky.steps["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
   });
 
   it("is the phase it holds in the In Progress machine when no deeper machine has a row, and none for a harness row alone", () => {
     const sky = phased([session("PROJ-1", "deliver", 100)], [], [session("PROJ-1", "active", 300)]);
 
-    expect(sky.rides["PROJ-1"]).toEqual({ flow: "in-progress", state: "deliver", at: 100 });
-    expect(phased([], [], [session("PROJ-1", "active", 300)]).rides["PROJ-1"]).toBeUndefined();
+    expect(sky.steps["PROJ-1"]).toEqual({ flow: "in-progress", state: "deliver", at: 100 });
+    expect(phased([], [], [session("PROJ-1", "active", 300)]).steps["PROJ-1"]).toBeUndefined();
+  });
+
+  it("is the step the server sent with its card, whatever rows the page holds of it", () => {
+    const base = snap(5000, [{ ...task("PROJ-1", "in_progress"), step: { machine: "deliver", state: "pushed", at: 200 } }], [session("PROJ-1", "worktree_ready", 300)]);
+
+    expect(merge(base).steps["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
+  });
+
+  it("is none when the server sent none with its card, whatever rows the page holds of it", () => {
+    const base = snap(5000, [{ ...task("PROJ-1", "in_progress"), step: null }], [session("PROJ-1", "worktree_ready", 300)]);
+
+    expect(merge(base).steps["PROJ-1"]).toBeUndefined();
   });
 
   it("is the newest linked machine's step when the In Progress machine holds no row for it, the harness row older or newer", () => {
     const sky = phased([], [session("PROJ-1", "pushed", 200)], [session("PROJ-1", "active", 300)]);
 
-    expect(sky.rides["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
+    expect(sky.steps["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
+  });
+});
+
+describe("the rows counted on a machine", () => {
+  const counted = { ...snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])]), counts: { in_progress: { "in-progress": { pr_opened: 2 }, ci: { passing: 1 } }, review: { ci: { passing: 4 } }, "": { "in-progress": { worktree_ready: 1 } } } };
+
+  it("are the server's counts where the read sent them, not the rows the page holds", () => {
+    const S = merge(counted);
+
+    expect([countOn(S, "in-progress"), countOn(S, "in-progress", "in_progress", "pr_opened"), countOn(S, "in-progress", "in_progress", "worktree_ready")]).toEqual([3, 2, 1]);
+  });
+
+  it("are CI's under the Board state asked for alone, as the rows hosted there are", () => {
+    expect([countOn(merge(counted), "ci", "review"), countOn(merge(counted), "ci")]).toEqual([4, 5]);
+  });
+
+  it("are the rows held where the read sent no counts", () => {
+    expect(countOn(merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])), "in-progress", "in_progress", "worktree_ready")).toBe(1);
   });
 });
 
@@ -194,6 +224,14 @@ describe("a machine's tasks", () => {
 });
 
 describe("the moves", () => {
+  it("lists on a page load the last hour's moves the read sent, each at its own time, and plays none of them", () => {
+    const m = new Moves();
+    const recent = [{ machine: "in-progress", task: "PROJ-1", event: "PR_OPENED", from: "worktree_ready", to: "pr_opened", at: 990 }];
+    m.observe(merge({ ...snap(1000, [task("PROJ-1", "in_progress")], []), recent }), 1000);
+
+    expect([m.past.map((e) => [e.task, e.from, e.to, e.stamp]), m.events]).toEqual([[["PROJ-1", "worktree_ready", "pr_opened", 990]], []]);
+  });
+
   it("plays no step from before the page loaded, and keeps the last hour's for the Recent rail alone", () => {
     const m = new Moves();
 

@@ -13,7 +13,7 @@ vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn(), wantProgress: push.wantProgress };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn(), wantProgress: push.wantProgress, wantRows: vi.fn(), wantTrace: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({

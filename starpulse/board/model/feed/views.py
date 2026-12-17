@@ -487,12 +487,30 @@ class ViewMethods:
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
     def machine_array(
-        self, shape: Shape, only: str | None = None, trail: int | None = None, part: tuple[int, int] | None = None
+        self,
+        shape: Shape,
+        only: str | None = None,
+        trail: int | None = None,
+        part: tuple[int, int] | None = None,
+        *,
+        recent: tuple[float | None, float | None] | None = None,
+        task: str | None = None,
+        live: bool = True,
     ) -> tuple[str, int]:
         """`machine_agents` as the JSON array a list of `shape` sends, each trail cut to its `trail` newest steps, and its
-        length."""
-        since = self.done_since(self._clock())
-        arrays = self._read_model.machine_arrays(shape, trail, since, self._roles.done, since, only, part)
+        length. `recent` (rows, steps) keeps only a live task's rows and those that moved in the last `rows` seconds, and
+        only the steps of the last `steps` seconds, and without `live` drops the live tasks' older rows; `task` keeps that
+        task's rows alone, every one it has."""
+        now = self._clock()
+        since = self.done_since(now)
+        if task is not None:
+            arrays = self._read_model.machine_arrays(shape, trail, machine=only, task=task)
+        else:
+            rows, steps = recent or (None, None)
+            window = since if rows is None else now - rows
+            after = None if steps is None else now - steps
+            keep_open, live_since = (self._roles.done, since) if live else (None, None)
+            arrays = self._read_model.machine_arrays(shape, trail, window, keep_open, live_since, only, part, after)
         found = [arrays[name] for name in self._drawn if name != "board" and name in arrays]
         return f"[{','.join(rows for rows, _ in found)}]", sum(count for _, count in found)
 

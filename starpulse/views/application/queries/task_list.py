@@ -44,8 +44,10 @@ class TaskChanges:
         worked: Worked,
         clock: Callable[[], float],
         derived: Callable[[int], bytes] | None = None,
+        beside: Callable[[int, str], bytes] | None = None,
     ) -> None:
         self._asked, self._feed, self._worked, self._clock, self._derived = asked, feed, worked, clock, derived
+        self._beside = beside  # what every change of a Task carries besides, the Star Map's counts and step
         self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor", "view"}, exclude_none=True))
         selection_of(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
 
@@ -63,14 +65,17 @@ class TaskChanges:
         if kind == "move":
             if not self._feed.summary_count(one):
                 return None
-            return _change(position, task, self._event(task, data), b"null")
+            return _change(position, task, self._event(task, data), b"null", self._besides(position, task))
         card = self._feed.summaries(one, 1, self._worked)[0][
             1:-1
         ].encode()  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
-        derived = self._derived(position) if self._derived and not self._narrowed else b""
-        return _change(position, task, b"null", card or b"null", derived)
+        derived = b',"derived":%s' % self._derived(position) if self._derived and not self._narrowed else b""
+        return _change(position, task, b"null", card or b"null", derived + self._besides(position, task))
+
+    def _besides(self, position: int, task: str) -> bytes:
+        return self._beside(position, task) if self._beside and not self._narrowed else b""
 
     def _left(self, one: Selection) -> bool:
         """Whether the filtered list held the Task that left the Board: judged without the state and pull request
@@ -87,8 +92,7 @@ class TaskChanges:
         return to_json(moved | {"to": step["state"], "at": iso(step["at"])})
 
 
-def _change(position: int, task: str, event: bytes, card: bytes, derived: bytes = b"") -> bytes:
-    beside = b',"derived":%s' % derived if derived else b""
+def _change(position: int, task: str, event: bytes, card: bytes, beside: bytes = b"") -> bytes:
     return b'{"position":%d,"id":%s,"event":%s,"card":%s%s}' % (position, to_json(task), event, card, beside)
 
 

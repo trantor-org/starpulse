@@ -10,7 +10,7 @@ import {
   BOARD_COLOR, SUN_R, TAU, bez, clip, curveOf, dotR, stateR, taskSlot, terminal, textW,
   type BEdge, type Curve, type GNode, type MEdge, type MState, type Planet, type Pt, type Scene,
 } from "./scene";
-import { FLARE, PULSE, RING, TRAVEL, hosted, type Move, type Moves, type Sky } from "./sky";
+import { FLARE, PULSE, RING, TRAVEL, countOn, type Move, type Moves, type Sky } from "./sky";
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
 export const orbiterLook = (status: string) => ({ spin: status === "running", color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED, dashed: status === "failed" });
@@ -64,7 +64,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     const sc = io.scene!;
     for (const g of Object.values(sc.galaxies)) if (sc.moons.some((m) => m.parent === g)) circle(g.x, g.y, g.moonR, rgba(g.color, isHot("galaxy", g) ? 0.6 : 0.25), 1, [2, 5]);
     for (const m of sc.moons) {
-      const hot = isHot("moon", m), flows = m.pager?.hidden ?? [m.name], mv = flows.flatMap(io.moving).length, busy = flows.some((name) => !!hosted(io.S!, name, m.parent.id).length);
+      const hot = isHot("moon", m), flows = m.pager?.hidden ?? [m.name], mv = flows.flatMap(io.moving).length, busy = flows.some((name) => countOn(io.S!, name, m.parent.id) > 0);
       drawTrackRings(m, MACHINE_RING);
       const src = m.pager ? undefined : io.sourceOf(m.name);
       machine(m.x, m.y, m.r!, hot, busy ? 0.32 : 0.14, !!src);

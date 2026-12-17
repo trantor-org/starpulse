@@ -367,8 +367,11 @@ class TaskStreamRequest(TaskListRequest):
 
     from_: Annotated[int, Field(ge=0, alias="from")]
     view: Annotated[
-        Literal["kanban"] | None,
-        Field(description="A View whose derived values each change of a Task also carries, whole."),
+        Literal["kanban", "star-map"] | None,
+        Field(
+            description="A View whose derived values each change of a Task also carries, whole: the Kanban's, or the Star "
+            "Map's counts and the changed Task's step."
+        ),
     ] = None
 
 

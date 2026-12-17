@@ -50,10 +50,3 @@ class RowWriter:
         field, criterion or dependency, so the row is neither loaded nor saved whole."""
         last = appended[-1]
         rows.add_comments(db, last.subject_id, [note(event) for event in appended], last.at, last.position)
-
-    @staticmethod
-    def write_memories(db: Connection, appended: Sequence[StoredEvent], held: dict[str, tuple[Row, int]]) -> None:
-        """Fold `appended`, the `actor_memory` edits of many Tasks, onto their rows in `held` (each folded to its `seq`) and save them
-        all at once: such an edit moves no card field, so none is restated."""
-        states = state_index(db, TASK_MACHINE)
-        rows.save_all(db, held, replaced=fold_into(appended, held, lambda _: (None, 0), states=states))

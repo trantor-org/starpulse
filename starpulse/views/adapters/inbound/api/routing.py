@@ -27,7 +27,7 @@ from starpulse.views.adapters.inbound.api.streams import Streams
 from starpulse.views.adapters.inbound.api.table import ApiRoute
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.adapters.outbound.storage_metrics import Held
-from starpulse.views.application.queries.view_model import KanbanDerivedValues, kanban_derived_body
+from starpulse.views.application.queries.view_model import KanbanDerivedValues, kanban_derived_body, star_map_counts
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.board import NativeBoard
@@ -64,6 +64,12 @@ class Api:
     def kanban(self) -> KanbanDerivedValues:
         """The Kanban's derived values, which the Tasks stream of every viewer of the Kanban shares."""
         build = lambda: kanban_derived_body(self.feed, self.history.worked, self.clock())  # noqa: E731
+        return KanbanDerivedValues(build, self.snapshots.position)
+
+    @cached_property
+    def star_map(self) -> KanbanDerivedValues:
+        """The Star Map's counts, which the Tasks stream of every viewer of the Star Map shares."""
+        build = lambda: star_map_counts(self.feed, self.history.worked, self.clock())  # noqa: E731
         return KanbanDerivedValues(build, self.snapshots.position)
 
     @cached_property

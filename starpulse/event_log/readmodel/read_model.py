@@ -537,23 +537,28 @@ class ReadModel:
         live_since: float | None = None,
         machine: str | None = None,
         part: tuple[int, int] | None = None,
+        after: float | None = None,
+        task: str | None = None,
     ) -> dict[str, tuple[str, int]]:
-        """`machine_lanes` as the JSON a list of `shape` sends, each trail cut to its `newest` steps: every machine's rows
-        joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget."""
+        """`machine_lanes` as the JSON a list of `shape` sends, each trail cut to its `newest` steps and those at or after
+        `after`, of one `task` alone when it names one: every machine's rows joined by commas, and their count. SQLite
+        writes them: fetching each row alone outlasts a read's 50 ms budget."""
         arrays: dict[str, tuple[str, int]] = {}
         if machine not in latest.MACHINES:
-            placed = self._placed(machine, since, keep_open, live_since, part=part).subquery()
-            statement = select(placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest)), func.count())
+            placed = self._placed(machine, since, keep_open, live_since, task, part).subquery()
+            statement = select(
+                placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest, after)), func.count()
+            )
             with self._reading() as db:
                 arrays = {
                     name: (written, count)
                     for name, written, count in db.execute(statement.group_by(placed.c.machine)).all()
                 }
         kept: dict[str, list[dict[str, Any]]] = {}
-        for name, agent in self._latest_rows(machine, since, keep_open, live_since, None, part):
+        for name, agent in self._latest_rows(machine, since, keep_open, live_since, task, part):
             kept.setdefault(name, []).append(agent)
         return arrays | {
-            name: (",".join(_shaped(shape, name, a, newest) for a in agents), len(agents))
+            name: (",".join(_shaped(shape, name, a, newest, after) for a in agents), len(agents))
             for name, agents in kept.items()
         }
 
@@ -617,6 +622,23 @@ class ReadModel:
         kept = self._latest_rows(machine, since, keep_open, live_since, only_task, part)
         return sorted(placed + kept, key=lambda row: (row[0], row[1]["id"])) if kept else placed
 
+    def places(
+        self,
+        since: float | None = None,
+        keep_open: str | None = None,
+        live_since: float | None = None,
+        task: str | None = None,
+    ) -> list[tuple[str, str, str, float]]:
+        """Each row `_placed` selects and the `latest` bucket holds as its machine, subject, state and the epoch it last
+        moved: no trail, so the Star Map's first read counts and places its Tasks from them in a few milliseconds."""
+        placed = self._placed(None, since, keep_open, live_since, task).subquery()
+        with self._reading() as db:
+            found = db.execute(select(placed.c.machine, placed.c.task, placed.c.state, epoch(placed.c.active_at))).all()
+        kept = self._latest_rows(None, since, keep_open, live_since, task, None)
+        return [tuple(row) for row in found] + [
+            (name, agent["id"], agent["state"], agent["active"]) for name, agent in kept
+        ]
+
     def _latest_of_uuid(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for the task whose UUID is `task`: its row is under the key the task answers to."""
         if len(task) != _UUID_LENGTH:
@@ -671,8 +693,11 @@ class ReadModel:
             return list(db.execute(statement).scalars())
 
 
-def _shaped(shape: hot_sql.Shape, machine: str, agent: dict[str, Any], newest: int | None) -> str:
-    """`agent` as the JSON object of `shape` that `hot_sql.machine_rows` writes for a stored row, its trail cut to the `newest` steps."""
+def _shaped(
+    shape: hot_sql.Shape, machine: str, agent: dict[str, Any], newest: int | None, after: float | None = None
+) -> str:
+    """`agent` as the JSON object of `shape` that `hot_sql.machine_rows` writes for a stored row, its trail cut to the
+    `newest` steps and those at or after `after`."""
     fields = {
         "machine": machine,
         "id": agent["id"],
@@ -689,5 +714,6 @@ def _shaped(shape: hot_sql.Shape, machine: str, agent: dict[str, Any], newest: i
             written[key] = fields[name]
             continue
         steps = agent["trail"] if newest is None else agent["trail"][max(len(agent["trail"]) - newest, 0) :]
+        steps = steps if after is None else [step for step in steps if step["at"] >= after]
         written[key] = [{k: iso(step["at"]) if n == "at" else step.get(n) for k, n, _ in sub} for step in steps]
     return json.dumps(written, separators=(",", ":"))

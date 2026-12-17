@@ -77,7 +77,7 @@ describe("the Kanban page", () => {
       asked.push(url);
       if (url === "/api/views/kanban/model") return { ok: true, status: 200, json: async () => MODEL };
       if (url === "/api/tasks?from=7&view=kanban") return tasks.response;
-      if (url === "/graphql") return health.response;
+      if (url === "/api/health") return health.response;
       return { ok: false, status: 404, json: async () => ({}) };
     }));
     const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
@@ -87,7 +87,7 @@ describe("the Kanban page", () => {
     feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
     feed.start();
     root.render(<Page />);
-    health.send({ data: { health: HEALTH } });
+    health.send(HEALTH);
     await vi.waitFor(() => expect(drawn("ready")?.querySelector(".pr.pending")).toBeTruthy());
     await vi.waitFor(() => expect(asked).toContain("/api/tasks?from=7&view=kanban"));
     const read = [...asked];
@@ -99,7 +99,7 @@ describe("the Kanban page", () => {
     await vi.waitFor(() => expect(drawn("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
 
     expect(asked).toEqual(read);
-    expect(read.filter((url) => url !== "/graphql")).toEqual(["/api/views/kanban/model", "/api/tasks?from=7&view=kanban"]);
+    expect(read.filter((url) => url !== "/api/health")).toEqual(["/api/views/kanban/model", "/api/tasks?from=7&view=kanban"]);
   });
 
   it("redraws a stack and a hold count from the derived values a move sends, with no read after the first", async () => {
@@ -110,7 +110,7 @@ describe("the Kanban page", () => {
       asked.push(url);
       if (url === "/api/views/kanban/model") return { ok: true, status: 200, json: async () => modelOf([blocker, two, three], grouped) };
       if (url === "/api/tasks?from=7&view=kanban") return tasks.response;
-      if (url === "/graphql") return health.response;
+      if (url === "/api/health") return health.response;
       return { ok: false, status: 404, json: async () => ({}) };
     }));
     const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
@@ -121,7 +121,7 @@ describe("the Kanban page", () => {
     feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
     feed.start();
     root.render(<Page />);
-    health.send({ data: { health: HEALTH } });
+    health.send(HEALTH);
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
     await vi.waitFor(() => expect(asked).toContain("/api/tasks?from=7&view=kanban"));
     const read = [...asked];
