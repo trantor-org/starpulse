@@ -253,6 +253,7 @@ def _rel(root: Path, path: Path) -> str:
     return str(path.relative_to(root))
 
 
+_NUMBERED = re.compile(r"doc-(\d+) - ")
 _SETTLED_NS = 2_000_000_000  # a folder changed within this long may change again inside one timestamp tick
 
 
@@ -260,11 +261,14 @@ class _Scan(NamedTuple):
     mtime_ns: int
     top: int
     folders: tuple[str, ...]
+    names: frozenset[str]
+    settled: bool
 
 
 def _on_disk(root: Path, seen: dict[str, _Scan]) -> int:
     """The highest doc number any file under `docs/` or `archive/docs/` carries, indexed or not. `seen` holds each folder's
-    last scan: a folder whose modification time is unchanged and older than `_SETTLED_NS` is not listed again."""
+    last scan: a folder whose modification time is unchanged and older than `_SETTLED_NS` is not listed again, and one
+    that is listed again reads only the names it gained, unless it lost one, which may have been its highest."""
     top, pending, now = 0, [str(root / "docs"), str(root / "archive" / "docs")], time.time_ns()
     while pending:
         folder = pending.pop()
@@ -273,17 +277,18 @@ def _on_disk(root: Path, seen: dict[str, _Scan]) -> int:
         except OSError:
             seen.pop(folder, None)
             continue
-        if (scan := seen.get(folder)) is None or scan.mtime_ns != mtime:
+        if (scan := seen.get(folder)) is None or not scan.settled or scan.mtime_ns != mtime:
             names, folders = [], []
             with os.scandir(folder) as entries:
                 for entry in entries:
                     names.append(entry.name)
                     if entry.is_dir():
                         folders.append(entry.path)
-            highest = max((int(found[1]) for name in names if (found := re.match(r"doc-(\d+) - ", name))), default=0)
-            scan = seen[folder] = _Scan(mtime, highest, tuple(folders))
-            if now - mtime < _SETTLED_NS:
-                del seen[folder]
+            listed = frozenset(names)
+            known = scan.names if scan is not None and scan.names <= listed else frozenset()
+            gained = (int(found[1]) for name in listed - known if (found := _NUMBERED.match(name)))
+            highest = max((scan.top if known and scan else 0, *gained))
+            scan = seen[folder] = _Scan(mtime, highest, tuple(folders), listed, now - mtime >= _SETTLED_NS)
         top = max(top, scan.top)
         pending.extend(scan.folders)
     return top
