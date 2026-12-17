@@ -135,7 +135,10 @@ def task_record(
     }
 
 
-_REPLAYS = Replays()
+#: One per route, for each keeps another type of answer: a key sent to one route never answers another's.
+_CREATES = Replays()
+_FILED = Replays()  # a batch's create: the task it filed
+_PATCHES = Replays()
 #: A batch's keys apart from its ops' keys: an op run under the key its own batch holds would wait on itself.
 _BATCHES = Replays()
 
@@ -620,12 +623,12 @@ def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | Non
     replayed: set[int] = set()
     claimed: set[str] = set()
     try:
-        with _one_write(into.board):
+        with nullcontext() if replays is None else replays.scoped(), _one_write(into.board):
             for at, spec in enumerate(specs):
                 positions: list[int] = getattr(spec, "dependsOnNew", [])
                 new = [made for p in positions if isinstance(made := filed[p], str)]
-                through = [task for p in positions for task in reach[p]]
-                reach.append([*new, *through, *(spec.dependencies or [])])
+                through = list(dict.fromkeys(task for p in positions for task in reach[p]))
+                reach.append(list(dict.fromkeys([*new, *through, *(spec.dependencies or [])])))
                 ran: list[bool] = []
                 try:
                     if spec.claim and spec.session in claimed:
@@ -684,7 +687,7 @@ def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
         for task in sorted(set(tasks)):
             locks.enter_context(onto.feed.recording_of(task))
         try:
-            with _one_write(onto.board):
+            with _PATCHES.scoped(), _one_write(onto.board):
                 answers = batched(range(len(patches)), one)
         except OperationalError as error:
             raise _locked(error) from error
@@ -695,7 +698,7 @@ def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
 
 
 def _batched(request: TaskBatchRequest, into: _Into, onto: Onto) -> TasksBatched:
-    made = _creates(request.creates, into, _REPLAYS) if request.creates else []  # no creates take no write lock
+    made = _creates(request.creates, into, _FILED) if request.creates else []  # no creates take no write lock
     creates = [one.model if isinstance(one, Refusal) else one for one in made]
     return TasksBatched(creates=creates, patches=_patches(request.patches, onto))
 
@@ -736,7 +739,7 @@ def create_task(
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """
     into = _Into(create, feed, board, dispatch, entrypoint, live)
-    return _REPLAYS.run(request.request_key, lambda: _created(_creates([request], into, None)[0]))
+    return _CREATES.run(request.request_key, lambda: _created(_creates([request], into, None)[0]))
 
 
 class Onto(NamedTuple):
@@ -764,7 +767,7 @@ def _reopens(request: TaskPatchRequest, feed: BoardFeed) -> bool:
 
 def _patch(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """`_patched` once per `request_key`: an edit sent again under it answers the first send's body."""
-    return _REPLAYS.run(request.request_key, lambda: _patched(request, task, onto))
+    return _PATCHES.run(request.request_key, lambda: _patched(request, task, onto))
 
 
 @contextmanager

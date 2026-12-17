@@ -403,8 +403,7 @@ class TaskHistory:
         if store is None or engine is None:
             return None
         try:
-            with engine.begin() as db:
-                db.exec_driver_sql("BEGIN IMMEDIATE")
+            with writing(engine) as db:  # joins the write of a batch on this thread, else a transaction of its own
                 if (row := rows.standing(db, task)) is None or not takes(row):
                     return None
                 new = [self._new("CommentAdded", {"text": text}, actor) for text in texts]
