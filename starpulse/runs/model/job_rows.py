@@ -18,7 +18,7 @@ FAILED_SHOWN = 10
 #: How many of a workflow's newest closed runs, of any status, the page draws.
 CLOSED_SHOWN = 8
 
-__all__ = ["STATS_WINDOW_S", "WINDOW_S", "dags_of", "report_entries", "stats_of"]
+__all__ = ["CLOSED_SHOWN", "FAILED_SHOWN", "STATS_WINDOW_S", "WINDOW_S", "dags_of", "report_entries", "stats_of"]
 
 #: How far back a workflow's failed and closed runs reach.
 WINDOW_S = 24 * 3600.0

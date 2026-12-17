@@ -39,7 +39,15 @@ from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, 
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
-from starpulse.runs.adapters.inbound.producer_intake import DEPLOY, DEPLOY_TYPES, JOB, JOB_TYPES, ProducerIntake
+from starpulse.runs.adapters.inbound.producer_intake import (
+    DEPLOY,
+    DEPLOY_DATA,
+    DEPLOY_TYPES,
+    JOB,
+    JOB_DATA,
+    JOB_TYPES,
+    ProducerIntake,
+)
 from starpulse.runtime import buckets
 from starpulse.runtime.listen import bound_to
 from starpulse.views.adapters.outbound import worker_metrics
@@ -137,7 +145,7 @@ def _serve(
     links: Links,
     merged: Callable[[float], None],
     checked: Callable[[], None],
-    publisher: Callable[[str], tuple[Callable[[bytes], None], Callable[[str], None]]],
+    publisher: Callable[[str, str], tuple[Callable[[bytes], None], Callable[[str], None]]],
     listening: socket.socket | None = None,
     machines: Mapping[str, dict] | None = None,
 ) -> None:
@@ -147,7 +155,7 @@ def _serve(
     url = buckets.url(config)
     routes, exposition = None, str
     if config.claude_code:
-        export, end = publisher(url)
+        export, end = publisher(url, config.analytics.eval_attribute)
         routes = claude_code.configured(config, events, export, end, buckets.state(config))
         # the fold in the `contexts` child counts the step series: they are read from the files `serve`'s children share
         exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
@@ -183,7 +191,10 @@ def _producers(config: Any, events: EventLog, machines: Mapping[str, dict]) -> l
     ingest = CloudEventsIngest(
         {p.name: p for p in config.producers}, ingest_tokens(config.producers, os.environ), events, machines
     )
-    both = {JOB: ProducerIntake(JOB, JOB_TYPES, ingest), DEPLOY: ProducerIntake(DEPLOY, DEPLOY_TYPES, ingest, DEPLOY)}
+    both = {
+        JOB: ProducerIntake(JOB, JOB_TYPES, ingest, data=JOB_DATA),
+        DEPLOY: ProducerIntake(DEPLOY, DEPLOY_TYPES, ingest, DEPLOY, DEPLOY_DATA),
+    }
     return [both[name] for name in config.producer_intakes]
 
 

@@ -50,6 +50,8 @@ from starpulse.contracts.adapters import CloudEvent, VerdictEvent
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.event_log import link_events, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
+from starpulse.intake.declaration import Kept
+from starpulse.intake.stored import FIELDS
 from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
 from starpulse.runs.adapters.outbound import run_history
 from starpulse.runs.model import run_events
@@ -92,6 +94,7 @@ class CloudEventsIngest:
         log: EventLog,
         machines: Mapping[str, dict],
         clock: Callable[[], float] = time.time,
+        stored: Mapping[str, Kept] = FIELDS,
     ) -> None:
         self._noted: set[tuple[str, str]] = set()  # the producers already logged for sending a renamed machine
         self._producers, self._tokens, self._log, self._machines, self._clock = (
@@ -101,6 +104,7 @@ class CloudEventsIngest:
             machines,
             clock,
         )
+        self._stored = stored
 
     def owner(self, authorization: str | None) -> str | None:
         """The producer the bearer token belongs to, or None."""
@@ -254,6 +258,15 @@ class CloudEventsIngest:
         if event.actor not in producer.actors:
             raise _Refused(403, f"producer {producer.name} may not write as {event.actor}")
         self._declared(machine, event.type, event.actor)
+        if (
+            event.data
+            and (kept := self._stored.get(machine)) is not None
+            and (extra := sorted(set(event.data) - set(kept)))
+        ):
+            raise _Refused(
+                422,
+                f"machine {machine} stores no field {', '.join(extra)}: its adapter declares {', '.join(sorted(kept)) or 'none'}",
+            )
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
         return {

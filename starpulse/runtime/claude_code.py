@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> None:
         state = buckets.state(config)
         # no board here, so the series are counted by the contexts process
         otel.fold(settings, config, log, StopEvent(), SessionLedger(log, buckets.ledgers(config), state))
-        export, end = otel.publisher(url)
+        export, end = otel.publisher(url, config.analytics.eval_attribute)
         core.start(
             url,
             [],

@@ -20,6 +20,7 @@ from starpulse.github.adapters.inbound.consumer import one
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.model import delivery as github
 from starpulse.github.model.events import HANDLED as EVENTS_HANDLED
+from starpulse.github.model.keeps import KEEPS
 from starpulse.github.ports.events import Entry, Ingest, Links
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.pulls.adapters.inbound.pull_deliveries import HANDLED as PULLS_HANDLED
@@ -96,13 +97,14 @@ def _delivery(event: Event) -> github.Delivery:
 
 
 class GitHubAdapter:
-    """GitHub's webhook deliveries at `/ingest/github`. `settings` and `secret` are the listener's: the allowlists and
+    """GitHub's webhook deliveries at `/ingest/github`, cut to the paths `KEEPS` declares. `settings` and `secret` are the listener's: the allowlists and
     the App's webhook secret. The consumers' collaborators are the inbox consumers': `ingest` and `links` for the machine
     events (`checks` for a head's rollup), `pulls` for the pull request records (`merged` and `checked` tell the task actor
     of a merge and a finished main checks run, `kept` names a base's required checks), and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
     CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer."""
 
     name = "github"
+    keeps = KEEPS
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
     retry = RetryPolicy(attempts=40, delay_s=30.0)

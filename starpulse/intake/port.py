@@ -6,6 +6,8 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Engine, Table
 
+from starpulse.intake.declaration import Kept
+
 __all__ = ["Adapter", "Delivery", "Event", "Halted", "PermanentError", "Refusal", "RetryPolicy"]
 
 
@@ -69,6 +71,13 @@ class Adapter(Protocol):
     @property
     def consumers(self) -> Mapping[str, Sequence[str]]:
         """Durable consumer name to the event types it reads; each exists before the route accepts a POST."""
+        ...
+
+    @property
+    def keeps(self) -> Mapping[str, Kept]:
+        """Each event type the adapter accepts to the payload paths it keeps, each naming the reader that needs it
+        (`declaration.project`). The receiver refuses a type not named here and publishes nothing but these paths, so
+        no stored field is one the adapter did not declare; every type a consumer reads is named here."""
         ...
 
     @property
