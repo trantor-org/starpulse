@@ -17,6 +17,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model import criteria
 from starpulse.board.model.bindings import Watches
+from starpulse.metrics.adapters.outbound import sieve
 from starpulse.pulls.adapters.inbound.task_memory import digest
 
 if TYPE_CHECKING:  # annotation only
@@ -218,7 +219,9 @@ class RecordsMixin:
 
     def _moved(self: TaskActor, data: dict[str, Any]) -> None:
         if not self._listens(data["id"]):
+            sieve.count("machine", "unlistened", sieve.DROPPED)
             return
+        sieve.count("machine", "unlistened", sieve.KEPT)
         with self._lock, self._feed.pinned_rows():
             self._exit_phase(data["id"])
             name = data["id"]

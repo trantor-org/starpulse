@@ -8,6 +8,7 @@ from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.rollup import checks_verdict
+from starpulse.metrics.adapters.outbound import sieve
 from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge
 from starpulse.pulls.adapters.inbound.pull_reader import JUDGED
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
@@ -56,7 +57,9 @@ class PullReadsMixin:
         projection of the pull request store."""
         observed = self._clock()
         if self._store.rev == self._open.store_rev and not self._pulls_unread():  # no lock: nothing a task cites moved
+            sieve.count("pulls", "unchanged", sieve.DROPPED)
             return
+        sieve.count("pulls", "unchanged", sieve.KEPT)
         with self._pressing(), self._lock:
             touched = self._read_pulls()
             if self._store.rev != self._open.store_rev:  # a pin bump is no pull request any task cites

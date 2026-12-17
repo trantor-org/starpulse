@@ -8,7 +8,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from starpulse.github.ports.forge import Branches
+from starpulse.pulls.ports.forge import Branches
 
 _SECTION = re.compile(r'submodule "(.+)"')
 _ESCAPES = {"n": "\n", "t": "\t", "b": "\b"}

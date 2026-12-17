@@ -10,6 +10,7 @@ from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.harness.model.harness import WOKE
+from starpulse.metrics.adapters.outbound import sieve
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
@@ -35,7 +36,9 @@ class SessionRowsMixin:
         exported late and wakes nothing. A start answers the task's resume, so the next end is a loss of its own."""
         at = self._wall() if at is None else at
         if self._unheard(name, event, at):
+            sieve.count("harness", "unheard", sieve.DROPPED)
             return
+        sieve.count("harness", "unheard", sieve.KEPT)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
             if trails(event, at, kept.get("quiet")):

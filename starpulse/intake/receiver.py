@@ -26,6 +26,7 @@ from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Adapter, Delivery, Refusal
+from starpulse.metrics.adapters.outbound import sieve
 
 __all__ = ["Limits", "Receiver", "Route", "bind", "store_readable"]
 
@@ -152,11 +153,14 @@ def _handler(
             outcome, body = self._admit(adapter)
             if isinstance(outcome, Refusal):
                 metrics.request(adapter.name, outcome.verdict)
+                if outcome.verdict == "undeclared":
+                    sieve.count(adapter.name, "undeclared", sieve.DROPPED)
                 return self._reply(outcome.status)
             try:
                 event = envelope.encode(adapter.name, outcome, body, adapter.keeps[outcome.type])
             except ValueError:
                 metrics.request(adapter.name, "invalid")
+                sieve.count(adapter.name, "invalid", sieve.DROPPED)
                 return self._reply(400)
             self._reply(_published(intake, metrics, adapter, outcome, event))
 

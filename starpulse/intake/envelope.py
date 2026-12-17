@@ -8,6 +8,7 @@ from typing import Any
 
 from starpulse.intake.declaration import project
 from starpulse.intake.port import Delivery, Event
+from starpulse.metrics.adapters.outbound import sieve
 
 __all__ = ["decode", "encode"]
 
@@ -29,7 +30,8 @@ def encode(adapter: str, delivery: Delivery, body: bytes, kept: Iterable[str]) -
     }
     if delivery.subject:
         event["subject"] = delivery.subject
-    event["data"] = project(data, kept)
+    event["data"] = kept_data = project(data, kept)
+    sieve.count(adapter, delivery.type, sieve.KEPT if kept_data == data else sieve.PROJECTED)
     event["datacontenttype"] = JSON_TYPE
     return json.dumps(event).encode()
 
