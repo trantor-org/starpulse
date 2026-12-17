@@ -50,7 +50,7 @@ function server(read: typeof READ = READ) {
   const open: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
   const pings: Record<string, () => void> = {};
   const gone = new Set<string>();
-  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, };
+  const control = { down: false, failRead: false, hold: false, hang: false, silent: false, stall: false, hangJobs: false, badProgress: false, };
   const never = (init?: RequestInit) => new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
   const holds: (() => void)[] = [];
   const models: string[] = [];
@@ -69,6 +69,7 @@ function server(read: typeof READ = READ) {
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
+    if (url === "/api/views/in-progress/model" && control.badProgress) return new Response("not json");
     if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
     if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
@@ -417,6 +418,23 @@ describe("openStream", () => {
       stream.close();
     });
 
+    it("drops the connection and reads the board again when the In Progress level's answer is not JSON", async () => {
+      const { s, last, stream } = await open();
+      s.push("health", HEALTH);
+      await settle();
+
+      s.control.badProgress = true;
+      stream.wantProgress();
+      await settle();
+      s.control.badProgress = false;
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      s.push("health", HEALTH);
+      await settle();
+
+      expect([s.reads() > 1, last().progress]).toEqual([true, PROGRESS]);
+      stream.close();
+    });
+
     it("reads the In Progress level again on a qa step or a phase change, never on another machine's step, and not before it is asked for", async () => {
       const { s, last, stream } = await open();
       s.push("health", HEALTH);
@@ -430,6 +448,7 @@ describe("openStream", () => {
 
       stream.wantProgress();
       await settle();
+      expect(reads()).toBe(1);
       s.push("tasks", step("harness", 9));
       await settle();
       expect(reads()).toBe(1);

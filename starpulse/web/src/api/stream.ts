@@ -406,10 +406,12 @@ export function openStream(
         }
         progressBusy = true;
         progressStale = false;
-        const resp = await post(PROGRESS_URL, { signal: stop.signal }).catch(() => null);
+        const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
+        const resp = await post(PROGRESS_URL, { signal }).catch(() => null);
+        const body = resp?.ok ? ((await resp.json().catch(() => null)) as ProgressViewModel | null) : null;
         if (over) return;
-        if (!resp?.ok) return end();
-        held!.progress = ((await resp.json()) as ProgressViewModel).model;
+        if (!body) return end();
+        held!.progress = body.model;
         progressBusy = false;
         hand();
         if (!progressStale) return;

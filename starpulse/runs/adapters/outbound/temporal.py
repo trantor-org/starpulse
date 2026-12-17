@@ -318,8 +318,10 @@ class Poller:
         return [*closed, *failed]
 
     def _settled(self, listed: set[str]) -> dict[str, dict]:
-        """The runs the Run History holds as not over that the listing omits and the server has closed, by run id."""
-        asked = sorted(run for run in self.held() - listed if re.fullmatch(_UUID, run))
+        """The runs the Run History holds as not over, or whose steps this poller emitted as running and has not seen the
+        sink take the finish of, that the listing omits and the server has closed, by run id."""
+        unfinished = self.held() | {run for _, run, _ in self.running}
+        asked = sorted(run for run in unfinished - listed if re.fullmatch(_UUID, run))
         found = [
             e
             for at in range(0, len(asked), _BY_ID)
