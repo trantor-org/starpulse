@@ -177,6 +177,10 @@ def _light(scope: Scope) -> bool:
     )
 
 
+def _client(scope: Scope) -> str:
+    return next((value.decode("latin-1") for key, value in scope["headers"] if key == b"x-starpulse-client"), "")
+
+
 def _is_stream(message: MutableMapping[str, Any]) -> bool:
     """Whether the `http.response.start` `message` opens an event stream, which lasts as long as its client stays."""
     return (b"content-type", b"text/event-stream") in message.get("headers", ())
@@ -326,6 +330,7 @@ class _Traced:
             "http.route": self._route,
             "starpulse.workers_busy": self._workers.borrowed_tokens + 1,  # this one is busy
             "starpulse.streams_open": self._streams.open,
+            "starpulse.caller": request_durations.caller(_client(scope)),
         }
         with _tracer.start_as_current_span(
             f"{method} {self._route}", kind=SpanKind.SERVER, start_time=arrived, attributes=attributes
@@ -362,7 +367,7 @@ class _Observed:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         started = time.monotonic()
-        client = next((value.decode("latin-1") for key, value in scope["headers"] if key == b"x-starpulse-client"), "")
+        client = _client(scope)
         streaming = False
 
         async def answering(message: MutableMapping[str, Any]) -> None:

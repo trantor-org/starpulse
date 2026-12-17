@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
 from anyio import from_thread
+from opentelemetry import trace
 from pydantic import BaseModel
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
@@ -177,7 +178,8 @@ async def write_guard(request: Request) -> None:
 
 async def refuse(request: Request, refusal: Refusal) -> Response:
     """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
-    the write now, the `Retry-After` that asks the client to send it again."""
+    the write now, the `Retry-After` that asks the client to send it again. Its code goes on the request's span."""
+    trace.get_current_span().set_attribute("starpulse.refusal", refusal.model.code)
     body = refusal.model.__pydantic_serializer__.to_json(refusal.model, by_alias=True, exclude_unset=True)
     response = answer(
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close

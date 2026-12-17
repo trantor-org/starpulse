@@ -351,7 +351,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
         <button className={`node${view === "clusters" ? " on here" : ""}`} title={phone ? "Clusters is desktop-only" : "Clusters"} disabled={phone} onClick={() => choose("clusters")}>
           <ClustersGlyph />
           <span className="t">Clusters</span>
-          <span className="n"><i className="new">NEW</i></span>
+          <span className="n"></span>
         </button>
         <button className={`node${view === "jobs" ? " on here" : ""}`} title="Jobs" onClick={() => choose("jobs")}>
           <svg className="g dg-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 9.5 5 3.2 8.6 5.4 10.4 2" /><circle cx="2" cy="9.5" r="1.3" /><circle cx="5" cy="3.2" r="1.3" /><circle cx="8.6" cy="5.4" r="1.1" /><circle cx="10.4" cy="2" r=".9" /></svg>
