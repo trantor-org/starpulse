@@ -138,15 +138,22 @@ def task_spend(
     total: dict[str, float] = defaultdict(float)
     for (task, _), row in rows.items():
         total[task] += row["wte"]
-    weighed = {key: peer for key, peer in others.items() if key[0] not in total} | {
-        key: (row["profile"], row["wte"]) for key, row in rows.items()
-    }
-    cells = {task: cell_of(tasks, task) or (None, None) for task in {task for task, _ in weighed}}
+    cells = {task: cell_of(tasks, task) or (None, None) for task in total}
+    read = {cell for cell in cells.values() if cell[0]}  # only these cells' norms are read, so no other peer is grouped
     own: dict[tuple[Any, str, str], list[float]] = defaultdict(list)
     mixed: dict[tuple[Any, str], list[float]] = defaultdict(list)
-    for (task, phase), (profile, wte) in weighed.items():
-        own[(cells[task], phase, profile)].append(wte)
-        mixed[(cells[task], phase)].append(wte)
+    for (task, phase), row in rows.items():
+        if (cell := cells[task]) in read:
+            own[(cell, phase, row["profile"])].append(row["wte"])
+            mixed[(cell, phase)].append(row["wte"])
+    read_phases = {phase for _, phase in rows}
+    for (task, phase), (profile, wte) in others.items():
+        if phase in read_phases and task not in total:
+            if task not in cells:
+                cells[task] = cell_of(tasks, task) or (None, None)
+            if (cell := cells[task]) in read:
+                own[(cell, phase, profile)].append(wte)
+                mixed[(cell, phase)].append(wte)
 
     def in_cell(cell: tuple[str, int] | None, phase: str, profile: str) -> tuple[float | None, str | None]:
         if cell is None:

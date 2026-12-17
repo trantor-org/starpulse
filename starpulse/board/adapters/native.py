@@ -257,13 +257,18 @@ def _linked(store: _Store) -> Callable[[str], list[tuple[str, str, int]]]:
             store.engine is None
         ):  # no store to read: not that none is linked, so one unreadable pull request holds ready back
             return [("delivers", "", 0)]
+        if (read_once := _LINKS.get()) is not None and uuid in read_once:
+            return read_once[uuid]
         with store.engine.connect() as db:
             rows = db.execute(
                 select(task_links.c.role, task_links.c.ref)
                 .where(task_links.c.task_id == uuid, task_links.c.role.in_(("delivers", "cites")))
                 .order_by(task_links.c.at)
             ).all()
-        return [(role, found[1], int(found[2])) for role, ref in rows if (found := _CHANGE.fullmatch(ref))]
+        found_links = [(role, found[1], int(found[2])) for role, ref in rows if (found := _CHANGE.fullmatch(ref))]
+        if read_once is not None:
+            read_once[uuid] = found_links
+        return found_links
 
     return read
 
@@ -427,15 +432,18 @@ _CHANGED = Written(False, "the task changed after it was judged", transient=True
 #: The open tasks' values of each field a verdict's rules have asked `holders` about: a rule that follows a chain asks
 #: once per link, and each ask read the whole board.
 _SCANNED: ContextVar[dict[str, list[tuple[str, Any]]] | None] = ContextVar("scanned", default=None)
+#: The pull-request links a verdict read, by task UUID: its rules ask once per rule, and a verdict writes nothing between.
+_LINKS: ContextVar[dict[str, list[tuple[str, str, int]]] | None] = ContextVar("links", default=None)
 
 
 @contextmanager
 def _scanned() -> Generator[None]:
-    token = _SCANNED.set({})
+    scan, links = _SCANNED.set({}), _LINKS.set({})
     try:
         yield
     finally:
-        _SCANNED.reset(token)
+        _SCANNED.reset(scan)
+        _LINKS.reset(links)
 
 
 def _land(
@@ -530,7 +538,8 @@ def _update(
         landed = _land(
             shelf, str(row["id"]), was, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
         )
-        shelf.view.release()  # written or found moved: the next read is the History's
+        if not audit:  # an audit wrote nothing, so the row it read still stands
+            shelf.view.release()  # written or found moved: the next read is the History's
         if landed.ok:
             return Written(True, f"Updated task {task}", warnings=landed.warnings, version=version if audit else "")
         if landed is not _STALE:
@@ -1259,6 +1268,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
         for dependent in dependents:
             if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
                 return unlinked
+        shelf.view.release()  # the head the append is judged against is the History's now, after the comment's audit
         held = shelf.view.row(task)
         appended(
             str(row["id"]),

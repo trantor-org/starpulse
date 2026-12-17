@@ -1,6 +1,7 @@
 """A task command's row: written in the transaction that appends the command's Events, from the row it loaded, not a replay."""
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 
 from sqlalchemy import Connection
 
@@ -25,13 +26,21 @@ class RowWriter:
         loaded with comments is passed on without them: it adds only the ones the Events list."""
         stream = appended[0].subject_id
         held: dict[str, tuple[Row | None, int]] = {} if row is None else {stream: ({**row, "comments": []}, seq)}
+        children = None if row is None else (deepcopy(row["criteria"]), list(row["dependencies"]))
         listed = fold_into(appended, held, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
-        rows.save_all(db, held, replaced=listed)
-        working = self._roles and self._roles.working
-        saved = [  # a new Task outside the working lane has no phase to set
+        unchanged = {  # the row was read in this transaction, so its children are the stored ones
             folded["id"]
             for folded, _ in held.values()
-            if folded is not None and (row is not None or folded["state_key"] == working)
+            if children is not None and folded is not None and (folded["criteria"], folded["dependencies"]) == children
+        }
+        rows.save_all(db, held, replaced=listed, unchanged=unchanged)
+        working = self._roles and self._roles.working
+        # a Task neither in the working lane nor leaving it has no phase to set or clear
+        saved = [
+            folded["id"]
+            for folded, _ in held.values()
+            if folded is not None
+            and (folded["state_key"] == working or (row is not None and row["state_key"] == working))
         ]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
 

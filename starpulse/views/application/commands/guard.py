@@ -90,6 +90,14 @@ def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
     return agent
 
 
+def held_state(feed: BoardFeed, task: str) -> str | None:
+    """`held_task`'s state of `task`, read from its row alone, waiting for a replay as `held_task` does."""
+    if (held := feed.held_state(task)) is None and feed.wait_replayed(REPLAY_WAIT_S):
+        feed.repin()
+        held = feed.held_state(task)
+    return None if held is None or (held[1] and held[0] != feed.roles.done) else held[0]
+
+
 def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
     """What `validate` reads as the `model` a route takes; raises its 422 `Refusal`."""
     try:

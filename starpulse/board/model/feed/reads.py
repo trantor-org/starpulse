@@ -194,6 +194,12 @@ class ReadMethods:
         agent = None if row is None else self._read_model_agent(key, lean, row, settled_done=True)
         return agent if agent is None or lean else self._active(agent)
 
+    def held_state(self, task_id: str) -> tuple[str, bool] | None:
+        """The state of the task's row and whether it is archived, None where the Board holds none, read from the row
+        alone: a caller that needs no more than the state skips the readiness and pull-link reads of the card."""
+        _, row = self._found(task_id)
+        return None if row is None else (row["state_key"], row["archived_at"] is not None)
+
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
         key, row = self._found(task_id, self._read_model.stub)
         lacked = row is None or row["archived"]

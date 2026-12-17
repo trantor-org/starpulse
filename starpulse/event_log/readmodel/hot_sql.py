@@ -121,6 +121,21 @@ def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
     return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
 
 
+def dependents(ids: Collection[str], done: str, since: float) -> tuple[str, dict[str, Any]]:
+    """The ids of the live Tasks that list a Task `ids` name, an id of any case, as a dependency, in id order: the SQL and
+    its parameters."""
+    params: dict[str, Any] = {**done_params(done), "since": stored(since)}
+    named = {f"id{n}": name.lower() for n, name in enumerate(ids)}
+    params.update(named)
+    link = f'"{dependencies.name}"'
+    return (
+        f'SELECT DISTINCT {_column("id")} FROM {_T} JOIN {link} ON {link}."task_id" = {_column("uuid")} '
+        f'JOIN {_T} AS target ON {_column("uuid", "target")} = {link}."depends_on_task_id" '
+        f"WHERE {_LIVE} AND lower({_column('id', 'target')}) IN ({', '.join(f':{name}' for name in named)}) "
+        f"ORDER BY {_column('id')}"
+    ), params
+
+
 def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
     """The id and `prs` of each of the Tasks `ids`: the SQL and its parameters."""
     params: dict[str, Any] = {}
