@@ -27,7 +27,8 @@ def names(source: Path = SOURCE) -> list[str]:
 
 
 def _front_matter(name: str, source: Path) -> dict:
-    return load_yaml((source / name / "SKILL.md").read_text().split("---")[1])
+    lines = (source / name / "SKILL.md").read_text().splitlines()
+    return load_yaml("\n".join(lines[1 : lines.index("---", 1)]))
 
 
 def description(name: str, source: Path = SOURCE) -> str:
