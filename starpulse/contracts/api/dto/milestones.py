@@ -22,6 +22,10 @@ class MilestoneRecord(_Api):
     retro: str
     description: str
     archived: bool = Field(False, description="The milestone was archived: read from the archive, off the open ones.")
+    done: int = Field(0, json_schema_extra={"readOnly": True}, description="D2: Tasks of this milestone that are done.")
+    total: int = Field(
+        0, json_schema_extra={"readOnly": True}, description="D2: Tasks of this milestone, open and done."
+    )
 
 
 class Milestones(_Api):

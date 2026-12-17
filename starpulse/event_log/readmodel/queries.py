@@ -15,6 +15,7 @@ from sqlalchemy import (
     Select,
     and_,
     bindparam,
+    case,
     exists,
     func,
     literal_column,
@@ -52,8 +53,8 @@ def _key_of(state_id: ColumnElement[str], name: str) -> ColumnElement[str]:
     return select(machine_states.c.key).where(machine_states.c.id == state_id).scalar_subquery().label(name)
 
 
-def state_named(key: str) -> ColumnElement[str]:
-    """The id of the Board machine's state `key` names, null when it names none."""
+def state_named(key: str | BindParameter[str]) -> ColumnElement[str]:
+    """The id of the Board machine's state `key` names (or a parameter that will), null when it names none."""
     return (
         select(machine_states.c.id)
         .join(machines, machines.c.id == machine_states.c.machine_id)
@@ -161,6 +162,21 @@ def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     return and_(
         tasks.c.archived_at.is_(None), or_(tasks.c.state_id.is_not(state_named(done)), tasks.c.updated_at >= since)
     )
+
+
+#: A milestone's unarchived tasks and those in the lane the parameter `finished` names, as the JSON array `[total, finished]`:
+#: one seek of the milestone's live tasks answers both. A column of a `select` over `milestones`, built once.
+MILESTONE_COUNTS = (
+    select(
+        func.json_array(
+            func.count(),
+            func.coalesce(func.sum(case((tasks.c.state_id == state_named(bindparam("finished")), 1), else_=0)), 0),
+        )
+    )
+    .where(tasks.c.milestone_id == milestones.c.id, tasks.c.archived_at.is_(None))
+    .scalar_subquery()
+    .label("counts")
+)
 
 
 def held_tasks() -> Select[Any, Any, str]:
