@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A listed card dropped on In progress asks how it starts, unless the verdict read at its press refuses the move.
+// A listed card dropped on In progress asks how it starts, unless the verdict read when it lifts refuses the move.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,8 +29,8 @@ const dropOnWorking = async (standing: KanbanTask["moves"]) => {
   const working = host.querySelector<HTMLElement>(`#cols .col[data-lane="in_progress"]`)!;
   document.elementFromPoint = () => working;
   fire(host.querySelector(`.card[data-id="T-1"]`)!, "pointerdown", 10);
-  await act(async () => {});
   fire(window, "pointermove", 60);
+  await act(async () => {});
   fire(window, "pointermove", 120);
   fire(window, "pointerup", 120);
   await act(async () => {});
