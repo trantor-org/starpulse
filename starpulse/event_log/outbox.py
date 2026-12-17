@@ -1,6 +1,6 @@
 """Publishes the outbox rows through the stream and deletes each once the stream acked it.
 
-A row is written in the transaction of the state change that raised the event (`insert_event`), so the event is
+A row is written in the transaction of the state change that raised the event (`insert_event`, `queue_event`), so the event is
 published once that transaction commits and never when it rolls back. The drain follows the log's commit wake, so it
 runs in one process whatever process wrote the row. A stream that is down leaves the rows, and the drain tries again; a row the stream refuses for good is logged and
 deleted (its event stays in the log), so it never holds the rows behind it.

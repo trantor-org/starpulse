@@ -123,6 +123,9 @@ is public for the names listed here:
 - `starpulse.bridge.ingest`: `Producer(url, board, token)`, which publishes a CloudEvent to the board's ingest stream, for a tool that sends its events through the queue; `post(event)` returns 201 once the stream holds it, 413 over the payload limit, 0 when the server is unreachable.
 - `starpulse.intake.envelope`: `encode`, below, and `decode(raw)`, the CloudEvent of a message on the `intake` stream, for a consumer outside the package that pulls its own durable consumer.
 - `starpulse.intake.port`: `Delivery(id, type, subject)`, a verified POST, for a test that builds a stream message with `envelope.encode(adapter, delivery, body, content_type)`.
+- `starpulse.intake.declaration`: `Kept`, a mapping of each kept payload path or field to the reader that needs it, and `project(payload, kept)`, the payload cut to those paths, for a consumer that checks what an adapter keeps against what it reads.
+- `starpulse.intake.stored`: `FIELDS`, the `data` fields the intake stores for each machine's events, and `STORED`, the same grouped by the adapter that feeds each machine, for a producer that checks the events it writes against them.
+- `starpulse.github.model.keeps`: `KEEPS`, the payload paths the GitHub adapter keeps for each event type it accepts, for a consumer that checks the paths it reads against them.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
 - `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
 - `starpulse.views.adapters.inbound.fastapi_document`: `render()`, the OpenAPI document of every JSON route as JSON text, for a project that checks the routes its clients name against it.

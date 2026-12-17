@@ -36,7 +36,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import lane_events, machine_refs
-from starpulse.event_log.event_log import WAL_SIZE_LIMIT, insert_event, store_engine
+from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
 from starpulse.event_log.lane_import import Change
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.readmodel import rows, task_uuid
@@ -403,7 +403,7 @@ class HistoryStore:
         move = {"machine": row["machine"], "event": row["event"], "from": source, "to": target}
         named = {name: value for name, value in (("task", task), ("run", row["run"])) if value}
         led = {"depth": depth} if depth else {}
-        insert_event(db, machine_events.MOVES_STREAM, move | named | led, f"move:{row['event_id']}")
+        queue_event(db, machine_events.MOVES_STREAM, move | named | led, f"move:{row['event_id']}")
 
     def _entered(self, db: Connection, task: str | None, row: dict) -> tuple[str | None, tuple[float, str] | None]:
         """The state the event leaves its task or run in on a machine history draws, placed from the state
@@ -460,7 +460,7 @@ class HistoryStore:
         with nullcontext(connection) if connection is not None else self.engine.begin() as db:
             written = self._fold_lane(db, event_id, task, status, at, actor or (event or {}).get("actor"))
             if written and event is not None:
-                insert_event(db, lane_events.STREAM, event, event_id)
+                queue_event(db, lane_events.STREAM, event, event_id)
         return written
 
     def _fold_lane(

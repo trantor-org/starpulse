@@ -28,7 +28,7 @@ STREAM = "task:moments"
 
 def raise_events(db: Connection, rows: Sequence[Mapping[str, Any]]) -> None:
     """Raise one entry for each task Event of `rows`, just appended in `db`'s transaction, when a policy is on."""
-    from starpulse.event_log.event_log import insert_event  # the log imports the store this is called from
+    from starpulse.event_log.event_log import queue_event  # the log imports the store this is called from
 
     try:
         if not PolicyRegistry.running(db):
@@ -46,7 +46,7 @@ def raise_events(db: Connection, rows: Sequence[Mapping[str, Any]]) -> None:
             "version": row["version"],
             **({"depth": int(depth)} if depth.isdigit() else {}),
         }
-        insert_event(db, STREAM, fields, f"moment:{row['event_id']}")
+        queue_event(db, STREAM, fields, f"moment:{row['event_id']}")
 
 
 def follow(handle: Callable[[Entry, Callable[[], None]], None], log: EventLog, stop: StopEvent) -> threading.Thread:
