@@ -28,6 +28,7 @@ from starpulse.harness.model.claude_code_config import ClaudeCode
 from starpulse.intake import envelope
 from starpulse.intake.consume import dead_letters
 from starpulse.intake.core import consume
+from starpulse.intake.declaration import Kept
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
 from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
@@ -41,6 +42,61 @@ LOGS = "logs"
 ENDED = "ended"
 #: A locked store is retried every 30 s for an hour before an export is dead-lettered, which keeps it 30 days.
 RETRY = RetryPolicy(attempts=120, delay_s=30.0)
+
+
+_RECORD = "resourceLogs.scopeLogs.logRecords.attributes"
+_RESOURCE = "resourceLogs.resource.attributes"
+#: The attributes of a log record a fold reads (`telemetry.signals`), each with what it reads it for. The eval attribute
+#: the instance names (`analytics.eval_attribute`) is kept beside them, on a record and on a resource.
+_RECORD_READS = {
+    "event.name": "the kind of record: every signal",
+    "event.timestamp": "the signal's time and its key",
+    "event.sequence": "the signal's key",
+    "session.id": "the session the signal belongs to",
+    "prompt.id": "the turn a signal belongs to, and a hook's turn",
+    "prompt": "the prompt's origin and intent label: only the label is stored",
+    "command_name": "the prompt's slash command",
+    "query_source": "a request's and a reply's origin",
+    "model": "a request's model",
+    "effort": "a request's effort",
+    "agent.name": "a request's agent",
+    "agent_id": "a request's agent id",
+    "duration_ms": "a request's and a tool call's seconds",
+    "input_tokens": "a request's spend",
+    "output_tokens": "a request's spend",
+    "cache_read_tokens": "a request's spend",
+    "cache_creation_tokens": "a request's spend",
+    "cost_usd": "a request's cost",
+    "tool_name": "a tool call's name and its shell test",
+    "decision": "a tool decision's verdict",
+    "source": "a tool decision's source",
+    "success": "a tool result's verdict",
+    "tool_input": "a tool call's reads, writes and activities, and a shell command's stored hash or redacted text",
+    "tool_parameters": "a shell command's untruncated text",
+    "hook_name": "a hook's name",
+    "total_duration_ms": "a hook's seconds",
+    "skill.name": "a skill's activation",
+    "response": "a reply's asks mark: only the mark is stored",
+    "trigger": "a compaction's trigger",
+    "vcs.ref.head.name": "the signal's branch",
+}
+_RESOURCE_READS = {
+    "vcs.ref.head.name": "the signal's branch",
+    "claude_code.entrypoint": "the signal's entrypoint",
+}
+
+
+def keeps_of(eval_attribute: str = "") -> dict[str, Kept]:
+    """The adapter's declaration for an instance whose analytics name `eval_attribute` as the eval run's stamp."""
+    stamp = {eval_attribute: "the eval run's purpose"} if eval_attribute else {}
+    record, resource = {**_RECORD_READS, **stamp}, {**_RESOURCE_READS, **stamp}
+    return {
+        LOGS: {
+            **{f"{_RECORD}[{key}]": reader for key, reader in record.items()},
+            **{f"{_RESOURCE}[{key}]": reader for key, reader in resource.items()},
+        },
+        ENDED: {"session": "the session the ledger closes"},
+    }
 
 
 def delivery_of(body: bytes) -> Delivery:
@@ -65,6 +121,7 @@ class OtelAdapter:
         retry: RetryPolicy = RETRY,
     ) -> None:
         self._ledger, self._redact, self._analytics, self.retry = ledger, redact, analytics, retry
+        self.keeps = keeps_of(analytics.eval_attribute if analytics else "")
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         return delivery_of(body)
@@ -83,15 +140,16 @@ class OtelAdapter:
             step_seconds.observe(found)
 
 
-def publisher(url: str) -> tuple[Callable[[bytes], None], Callable[[str], None]]:
+def publisher(url: str, eval_attribute: str = "") -> tuple[Callable[[bytes], None], Callable[[str], None]]:
     """The receiver's side of the stream at `url`: create the `session-ledger` consumer, so nothing published is dropped,
     and return the publisher of a decoded export and of a session a halt ended. Raises `Unavailable` when the server does
     not answer; the export publisher also raises it, and `Rejected` for an export over the server's message limit."""
     intake = Intake(url)
     intake.enable(NAME, OtelAdapter.consumers)
+    keeps = keeps_of(eval_attribute)
 
     def publish(delivery: Delivery, body: bytes) -> None:
-        event = envelope.encode(NAME, delivery, body, "application/json")
+        event = envelope.encode(NAME, delivery, body, keeps[delivery.type])
         intake.publish(subject(NAME, delivery.type), event, delivery.id)
 
     def export(body: bytes) -> None:

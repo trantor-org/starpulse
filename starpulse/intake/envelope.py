@@ -1,10 +1,12 @@
-"""The CloudEvents envelope every intake message wears: the full payload inside, nothing of it kept elsewhere."""
+"""The CloudEvents envelope every intake message wears: the payload's declared fields inside, nothing else of it kept."""
 
 import base64
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from starpulse.intake.declaration import project
 from starpulse.intake.port import Delivery, Event
 
 __all__ = ["decode", "encode"]
@@ -12,8 +14,12 @@ __all__ = ["decode", "encode"]
 JSON_TYPE = "application/json"
 
 
-def encode(adapter: str, delivery: Delivery, body: bytes, content_type: str | None) -> bytes:
-    """The structured-mode CloudEvent of `body`: parsed under `data` when it is JSON, else base64 under `data_base64`."""
+def encode(adapter: str, delivery: Delivery, body: bytes, kept: Iterable[str]) -> bytes:
+    """The structured-mode CloudEvent of `body`, its JSON object cut to the `kept` paths under `data`. Raises `ValueError`
+    for a body that is no JSON object: a raw body is never kept."""
+    data = json.loads(body)
+    if not isinstance(data, dict):
+        raise ValueError("the body is no JSON object")
     event: dict[str, Any] = {
         "specversion": "1.0",
         "id": delivery.id,
@@ -23,12 +29,8 @@ def encode(adapter: str, delivery: Delivery, body: bytes, content_type: str | No
     }
     if delivery.subject:
         event["subject"] = delivery.subject
-    try:
-        event["data"] = json.loads(body)
-        event["datacontenttype"] = JSON_TYPE
-    except ValueError:
-        event["data_base64"] = base64.b64encode(body).decode()
-        event["datacontenttype"] = content_type or "application/octet-stream"
+    event["data"] = project(data, kept)
+    event["datacontenttype"] = JSON_TYPE
     return json.dumps(event).encode()
 
 

@@ -12,15 +12,27 @@ from typing import Any, Protocol
 
 from sqlalchemy import Engine, Table
 
+from starpulse.intake.declaration import Kept
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
+from starpulse.intake.stored import FIELDS
 from starpulse.runs.model import run_events
 
-__all__ = ["DEPLOY", "DEPLOY_TYPES", "JOB", "JOB_TYPES", "ProducerIntake"]
+__all__ = ["DEPLOY", "DEPLOY_DATA", "DEPLOY_TYPES", "JOB", "JOB_DATA", "JOB_TYPES", "ProducerIntake"]
 
 JOB = "job"
 DEPLOY = "deploy"
 JOB_TYPES = (*run_events.EVENTS, *run_events.WORKFLOW_EVENTS)
 DEPLOY_TYPES = ("APPLIED", "FAILED")
+_RUN = "a run's or workflow's entry in the run log (`CloudEventsIngest`)"
+#: The `data` fields a run's or workflow's event keeps: what the ingest reads of a Step or Workflow event.
+JOB_DATA: Kept = dict.fromkeys(
+    ("workflow", "status", "step", "depends", *run_events.RUN_FACTS, *run_events.WORKFLOW_FACTS), _RUN
+)
+DEPLOY_DATA: Kept = FIELDS["deploy"]
+_ENVELOPE = dict.fromkeys(
+    ("specversion", "id", "source", "type", "subject", "run", "time", "machine", "actor"),
+    "the CloudEvents ingest's check and entry",
+)
 
 
 class Ingest(Protocol):
@@ -33,16 +45,20 @@ class Ingest(Protocol):
 
 class ProducerIntake:
     """An adapter whose POST is a producer's CloudEvent: `types` are the event types it takes, `machine` the machine its
-    events name (none for a run's, which name no machine). The delivery id is `<producer>/<id>`, so a producer's retry
+    events name (none for a run's, which name no machine), `data` the fields of an event's `data` it keeps. The delivery id is `<producer>/<id>`, so a producer's retry
     of one event is no new delivery."""
 
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
     retry = RetryPolicy(attempts=40, delay_s=30.0)
 
-    def __init__(self, name: str, types: Sequence[str], events: Ingest, machine: str | None = None) -> None:
+    def __init__(
+        self, name: str, types: Sequence[str], events: Ingest, machine: str | None = None, data: Kept | None = None
+    ) -> None:
         self.name, self._types, self._events, self._machine = name, tuple(types), events, machine
         self.consumers: Mapping[str, Sequence[str]] = {"events": self._types}
+        kept = {**_ENVELOPE, **{f"data.{field}": reader for field, reader in (data or {}).items()}}
+        self.keeps: Mapping[str, Kept] = dict.fromkeys(self._types, kept)
 
     def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
         if (producer := self._events.owner(header("Authorization"))) is None:
