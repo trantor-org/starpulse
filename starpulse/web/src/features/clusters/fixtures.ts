@@ -25,20 +25,20 @@ export const clustersModel = (): ClustersModel => {
   const twelve = cell("TASK-12", { title: "The leaf", lane: "In progress", state: "working", milestone: "m-500", waitsOn: ["TASK-11"], drawnUnder: "TASK-11", upstream: ["TASK-10", "TASK-11"], polygon: rect(-0.9, 0.1, -0.5, 0.5) });
   const eleven = cell("TASK-11", {
     state: "waiting", lane: "Waiting", count: 2, held: 1, heldDirect: 1, waitsOn: ["TASK-10", "TASK-20"], drawnUnder: "TASK-10", alternates: ["TASK-20"],
-    upstream: ["TASK-10", "TASK-20"], downstream: ["TASK-12"], polygon: rect(-0.9, -0.25, -0.5, 0.5), own: rect(-0.9, -0.25, -0.5, 0.1), children: [twelve],
+    upstream: ["TASK-10", "TASK-20"], downstream: ["TASK-12"], blockers: [{ id: "TASK-11", held: 1 }], polygon: rect(-0.9, -0.25, -0.5, 0.5), own: rect(-0.9, -0.25, -0.5, 0.1), children: [twelve],
     drill: [place("TASK-11", rect(-0.7, -0.7, 0.7, 0.7), rect(-0.7, -0.7, 0.7, 0)), place("TASK-12", [[-0.7, 0], [0, 0], [0.7, 0], [0.7, 0.7], [0, 0.7], [-0.7, 0.7]])],
   });
   const thirteen = cell("TASK-13", { waitsOn: ["TASK-10"], drawnUnder: "TASK-10", upstream: ["TASK-10"], polygon: rect(-0.5, -0.25, -0.1, 0.5) });
   const ten = cell("TASK-10", {
-    state: "waiting", lane: "Waiting", count: 4, held: 3, heldDirect: 2, downstream: ["TASK-11", "TASK-12", "TASK-13"], blockers: [{ id: "TASK-11", held: 1 }],
+    state: "waiting", lane: "Waiting", count: 4, held: 3, heldDirect: 2, downstream: ["TASK-11", "TASK-12", "TASK-13"], blockers: [{ id: "TASK-10", held: 3 }, { id: "TASK-11", held: 1 }],
     polygon: rect(-0.9, -0.5, -0.1, 0.5), own: rect(-0.9, -0.5, -0.1, -0.25), children: [eleven, thirteen], drill: tenDrill,
   });
   const twentyOne = cell("TASK-21", { state: "attention", lane: "Needs attention", waitsOn: ["TASK-20"], drawnUnder: "TASK-20", upstream: ["TASK-20"], polygon: rect(0.1, 0, 0.9, 0.5) });
-  const twenty = cell("TASK-20", { state: "review", lane: "Review", count: 2, held: 1, heldDirect: 1, downstream: ["TASK-21"], polygon: rect(0.1, -0.5, 0.9, 0.5), own: rect(0.1, -0.5, 0.9, 0), children: [twentyOne], drill: twentyDrill });
+  const twenty = cell("TASK-20", { state: "review", lane: "Review", count: 2, held: 1, heldDirect: 1, downstream: ["TASK-21"], blockers: [{ id: "TASK-20", held: 1 }], polygon: rect(0.1, -0.5, 0.9, 0.5), own: rect(0.1, -0.5, 0.9, 0), children: [twentyOne], drill: twentyDrill });
   return {
-    open: 9, linked: 6, blockers: [{ id: "TASK-10", held: 3 }],
+    open: 9, linked: 6, blockers: [{ id: "TASK-10", held: 3 }, { id: "TASK-11", held: 1 }, { id: "TASK-20", held: 1 }],
     sectors: [
-      { id: "TASK-10", name: "m-500", count: 4, incident: false, blockers: [{ id: "TASK-10", held: 3 }], polygon: rect(-0.9, -0.5, -0.1, 0.5), drill: tenDrill, roots: [ten] },
+      { id: "TASK-10", name: "m-500", count: 4, incident: false, blockers: [{ id: "TASK-10", held: 3 }, { id: "TASK-11", held: 1 }], polygon: rect(-0.9, -0.5, -0.1, 0.5), drill: tenDrill, roots: [ten] },
       { id: "TASK-20", name: "TASK-20", count: 2, incident: true, blockers: [{ id: "TASK-20", held: 1 }], polygon: rect(0.1, -0.5, 0.9, 0.5), drill: twentyDrill, roots: [twenty] },
     ],
   };

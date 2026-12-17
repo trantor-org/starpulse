@@ -114,6 +114,10 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #rail button.off { opacity: .35; text-decoration: line-through; }
 /* Recent is a fixed half of the rail: one line per event, cut with an ellipsis at the rail's width, and only the lines it shows whole are kept */
 #rail .recent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+/* the Clusters view's rail: the open incidents' owners, or `none` */
+#rail .incidents { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+#rail .incidents .inc { font: calc(11.5px * var(--fs)) "JetBrains Mono", ui-monospace, Menlo, monospace; color: var(--ink); cursor: pointer; }
+#rail .incidents .none { color: var(--faint); }
 #feed { font: calc(10.5px * var(--fs)) / calc(10.5px * 1.75 * var(--fs)) "JetBrains Mono", ui-monospace, monospace; flex: 1; min-height: 0; overflow: hidden; }
 #feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #feed b { font-weight: 400; color: var(--ink); } #feed em { font-style: normal; opacity: .6; }

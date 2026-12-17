@@ -4,7 +4,7 @@ import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
-import { ciTone, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
+import { ciTone, INCIDENT_LABEL, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows, useDocs } from "./DocReader";
@@ -14,7 +14,7 @@ import { asOperator, warnsOf } from "./move";
 import { SpendRail, spendOf } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, INCIDENT_LABEL, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
   type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 

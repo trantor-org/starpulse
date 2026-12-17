@@ -1,12 +1,14 @@
 // The Clusters view: the linked open tasks as a star chart of nested cells, read once from the server's View model and drawn as sent.
 // The page holds only where the operator has drilled to and what the pointer is on.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { readClusters } from "../../api/clusters";
 import type { ClusterCell, ClustersModel } from "../../api";
 import { ClusterTip, type Action } from "./ClusterTip";
+import { ClustersBlockers } from "./ClustersBlockers";
 import { ClustersChart } from "./ClustersChart";
 import { ClustersCrumb } from "./ClustersCrumb";
-import { scopeOf, type Stage, type Trail } from "./clustersModel";
+import { blockersOf, scopeOf, type Stage, type Trail } from "./clustersModel";
 
 const HINT = "hover a task: the cells it waits on tint with a solid edge, the cells it holds with a dashed edge · ";
 
@@ -28,11 +30,13 @@ function useStage(el: React.RefObject<HTMLElement | null>): Stage {
   return stage;
 }
 
-export function Clusters({ roleOf, open }: { roleOf: (state: string) => string | undefined; open: (id: string) => void }) {
+/** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to. */
+export function Clusters({ roleOf, open, blockersSlot = null }: { roleOf: (state: string) => string | undefined; open: (id: string) => void; blockersSlot?: HTMLElement | null }) {
   const [read, setRead] = useState<ClustersModel | "failed" | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [trail, setTrail] = useState<Trail>([]);
   const [tip, setTip] = useState<{ cell: ClusterCell; x: number; y: number } | null>(null);
+  const [row, setRow] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null);
   const stage = useStage(main);
   useEffect(() => {
@@ -42,8 +46,10 @@ export function Clusters({ roleOf, open }: { roleOf: (state: string) => string |
   }, [attempt]);
   const model = typeof read === "object" && read ? read : null;
   const scope = useMemo(() => (model ? scopeOf(model, trail) : null), [model, trail]);
-  const hover = useMemo(() => ({ id: tip?.cell.id ?? null, up: new Set(tip?.cell.upstream), down: new Set(tip?.cell.downstream) }), [tip?.cell]);
-  const go = (to: Trail) => { setTip(null); setTrail(to); };
+  // the pointer on a cell or on a Biggest blockers row lights the same chain
+  const lit = tip?.cell ?? (row === null ? null : scope?.all.get(row)?.cell ?? null);
+  const hover = useMemo(() => ({ id: lit?.id ?? null, up: new Set(lit?.upstream), down: new Set(lit?.downstream) }), [lit]);
+  const go = (to: Trail) => { setTip(null); setRow(null); setTrail(to); };
   // a drill into a task draws its tasks as a new circle, so a task whose tasks the scope already draws alone (the task drilled into, or a sector's only root) opens instead
   const drills = (cell: ClusterCell) => {
     const shown = scope?.cell ?? (scope?.sector?.roots.length === 1 ? scope.sector.roots[0] : null);
@@ -65,6 +71,7 @@ export function Clusters({ roleOf, open }: { roleOf: (state: string) => string |
           <ClustersChart model={model} scope={scope} stage={stage} roleOf={roleOf} hover={hover}
             on={{ enter: (cell, e) => setTip({ cell, x: e.clientX, y: e.clientY }), move: (e) => setTip((t) => t && { ...t, x: e.clientX, y: e.clientY }), leave: () => setTip(null), click }} />
           <div id="cl-hint">{HINT}{scope.sector ? "click to drill in · right click to drill out · a task that holds nothing opens" : "click a sector to drill in"}</div>
+          {blockersSlot && createPortal(<ClustersBlockers rows={blockersOf(model, scope)} light={setRow} open={(id) => { setTip(null); open(id); }} />, blockersSlot)}
           {tip && <ClusterTip cell={tip.cell} at={tip} action={action(tip.cell)} tone={roleOf(tip.cell.state)} />}
         </>
       )}
