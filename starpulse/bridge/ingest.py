@@ -1,8 +1,8 @@
 """The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>.<source>.<type>.<task>` and the server applies it.
 
 On that subject the NATS server filters what a consumer reads before Python sees it: the server's consumer reads only
-its producers' sources. The stream also takes the old `ingest.<board>`: a message there is applied as before and counted
-(`starpulse_ingest_old_subject_total{source}`), so a producer still on it shows until none is.
+its producers' sources. The stream still takes the old `ingest.<board>`: a message there is logged with its source and type, counted
+(`starpulse_ingest_old_subject_total{source}`) and acknowledged without applying, so a producer still on it shows.
 
 A message is the ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
@@ -38,7 +38,7 @@ Request = Callable[[str | None, str | None, bytes], tuple[int, dict[str, Any]]]
 METRICS = CollectorRegistry()
 _old = Counter(
     "starpulse_ingest_old_subject",
-    "Messages applied from the old ingest.<board> subject, by the source they name",
+    "Messages refused from the old ingest.<board> subject, by the source they name",
     ["source"],
     registry=METRICS,
 )
@@ -124,7 +124,12 @@ def apply(url: str, board: str, ingest: Request, stop: StopEvent, sources: Colle
 
     async def receive(message: Any) -> None:
         if message.subject == wanted[0]:
-            _old.labels(str(_event(message.data).get("source", ""))).inc()
+            source = str(_event(message.data).get("source", ""))
+            _old.labels(source).inc()
+            logger.warning(
+                "ingest: refused a message on the old %s subject from %r%s", wanted[0], source, _named(message.data)
+            )
+            return await message.ack()
         headers = message.headers or {}
         try:
             status, body = await asyncio.get_running_loop().run_in_executor(
