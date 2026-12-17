@@ -127,6 +127,9 @@ tasks = Table(
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
+    #: The cell read (`queries.in_cell`) seeks each peer by key and tests its kind, size and labels, which the index holds, so
+    #: no row is read: `labels` follows the long text columns, each a walk of overflow pages.
+    Index("ix_tasks_cell", "id", "kind", "size", "labels"),
 )
 #: The archive in the order its pages read: newest change first, ties by id, so a short page walks the index with no sort.
 #: It holds what a label, a search and a finished count match on too, so none reads the row of a Task it rejects or counts.
