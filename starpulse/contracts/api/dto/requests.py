@@ -98,7 +98,8 @@ class TaskPatchRequest(_Writer):
       it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
       not Done: 409; cited by an open pull request: into Ready;
-    - `archived: false` alone unarchives;
+    - `archived: true` alone archives, recording `reason` when given: an agent's archive of a task not Done only asks
+      the task actor, and answers `requested: true`; `archived: false` alone unarchives;
     - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
     - `frozen: {"reason": ...}` asks to freeze in its lane, `frozen: null` to lift it: only the operator or the freezer may
       (anyone lifts an agent's freeze of a never-started task);
@@ -123,7 +124,8 @@ class TaskPatchRequest(_Writer):
     reason: NonBlank | None = Field(
         None,
         description="Why the writer closes or reopens the task: only beside a `changes.status` move to Done, recorded "
-        "on the task as `Closed with a reason: <reason>`, or from Done.",
+        "on the task as `Closed with a reason: <reason>`, or from Done; or beside `changes.archived: true`, recorded as the "
+        "archive's comment.",
     )
     move_to: NonBlank | None = Field(
         None,
@@ -145,13 +147,18 @@ class TaskPatchRequest(_Writer):
             raise ValueError(
                 "a patch never changes `assignee`: `POST /api/tasks/{id}/start` pins the session it starts"
             )
-        if self.reason is not None and "status" not in changes:
-            raise ValueError("a reason goes only with a move to or from Done: name changes.status")
+        archives = changes.get("archived") is True
+        if archives and "status" in changes:
+            raise ValueError("an archive changes only `archived`: a task moves to Archived without a `status`")
+        if self.reason is not None and "status" not in changes and not archives:
+            raise ValueError("a reason goes only with a move to or from Done (name changes.status) or `archived: true`")
         alone = [name for name in ("completed", "retired", "frozen", "landedBy", "archived") if name in changes]
         beside = {"status"} if alone == ["archived"] and self.reason is not None else set()
         if alone and (self.comment or set(changes) - beside != {alone[0]}):
             reopen = "; a reopen also names `reason`" if alone == ["archived"] and "status" in changes else ""
             raise ValueError(f"{alone[0]} is changed on its own: name no other change and no comment{reopen}")
+        if archives and self.reason is None and (self.actor == "agent" or (self.actor is None and self.session)):
+            raise ValueError("an agent's archive names its `reason`")
         frozen = changes.get("frozen")
         if frozen is not None and (set(frozen) != {"reason"} or not str(frozen["reason"] or "").strip()):
             raise ValueError('a freeze names only why: changes.frozen is {"reason": ...}, or null to lift it')

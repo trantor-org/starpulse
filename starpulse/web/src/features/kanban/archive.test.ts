@@ -12,7 +12,7 @@ const pull = (over = {}) => ({ number: 7, repo: "o/r", url: "http://pr/7", check
 const reply = (status: number, body: object) => async () => new Response(JSON.stringify(body), { status });
 
 describe("posting an archive", () => {
-  it("deletes the task with the typed reason", async () => {
+  it("patches the task archived with the typed reason", async () => {
     const seen: { url: string; init?: RequestInit }[] = [];
     const fetcher = async (url: string, init?: RequestInit) => { seen.push({ url, init }); return new Response("{}", { status: 200 }); };
 
@@ -21,8 +21,15 @@ describe("posting an archive", () => {
     expect(result).toEqual({ ok: true });
     expect(seen).toHaveLength(1);
     expect(seen[0].url).toBe("/api/tasks/TASK-9");
-    expect(seen[0].init?.method).toBe("DELETE");
-    expect(JSON.parse(String(seen[0].init?.body))).toEqual({ reason: "superseded by m-80", actor: "operator" });
+    expect(seen[0].init?.method).toBe("PATCH");
+    expect(JSON.parse(String(seen[0].init?.body))).toEqual({ changes: { archived: true }, reason: "superseded by m-80", actor: "operator" });
+  });
+
+  it("sends no reason when none was typed, which a patch would refuse blank", async () => {
+    const seen: RequestInit[] = [];
+    await postArchive("TASK-9", "  ", async (_url: string, init?: RequestInit) => { seen.push(init ?? {}); return new Response("{}", { status: 200 }); });
+
+    expect(JSON.parse(String(seen[0].body))).toEqual({ changes: { archived: true }, actor: "operator" });
   });
 
   it("returns the writer's refusal with its skill", async () => {
