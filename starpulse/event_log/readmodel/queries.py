@@ -369,7 +369,7 @@ def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str
     """The driver SQL and parameters for one JSON array of the id of each Task of `among` in the (kind, size) cell, a batch
     umbrella in none: a Task's `kind` and `size` fields (`metrics.model.cells.cell_of`). It goes to the driver as it
     is: the answer is read on every task modal, where compiling a statement costs more than running it. Only the Tasks
-    `among` are looked at, each by its primary key: a cell holds every Task ever filed in it, archived ones too."""
+    `among` are looked at, each a seek of `ix_tasks_cell`, which holds the cell's columns: a cell holds every Task ever filed in it, archived ones too."""
     return _IN_CELL, {"ids": json.dumps(list(among)), "kind": kind, "size": size}
 
 
