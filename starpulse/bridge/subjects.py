@@ -12,6 +12,7 @@ The `alert` machine's `FIRING` and `RESOLVED`, keyed by the rule as their run, a
 The `alert-notice` machine's `NOTICE_RECEIVED`, keyed by the digest of the notice as its run, is `alert-notice.<digest>.notice_received`.
 The `deploy` machine's `APPLIED`, keyed by the component as its run, is `deploy.<component>.applied`.
 The `job` machine's `SUCCEEDED` and `FAILED`, keyed by the job as its run, are `job.<job>.succeeded` and `.failed`.
+The `machine-definition` machine's `ACTIVATED`, keyed by the activated machine as its run, is `machine-definition.<machine>.activated`.
 """
 
 import re
@@ -19,6 +20,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from starpulse import contracts
+from starpulse.event_log import events
 from starpulse.event_log.incident_scope import GLOBAL, token
 from starpulse.event_log.readers import BRIDGE_STREAMS
 
@@ -76,7 +78,9 @@ def subject_for(board: str, entry: Entry, uuid_of: Callable[[str], str] = str) -
     event = token(str(fields.get("event") or "").removeprefix("PR_").lower())
     if not event:
         return None
-    if (machine := fields.get("machine")) in ("deploy", "job") and (run := token(fields.get("run") or "")):
+    if (machine := fields.get("machine")) in ("deploy", "job", events.DEFINITIONS) and (
+        run := token(fields.get("run") or "")
+    ):
         return f"starpulse.{board}.{machine}.{run}.{event}"
     if fields.get("machine") == "alert-notice":
         notice = token(fields.get("run") or "")

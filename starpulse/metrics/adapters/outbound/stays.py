@@ -24,7 +24,7 @@ from starpulse.metrics.model.spend import CLASSES, wte
 __all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
 
 #: What a point and a pair total.
-_TOTALS = ("steps", *CLASSES, "compactions", "wte")
+_TOTALS = ("steps", "background", *CLASSES, "compactions", "wte")
 #: The columns of a point that `_POINTS` selects after its task key and time, in order.
 _POINT = ("model", "effort", *_TOTALS)
 
@@ -37,7 +37,17 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Itera
     The events are looked up first, then one statement writes every row: on a connection that commits each statement the
     write lock is held only inside that insert, and none is taken when there is nothing to add."""
     rows = [
-        _row(step["task"], step["at"], step["model"], step["effort"] or "", step["tokens"], 1, 0, wte(step["tokens"]))
+        _row(
+            step["task"],
+            step["at"],
+            step["model"],
+            step["effort"] or "",
+            step["tokens"],
+            1,
+            0,
+            wte(step["tokens"]),
+            int(step.get("background", False)),
+        )
         for step in steps
     ]
     none = dict.fromkeys(CLASSES, 0)
@@ -59,8 +69,11 @@ def _row(
     steps: int,
     compactions: int,
     weight: float,
+    background: int = 0,
 ) -> dict[str, Any]:
-    counts = {"steps": steps, "compactions": compactions, "wte": weight} | {name: tokens[name] for name in CLASSES}
+    counts = {"steps": steps, "background": background, "compactions": compactions, "wte": weight} | {
+        name: tokens[name] for name in CLASSES
+    }
     return {"id": str(uuid.uuid7()), "task": task, "at": stored_time(at), "model": model, "effort": effort} | counts
 
 

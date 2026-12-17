@@ -7,7 +7,7 @@ import { SpendRail, SpendRows, compactWte, phasesOf } from "./spend";
 
 const phase = (over: Partial<SpendPhase>): SpendPhase => ({
   task: "TASK-1", phase: "implement", steps: 3, input: 0, output: 0, cache_read: 0, cache_write: 0, wte: 1000,
-  compactions: 0, models: ["claude-sonnet-5-5"], kind: "execute", size: 3,
+  compactions: 0, models: ["claude-sonnet-5-5"], background_models: [], kind: "execute", size: 3,
   task_wte: 2500, norm_wte: null, above_norm: false, phase_norm_wte: null, norm_profile: null, no_norm_reason: null, phase_above_norm: false, overcounted: false, ...over,
 });
 const mounted: { root: ReturnType<typeof createRoot>; host: HTMLElement }[] = [];
@@ -53,6 +53,15 @@ describe("spend", () => {
     expect(text).toContain("4.5× norm (20.0K)");
     expect(text).toContain("1 step");
     expect(text).toContain("3 steps · 2 compactions · sonnet-5-5");
+  });
+
+  it("names the models only background calls used apart from the ones the holder and its lenses ran on", async () => {
+    const mixed = phase({ steps: 4, models: ["claude-haiku-4-5-20251001", "claude-sonnet-5-5"], background_models: ["claude-haiku-4-5-20251001"] });
+    const alone = phase({ phase: "qa", steps: 1, models: ["claude-haiku-5-5"], background_models: ["claude-haiku-5-5"] });
+    const text = await draw(<SpendRows rows={[mixed, alone]} />);
+    expect(text).toContain("4 steps · sonnet-5-5 · background: haiku-4-5-20251001");
+    expect(text).toContain("1 step · background: haiku-5-5");
+    expect(text).not.toContain("haiku-4-5-20251001, sonnet-5-5");
   });
 
   it("names the norm's kind, size and profile in the flag's tooltip, with ? for a null profile", async () => {

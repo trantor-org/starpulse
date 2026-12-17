@@ -133,3 +133,4 @@ class SpendRow(_Row):
     cache_write: int
     wte: float
     compactions: int
+    background: int

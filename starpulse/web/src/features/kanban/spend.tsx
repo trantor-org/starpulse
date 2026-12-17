@@ -20,6 +20,13 @@ export const phasesOf = (rows: SpendPhase[], task: string): SpendPhase[] =>
 /** `sonnet-5-5` from `claude-sonnet-5-5`: the vendor prefix says nothing in a narrow rail. */
 const shortModel = (model: string): string => model.replace(/^claude-/, "");
 
+/** ` · sonnet-5-5 · background: haiku-5-5`: the models the work ran on, then the ones only the harness's background calls used, so the latter never read as the holder's or a lens's. */
+const models = (r: SpendPhase): string => {
+  const own = r.models.filter((m) => !r.background_models.includes(m)).map(shortModel);
+  const background = r.background_models.map(shortModel);
+  return [own.join(", "), background.length > 0 ? `background: ${background.join(", ")}` : ""].filter(Boolean).map((part) => ` · ${part}`).join("");
+};
+
 /** The Spend section's lines, the same in every state so the rail holds one height from its first frame: the total line, then a row per lifecycle phase, a ghost under each while the read is `pending`. */
 function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: SpendPhase[]; pending?: boolean }) {
   const top = Math.max(...rows.map((r) => r.wte), 1);
@@ -27,7 +34,7 @@ function SpendFrame({ head, rows = [], pending }: { head: ReactNode; rows?: Spen
     <div className="spend-total">{head}</div>
     {PHASES.map((phase) => {
       const r = rows.find((row) => row.phase === phase);
-      const sub = r && `${r.steps} step${r.steps === 1 ? "" : "s"}${r.compactions > 0 ? ` · ${r.compactions} compaction${r.compactions === 1 ? "" : "s"}` : ""}${r.models.length > 0 ? ` · ${r.models.map(shortModel).join(", ")}` : ""}`;
+      const sub = r && `${r.steps} step${r.steps === 1 ? "" : "s"}${r.compactions > 0 ? ` · ${r.compactions} compaction${r.compactions === 1 ? "" : "s"}` : ""}${models(r)}`;
       return <div className="spend-row" key={phase} data-phase={phase}>
         <span className="ph">{PHASE_NAME[phase]}</span>
         <span className="bar">{r && <i style={{ width: `${Math.max((r.wte / top) * 100, 2)}%` }} />}</span>

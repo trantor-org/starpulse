@@ -14,7 +14,9 @@ as a holder URL.
 
 An event the session already received is acked with no line: the server redelivers one whose ack was lost, and a
 resume wake heard again would start a turn with nothing to do. What each session heard is kept in the `state` bucket, so a
-restarted process holds it too: a resumed session's new consumer replays the last event of each subject.
+restarted process holds it too: a resumed session's new consumer replays the last event of each subject. For a session
+with no running process the lines are kept before the notifier resumes it, since the resume outlives a restart of
+this process and carries them in its start prompt; a resume that fails removes them again.
 
 A task's session event reaches a session only through a subscription naming that event: one a wildcard such as
 `task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next.
@@ -386,14 +388,38 @@ def route(
             last = failed.setdefault(key, {})
             sent, marks = _unrepeated([event for event in sent if event not in held], last)
             lines = [line_for(event) for event in sent]
-            notified = notifier.notify(registration, lines) if lines else True
-            if notified:
+            before = (dict(received), dict(last))
+
+            def remember() -> None:
                 last.update(marks)
                 for subject in list(last)[:-_SEEN_MAX]:
                     del last[subject]
                 received.update(dict.fromkeys(seen_key for event in sent for seen_key in _seen_keys(event)))
                 for seen_key in list(received)[:-_SEEN_MAX]:
                     del received[seen_key]
+
+            def forget() -> None:
+                received.clear()
+                received.update(before[0])
+                last.clear()
+                last.update(before[1])
+                keep_heard()
+
+            # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
+            resuming = bool(lines) and not running(harness)(key)
+            if resuming:
+                remember()
+                keep_heard()
+            try:
+                notified = notifier.notify(registration, lines) if lines else True
+            except Exception:
+                if resuming:
+                    forget()
+                raise
+            if resuming and not notified:
+                forget()
+            elif notified and not resuming:
+                remember()
                 if sent:
                     keep_heard()
             delivered = notified and not held

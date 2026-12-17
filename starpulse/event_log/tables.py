@@ -537,7 +537,8 @@ documents = Table(
 #: What the Model requests of a task spent while it was at one of its Trajectory points, per model and effort ('' when the
 #: harness recorded none): `machine_event_id` is the newest state-bearing `machine_events` row of the task, on any machine,
 #: at or before the request's own time, so each request is held once, and the row goes with its event. A Stay's spend is
-#: the rows of the events inside it. Added to as requests arrive and never rebuilt.
+#: the rows of the events inside it. `background` counts the `steps` that were background calls: a side request with no subagent.
+#: Added to as requests arrive and never rebuilt.
 task_spend = Table(
     "task_spend",
     metadata,
@@ -552,6 +553,7 @@ task_spend = Table(
     Column("cache_write", Integer, nullable=False),
     Column("wte", Float, nullable=False),
     Column("compactions", Integer, nullable=False, server_default="0"),
+    Column("background", Integer, nullable=False, server_default="0"),
     one_of("task_spend", "effort", get_args(Effort)),
     UniqueConstraint("machine_event_id", "model", "effort"),
 )

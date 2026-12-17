@@ -1026,6 +1026,11 @@ type SpendPhase {
   compactions: Int!
   models: [String!]!
 
+  """
+  The `models` every request of which was a background call: one Claude Code makes beside the work, with no subagent behind it (a prompt suggestion, a session title). Still counted in `steps`, the tokens and `wte`.
+  """
+  background_models: [String!]!
+
   """`wte` summed over the task's phases."""
   task_wte: Float!
 
