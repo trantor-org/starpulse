@@ -56,6 +56,9 @@ _ADVANCING = threading.Lock()
 SPENT = "metrics.spent"
 _SPENT_KEPT_S = 7 * 24 * 3600.0
 
+#: How many sessions' raw tails a ledger keeps built between exports.
+_TAILS_KEPT = 128
+
 #: What the series count when a fold moves a session: the `cost` result counted before and now, and the `calls` ones.
 Counting = Callable[[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any]], None]
 
@@ -81,6 +84,7 @@ class _Fold(NamedTuple):
     compacted: tuple[float, ...]
     held: dict[str, Any]
     """What the session's key holds from now on."""
+    tail: dict[str, Signal]
 
 
 class SessionLedger:
@@ -92,6 +96,8 @@ class SessionLedger:
         self._state = state
         self._counting = counting
         self._spent_at: dict[str, float] | None = None  # the `SPENT` entries, read at the first fold
+        #: The signals each session's last fold kept raw, so the next export builds only the signals it brings.
+        self._tails: dict[str, dict[str, Signal]] = {}
         self._activity = Activity(state)
 
     def apply(self, found: Iterable[Signal]) -> list[dict[str, Any]]:
@@ -126,10 +132,13 @@ class SessionLedger:
         with self._events.engine.connect() as db:
             bound = session_tasks.bound(db, harness, session)[0]
         try:
-            fold = self._fold(held, bound, batch, ended)
+            fold = self._fold(held, bound, batch, ended, self._tails.pop(key, None))
         except Exception:
             log.exception("fold of %s session %s failed", harness, session)
             return []
+        self._tails[key] = fold.tail
+        if len(self._tails) > _TAILS_KEPT:
+            del self._tails[next(iter(self._tails))]
         # one statement that commits itself: the write lock is never held while this thread waits for the GIL
         with self._events.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
             stays.spend(db, fold.taken, [(bound, at) for at in fold.compacted] if bound else [])
@@ -176,9 +185,15 @@ class SessionLedger:
             del self._spent_at[task]
 
     @staticmethod
-    def _fold(held: dict[str, Any] | None, bound: str | None, batch: list[Signal], ended: bool) -> _Fold:
+    def _fold(
+        held: dict[str, Any] | None,
+        bound: str | None,
+        batch: list[Signal],
+        ended: bool,
+        built: dict[str, Signal] | None,
+    ) -> _Fold:
         state = held and held["ledger"]
-        folded = ledger.apply(state, batch, ended, bound=bound)
+        folded = ledger.apply(state, batch, ended, bound=bound, built=built)
         taken, untaken, given, pending = ledger.given(state, folded)
         keeping = {
             "ledger": {**folded.state, "given": given, "pending": pending},
@@ -186,4 +201,4 @@ class SessionLedger:
             "counted_calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
         }
         cut_short = [folded.cut_short] if folded.cut_short else []
-        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping)
+        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail)
