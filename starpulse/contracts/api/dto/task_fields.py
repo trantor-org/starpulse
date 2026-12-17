@@ -23,6 +23,8 @@ from starpulse.contracts.task_events import (
     DependencyMark,
     FrozenEdit,
     FrozenRequest,
+    SeedCleared,
+    SeedReopened,
     StartCriteria,
 )
 from starpulse.contracts.task_keys import native_keys
@@ -146,6 +148,8 @@ class Changes(_Fields, total=False):
     answer: OperatorAnswer
     frozen: FrozenRequest | None
     landedBy: LandedRequest
+    seedReopened: SeedReopened
+    seedCleared: SeedCleared
 
 
 @with_config(ConfigDict(extra="forbid"))

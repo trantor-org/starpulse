@@ -1,9 +1,9 @@
 """What a board write records and returns: who made it, the event and request it answers, and its `Written` result."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 __all__ = [
     "AGENT",
@@ -24,6 +24,8 @@ __all__ = [
     "moving_event",
     "request_settled",
     "requesting",
+    "seed_event",
+    "seeding",
     "settling",
 ]
 
@@ -127,6 +129,24 @@ def settling(version: int) -> Generator[None]:
 def request_settled() -> int | None:
     """The request version `settling` names, None outside one."""
     return _SETTLING.get()
+
+
+_SEEDING: ContextVar[tuple[str, dict[str, Any]] | None] = ContextVar("seed_event", default=None)
+
+
+@contextmanager
+def seeding(event: str, payload: Mapping[str, Any]) -> Generator[None]:
+    """Make the write inside append the typed seed Event `event` (`SeedReopened` or `SeedCleared`) of `payload` beside its other Events."""
+    token = _SEEDING.set((event, dict(payload)))
+    try:
+        yield
+    finally:
+        _SEEDING.reset(token)
+
+
+def seed_event() -> tuple[str, dict[str, Any]] | None:
+    """The Event and payload `seeding` names, None outside one."""
+    return _SEEDING.get()
 
 
 def locked(text: str) -> bool:

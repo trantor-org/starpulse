@@ -542,7 +542,8 @@ only record. The `EventStore` name stays because the board still speaks in Event
   write.
 - What a reader took from a task's stream is a column of its row: `plan_revisions` (the count of `PlanRevised`),
   `pins` (the session each `Claimed` pinned, once, at its first claim) and `lane_request` (the `LaneRequested` the task
-  actor has yet to settle, with its version and time).
+  actor has yet to settle, with its version and time) and `seed` (the `SeedReopened` that reopened the task, with the
+  `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
   row's `seq`, the global, increasing position of the last Event folded onto it.
 - Event-log pruning never touches these tables.
@@ -667,6 +668,11 @@ Scheduler and the task actor, which all call those verbs.
   leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
   until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/tasks/{id}` takes a `move_to` lane
   with a `comment` to ask for a move on an operator's relayed answer. The fold ignores both Events.
+- A red post-merge check that reopens a task from Done sends `PATCH /api/tasks/{id}` with `changes.seedReopened`
+  (`check`, `commit`, `pipeline`) beside the `status` move and its `Reopened from Done:` comment, which appends
+  `SeedReopened` last in the write. The next green run that contains the red commit sends `changes.seedCleared` (`commit`,
+  `pipeline`, `red`) alone, which appends `SeedCleared` beside a comment saying so. The task actor reads the clear from the
+  task's `seed`, never from comment text; a clear naming another red commit than the held one changes nothing.
 - A Task with no History takes no write (`<task> has no History, so it takes no write`) and a create over an existing
   History is refused: `starpulse import-board` gives a file its `TaskImported`.
 - An append that finds the head moved re-reads it and retries, up to five attempts in all; a failed or lost append fails
@@ -1298,8 +1304,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
 - `pr_merged`: `pr_terminal` holds and at least one cited pull request merged, so a task whose every pull request
   closed unmerged stays. A state that parks work for a person may declare `waits: {pr_merged: MERGED}` to close a task
   whose delivery merged while it waited there. In the working lane a merge older than the task's latest entry (a
-  reopened task) holds only when its newest comment, the actor's notes aside, opens `Reopen cleared:`, the reopening
-  check's word that its failure cleared without a change, or when its holder's session settles on a newest comment
+  reopened task) holds only when the task's `SeedReopened` event (a red post-merge check's reopen) has a `SeedCleared`
+  event after it, the reopening check's word that its failure cleared without a change, or when its holder's session settles on a newest comment
   opening `No merge needed:`, the holder's word that the reopen left nothing to fix.
 - `pr_closed_unmerged`: `pr_terminal` holds and no cited pull request merged. A state that waits on it moves the task
   to Needs attention, asking whether to redeliver or archive it.

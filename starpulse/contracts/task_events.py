@@ -239,6 +239,24 @@ class LaneRequestSettled(TypedDict):
     request: int
 
 
+@with_config(_STRICT)
+class SeedReopened(TypedDict):
+    """A red post-merge `check` reopened the task: the red run's `commit` and its CI `pipeline`."""
+
+    check: str
+    commit: str
+    pipeline: int
+
+
+@with_config(_STRICT)
+class SeedCleared(TypedDict):
+    """A green run's `commit` and `pipeline` cleared the reopen by the red run at commit `red`."""
+
+    commit: str
+    pipeline: int
+    red: str
+
+
 class Claimed(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
     assignee: str
@@ -318,6 +336,8 @@ PAYLOADS: dict[str, Any] = {
     "TaskUnfrozen": FrozenEdit,
     "LaneRequested": LaneRequested,
     "LaneRequestSettled": LaneRequestSettled,
+    "SeedReopened": SeedReopened,
+    "SeedCleared": SeedCleared,
     "Transitioned": Transitioned,
     "Remapped": Remapped,
     "Archived": Empty,

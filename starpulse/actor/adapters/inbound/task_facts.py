@@ -65,11 +65,16 @@ class ActorFacts:
     def memory(self, name: str) -> Any:
         return self._actor._memory.of(name)
 
-    def comments(self, agent: dict[str, Any]) -> list[str] | None:
-        return self._actor._comments(agent)
-
     def request(self, agent: dict[str, Any]) -> LaneRequest | None:
         return self._actor._request(agent)
+
+    def seed(self, agent: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            return (self._actor._read(agent["id"]) or {}).get("seed")
+        except Exception as error:
+            logger.warning("task actor: cannot read the seed reopen of %s: %s", agent["id"], error)
+            self.unsettled()  # the read can succeed with no fact of the task changing: the next start derives it again
+            return None
 
     def dependency_needs(self, name: str) -> Sequence[str]:
         try:

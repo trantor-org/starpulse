@@ -13,7 +13,7 @@ from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
-from starpulse.board.model.writes import AGENT, OPERATOR, TASK_ACTOR, LaneRequest, Written, requesting
+from starpulse.board.model.writes import AGENT, OPERATOR, TASK_ACTOR, LaneRequest, Written, requesting, seeding
 from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
     EmptyPatch,
@@ -59,7 +59,7 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
-from starpulse.contracts.task_events import FrozenRequest
+from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -151,6 +151,7 @@ _APPEND_NOTES = "appendNotes"
 _PLAN_REASON = "planReason"
 #: The edit change that is the operator's answer to the stored ask; it meets the ask's criterion and is no record field.
 _ANSWER = "answer"
+_SEED_REOPENED = "seedReopened"
 
 
 def _spelled(field: str, value: Any, roles: StateRoles) -> Any:
@@ -365,7 +366,9 @@ def _edited(
             raise refused
         # `appendNotes` is no record field: it adds to the notes as they are now, so it has no base to go stale
         fields = {
-            field: value for field, value in changes.items() if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER)
+            field: value
+            for field, value in changes.items()
+            if field not in (_APPEND_NOTES, _PLAN_REASON, _ANSWER, _SEED_REOPENED)
         }
         if refused := _field_refusal(task, fields, current, base, feed.roles):
             raise refused
@@ -386,8 +389,41 @@ def _edited(
         if not todo and not comment.strip():
             return Edited(task=task, changed=[])
         write_steps.step("load")
-        written = record_written(feed, task, who, lambda: _edited_as(asked, board.edit, task, todo, comment, who.actor))
+        seed = changes.get(_SEED_REOPENED)
+        written = record_written(
+            feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
+        )
     return _edit_reply(task, todo, written)
+
+
+def _edited_seeded(
+    seed: SeedReopened | None,
+    request: LaneRequest | None,
+    edit: Callable[..., Written],
+    task: str,
+    todo: Mapping[str, Any],
+    comment: str,
+    actor: str,
+) -> Written:
+    """`_edited_as`, recording the red `seed` that reopens the task as a typed event beside the move when there is one."""
+    if seed is None:
+        return _edited_as(request, edit, task, todo, comment, actor)
+    with seeding("SeedReopened", seed):
+        return _edited_as(request, edit, task, todo, comment, actor)
+
+
+def _seed_cleared(task: str, cleared: SeedCleared, who: Who, feed: BoardFeed, edit: Callable[..., Written]) -> Edited:
+    """Record that the green seed run `cleared` names clears the reopen of the red seed it names: a typed event the task
+    actor reads, with the comment that says so to a person."""
+    if held_task(feed, task) is None:
+        raise not_held(feed, task)
+    comment = (
+        f"A green run of the post-merge check at {cleared['commit'][:10]} (pipeline {cleared['pipeline']}) "
+        f"cleared the red run at {cleared['red'][:10]} that reopened this task."
+    )
+    with seeding("SeedCleared", cleared):
+        taken(record_written(feed, task, who, lambda: edit(task, {}, comment, actor=who.actor)))
+    return Edited(task=task, changed=[])
 
 
 def _archive_one(
@@ -804,6 +840,9 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     if "landedBy" in changes:
         with _read_once(task, feed, board):
             return _landed_requested(task, changes["landedBy"], who, feed, board.edit)
+    if "seedCleared" in changes:
+        with _read_once(task, feed, board):
+            return _seed_cleared(task, changes["seedCleared"], who, feed, board.edit)
     if "completed" in changes:
         return _completed(task, feed, board.complete)
     if "retired" in changes:

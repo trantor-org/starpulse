@@ -79,6 +79,7 @@ def _blank(event: StoredEvent) -> Row:
         "plan_revisions": 0,
         "pins": [],
         "lane_request": None,
+        "seed": None,
         "state_id": None,
         "previous_id": None,
         "state_key": None,
@@ -210,6 +211,17 @@ def _lane_request_settled(row: Row, event: StoredEvent) -> None:
         row["lane_request"] = None
 
 
+def _seed_reopened(row: Row, event: StoredEvent) -> None:
+    row["seed"] = {**event.payload, "cleared": None}
+
+
+def _seed_cleared(row: Row, event: StoredEvent) -> None:
+    """Mark the seed reopen cleared when the Event names its red seed; a clear of an older red seed leaves it as it was."""
+    held, payload = row["seed"], event.payload
+    if held and held["commit"] == payload["red"]:
+        row["seed"] = {**held, "cleared": {"commit": payload["commit"], "pipeline": payload["pipeline"]}}
+
+
 #: The actor of a release the task actor makes: an idle holder's claim, ended in place so a session is started on the task.
 IDLE_RELEASER = "starpulse/task-actor"
 
@@ -263,6 +275,8 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "PlanRevised": _plan_revised,
     "LaneRequested": _lane_requested,
     "LaneRequestSettled": _lane_request_settled,
+    "SeedReopened": _seed_reopened,
+    "SeedCleared": _seed_cleared,
     "TaskFrozen": _frozen,
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
@@ -313,6 +327,10 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         key = None if shifted else event.payload.get("state_key")
         row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
         row["state_key"] = states.key_of_id(row["state_id"])
+        if (
+            states.role_of(row["state_id"]) == "done"
+        ):  # lane-rule: a role name; the reopen is over, so a later one is no seed's
+            row["seed"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
             if (

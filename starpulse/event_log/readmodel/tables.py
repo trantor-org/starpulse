@@ -95,6 +95,9 @@ tasks = Table(
     #: The lane request the task actor has yet to answer (`{kind, by, reason, lane, version, at}`, `version` the row version
     #: that made it), null once it is settled or a newer one replaces it.
     Column("lane_request", JSON, nullable=True),
+    #: The red seed that reopened the task (`{check, commit, pipeline, cleared}`, `cleared` the green seed's `{commit, pipeline}`
+    #: once one cleared it), null before a seed reopened it and once it is Done again.
+    Column("seed", JSON, nullable=True),
     Column("description", Text, nullable=False),
     Column("plan", Text, nullable=False),
     Column("notes", Text, nullable=False),
