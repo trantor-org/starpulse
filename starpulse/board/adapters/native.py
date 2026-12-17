@@ -1276,7 +1276,10 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
         noted = Written(True, "")
         if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
             comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
-            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), guard, actor, audit=True)
+            leaving = replace(
+                guard, rules=tuple(rule for rule in guard.rules if not rule.staying)
+            )  # it leaves its lane
+            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), leaving, actor, audit=True)
         if not noted.ok:
             return noted
         names = shelf.names(task)
