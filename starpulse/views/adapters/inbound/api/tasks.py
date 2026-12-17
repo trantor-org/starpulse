@@ -67,6 +67,9 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.views.adapters.inbound.api.routing import Api
 
 
+_tracer = trace.get_tracer("starpulse")
+
+
 def stored_records(api: Api, names: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
     """Each of the tasks `names` as the board stores it, with the pull requests its links name attached: the task
     query's `record`. Their rows, links and pull requests are each read once for them all."""
@@ -115,6 +118,7 @@ def listed(request: Request) -> TaskCount | Encoded:
         api.clock(),
         partial(stream_position, api),
         lambda rows: span.set_attribute("starpulse.rows", rows),
+        _tracer.start_as_current_span,  # each step a child of the request's span, so a slow read names its step
     )
     # a page is already the JSON the document declares; the server's middleware compresses it for a caller that takes gzip
     return Encoded(found, None) if isinstance(found, bytes) else found
