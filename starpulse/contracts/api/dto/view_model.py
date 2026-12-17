@@ -312,12 +312,23 @@ class ClusterBlocker(_Api):
     held: int
 
 
+class ClusterPlace(_Api):
+    """Where a drill draws one task: `polygon` its outline on the unit circle and `own` its own cell inside it when it
+    holds others (None when it holds none), as `ClusterCell` has them on the board."""
+
+    id: str
+    polygon: list[tuple[float, float]]
+    own: list[tuple[float, float]] | None
+
+
 class ClusterCell(_Api):
     """One linked open task, drawn once under the blocker it waits on that holds the most. `count` is the tasks in its
     group, itself included; `held` those under it, `heldDirect` the ones drawn directly under it. `waitsOn` are its open
     blockers, `alternates` those among them it is not drawn under, `upstream` and `downstream` every task it waits on
     or that waits on it through any depth. `blockers` ranks the tasks of its group, empty for a task holding none. `polygon` is its
-    outline on the unit circle."""
+    outline on the unit circle, and `own` the task's own cell inside it when it holds others (None when it holds none, its
+    `polygon` being its cell). `drill` is the task and every task under it laid out again on the whole circle, a group
+    before the cells inside it, drawn when the operator drills into it (empty for a task holding none)."""
 
     id: str
     title: str
@@ -335,13 +346,16 @@ class ClusterCell(_Api):
     downstream: list[str]
     blockers: list[ClusterBlocker]
     polygon: list[tuple[float, float]]
+    own: list[tuple[float, float]] | None
+    drill: list[ClusterPlace]
     children: list[ClusterCell]
 
 
 class ClusterSector(_Api):
     """One connected group of linked open work: `id` its largest root, `name` the milestone most of it shares else that
     root, `count` its tasks, `incident` set when a root owns an incident a task is parked on, `polygon` its outline on the
-    unit circle."""
+    unit circle, `drill` its roots and every task under them laid out again on the whole circle, a group before the cells
+    inside it."""
 
     id: str
     name: str
@@ -349,6 +363,7 @@ class ClusterSector(_Api):
     incident: bool
     blockers: list[ClusterBlocker]
     polygon: list[tuple[float, float]]
+    drill: list[ClusterPlace]
     roots: list[ClusterCell]
 
 

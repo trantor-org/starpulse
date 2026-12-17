@@ -13,6 +13,7 @@ const boot = vi.hoisted(() => ({ held: null as object | null, calls: [] as strin
 vi.mock("./boot", () => ({ booted: () => boot.held }));
 vi.mock("./lazyViews", () => ({
   Kanban: () => <div id="kb" />,
+  Clusters: () => <div id="cl" />,
   Dags: () => <div id="dg" />,
   AdminPage: () => <div id="admin" />,
   OrbitCard: () => <div id="og" />,
@@ -83,13 +84,16 @@ afterEach(() => {
 });
 
 describe("the phone-width view bar", () => {
-  it("draws a button per view and then More, in the navigator's order, with the Star Map greyed out", async () => {
+  it("draws a button per view and then More, in the navigator's order, with the Star Map and Clusters greyed out", async () => {
     await viewport.resize(true);
     await openApp();
 
-    expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Jobs", "Admin", "More"]);
+    expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Clusters", "Jobs", "Admin", "More"]);
     expect(button("Star Map").disabled).toBe(true);
-    expect(buttons().filter((b) => b.disabled)).toHaveLength(1);
+    expect(button("Clusters").disabled).toBe(true);
+    expect(buttons().filter((b) => b.disabled)).toHaveLength(2);
+    tap("More");
+    expect(host.querySelector<HTMLButtonElement>('#nav section.views .node[title^="Clusters"]')!.disabled).toBe(true);
   });
 
   it("does nothing on a tap on the greyed-out Star Map, in the bar or the sheet", async () => {
@@ -123,7 +127,7 @@ describe("the phone-width view bar", () => {
   it("keeps the Star Map button on a page wider than the phone", async () => {
     await openApp();
 
-    expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Jobs", "Admin", "More"]);
+    expect(buttons().map((b) => b.textContent)).toEqual(["Star Map", "Kanban", "Clusters", "Jobs", "Admin", "More"]);
   });
 
   it("refits the Board on a tap on the Star Map while it shows, as the navigator's entry does", async () => {
@@ -135,12 +139,13 @@ describe("the phone-width view bar", () => {
   });
 });
 
-describe("phone width disables the Star Map", () => {
+describe("phone width disables the Star Map and Clusters", () => {
   it.each([
     ["an address naming it", () => history.replaceState(null, "", "/?view=star-map")],
     ["a bare address while Opens on is the Star Map", () => history.replaceState(null, "", "/")],
     ["a retired per-graph address", () => history.replaceState(null, "", "/board")],
-  ])("opens the Kanban for %s and never shows the Star Map view", async (_name, address) => {
+    ["an address naming Clusters", () => history.replaceState(null, "", "/?view=clusters")],
+  ])("opens the Kanban for %s and never shows the Star Map or Clusters view", async (_name, address) => {
     address();
     await viewport.resize(true);
     await openApp();

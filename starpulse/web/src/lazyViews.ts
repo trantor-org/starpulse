@@ -5,11 +5,13 @@ import { lazy } from "react";
 const load = {
   kanban: () => import("./templates/kanban/Kanban"),
   dags: () => import("./features/dags/Dags"),
+  clusters: () => import("./features/clusters/Clusters"),
   admin: () => import("./AdminPage"),
 };
 
 export const Kanban = lazy(async () => ({ default: (await load.kanban()).Kanban }));
 export const Dags = lazy(async () => ({ default: (await load.dags()).Dags }));
+export const Clusters = lazy(async () => ({ default: (await load.clusters()).Clusters }));
 export const AdminPage = lazy(async () => ({ default: (await load.admin()).AdminPage }));
 
 /** Starts loading every view not loaded yet, when the browser has nothing else to do. Returns the cancel. */

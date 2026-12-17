@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../App";
+import { BOARD_DRAWN } from "./boardDrawn";
+import { clustersRead } from "../features/clusters/fixtures";
+import { card } from "../tests/cards";
+import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
+import { detailOf, record } from "../tests/taskViewFixtures";
+import type { HudStore } from "../render/hud";
+
+// the canvas renderer needs a browser's 2D context; the navigator around it does not. It hands the HUD store to the test.
+const stores: HudStore[] = [];
+vi.mock("../render/renderer", async (original) => ({
+  ...(await original<typeof import("../render/renderer")>()),
+  renderer: (_canvas: unknown, store: HudStore) => {
+    stores.push(store);
+    return new Proxy({}, { get: () => () => {} });
+  },
+}));
+
+let host: HTMLDivElement, root: Root;
+const q = (sel: string) => host.querySelector<HTMLElement>(sel);
+const views = () => [...host.querySelectorAll<HTMLElement>("#nav section.views:not(.admin-sec) .node")];
+const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r)); });
+
+const start = async (search: string) => {
+  history.replaceState(null, "", `/${search}`);
+  host = document.body.appendChild(document.createElement("div"));
+  await import("../features/clusters/Clusters");
+  await import("../templates/kanban/Kanban");
+  await (await import("../render/hudViews")).loadHudViews();
+  root = createRoot(host);
+  performance.mark(BOARD_DRAWN); // a page past its first frame: the navigator is filled
+  await act(async () => root.render(<App />));
+  act(() => stores[0].set({ tree: { states: ["ready"], subs: {}, children: {} }, roles: LIFECYCLE_ROLES, cards: [card("TASK-12", "ready")] }));
+  await settle();
+};
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/views/clusters/model" ? new Response(JSON.stringify(clustersRead()), { status: 200 }) : url.startsWith("/api/tasks/") ? new Response(JSON.stringify(detailOf(record)), { status: 200 }) : new Response("{}", { status: 200 }))));
+  localStorage.clear();
+  stores.length = 0;
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  document.body.className = "";
+  performance.clearMarks(BOARD_DRAWN);
+  vi.unstubAllGlobals();
+});
+
+describe("the navigator's Clusters entry", () => {
+  beforeEach(() => start("?view=star-map"));
+
+  it("lists the views as Kanban, Star Map, Clusters, Jobs, Clusters with a sector glyph and its name", () => {
+    expect(views().map((n) => n.title)).toEqual(["Kanban", "Star Map", "Clusters", "Jobs"]);
+    const clusters = views()[2];
+    expect(clusters.querySelector(".t")!.textContent).toBe("Clusters");
+    const glyph = clusters.querySelector("svg.cl-glyph")!;
+    expect(glyph.getAttribute("width")).toBe("14");
+    expect(glyph.querySelectorAll("circle")).toHaveLength(1);
+    expect(glyph.querySelector("path")!.getAttribute("d")!.match(/M/g)).toHaveLength(4);
+  });
+
+  it("opens the view at its click, marks the entry and the address, and leaves the Star Map's search out of the navigator", async () => {
+    await act(async () => views()[2].click());
+    await settle();
+
+    expect(q("#cl")).not.toBeNull();
+    expect(views()[2].className).toContain("on here");
+    expect(location.search).toBe("?view=clusters");
+    expect(q("#q")).toBeNull();
+  });
+});
+
+describe("?view=clusters", () => {
+  it("opens the Clusters view and draws what the server's model holds", async () => {
+    await start("?view=clusters");
+
+    expect(views()[2].className).toContain("on here");
+    expect(q("#cl-crumb")!.textContent).toContain("9 open · 6 linked");
+    expect(host.querySelectorAll("#cl .cell")).toHaveLength(6);
+  });
+});
+
+describe("a leaf of the Clusters view", () => {
+  it("opens the Kanban's task modal over the view, which keeps its drill, and Escape closes it back to the same drill", async () => {
+    await start("?view=clusters");
+    const click = (el: Element) => act(async () => void el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await click(q('#cl .star[data-id="TASK-13"]')!);
+    await click(q('#cl .star[data-id="TASK-11"]')!);
+    expect(q("#kbm")).toBeNull();
+
+    await click(q('#cl .star[data-id="TASK-12"]')!);
+    expect(q("#kbm [role=dialog]")!.getAttribute("aria-label")).toContain("TASK-12");
+    expect(q("#cl-crumb")!.textContent).toContain("Clusters › m-500 › 11");
+
+    await act(async () => void dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(q("#kbm")).toBeNull();
+    expect(q("#cl-crumb")!.textContent).toContain("Clusters › m-500 › 11");
+  });
+});

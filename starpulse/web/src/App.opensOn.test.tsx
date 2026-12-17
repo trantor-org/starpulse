@@ -13,6 +13,7 @@ const boot = vi.hoisted(() => ({ held: null as object | null }));
 vi.mock("./boot", () => ({ booted: () => boot.held }));
 vi.mock("./lazyViews", () => ({
   Kanban: () => <div id="kb" />,
+  Clusters: () => <div id="cl" />,
   Dags: () => <div id="dg" />,
   AdminPage: () => <div id="admin" />,
   OrbitCard: () => <div id="og" />,

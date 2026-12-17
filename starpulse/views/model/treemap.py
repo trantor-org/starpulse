@@ -6,6 +6,7 @@ StarPulse's Rust extension's `tile` (`starpulse/rust`): this module walks the tr
 seeds and iterates deterministically, so the same tree yields the same polygons."""
 
 import math
+from collections.abc import Iterator
 from typing import Any
 
 from _starpulse_layout import tile
@@ -25,14 +26,38 @@ CIRCLE: Polygon = [
 
 
 def outline(model: dict[str, Any]) -> None:
-    """Give every sector and cell of the Clusters `model` its `polygon`: the sectors tile the circle, a sector's roots
-    tile the sector and a cell's children tile the cell, each by its task `count`."""
-    _fill(model["sectors"], CIRCLE)
+    """Give every sector and cell of the Clusters `model` its `polygon`, and every cell its `own`: the sectors tile
+    the circle and a sector's roots tile the sector, each by its task `count`. A task holding others tiles its cell
+    with its `own` cell, one task, and the cells of the tasks it holds; a task holding none has no `own`, its
+    `polygon` being its cell. Each sector, and each task holding others, also gets its `drill`: the same tree under
+    it laid out again on the whole circle, one place per task, for the page to draw when the operator drills into it
+    (empty for a task holding none)."""
+    for sector, polygon in zip(model["sectors"], tile(CIRCLE, [s["count"] for s in model["sectors"]]), strict=True):
+        sector["polygon"], sector["drill"] = _rounded(polygon), _group(sector["roots"], CIRCLE)
+        for cell, place in zip(_walk(sector["roots"]), _group(sector["roots"], polygon), strict=True):
+            cell["polygon"], cell["own"] = place["polygon"], place["own"]
+            cell["drill"] = _laid(cell, CIRCLE) if cell["children"] else []
 
 
-def _fill(nodes: list[dict[str, Any]], parent: Polygon) -> None:
-    if not nodes:
-        return
-    for node, polygon in zip(nodes, tile(parent, [node["count"] for node in nodes]), strict=True):
-        node["polygon"] = [(round(x, _PLACES), round(y, _PLACES)) for x, y in polygon]
-        _fill(node.get("roots") or node["children"], polygon)
+def _walk(cells: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    for cell in cells:
+        yield cell
+        yield from _walk(cell["children"])
+
+
+def _group(cells: list[dict[str, Any]], parent: Polygon) -> list[dict[str, Any]]:
+    pieces = tile(parent, [cell["count"] for cell in cells])
+    return [place for cell, polygon in zip(cells, pieces, strict=True) for place in _laid(cell, polygon)]
+
+
+def _laid(cell: dict[str, Any], polygon: Polygon) -> list[dict[str, Any]]:
+    """`cell` and every cell under it laid out in `polygon`, a group before the cells inside it."""
+    if not cell["children"]:
+        return [{"id": cell["id"], "polygon": _rounded(polygon), "own": None}]
+    own, *held = tile(polygon, [1, *(child["count"] for child in cell["children"])])
+    inside = (place for child, piece in zip(cell["children"], held, strict=True) for place in _laid(child, piece))
+    return [{"id": cell["id"], "polygon": _rounded(polygon), "own": _rounded(own)}, *inside]
+
+
+def _rounded(polygon: Polygon) -> Polygon:
+    return [(round(x, _PLACES), round(y, _PLACES)) for x, y in polygon]
