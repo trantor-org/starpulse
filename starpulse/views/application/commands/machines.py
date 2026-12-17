@@ -3,6 +3,7 @@ model and raises the `Refusal` of what it will not do."""
 
 from collections.abc import Callable, Collection, Mapping
 
+from starpulse.board.model.board_feed import BoardFeed
 from starpulse.contracts.api.dto.errors import (
     InvalidMachine,
     MachineRefused,
@@ -26,7 +27,8 @@ from starpulse.event_log.store.machine_registry import StaleBase, StrandedTasks,
 from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
-from starpulse.views.model.machine_shape import Documents, document, parents_of, record
+from starpulse.views.model.board_layout import board_layout
+from starpulse.views.model.machine_shape import BOARD, Documents, document, parents_of, record
 
 
 def known_machines(
@@ -62,9 +64,10 @@ def record_inputs(store: MachineStore | None) -> object:
     return store.read(lambda db: (active_versions(db), keyed_ids(db))) if store else None
 
 
-def machine_record(name: str, store: MachineStore | None) -> MachineRecord:
+def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None = None) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under; 404 for a name the
-    store holds no active machine of."""
+    store holds no active machine of. The Board's carries its `geometry`: the machines `feed` draws laid out for its open
+    lanes, worked out once per version of them."""
     known = _stored(store)
     if name not in known:
         raise NotHere(noun="machine", ref=name).refused()
@@ -72,7 +75,8 @@ def machine_record(name: str, store: MachineStore | None) -> MachineRecord:
     if store and digest:
         # the version the hash names, not one a write since replaced
         known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
-    return MachineRecord.model_validate(record(name, known) | {"hash": digest})
+    geometry = {"levels": board_layout(feed.machines, feed.roles.wire().get("lanes"))} if feed and name == BOARD else {}
+    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": geometry})
 
 
 def _held(store: MachineStore | None) -> MachineStore:
