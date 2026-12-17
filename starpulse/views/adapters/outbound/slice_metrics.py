@@ -7,6 +7,7 @@ kept for the per-task gauges (`slice_outliers`); each task of a size with a goal
 prometheus_client keeps the series in multiprocess mode, so the Page API serves them on `/metrics`. The totals live in the process, so a restart starts them at zero and
 counts a task once more only if it settles again. No series of the histograms and the counter has a task id label; the per-task gauges (`slice_outliers`) do."""
 
+from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
@@ -102,11 +103,14 @@ class SliceMetrics:
         spends = [stay["spend"] for stay in stays if stay["enteredAt"] < at and stay["spend"]]
         if not spends:
             return
-        main = max(spends[0], key=lambda pair: pair["steps"])
+        weighed: defaultdict[tuple[str, str], float] = defaultdict(float)
+        for pair in (pair for spend in spends for pair in spend):
+            weighed[pair["model"], pair["effort"]] += pair["wte"]
+        model, effort = max(weighed, key=weighed.__getitem__)
         facts = self._titled({task}).get(task, {})
         pins = self._history.sessions([task]).get(task, [])
         record = (
-            main["model"].removeprefix("claude-") + (f"-{main['effort']}" if main["effort"] else ""),
+            model.removeprefix("claude-") + (f"-{effort}" if effort else ""),
             facts.get("kind") or "(none)",
             str(facts.get("size") or ""),
             "true" if sum(pin["pinned_at"] <= at for pin in pins) == 1 else "false",
