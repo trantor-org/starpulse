@@ -301,6 +301,11 @@ class ReadModel:
             for item in self._summaries(queries.titled(ids))
         }
 
+    def created(self, ids: Collection[str]) -> dict[str, float]:
+        """When each of the Tasks `ids` names was made, by id, archived Tasks included; an id that names none is absent."""
+        with self._reading() as db:
+            return {key: made.timestamp() for key, made in db.execute(queries.created(ids))}
+
     def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict[str, Any]]:
         """The Tasks of `among` in the (kind, size) `cell`, each as `cell_of` reads its cell from, by id."""
         with self._reading() as db:

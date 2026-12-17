@@ -10,6 +10,7 @@
 - `POST /api/machines/batch`: many of those three writes in order, one result or refusal each.
 """
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from starlette.requests import Request
@@ -20,6 +21,7 @@ from starpulse.contracts.api.dto.pages import MachinePage
 from starpulse.contracts.api.dto.requests import MachineBatchRequest
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
+from starpulse.views.adapters.inbound.api.tasks import stream_position
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
 from starpulse.views.application.commands.machines import (
@@ -31,6 +33,7 @@ from starpulse.views.application.commands.machines import (
     put_machine,
     record_inputs,
 )
+from starpulse.views.application.queries.machine_rows import rows_of_machine
 from starpulse.views.model.encoding import encode
 
 if TYPE_CHECKING:  # annotation only
@@ -54,6 +57,13 @@ def record(request: Request) -> Encoded:
         found = machine_record(name, services.machines)
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
     return held[1]
+
+
+@answers("machine_rows")
+def rows(request: Request) -> Encoded:
+    api = seams(request)
+    asked = query(request).get("task", [])
+    return Encoded(rows_of_machine(request.path_params["name"], asked, api.feed, partial(stream_position, api)), None)
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -82,6 +92,16 @@ def routes(api: Api) -> list[ApiRoute]:
             "/machines/{name}",
             record,
             op=Op("One machine's declared definition, the Board's with its policy rows", BODIES["machine"]),
+        ),
+        ReadRoute(
+            "/machines/{name}/rows",
+            rows,
+            frozenset({"task"}),
+            op=Op(
+                "The rows one machine holds, narrowed by task, none with a trail",
+                BODIES["machine_rows"],
+                repeated=("task",),
+            ),
         ),
         WriteRoute(
             "/machines",

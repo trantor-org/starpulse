@@ -346,6 +346,11 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 
+def created(ids: Collection[str]) -> Select[Any, Any]:
+    """When each of the Tasks `ids` names was made, archived ones included: one seek of the primary key each."""
+    return select(ID, tasks.c.created_at).where(tasks.c.id.in_(ids))
+
+
 _IN_CELL = (
     f"SELECT json_group_array(t.key) FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.key = a.value"  # one parameter, however many tasks
     " WHERE t.kind = :kind AND t.size = :size AND t.labels NOT LIKE '%\"batch-umbrella\"%'"

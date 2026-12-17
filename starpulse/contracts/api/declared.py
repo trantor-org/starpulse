@@ -17,7 +17,7 @@ from starpulse.contracts.api.dto.graphql import GraphqlResponse, ViewShown
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
-from starpulse.contracts.api.dto.pages import MachinePage
+from starpulse.contracts.api.dto.pages import MachinePage, MachineRowPage, MachineTaskPage
 from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
@@ -80,6 +80,7 @@ BODIES: dict[str, Any] = {
     "error": ApiError,
     "machines": MachinePage | ApiError,
     "machine": MachineRecord | ApiError,
+    "machine_rows": MachineRowPage | ApiError,
     "machine_create": MachineAccepted | ApiError,
     "machine_put": MachineAccepted | ApiError,
     "machine_retire": MachineRetired | ApiError,
@@ -103,6 +104,7 @@ BODIES: dict[str, Any] = {
     "job": DagBody | ApiError,
     "tasks": TaskSummaryPage | TaskCount | ApiError,
     "task_detail": TaskDetail | ApiError,
+    "task_rows": MachineTaskPage | ApiError,
     "start": Started | ApiError,
     "restart": Restarted | ApiError,
     "create": Created | ApiError,
@@ -140,7 +142,7 @@ BODIES: dict[str, Any] = {
 
 class Op(NamedTuple):
     """One method of one route: what it does, the model of the request body (a media type for a body no model
-    describes), the models of its answer and its query names; `headers` the request
+    describes), the models of its answer and its query names (`repeated` those a request may name more than once); `headers` the request
     headers the route requires, `required` the query names it requires, `status` the codes the handler answers
     success with, `extra` the answers beside those, each a status, a media type and what the answer means, and
     `description` what the route's document shows beyond its summary."""
@@ -149,6 +151,7 @@ class Op(NamedTuple):
     body: Any = None
     request: Any = None
     query: tuple[str, ...] = ()
+    repeated: tuple[str, ...] = ()
     headers: tuple[str, ...] = ()
     required: tuple[str, ...] = ()
     status: tuple[str, ...] = ("200",)
@@ -212,11 +215,23 @@ def path_parameter(name: str, path: str) -> dict[str, Any]:
     return parameter
 
 
+def _query_parameter(name: str, op: Op) -> dict[str, Any]:
+    parameter: dict[str, Any] = {
+        "name": name,
+        "in": "query",
+        "required": name in op.required,
+        "schema": {"type": "string"},
+    }
+    if name in op.repeated:
+        parameter |= {"schema": {"type": "array", "items": {"type": "string"}}, "style": "form", "explode": True}
+    return parameter
+
+
 def parameters(path: str, op: Op) -> list[dict[str, Any]]:
     """`path`'s parameters as the document lists them: those the path names, then `op`'s query names and headers."""
     return (
         [path_parameter(name, path) for name in re.findall(r"\{(\w+)\}", path)]
-        + [{"name": n, "in": "query", "required": n in op.required, "schema": {"type": "string"}} for n in op.query]
+        + [_query_parameter(n, op) for n in op.query]
         + [{"name": n, "in": "header", "required": True, "schema": {"type": "string"}} for n in op.headers]
     )
 
