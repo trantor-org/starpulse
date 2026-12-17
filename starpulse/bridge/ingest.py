@@ -1,9 +1,8 @@
-"""The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>` and the server applies it.
+"""The JetStream ingest: a producer publishes a CloudEvent to `ingest.<board>.<source>.<type>.<task>` and the server applies it.
 
-The stream also takes `ingest.<board>.<source>.<type>.<task>`, the subject producers move to, on which the NATS server
-filters what a consumer reads before Python sees it: the server's consumer reads only its producers' sources there. A
-message on `ingest.<board>` is applied as before and counted (`starpulse_ingest_old_subject_total{source}`), so the
-producers still on it show until none is.
+On that subject the NATS server filters what a consumer reads before Python sees it: the server's consumer reads only
+its producers' sources. The stream also takes the old `ingest.<board>`: a message there is applied as before and counted
+(`starpulse_ingest_old_subject_total{source}`), so a producer still on it shows until none is.
 
 A message is the ingest's request as it is: the CloudEvent as the body, `Authorization: Bearer <token>` and
 `Content-Type` as headers. `apply` hands each to `CloudEventsIngest`, so the token check, the producer's machines and
@@ -53,6 +52,13 @@ def subject(board: str) -> str:
     return f"ingest.{board}"
 
 
+def event_subject(board: str, event: dict[str, Any]) -> str:
+    """`event`'s subject: its source, type and task (its `subject`, else `data.task`, else `_`), each one subject token."""
+    data = event.get("data")
+    task = event.get("subject") or (data.get("task") if isinstance(data, dict) else "")
+    return ".".join([subject(board), *(token(part) or "_" for part in (event["source"], event["type"], task))])
+
+
 def filters(board: str, sources: Collection[str]) -> list[str]:
     """The server consumer's filter subjects: `ingest.<board>` and each of `sources`' own, or every source's."""
     return [subject(board), *([f"ingest.{board}.{token(s)}.>" for s in sources] or [f"ingest.{board}.>"])]
@@ -72,10 +78,7 @@ class Producer:
     """Publishes CloudEvents to `board`'s ingest as the producer holding `token`; the connection opens on the first post."""
 
     def __init__(self, url: str, board: str, token: str) -> None:
-        self._subject, self._headers = (
-            subject(board),
-            {"Authorization": f"Bearer {token}", "Content-Type": CONTENT_TYPE},
-        )
+        self._board, self._headers = board, {"Authorization": f"Bearer {token}", "Content-Type": CONTENT_TYPE}
         self._link = Publisher(url, stream(board), [], config=stream_config(board))
 
     def post(self, event: dict[str, Any]) -> int:
@@ -84,7 +87,10 @@ class Producer:
         A republish of one `source/id` is a no-op. Whether the server then applies the event is its own to settle."""
         try:
             self._link.publish(
-                self._subject, json.dumps(event).encode(), f"{event['source']}/{event['id']}", self._headers
+                event_subject(self._board, event),
+                json.dumps(event).encode(),
+                f"{event['source']}/{event['id']}",
+                self._headers,
             )
         except MaxPayloadError:
             return 413

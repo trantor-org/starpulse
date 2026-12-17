@@ -182,7 +182,7 @@ authentication: keep `host` on loopback or a network you trust, and have the pro
 
 With the `github` adapter enabled and a `[[producers]]` entry named `github` (`token_env`, `machines = ["github-pull-request"]`,
 `actors = ["github"]`), the `pulls` child also runs the `events` consumer (`github-events`), which publishes
-one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>` on the `[bridge]`
+one CloudEvent per pull request fact to the bridge's JetStream ingest (`ingest.<board>.github.<type>.<task>` on the `[bridge]`
 `port`) as the `github` actor, and the `bridge` context applies it. Without the bridge, the entry or its token in the environment, the stream keeps every delivery.
 The `pulls` consumer folds `pull_request` deliveries of linked pull requests into the pull request store, and the `pull-reads` consumer makes the GitHub reads a `push` or `repository_ruleset` delivery calls for.
 A consumer that is down delays its work only: the stream holds its messages.

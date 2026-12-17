@@ -1,6 +1,6 @@
 """The start intents a hand-started session sends and the task actor has not yet answered: the `task:intents` stream.
 
-`agent-cmd start` publishes a CloudEvent of type `EVENT` on `ingest.<board>`; the ingest appends it here with the producer
+`agent-cmd start` publishes a CloudEvent of type `EVENT` on `ingest.<board>.<source>.<type>.<task>`; the ingest appends it here with the producer
 as its `source` and the CloudEvent id as its `request`. The task actor reads each entry as it is appended, adopts the
 session as the task's holder or refuses it, and answers with an `ADOPTED` or `REFUSED` entry of the `MACHINE` on
 `machine:events`, which the bridge publishes on `starpulse.<board>.task.<uuid>.<event>`. An intent appended while the actor

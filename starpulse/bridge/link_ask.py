@@ -85,8 +85,9 @@ async def _ask(
                 "Content-Type": ingest.CONTENT_TYPE,
                 "Nats-Msg-Id": f"{event.source}/{event.id}",
             }
+            wire = event.wire()
             await client.jetstream().publish(
-                ingest.subject(board), json.dumps(event.wire()).encode(), headers=headers, timeout=_SERVER_S
+                ingest.event_subject(board, wire), json.dumps(wire).encode(), headers=headers, timeout=_SERVER_S
             )
         except (NatsError, OSError, TimeoutError) as exc:
             raise Unavailable(f"{type(exc).__name__}: {exc}") from exc
