@@ -266,6 +266,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     panel.classList.remove("open");
     setHover(null);
     anim = null;
+    trailPanel = null;
     scrollGoal = scrollPos = 0;
     layout(false);
     if (then) view = then();
@@ -1131,6 +1132,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       : l.kind === "fold" ? Object.values(sc.stars).map((s) => at(s.name, s, "panel"))
       : [
           ...sc.planets.filter((p) => l.kind === "state" || p.anchor).map((p) => at(p.name, p)),
+          ...(sc.top ? (ensureMled()?.tasks ?? []).map((t) => at(t.o.agent.id, t, "panel")) : []),
           ...(l.kind === "machine" ? sc.machineTasks.filter((t) => t._x !== undefined).map((t) => at(t.id, { x: t._x!, y: t._y! }, "panel")) : []),
         ];
     const states = board ? Object.values(sc.galaxies).map((g) => ({ id: g.id, ...toScreen(view, g), r: g.R * view.k, sun: g.r * view.k, edge: g.edge * view.k })) : [];
@@ -1238,6 +1240,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         click(W / 2, H / 2);
       } else if (raw) {
         pin = null;
+        trailPanel = null;
         panel.innerHTML = taskPanel(raw, S, stateName);
         void showDetail(id);
         openPanel();

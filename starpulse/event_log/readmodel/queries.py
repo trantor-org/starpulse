@@ -164,16 +164,14 @@ def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     )
 
 
-#: A milestone's unarchived tasks and those in the lane the parameter `finished` names, as the JSON array `[total, finished]`:
-#: one seek of the milestone's live tasks answers both. A column of a `select` over `milestones`, built once.
+_FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
+
+#: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names, archived or not (a Done task
+#: keeps its state when `complete_done` archives it), as the JSON array `[total, finished]`: one seek of the milestone's
+#: tasks answers both. A column of a `select` over `milestones`, built once.
 MILESTONE_COUNTS = (
-    select(
-        func.json_array(
-            func.count(),
-            func.coalesce(func.sum(case((tasks.c.state_id == state_named(bindparam("finished")), 1), else_=0)), 0),
-        )
-    )
-    .where(tasks.c.milestone_id == milestones.c.id, tasks.c.archived_at.is_(None))
+    select(func.json_array(func.count(), func.coalesce(func.sum(case((_FINISHED, 1), else_=0)), 0)))
+    .where(tasks.c.milestone_id == milestones.c.id, or_(tasks.c.archived_at.is_(None), _FINISHED))
     .scalar_subquery()
     .label("counts")
 )
