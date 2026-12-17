@@ -41,9 +41,9 @@ const change = (position: number, id: string, over: Record<string, unknown> | nu
 function server() {
   const models: string[] = [], streams: string[] = [];
   let send: ((change: unknown) => void) | undefined, close: (() => void) | undefined;
-  const state = { next: { view: "clusters", template: "clusters", position: 1, model: clustersModel() } as ClustersViewModel, gone: false, fail: false };
+  const state = { next: { view: "clusters", template: "clusters", position: 1, model: clustersModel() } as ClustersViewModel, gone: false, fail: false, hold: Promise.resolve() as Promise<void> };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (url === MODEL) { models.push(url); return state.fail ? new Response("{}", { status: 503 }) : Response.json(state.next); }
+    if (url === MODEL) { models.push(url); await state.hold; return state.fail ? new Response("{}", { status: 503 }) : Response.json(state.next); }
     streams.push(url);
     if (state.gone) { state.gone = false; return new Response("{}", { status: 410 }); }
     const open = sseBody();
@@ -118,14 +118,27 @@ describe("the Clusters view follows the Tasks stream", () => {
     expect(api.models).toHaveLength(1);
   });
 
+  it("reads again for a lane move that landed while a read was in flight, which that read does not hold", async () => {
+    let release!: () => void;
+    api.state.next = reshaped();
+    api.state.hold = new Promise<void>((r) => { release = r; });
+    await api.push(change(2, "TASK-13", { dependencies: [dep("TASK-10"), dep("TASK-12")] }));
+    await waitModels(2);
+    await api.push(change(3, "TASK-12", { state: "review", dependencies: [dep("TASK-11")] }));
+    release();
+    await waitModels(3);
+  });
+
   it("ignores a machine move, a change that leaves the links and the state as they were, and a task that links to nothing, then re-reads for the next link change", async () => {
     api.state.next = reshaped();
     await api.push(change(2, "TASK-13", null, { task: "TASK-13", machine: "qa", event: "RED", from: "a", to: "b", at: "2026-12-16T00:00:00Z" }));
     await api.push(change(3, "TASK-13", { dependencies: [dep("TASK-10")] }));
     await api.push(change(4, "TASK-99", { dependencies: [dep("TASK-98")], finishedDependencies: ["TASK-98"] }));
     await api.push(change(5, "TASK-98", { state: "done" }));
+    await api.push(change(6, "TASK-12", { state: "review", dependencies: [dep("TASK-11")] })); // a recolour, seen only once the frames before it were handled
+    await vi.waitFor(() => expect(role("TASK-12")).toBe("review"));
     expect(api.models).toHaveLength(1);
-    await api.push(change(6, "TASK-12", { dependencies: [] }));
+    await api.push(change(7, "TASK-12", { dependencies: [] }));
     await waitModels(2);
     expect(api.models).toHaveLength(2);
   });

@@ -334,7 +334,17 @@ def refresh(
         if delivery.action == "synchronize":
             _behind(store, reads, record, record["headRefOid"], record["baseRefName"])
         # a new head leaves the conflict verdict unknown until this answer: GitHub computes it on the first read
-        if heard is not None and not _judged(store, reads, record, pull["base"]["sha"], True, heard, ended):
+        closed: list[int] = []  # a pull request GitHub reports over will never be judged: no retry changes that
+
+        def end_pull(over: dict[str, Any], body: Mapping[str, Any]) -> None:
+            closed.append(over["number"])
+            ended(over, body)
+
+        if (
+            heard is not None
+            and not _judged(store, reads, record, pull["base"]["sha"], True, heard, end_pull)
+            and not closed
+        ):
             raise LookupError(f"{repository}#{pull['number']}: GitHub has not judged whether the new head merges")
     elif delivery.event == "push":
         base = str(body.get("ref", "")).removeprefix(_HEADS)

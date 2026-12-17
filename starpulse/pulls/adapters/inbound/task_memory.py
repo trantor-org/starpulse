@@ -65,10 +65,12 @@ class TaskMemory:
             return copy.deepcopy(known)
         return copy.deepcopy((self._record(name) or {}).get("actorMemory") or {})
 
-    def over(self, memories: Mapping[str, Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
-        """`memories` as the records hold them, each task's memory kept and not yet written in place of its own."""
+    def over(self, read: Callable[[], Mapping[str, Mapping[str, Any]]]) -> dict[str, Mapping[str, Any]]:
+        """What `read` returns of the records, each task's memory kept and not yet written in place of its own: the ones
+        pending when the read began, so a flush landing during it cannot leave a record read before it standing."""
         with self._guard:
-            return {**memories, **self._pending}
+            pending = dict(self._pending)
+        return {**read(), **pending}
 
     def has(self, name: str, flag: str) -> bool:
         return flag in self.of(name)

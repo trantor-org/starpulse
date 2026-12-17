@@ -278,7 +278,8 @@ class HeadChecks:
 
         def settle() -> None:
             self._last.update(rolled)
-            self._told.update(told)
+            for pull, verdict in told.items():
+                _put(self._told, pull, verdict)
 
         return Plan(events, settle)
 
