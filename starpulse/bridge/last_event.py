@@ -2,7 +2,7 @@
 
 It is read from the history rows, which commit with the event's own append; no table of events is kept.
 
-A `pr` subject is read from the pull store's row (`pr.<n>.merged`, `pr.<n>.checks.<passed|failing|pending>`), which the `github-pull-request`
+A `pr` subject is read from the pull store's row (`pr.<n>.merged`, `pr.<n>.checks.<passed|failing|pending>`), which the `pull-request`
 and `pr-checks` events keep current; it is a standing state, so a wait on it ignores `since`.
 
 A `job` machine reports a recurring job's runs: `SUCCEEDED` or `FAILED` keyed by the job as its run, and, before the

@@ -4,7 +4,7 @@ A lane move of the board (`board:lanes`) is `task.<task>.moved`; a CI pipeline's
 `pipeline.<repository>-<number>.changed`. A machine event (`machine:events`) is `pr.<number>.<event>` when it names a
 pull request, else `task.<task>.<event>`; a machine event of a run alone, and every stream not named here, has no
 subject. The pull request number comes from the event's `data.pr`, else from the `/pull/<n>` the `ci` machine puts in
-its event id. `<event>` is the event lowercased without a leading `PR_`, so the `github-pull-request`
+its event id. `<event>` is the event lowercased without a leading `PR_`, so the `pull-request`
 machine's `PR_MERGED` and the `ci` machine's `MERGED` are both `merged`. The `pr-checks` machine is the exception: its
 `CHECK_REPORTED` is `pr.<number>.check.<data.name>` and its `ROLLUP_<STATE>` is `pr.<number>.checks.<state>`.
 The `alert` machine's `FIRING` and `RESOLVED`, keyed by the rule as their run, are `alert.<rule>.firing` and `.resolved`.
