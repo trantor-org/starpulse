@@ -69,8 +69,9 @@ class DocIndex:
             return [Entry._make(row) for row in db.execute(_query(clauses, ordered, offset, limit))]
 
     def holding(self, docs: Collection[str]) -> dict[str, list[Entry]]:
-        """The rows each of `docs` names, best first, all read in one statement on one connection: by path (the record's
-        `path`) or id, an open one before an archived one and a path before an id; then by UUID or former id."""
+        """The rows each of `docs` names, best first, on one connection: by path (the record's `path`) or id, an open one
+        before an archived one and a path before an id; then by UUID or former id. A `names` match scans every row, so
+        only a doc with no open row by path or id is looked for among them."""
         asked = list(dict.fromkeys(docs))
         if self.engine is None:
             return {doc: [] for doc in asked}
@@ -79,11 +80,12 @@ class DocIndex:
             for start in range(0, len(asked), _MATCHED):
                 chunk = asked[start : start + _MATCHED]
                 paths = [prefix + doc for doc in chunk for prefix in ("docs/", ARCHIVE)]
-                named = or_(
-                    documents.c.path.in_(paths),
-                    documents.c.key.in_(chunk),
-                    *(documents.c.names.contains(doc, autoescape=True) for doc in chunk),
-                )
+                named = or_(documents.c.path.in_(paths), documents.c.key.in_(chunk))
+                rows += (Entry._make(row) for row in db.execute(_query((named,))))
+            unopened = [doc for doc in asked if not any(_open_named(doc, row) for row in rows)]
+            for start in range(0, len(unopened), _MATCHED):
+                chunk = unopened[start : start + _MATCHED]
+                named = or_(*(documents.c.names.contains(doc, autoescape=True) for doc in chunk))
                 rows += (Entry._make(row) for row in db.execute(_query((named,))))
         return {doc: _best(doc, rows) for doc in asked}
 
@@ -200,6 +202,10 @@ def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: i
     if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
         query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
     return query
+
+
+def _open_named(doc: str, row: Entry) -> bool:
+    return not row.path.startswith(ARCHIVE) and (row.key == doc or row.path == "docs/" + doc)
 
 
 def _best(doc: str, rows: list[Entry]) -> list[Entry]:

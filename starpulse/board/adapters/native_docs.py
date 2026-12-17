@@ -49,7 +49,7 @@ def _parts(text: str) -> tuple[str, str] | None:
     return text[4 : end + 1], text[end + 5 :]
 
 
-@lru_cache(maxsize=2048)
+@lru_cache(maxsize=8192)
 def _parsed(path: Path, mtime_ns: int, size: int) -> tuple[str, dict, str] | None:
     """A doc file's front matter lines, parsed front matter and body; None for a file that is not a doc.
 
