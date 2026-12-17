@@ -357,8 +357,18 @@ IN_APPEND: dict[str, Callable[[], Writer]] = {}
 
 def write_in_append(stream: str, build: Callable[[], Writer]) -> None:
     """Have every entry this process appends to `stream` also run the writer `build` returns, in the append's
-    transaction. `build` runs at the first such append, before its transaction, and again after it raised."""
+    transaction. `build` runs at the first such append (or at `warm_in_append`), before its transaction, and again after it raised."""
     IN_APPEND[stream] = functools.cache(build)
+
+
+def warm_in_append() -> None:
+    """Build every `write_in_append` writer now, so no append pays for it: a process that takes requests calls this once
+    its store is open. A writer that cannot be built is logged and built again by the first append, as without this."""
+    for stream, build in IN_APPEND.items():
+        try:
+            build()
+        except Exception:
+            logger.warning("EventLog: the writer of %s was not built ahead of its first append", stream, exc_info=True)
 
 
 def _savepoint(db: Connection, key: str, write: Callable[..., None], *args: Any) -> None:

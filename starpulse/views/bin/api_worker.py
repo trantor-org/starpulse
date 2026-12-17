@@ -84,7 +84,7 @@ from starpulse.views.adapters.outbound.storage_metrics import (
     storage_exposition,
 )
 from starpulse.views.application.commands import guard
-from starpulse.views.application.queries.jobs_read import read_jobs
+from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.progress_level import warm
@@ -92,7 +92,7 @@ from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
 lazy from starpulse.cli.lane_mcp import mcp_app, served_fingerprint
-lazy from starpulse.event_log.event_log import EventLog, bound_wal
+lazy from starpulse.event_log.event_log import EventLog, bound_wal, warm_in_append
 lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
@@ -265,6 +265,7 @@ def serve_page(
     runs = runs_projection.Projected(state, feed, watched)
     runs.restore()
     runs.follow(stop)  # an opt-in worker that exits announces nothing, so its liveness is followed too
+    warm_in_append()  # the first push of a notice or event would otherwise load the config and open the history inside its request
     host.announce(port)
 
     cloudevents = (
@@ -313,7 +314,7 @@ def serve_page(
         events=cloudevents,
         scheduler=scheduler,
         display=DisplaySettings(log),
-        contract=lambda: host.contract(read_jobs(feed), config, host.probes),
+        contract=lambda: host.contract(read_job_names(feed), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,
         telemetry=signal_folds,

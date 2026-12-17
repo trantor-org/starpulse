@@ -2,7 +2,8 @@
 An adapter whose sender cannot sign, such as Claude Code's OTLP export and hooks, is served by `routes` of its own.
 
 The order is the ADR's: the route, the declared length against the limit, the store (503 while it cannot be read), the
-body, the adapter's signature over the raw body (nothing parsed before it matches), then the publish. The answer is 202
+body, the adapter's signature over the raw body (nothing parsed before it matches), the adapter's declaration (an event
+type it does not declare is refused, and the body is cut to the paths it keeps), then the publish. The answer is 202
 only once the stream acked the message, so a provider's retry covers every outage; a bad signature never reaches the
 stream. `GET /metrics` answers the per-adapter series.
 """
@@ -152,7 +153,11 @@ def _handler(
             if isinstance(outcome, Refusal):
                 metrics.request(adapter.name, outcome.verdict)
                 return self._reply(outcome.status)
-            event = envelope.encode(adapter.name, outcome, body, self.headers.get("Content-Type"))
+            try:
+                event = envelope.encode(adapter.name, outcome, body, adapter.keeps[outcome.type])
+            except ValueError:
+                metrics.request(adapter.name, "invalid")
+                return self._reply(400)
             self._reply(_published(intake, metrics, adapter, outcome, event))
 
         def _admit(self, adapter: Adapter) -> tuple[Delivery | Refusal, bytes]:
@@ -165,7 +170,10 @@ def _handler(
                 body = _read(self.rfile, int(length or 0), limits.read_timeout_s)
             except TimeoutError:
                 return Refusal(408, "timeout"), b""
-            return _checked(adapter.verify(self.headers.get, body)), body
+            outcome = _checked(adapter.verify(self.headers.get, body))
+            if isinstance(outcome, Delivery) and outcome.type not in adapter.keeps:
+                return Refusal(400, "undeclared"), body
+            return outcome, body
 
         def _reply(self, status: int, content_type: str = "", body: bytes = b"") -> None:
             self.send_response(status)
