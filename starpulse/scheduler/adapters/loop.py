@@ -564,8 +564,11 @@ class Loop:
         row is an empty set."""
         now = self._clock()
         agents = self._open_agents()
-        waiting = self._waiting()
-        for task, fields in self._state.inflight().items():
+        inflight = self._state.inflight()
+        waiting = (
+            self._waiting() if inflight else frozenset[str]()
+        )  # a fresh start reads no bucket the child may not reach
+        for task, fields in inflight.items():
             run = _run_from(fields)
             if run is not None and (fields.get("stopped") or not self._gone(task, run, agents, now, waiting)):
                 (self._parked if fields.get("stopped") else self._running)[task] = run
