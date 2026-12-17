@@ -41,11 +41,13 @@ class PullReadsMixin:
         self._awaiting = tuple(awaits)
 
     def _merge_after_entry(self: TaskActor, agent: dict[str, Any], merged: float | None) -> bool:
-        # a merge before a parked task's entry waited on the operator, and one before a reopen is no new delivery
+        # a merge before a parked task's entry waited on the operator, and one before a reopen is no new delivery: a
+        # reopened task back in Review closes on its earlier merge as soon as it enters
         roles = self._feed.roles
         floors = {
             roles.working: derivation.work_floor(self._port, agent),
             roles.attention: derivation.entered(agent),
+            roles.review: derivation.entered(agent),
         }
         return merged is not None and merged >= floors.get(agent["state"], 0.0)
 

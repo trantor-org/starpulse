@@ -651,7 +651,9 @@ class ReadModel:
             (name, agent)
             for name in sorted(names)
             for agent in (
-                self._latest.agents(name) if only_task is None else self._latest.many(name, [only_task]).values()
+                self._latest.agents(name, since if keep_open is None else None)
+                if only_task is None
+                else self._latest.many(name, [only_task]).values()
             )
             if (part is None or zlib.crc32(agent["id"].encode()) % part[1] == part[0])
             and (since is None or agent["active"] >= since or agent["id"] in live)

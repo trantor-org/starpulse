@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 _LATEST: WeakKeyDictionary[Engine, Latest] = WeakKeyDictionary()
 _OPEN: list[Callable[[], Bucket]] = []
+_BY_KEY = 100  # the most tasks read by key (about 9 ms each) while the whole load (seconds) is the dearer
 _OF = threading.Lock()  # opening a bucket takes a while: two threads asking for one engine's rows must open one
 
 
@@ -77,18 +78,32 @@ class Latest:
         return None if raw is None else json.loads(raw)
 
     def many(self, machine: str, tasks: Collection[str]) -> dict[str, dict[str, Any]]:
-        """The agent `machine` holds for each of `tasks` it places, by task, as the bucket's watch last applied them."""
-        with self._lock:
-            held = self._follow()
-            found = {task: held.get(kept.key(machine, task)) for task in dict.fromkeys(tasks)}
+        """The agent `machine` holds for each of `tasks` it places, by task, as the bucket's watch last applied them. Until
+        every row is held, a few tasks are read by key, so a reader on a start's critical path does not wait out the load."""
+        if self._held is None and len(tasks) <= _BY_KEY:
+            found = {task: self.get(machine, task) for task in dict.fromkeys(tasks)}
+        else:
+            with self._lock:
+                held = self._follow()
+                found = {task: held.get(kept.key(machine, task)) for task in dict.fromkeys(tasks)}
         return {task: agent for task, agent in found.items() if agent is not None}
 
-    def agents(self, machine: str) -> list[dict[str, Any]]:
-        """Every agent `machine` holds, as the bucket's watch last applied them: a caller must not change them."""
+    def agents(self, machine: str, since: float | None = None) -> list[dict[str, Any]]:
+        """Every agent `machine` holds, as the bucket's watch last applied them: a caller must not change them. With `since`,
+        only those active at or after it; until every row is held, those are the rows the bucket saw written since, so the
+        window is read without the load."""
         prefix = f"{machine}."
+        if since is not None and self._held is None:
+            written = self._bucket.entries(f"{prefix}>", since)
+            agents = (json.loads(raw) for raw in written.values())
+            return [agent for agent in agents if agent["active"] >= since]
         with self._lock:
             held = self._follow()
-            return [agent for name, agent in held.items() if name.startswith(prefix)]
+            return [
+                agent
+                for name, agent in held.items()
+                if name.startswith(prefix) and (since is None or agent["active"] >= since)
+            ]
 
     def swap(self, machine: str, task: str, change: Callable[[dict[str, Any] | None], dict[str, Any] | None]) -> None:
         """Replace the agent `machine` holds for `task` with `change` of it (None when it holds none), dropping it when

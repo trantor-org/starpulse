@@ -2,7 +2,7 @@
 // the right rail (recent moves, or the Clusters view's open incidents), and the
 // tooltip and panel the renderer fills. The canvas is the renderer's; this reads
 // what it publishes and asks it to move.
-import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NO_STARMAP_FILTERS, STARMAP_PREFS_KEY, useFilters } from "./shared/viewPrefs";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { applyTheme } from "./features/admin/theme/apply";
@@ -171,6 +171,8 @@ export function App() {
   }, [view, held]);
 
   const toneOf = useCallback((state: string) => roleOf(hud.roles, state), [hud.roles]);
+  // the states that close a task: a link to one draws nothing, so a task moving into one changes the Clusters chart
+  const closedStates = useMemo(() => [hud.roles.done, hud.roles.final].filter((s): s is string => !!s), [hud.roles]);
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {
@@ -201,7 +203,7 @@ export function App() {
       </Kept>
       <Kept name="clusters" on={view === "clusters"}>
         <Suspense fallback={null}>
-          <Clusters roleOf={toneOf} open={(id) => setLeaf({ id })} blockersSlot={blockersSlot} />
+          <Clusters roleOf={toneOf} open={(id) => setLeaf({ id })} blockersSlot={blockersSlot} closed={closedStates} names={hud.names} />
           {leaf && <Kanban modalOnly hud={hud} moves={moves} starts={starts} compact={false} searchSlot={null} outlineSlot={null} starMap={flyToLane} opening={leaf} records={held?.records} />}
         </Suspense>
       </Kept>

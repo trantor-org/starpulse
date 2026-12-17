@@ -1,5 +1,6 @@
 """An in-memory `Bucket`: a watch is handed each change as it is put, on the putting thread."""
 
+import time
 import weakref
 from collections.abc import Callable
 
@@ -20,10 +21,12 @@ def matches(keys: str, key: str) -> bool:
 class FakeBucket:
     def __init__(self) -> None:
         self.kept: dict[str, bytes] = {}
+        self.written: dict[str, float] = {}
         self._watchers: list[tuple[str, Callable[[Changes], None]]] = []
 
     def put(self, key: str, value: bytes) -> None:
         self.kept[key] = value
+        self.written[key] = time.time()
         self._tell({key: value})
 
     def get(self, key: str) -> bytes | None:
@@ -44,8 +47,12 @@ class FakeBucket:
     def close(self) -> None:
         pass
 
-    def entries(self, keys: str = ">") -> dict[str, bytes]:
-        return {key: value for key, value in self.kept.items() if matches(keys, key)}
+    def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
+        return {
+            key: value
+            for key, value in self.kept.items()
+            if matches(keys, key) and (since is None or self.written.get(key, 0.0) >= since)
+        }
 
     def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
         handle(self.entries(keys))

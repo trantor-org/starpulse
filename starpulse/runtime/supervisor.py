@@ -534,6 +534,12 @@ class Supervisor:
     def _release(self, p: _Beside, deadline: float) -> None:
         try:
             self._reap([p.old], deadline)
+            logger.info(
+                "worker %s pid %s exited %.1fs after it was asked to stop",
+                p.name,
+                p.old.pid,
+                time.monotonic() - (deadline - self._grace),
+            )
         finally:
             self._close(p)
 
@@ -567,6 +573,7 @@ class Supervisor:
         if p.old is None:
             self._close(p)
             return
+        logger.info("worker %s pid %s asked to stop", p.name, p.old.pid)
         p.old.terminate()
         ended.append((p, time.monotonic() + self._grace))
 
