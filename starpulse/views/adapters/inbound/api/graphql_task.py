@@ -144,7 +144,7 @@ async def _stored(agent: strawberry.Parent[dict], info: strawberry.Info) -> dict
 
 
 @_reads_record("archived")
-async def _archived(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
+async def is_archived(agent: strawberry.Parent[dict], info: strawberry.Info) -> bool:
     return (await _held_file(agent, info))["archived"]
 
 

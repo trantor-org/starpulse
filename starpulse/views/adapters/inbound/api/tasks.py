@@ -5,7 +5,7 @@
   position to a Task the filters keep; 410 `REREAD` when the position is no longer held.
 - `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
-  `DELETE /api/tasks/{id}` archives; `POST /api/tasks/batch` files its creates in one write, then runs its patches: the task writes.
+  an archive is a `PATCH` of `changes.archived`; `POST /api/tasks/batch` files its creates in one write, then runs its patches: the task writes.
 - `POST /api/tasks/{id}/start` hands a task's session start to the task actor, which launches it and pins it as the holder.
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
@@ -31,7 +31,6 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
-    TaskDeleteRequest,
     TaskListRequest,
     TaskPatchRequest,
     TaskRestartRequest,
@@ -53,7 +52,6 @@ from starpulse.views.application.commands.restarts import restart_task
 from starpulse.views.application.commands.tasks import (
     Onto,
     create_task,
-    delete_task,
     patch_task,
     task_record,
     write_tasks,
@@ -305,21 +303,6 @@ def routes(api: Api) -> list[ApiRoute]:
                 "Change the fields named of a task: edit it over the base read, reopen, complete, restore, retire, park, or ask for a freeze or unfreeze",
                 BODIES["task_patch"],
                 TaskPatchRequest,
-            ),
-        ),
-        WriteRoute(
-            "/tasks/{id:path}",
-            ("DELETE",),
-            returned(
-                "task_delete",
-                lambda request: delete_task(
-                    client(request), whole(request) or b"{}", feed.locate(request.path_params["id"])[0], feed, board
-                ),
-            ),
-            op=Op(
-                "Archive a task, recording the `reason` its optional body names",
-                BODIES["task_delete"],
-                TaskDeleteRequest,
             ),
         ),
     ]

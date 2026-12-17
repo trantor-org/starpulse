@@ -14,7 +14,7 @@ internal and can change in any release.
   which returns
   `{task, changed}` and is refused whole (exit 1) when a field it changes is stale against its base;
   `task profile TASK PROFILE`, which returns `{task, profile, changed}`; `task archive TASK... [--reason]`, which archives
-  every key in one `DELETE /api/tasks/{id}` each and returns `{archived}`, or is refused (exit 1) with `{archived, refused}`
+  every key in one batch of `PATCH` items and returns `{archived}`, or is refused (exit 1) with `{archived, refused}`
   when any key was refused, the others still archived (an agent's archive of an open task is a request the task actor carries out); `task restore TASK`, which returns `{task}` and is refused (exit 1) for a task that is open, not archived or
   whose file name is taken; `task retire TASK`, which returns `{task}` and is refused (exit 1) for a task that is open;
   `task retired TASK`, `--milestone` or `--ids` (a call giving none is a usage error), which returns `{tasks}`, each `{task, name, text}`, or `{task, dependencies}` with `--ids`; `task cold-done`, which returns `{tasks}`, every Done task past its hot day, newest first; `task complete TASK`, which returns `{task}` and is refused (exit 1) for a task that is not Done;
@@ -275,8 +275,7 @@ score passes. Each board task also carries the rules' standing verdict as `reada
 `task show` record: empty when its description reads well (or the task is settled), else the first broken rule with
 its line, so a page can badge a description written before the rules without refusing it until its next edit.
 
-A task has four write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes it, `DELETE /api/tasks/{id}`
-archives it and `POST /api/tasks/batch` carries `{creates, patches, request_key}`, at most 25 of each and at least one in
+A task has three write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes or archives it (`changes.archived`) and `POST /api/tasks/batch` carries `{creates, patches, request_key}`, at most 25 of each and at least one in
 all, answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
 transaction under one write lock with a savepoint each, so a refused one leaves the others filed; a create's
 `dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
@@ -289,7 +288,7 @@ names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` 
 completes; `retired: true` retires; `assignee` is refused, since `POST /api/tasks/{id}/start` pins the session it starts. A change the board's rules refuse answers 409 with the
 reason, the task actor moves the lane after the answer, and `PUT` on a task answers 405.
 
-A write names its actor, which `unless_actor` matches. `POST /api/tasks`, `POST /api/tasks/batch`, `PATCH /api/tasks/{id}` and `DELETE /api/tasks/{id}`
+A write names its actor, which `unless_actor` matches. `POST /api/tasks`, `POST /api/tasks/batch` and `PATCH /api/tasks/{id}`
 take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the

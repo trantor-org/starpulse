@@ -44,7 +44,6 @@ from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     CreateSpec,
     TaskBatchRequest,
-    TaskDeleteRequest,
     TaskPatchRequest,
 )
 from starpulse.contracts.api.dto.results import (
@@ -388,19 +387,10 @@ def _edited(
     return _edit_reply(task, todo, written)
 
 
-def _archived(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: NativeBoard) -> Archived:
-    """`_archive_one` once per `request_key`: an archive sent again under it writes nothing more."""
-    reason, who = request.reason or "", who_of(request)
-    with _read_once(task, feed, board):
-        return _REPLAYS.run(
-            request.request_key, lambda: _archive_one(feed, board.archive, board.edit, task, reason, who)
-        )
-
-
 def _archive_one(
     feed: BoardFeed, archive: Callable[..., Written], edit: Callable[..., Written], task: str, reason: str, who: Who
 ) -> Archived:
-    """Archive one `task` for `delete_task`."""
+    """Archive one `task` for `patch_task`."""
     if (state := held_state(feed, task)) is None:
         if feed.is_archived(task):
             return Archived(task=task, requested=False)  # a retry of a write that applied
@@ -892,9 +882,3 @@ def write_tasks(
 def patch_task(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     """Change `task` as `PATCH /api/tasks/{id}` says: the body of what the changed fields do."""
     return _patch(request, task, onto)
-
-
-@with_request(TaskDeleteRequest, "Archiving a task")
-def delete_task(request: TaskDeleteRequest, task: str, feed: BoardFeed, board: NativeBoard) -> Archived:
-    """Archive `task` as `DELETE /api/tasks/{id}` says."""
-    return _archived(request, task, feed, board)
