@@ -4,7 +4,10 @@
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
 run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
-each task reaching done, per phase. `starpulse_harness_active_no_event_seconds` is the seconds
+each task reaching done, per phase. `starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
+`GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
+`starpulse_in_progress_review_seconds_total` those stays' seconds; a replaced worker drops the stays it had open.
+`starpulse_harness_active_no_event_seconds` is the seconds
 since the last lane move, work event or OTel record of each working task whose harness reads `active` or whose holder a
 running shell keeps busy; it ages with no entry, so the log keeps the last activity and `no_event_exposition` counts it
 at scrape. The `contexts` worker runs `start`; under `serve` prometheus_client keeps the counters in multiprocess mode, and
@@ -16,6 +19,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, get_args
 
 from prometheus_client import CollectorRegistry, Counter, Histogram
@@ -48,6 +52,13 @@ PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
 PHASE_SECONDS_HELP = (
     "In Progress seconds of a task per phase, observed when it reaches done, by kind, size, effort and model."
 )
+IDLE_METRIC = "starpulse_in_progress_idle_seconds"
+IDLE_HELP = (
+    "Seconds of each silence over a minute in an In Progress stay that ended in Review, per the event before it, "
+    "the tail to Review included; observed when the stay ends."
+)
+STAY_METRIC = "starpulse_in_progress_review_seconds_total"
+STAY_HELP = "Seconds of the In Progress stays that ended in Review, counted when each ends."
 NO_EVENT_METRIC = "starpulse_harness_active_no_event_seconds"
 NO_EVENT_HELP = (
     "Seconds since the last lane move, work event or OTel record of a working task, per task, whose harness reads active "
@@ -58,9 +69,31 @@ NO_EVENT_HELP = (
 LANE_BOUNDS_S = (60.0, 300.0, 900.0, 3600.0, 14400.0, 43200.0, 86400.0, 259200.0, 604800.0)
 JOB_BOUNDS_S = (1.0, 5.0, 15.0, 60.0, 300.0, 900.0, 3600.0, 14400.0)
 PHASE_BOUNDS_S = (60, 120, 180, 300, 450, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400)
+IDLE_BOUNDS_S = (120, 300, 600, 900, 1800, 3600, 7200, 14400, 43200, 86400, 259200)
+#: The machines whose events end a silence of a working task, the silence a claim begins, and the shortest one counted.
+GAP_MACHINES = frozenset(
+    {"harness", "in-progress", "build", "deliver", "review-fix", "qa"}  # lane-rule: machine names, no lane
+)
+CLAIMED = "CLAIMED"
+GAP_S = 60.0
 #: The `type` label of a done task whose type the task type enum does not name.
 OTHER_TYPE = "other"
 _HARNESS = "harness"
+
+
+@dataclass
+class _Stay:
+    """One In Progress stay: when it began, the last event and when it came, and each silence over `GAP_S` so far."""
+
+    began: float
+    at: float
+    event: str = CLAIMED
+    gaps: list[tuple[str, float]] = field(default_factory=list)
+
+    def note(self, at: float, event: str) -> None:
+        if at - self.at > GAP_S:
+            self.gaps.append((self.event, at - self.at))
+        self.at, self.event = at, event
 
 
 class FlowAggregates:
@@ -82,10 +115,11 @@ class FlowAggregates:
         phase_time: Callable[[str, float], tuple[Mapping[str, str], Mapping[str, float]] | None] = lambda _task, _at: (
             None
         ),
+        review: str = "",
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
-        self._phase_time = phase_time
+        self._phase_time, self._review = phase_time, review
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
@@ -106,6 +140,11 @@ class FlowAggregates:
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
+        idle_hist = Histogram(IDLE_METRIC, IDLE_HELP, ["event"], buckets=IDLE_BOUNDS_S, registry=self.registry)
+        self._stay_seconds = Counter(STAY_METRIC, STAY_HELP, registry=self.registry)
+        #: The events of the gap machines the tables declare, and the claim: the `event` label's whole vocabulary.
+        gap_events = {CLAIMED, *(e for name in GAP_MACHINES & self._tables.keys() for e in self._tables[name].moves)}
+        self._idle_hist = {event: idle_hist.labels(event) for event in sorted(gap_events)}
         #: The declared moves, by `(machine, source, target)`, each series made at 0; a self loop is no move.
         declared = [(BOARD, t["source"], t["target"]) for t in board["transitions"] if t["source"] != t["target"]]
         for name in self._names:
@@ -122,6 +161,8 @@ class FlowAggregates:
         self._run_start: dict[tuple[str, str], float] = {}
         #: When each task in the working lane last moved or took a work event; its OTel records are read at the scrape.
         self._last: dict[str, float] = {}
+        #: The open stay of each task in the working lane, dropped when it leaves for any lane.
+        self._stays: dict[str, _Stay] = {}
         self._lock = threading.Lock()
 
     def handle_lane(self, entry: Entry) -> None:
@@ -139,8 +180,14 @@ class FlowAggregates:
             if source == lane:
                 return
             self._last.pop(task, None)
+            if (stay := self._stays.pop(task, None)) and lane == self._review:
+                stay.note(entry.at, "")  # the tail to Review is a silence too
+                self._stay_seconds.inc(entry.at - stay.began)
+                for event, seconds in stay.gaps:
+                    self._idle_hist[event].observe(seconds)
             if lane == self._working:
                 self._last[task] = entry.at
+                self._stays[task] = _Stay(entry.at, entry.at)
             self._lane_since[task] = at
             if source in self._lane_hist and since is not None:
                 self._lane_hist[source].observe(max(0.0, at - since))
@@ -159,6 +206,8 @@ class FlowAggregates:
         if not key or not event:
             return
         with self._lock:
+            if key in self._stays and machine in GAP_MACHINES and event in self._idle_hist:
+                self._stays[key].note(entry.at, event)
             if key in self._last and machine in self._work:
                 self._last[key] = max(self._last[key], entry.at)
             table = self._tables.get(machine) if isinstance(machine, str) else None
@@ -232,6 +281,7 @@ def start(
         open_tasks=lambda: feed.open_tasks(()),
         moved=moved,
         phase_time=timed,
+        review=feed.roles.review,
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream
