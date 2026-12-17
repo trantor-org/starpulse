@@ -96,6 +96,27 @@
       "uniqueItems": true,
       "items": {"$ref": "#/$defs/identifier"}
     },
+    "star_map": {
+      "description": "What the Star Map reads from this machine instead of spelling it: `round`, the event that opens a round of its lenses; `starts`, each event that starts a lens, to the lens (a state); and `labels`, the text the map draws for an event (a lens verdict, or the cause of a Board exit).",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "round": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+        "starts": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+          "additionalProperties": {"$ref": "#/$defs/identifier"}
+        },
+        "labels": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"pattern": "^[A-Za-z][A-Za-z0-9_]*$"},
+          "additionalProperties": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "submachines": {
       "description": "Machines that open under one of this machine's states, each a sibling file named by its stem.",
       "type": "array",
