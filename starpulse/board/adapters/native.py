@@ -243,7 +243,7 @@ def _pull_of(store: _Store) -> Callable[[str, int, str | None], dict[str, Any] |
             return None
         mergeable = row.mergeable
         if settle == "mergeable" and row.state == "OPEN" and mergeable != "MERGEABLE":
-            mergeable = _forge_mergeable(store.reads, repo, number) or mergeable
+            mergeable = _forge_mergeable(store.reads() if store.reads else None, repo, number) or mergeable
         files = (row.detail or {}).get("files")
         if settle == "files" and files is None:
             files = _github_files(repo, number)
@@ -1311,7 +1311,9 @@ class _Store:
 
     def __init__(self) -> None:
         self.engine: Engine | None = None
-        self.reads: PullReads | None = None
+        self.reads: Callable[[], PullReads] | None = (
+            None  # built on the first settle that asks, so a worker imports no forge code before
+        )
 
 
 def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
@@ -1760,7 +1762,8 @@ class NativeBoard:
         """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log:
         given the machines the page draws, a write saves its task's row, card fields and search entry in its own transaction."""
         self._store.engine = log.engine  # the pull requests and links live in the view's history store
-        self._store.reads = self._reads_of(log) if self._reads_of else None
+        reads_of = self._reads_of
+        self._store.reads = cache(lambda: reads_of(log)) if reads_of else None
         self._milestone_log = log
         self._doc_index.engine = log.engine
         self._history.attach(log.engine, drawn=drawn)
