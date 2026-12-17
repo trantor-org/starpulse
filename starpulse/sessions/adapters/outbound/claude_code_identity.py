@@ -104,7 +104,9 @@ class ClaudeCodeIdentity:
             return frozenset()
         bridge = BRIDGE_ID.fullmatch(str(record.get("bridgeSessionId") or ""))
         name = _task_name(str(record.get("name") or ""))
-        return frozenset(filter(None, (str(record.get("sessionId") or ""), bridge and bridge[1], name)))
+        # A session parked as a background job and that job's session carry one job id: the job continues the thread.
+        job = str(record.get("jobId") or record.get("parkedJobId") or "")
+        return frozenset(filter(None, (str(record.get("sessionId") or ""), bridge and bridge[1], name, job)))
 
     def _from_transcripts(self, session: str) -> frozenset[str]:
         kept = self._kept.get(session)
