@@ -7,7 +7,7 @@ from dataclasses import replace
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.feed.summaries import Worked
+from starpulse.board.model.feed.summaries import Phase, Worked
 from starpulse.contracts.api.dto.errors import BadCursor, BadPull
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
@@ -27,17 +27,21 @@ def task_list(
     now: float,
     position: Callable[[], int],
     rows: Callable[[int], None],
+    phase: Phase,
 ) -> bytes | TaskCount:
     """The page of Tasks `asked` for as its JSON bytes, holding the stream `position` it was read at, or with `limit=0`
-    their count; `rows` is told how many Tasks the page holds. 422 for a pull or cursor the list does not take."""
-    selection = selection_of(asked, feed, now)
+    their count; `rows` is told how many Tasks the page holds and `phase` runs each step of the read by name
+    (`selection`, `page`, `held_fields`, `encode`). 422 for a pull or cursor the list does not take."""
+    with phase("selection"):
+        selection = selection_of(asked, feed, now)
     if not asked.limit:
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    items, following = feed.summary_rows(selection, asked.limit, worked, after)
+    items, following = feed.summary_rows(selection, asked.limit, worked, after, phase=phase)
     rows(len(items))
-    return b'{"items":[%s],"next":%s,"position":%d}' % (",".join(items).encode(), to_json(_cursor(following)), at)
+    with phase("encode"):
+        return b'{"items":[%s],"next":%s,"position":%d}' % (",".join(items).encode(), to_json(_cursor(following)), at)
 
 
 class TaskChanges:

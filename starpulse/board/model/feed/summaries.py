@@ -2,6 +2,7 @@
 it alone holds."""
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +18,12 @@ if TYPE_CHECKING:  # annotation only
 
 #: The `seconds` and count of the closed stays each named Task made in a lane (`HistoryStore.worked`).
 Worked = Callable[[Sequence[str], str | None], Mapping[str, Mapping[str, Any]]]
+#: Runs a named phase of a read, which a caller that times its phases draws as a span.
+Phase = Callable[[str], AbstractContextManager[object]]
+
+
+def _unphased(name: str) -> AbstractContextManager[object]:
+    return nullcontext()
 
 
 def _fields(names: str, **nested: Shape) -> Shape:
@@ -79,25 +86,29 @@ class SummaryMethods(ViewMethods):
         worked: Worked,
         after: tuple[float, str] | None = None,
         skip: Collection[str] = (),
+        phase: Phase = _unphased,
     ) -> tuple[list[str], tuple[float, str] | None]:
-        """`summaries`, each Task's object apart, for a caller that counts them."""
-        rows = self._read_model.page(
-            self._roles.done or "",
-            self.done_since(),
-            tuple(field for field in _WRITTEN if field[1] not in skip),
-            selection,
-            limit=limit + 1,  # one past the page says whether another follows
-            after=after,
-            attention=self._roles.attention or "",
-        )
+        """`summaries`, each Task's object apart, for a caller that counts them; `phase` runs the page's SQL (`page`) and the
+        fields only the feed holds (`held_fields`)."""
+        with phase("page"):
+            rows = self._read_model.page(
+                self._roles.done or "",
+                self.done_since(),
+                tuple(field for field in _WRITTEN if field[1] not in skip),
+                selection,
+                limit=limit + 1,  # one past the page says whether another follows
+                after=after,
+                attention=self._roles.attention or "",
+            )
         following = None
         if len(rows) > limit:
             rows = rows[:limit]
             following = (datetime.fromisoformat(from_json(rows[-1].card)["updatedAt"]).timestamp(), rows[-1].id)
-        working = [row.id for row in rows if row.lane == self._roles.working]
-        stays = worked(working, self._roles.working) if working else {}
-        # each row's object less its `}`, then the held fields' object less its `{`
-        return [row.card[:-1] + "," + self._held_fields(row, stays) for row in rows], following
+        with phase("held_fields"):
+            working = [row.id for row in rows if row.lane == self._roles.working]
+            stays = worked(working, self._roles.working) if working else {}
+            # each row's object less its `}`, then the held fields' object less its `{`
+            return [row.card[:-1] + "," + self._held_fields(row, stays) for row in rows], following
 
     def assignees(self) -> list[str]:
         """Every id a task is held under."""
