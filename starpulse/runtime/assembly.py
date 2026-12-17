@@ -2,6 +2,7 @@
 
 import functools
 import logging
+import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -156,6 +157,7 @@ def assemble(
     `keeps` reads how long each view keeps a Done card (None: a day); an open task is always drawn.
     """
     board, machines, domains, rows = declared(config, base)
+    board.read_pulls_with(lambda log: _pull_reads(log, read_model))
     qualify = qualifier(domains)
     phase_machine, delivery_phase = native.declared_phases(config.board)
     if unknown := [name for name in (phase_machine, delivery_phase) if name and name not in machines]:
@@ -181,6 +183,18 @@ def assemble(
         change_url=lambda ref: GitHubAdapter().link_url(ref),
     )
     return board, feed
+
+
+def _pull_reads(log: EventLog, model: ReadModel) -> Any:
+    """The forge adapter the Board's pull request settles ask: its reads of GitHub, and the ends it finds posted to `log`."""
+    from starpulse.board.adapters.native import HOOK_TIMEOUT
+    from starpulse.github.adapters.outbound.rest import connect
+    from starpulse.pulls.adapters.outbound.forge_reads import GitHubReads
+    from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
+    from starpulse.pulls.adapters.outbound.pull_links import PullLinks
+
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    return GitHubReads(connect(token, HOOK_TIMEOUT, caller="board"), LogIngest(log), PullLinks(model))
 
 
 def worker_board(config: Config, base: Path, log: EventLog, stop: StopEvent) -> tuple[NativeBoard, BoardFeed]:

@@ -113,7 +113,7 @@ def review_after_push(
     # one synchronous scan: a watch thread would race the move's History append
     with (
         mock.patch.object(native_scan.NativeScan, "start", lambda self, scanned=None: self.scan()),
-        mock.patch.object(native, "_github_mergeable", lambda repo, number: github),
+        mock.patch.object(native, "_forge_mergeable", lambda reads, repo, number: github),
         mock.patch.object(native, "_github_files", lambda repo, number: github_files),
     ):
         board.start(Placed().draw(), "test", log)

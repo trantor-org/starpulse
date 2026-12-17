@@ -206,8 +206,7 @@ class SessionRowsMixin:
             self.session_moved(name, event, at)
         if event not in _ROW_EVENTS or not record:
             return
-        if event == derivation.SESSION_SETTLED and not waiting:
-            self._apply_unseen_merge(name)  # the derivation below then reads the merge, and no park follows
+        merged = event == derivation.SESSION_SETTLED and not waiting and self._merged_on_forge(name)
         with self._lock, self._memory.batched():
             kept = self._memory.of(name)
             if event == derivation.SESSION_SETTLED:
@@ -241,7 +240,8 @@ class SessionRowsMixin:
             settled = (
                 event == derivation.SESSION_SETTLED and not waiting
             )  # a waiting holder works on: it closes nothing
-            self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
+            if not merged:  # the forge posted a merge: its event derives the task, which a park now would pre-empt
+                self._touch_session(name, Trigger.ON_IDLE, event, settled=settled)
 
     def _touch_session(self: TaskActor, name: str, trigger: Trigger, reason: str, settled: bool) -> None:
         """Touch `name` for a session event, as its holder's settle when `settled`, the holder is not awake and nothing is

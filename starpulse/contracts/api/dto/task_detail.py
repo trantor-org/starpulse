@@ -5,7 +5,7 @@ from pydantic import Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineTask
+from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineRow
 from starpulse.contracts.api.dto.task_list import PullRequestCard, TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
 
@@ -25,6 +25,10 @@ class TaskDetailRel(_Api):
     pull_requests: list[PullRequestFull]
 
 
+class DetailMachineTask(MachineRow):
+    """A machine row as the Detail serves it: its state and step count, no trail, which grows with the task's age and is read from its own resource."""
+
+
 class TaskDetail(TaskFields):
     """A Task with everything it owns."""
 
@@ -39,7 +43,10 @@ class TaskDetail(TaskFields):
     lanePath: list[LaneStep]
     planRevisions: int
     creation: Creation | None
-    machineTasks: list[MachineTask] = Field(..., description="The task's rows on every machine but the board.")
+    sessions: int = Field(..., description="How many sessions a claim pinned to the task, each once.")
+    machineTasks: list[DetailMachineTask] = Field(
+        ..., description="The task's rows on every machine but the board, each without its trail."
+    )
     finishedRounds: dict[str, int] = Field(
         ..., description="By machine, the rounds of it the task finished; a machine with none is left out."
     )

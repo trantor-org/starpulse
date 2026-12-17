@@ -21,7 +21,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, get_args
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, get_args
 
 import yaml
 from sqlalchemy import select
@@ -75,7 +75,7 @@ from starpulse.machine_engine.model.board_lanes import status_key
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
-lazy from starpulse.github.adapters.outbound.rest import connect, get, pull_mergeable
+lazy from starpulse.github.adapters.outbound.rest import connect, get
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:
@@ -169,13 +169,31 @@ def _create(root: Path, project: str) -> None:
         shutil.rmtree(built, ignore_errors=True)
 
 
+class PullReads(Protocol):
+    """The forge read a settle asks: one pull request's verdicts now, whose `state` and `conflict` the board reads. The
+    board sits below the pull requests context, so the runtime hands the adapter in."""
+
+    def verdicts(self, repo: str, number: int) -> Any: ...
+
+
 #: GitHub lists a pull request's files `_FILES_PAGE` to a page and stops at 3000.
 _FILES_PAGE, _FILES_PAGES = 100, 30
 
 
-def _github_mergeable(repo: str, number: int) -> str | None:
-    answer = pull_mergeable(repo, number, HOOK_TIMEOUT)
-    return None if answer == "ENDED" else answer  # an ended pull request keeps its stored label
+#: The stored label of each conflict verdict the forge answers; an unknown one names none.
+_STORED_LABEL = {"mergeable": "MERGEABLE", "conflicted": "CONFLICTING"}
+
+
+def _forge_mergeable(reads: PullReads | None, repo: str, number: int) -> str | None:
+    """The stored label of the open pull request's conflict verdict the forge answers now, None when it is unreadable, has
+    none yet, or the pull request ended: the forge posts that end as its event, so the stored label stands until it lands."""
+    if reads is None:
+        return None
+    try:
+        found = reads.verdicts(repo, number)
+    except OSError:
+        return None
+    return _STORED_LABEL.get(found.conflict) if found.state == "open" else None
 
 
 def _github_files(repo: str, number: int) -> list[str] | None:
@@ -225,7 +243,7 @@ def _pull_of(store: _Store) -> Callable[[str, int, str | None], dict[str, Any] |
             return None
         mergeable = row.mergeable
         if settle == "mergeable" and row.state == "OPEN" and mergeable != "MERGEABLE":
-            mergeable = _github_mergeable(repo, number) or mergeable
+            mergeable = _forge_mergeable(store.reads, repo, number) or mergeable
         files = (row.detail or {}).get("files")
         if settle == "files" and files is None:
             files = _github_files(repo, number)
@@ -1290,6 +1308,7 @@ class _Store:
 
     def __init__(self) -> None:
         self.engine: Engine | None = None
+        self.reads: PullReads | None = None
 
 
 def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
@@ -1712,6 +1731,7 @@ class NativeBoard:
         self._read_milestone = stored_milestones.reader(stored)
         self._create_milestone = stored_milestones.creator(stored)
         self._milestone_log: EventLog | None = None  # the log a created milestone's open move is published on
+        self._reads_of: Callable[[EventLog], PullReads] | None = None
         self._edit_milestone = stored_milestones.editor(stored)
         self._archive_milestone = stored_milestones.archiver(stored, lambda names: view.holding(roles.done, names))
         self._restore_milestone = stored_milestones.restorer(stored, restore_doc)
@@ -1737,6 +1757,7 @@ class NativeBoard:
         """What a context that reads the Board from the read model, and so never calls `start`, needs of the event log:
         given the machines the page draws, a write saves its task's row, card fields and search entry in its own transaction."""
         self._store.engine = log.engine  # the pull requests and links live in the view's history store
+        self._store.reads = self._reads_of(log) if self._reads_of else None
         self._milestone_log = log
         self._doc_index.engine = log.engine
         self._history.attach(log.engine, drawn=drawn)
@@ -1751,6 +1772,11 @@ class NativeBoard:
         if self._settings.get("complete_done"):
             for done_task in self._view.finished(self.roles.done):
                 self._complete(done_task)  # a Done task left on the board before a move completed it on landing
+
+    def read_pulls_with(self, reads_of: Callable[[EventLog], PullReads]) -> None:
+        """Settle a rule on a pull request by the reads `reads_of` builds over the log the board attaches to, as the pull
+        requests context's forge adapter answers them; a board given none leaves each stored answer as it is."""
+        self._reads_of = reads_of
 
     def start(self, feed: BoardFeed, group: str, log: EventLog) -> None:
         """Begin placing the Board's tasks on the feed; `group` is a name unique to this running view, and `log` the event log of its database."""

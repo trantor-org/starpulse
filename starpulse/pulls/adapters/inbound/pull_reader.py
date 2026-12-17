@@ -13,14 +13,15 @@ import logging
 import math
 import threading
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import Any
 
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.pulls.adapters.inbound.pull_deliveries import apply_merge, head_moved
+from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state
+from starpulse.pulls.ports.forge import ForgeReads
 
 __all__ = ["AWAITS", "CHECKS_AWAIT", "CI_BOUND_S", "JUDGED", "JUDGE_AWAIT", "JUDGE_BOUND_S", "PullReader"]
 
@@ -68,14 +69,14 @@ class PullReader:
         cancel: Callable[[str], None],
         later: Callable[..., None],
         derive_main: Callable[[], None],
-        live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
+        forge: ForgeReads | None = None,
         read_failed: Callable[[str], None] = lambda _read: None,
         await_missed: Callable[[str], None] = lambda _await: None,
         heard: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
     ) -> None:
         #: Told each new answer before it is stored, as a push read tells `Conflicts`; a refusal raises and stores none.
         self._heard = heard
-        self._live_pull = live_pull
+        self._forge = forge
         self._store, self._checks, self._mergeable, self._live_head = store, checks, mergeable, live_head
         self._main_green, self._clock, self._wall = main_green, clock, wall
         #: Runs a settle and derives the tasks citing a pull request once a read made off the actor's lock has its answer.
@@ -304,10 +305,11 @@ class PullReader:
         ).start()
 
     def _read_ended(self, url: str, repo: str, number: int) -> None:
-        """Once per pull request, read on a thread of its own whether GitHub reports it merged or closed, and store the
-        answer: a pull request linked after its end gets no delivery of it, and its stored open record would wait on
-        checks that never come. A failed read is tried again after `RETRY_S`."""
-        if self._live_pull is None or url in self._ended_read:
+        """Once per pull request, ask the forge on a thread of its own whether it merged or closed: a pull request linked
+        after its end gets no delivery of it, and its stored open record would wait on checks that never come. The forge
+        posts the end it finds as its event, which stores it and derives the tasks citing it. A failed read is tried
+        again after `RETRY_S`."""
+        if self._forge is None or url in self._ended_read:
             return
         self._ended_read.add(url)
         threading.Thread(
@@ -315,26 +317,17 @@ class PullReader:
         ).start()
 
     def _settle_ended(self, url: str, repo: str, number: int) -> bool:
-        """Store the end GitHub reports, and say whether the read found one."""
-        assert self._live_pull is not None
+        """Ask the forge whether the pull request ended, which posts the end it finds, and say whether it found one."""
+        assert self._forge is not None
         try:
-            pull = self._live_pull(repo, number)
+            found = self._forge.verdicts(repo, number)
         except Exception as error:
             self._failed("ended", f"whether {url} ended", error)
             self._retry_ended(url)
             return False
-        if pull.get("state", "open") == "open" and not pull.get("merged"):
+        if found.state == "open":
             self._store_open(repo, number)
             return False
-
-        def store() -> bool:
-            try:
-                return apply_merge(self._store, repo, number, pull, self._wall())
-            except Exception:
-                self._retry_ended(url)
-                raise
-
-        self._hand_in(url, "ended read", store)
         return True
 
     def _store_open(self, repo: str, number: int) -> None:
@@ -364,7 +357,7 @@ class PullReader:
             answer = None
         if answer in JUDGED and version[0] and not self._store_mergeable(repo, number, version, answer):
             answer = None
-        if answer == ENDED and self._live_pull is not None and not self._settle_ended(url, repo, number):
+        if answer == ENDED and self._forge is not None and not self._settle_ended(url, repo, number):
             answer = None  # the end is unstored: asked again as an unanswered read is
 
         def settle() -> None:

@@ -92,6 +92,7 @@ from starpulse.pulls.adapters.inbound.pull_reader import PullReader
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
 from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
+from starpulse.pulls.ports.forge import ForgeReads
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.event_log.event_log import EventLog
@@ -238,8 +239,7 @@ class TaskActor(
         hold: Callable[[str, str | None], None] = _unheld,
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         head: Callable[[str, int], str | None] | None = None,
-        live_pull: Callable[[str, int], Mapping[str, Any]] | None = None,
-        live_ended: Callable[[str, int], Mapping[str, Any]] | None = None,
+        forge: ForgeReads | None = None,
         conflicts: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
@@ -283,7 +283,7 @@ class TaskActor(
         self._init_until_event(pins, board_repo, latest, latest_sha)
         self._init_phases(advance, sequences)
         self._open = Index(store.rev)
-        self._init_pull_reads(store, awaits, owner_source, live_pull)
+        self._init_pull_reads(store, awaits, owner_source, forge)
         self._init_derive(started, deployed)
         self._init_holder_idle(resume, background_at, log, requests)
         self._init_start(alive)
@@ -314,7 +314,7 @@ class TaskActor(
             checks=checks,
             mergeable=mergeable,
             live_head=head,
-            live_pull=live_ended,
+            forge=forge,
             main_green=main_green,
             clock=lambda: self._clock(),  # a test swaps the actor's clock
             wall=lambda: self._wall(),

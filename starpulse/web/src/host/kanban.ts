@@ -27,7 +27,7 @@ export { NewTaskAction } from "../features/kanban/NewTask";
 export { sessionNickname } from "../features/kanban/nickname";
 export { canDrag, dropAsks, modelsOf, runsOn, startLane, startable, type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore } from "../features/kanban/start";
 export { TaskView } from "../features/kanban/TaskView";
-export { READ_AHEAD_MS, DetailCache, fetchDetail, fetchRecord, machineRows, mergeRows, type TaskDetail, type TaskRecord } from "../features/kanban/taskViewModel";
+export { READ_AHEAD_MS, DetailCache, fetchDetail, fetchRecord, fetchTrails, machineRows, mergeRows, type TaskDetail, type TaskRecord } from "../features/kanban/taskViewModel";
 export { WarnConfirm } from "../features/kanban/WarnConfirm";
 export { ChoiceMenu } from "../shared/ChoiceMenu";
 export { ago } from "../shared/clock";

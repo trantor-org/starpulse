@@ -34,6 +34,7 @@ from starpulse.github.ports.cursor import Cursors
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.card_prs import restater, saved
+from starpulse.pulls.adapters.outbound.forge_reads import GitHubReads
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
 from starpulse.pulls.adapters.outbound.main_green import MainGreen
@@ -411,20 +412,15 @@ def start_delivery(
                     caller="task_actor_head",
                 )
             ).head,
-            live_pull=GitHubReader(
+            forge=GitHubReads(
                 connect(
                     os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
                     _MERGEABLE_TIMEOUT,
-                    caller="task_actor_merge",
-                )
-            ).pull,
-            live_ended=GitHubReader(
-                connect(
-                    os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
-                    _MERGEABLE_TIMEOUT,
-                    caller="task_actor_ended",
-                )
-            ).pull,
+                    caller="task_actor_reads",
+                ),
+                LogIngest(log),
+                PullLinks(feed),
+            ),
             conflicts=Conflicts(LogIngest(log), PullLinks(feed)),
             checks=_stranded_checks(
                 pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
