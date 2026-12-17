@@ -76,6 +76,7 @@ tasks = Table(
     Column("source", String, nullable=True),
     Column("follows", String, nullable=True),
     Column("created_by", String, nullable=True),
+    Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
     #: A Task's creation answers, the dependency needs and kinds it holds, its actor's memory and its

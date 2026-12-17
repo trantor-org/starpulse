@@ -418,6 +418,9 @@ class GraphTask(_Api):
         description="What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks.",
     )
     follows: str = Field(..., description="The key of the finished task this one follows up; empty when none.")
+    causedBy: str = Field(
+        ..., description="The task key or pull request (`owner/name#N`) that caused the task; empty when none."
+    )
     released: dict[str, Any] | None = Field(
         None,
         description="The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.",

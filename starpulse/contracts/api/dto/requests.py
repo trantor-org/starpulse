@@ -21,7 +21,7 @@ from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
-from starpulse.contracts.routing import Level
+from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.tiers import Override
 
 #: The details a create takes besides its title, as one text value or a list of them. A create takes every one in its
@@ -40,6 +40,7 @@ CREATE_TEXT = (
     "duplicateSearch",
     "duplicateResolution",
     "follows",
+    "causedBy",
 )
 CREATE_LISTS = ("labels", "dependencies", "acceptanceCriteria", "references", "documentation", "definitionOfDone")
 #: The lists whose every item must be nonblank, rather than dropped when blank.
@@ -190,6 +191,10 @@ class CreateSpec(_Request):
     duplicateSearch: str | None = None
     duplicateResolution: str | None = None
     follows: str | None = None
+    causedBy: (
+        Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(lambda value: value and cause(value))]
+        | None
+    ) = Field(None, description="The change that caused a bug: a task key (TASK-N) or a pull request (owner/name#N).")
     task: str | None = None
     kind: Kind | None = Field(None, description="The kind of work the task is.")
     size: Size | None = Field(None, description="The task's size in points.")

@@ -18,7 +18,7 @@ from pydantic import (
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
-from starpulse.contracts.routing import Level
+from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.task_events import (
     DependencyMark,
     FrozenEdit,
@@ -114,6 +114,7 @@ class EditBase(_Fields, total=False):
     impact: str
     urgency: str
     tier: str
+    causedBy: str
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -138,6 +139,8 @@ class Changes(_Fields, total=False):
     impact: Level | Literal[""]
     urgency: Level | Literal[""]
     tier: Override | Literal[""]
+    #: The task or pull request that caused the task, or blank to clear it.
+    causedBy: Annotated[str, AfterValidator(cause)] | Literal[""]
     appendNotes: str
     planReason: str
     answer: OperatorAnswer

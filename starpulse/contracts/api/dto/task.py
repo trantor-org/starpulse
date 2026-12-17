@@ -206,6 +206,10 @@ class RawTask(_Api):
     follows: str | None = Field(
         default=None, description="The id of the finished task a Board task follows up; empty or absent when none."
     )
+    caused_by: str | None = Field(
+        default=None,
+        description="The task key or pull request (`owner/name#N`) that caused a Board task; empty or absent when none.",
+    )
     criteria: list[TaskCriterion] | None = Field(
         default=None, description="A Board task's acceptance criteria in file order; absent off the Board."
     )

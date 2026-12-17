@@ -373,6 +373,17 @@ _PROJECTED.update(
 )
 
 
+def _record_field(name: str) -> Callable[..., Any]:
+    @_reads_record(name)
+    async def resolve(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
+        return ((await _record(agent, info, lean=True)) or {}).get(name) or ""
+
+    return resolve
+
+
+_record_field("causedBy")
+
+
 @task("criteria")
 def _criteria(agent: strawberry.Parent[dict], info: strawberry.Info) -> Any:
     return _drawn(agent, info, "criteria", [], lean=True)

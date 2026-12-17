@@ -44,6 +44,7 @@ class _Record(TypedDict, total=False):
     milestone: str
     source: str
     follows: str
+    causedBy: str
     adrNeeded: str
     duplicateSearch: str
     duplicateResolution: str

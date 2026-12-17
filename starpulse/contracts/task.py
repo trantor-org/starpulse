@@ -67,6 +67,7 @@ class Task(BaseModel):
     duplicate_resolution: str
     follows: str | None
     created_by: str | None
+    caused_by: str | None
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
@@ -103,6 +104,7 @@ _WRITE = {
     "finalSummary": "final_summary",
     "needsAttention": "needs_attention",
     "adrNeeded": "adr_needed",
+    "causedBy": "caused_by",
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",

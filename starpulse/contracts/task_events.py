@@ -181,6 +181,7 @@ class TaskFields(TypedDict, total=False):
     source: str | None
     follows: str | None
     created_by: str | None
+    caused_by: str | None
     frozen: FrozenEdit | None
     adr_needed: str
     duplicate_search: str
