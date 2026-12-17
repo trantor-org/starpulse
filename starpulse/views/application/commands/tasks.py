@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from pydantic import BaseModel
@@ -40,6 +40,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import (
     CREATE_LISTS,
     CREATE_TEXT,
+    BatchPatch,
     CreateRequest,
     CreateSpec,
     TaskBatchRequest,
@@ -672,10 +673,40 @@ def _created(made: Created | Refusal) -> Created:
     return made
 
 
+def _patches(patches: Sequence[BatchPatch], onto: Onto) -> list[Any]:
+    """Run `patches` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
+    others written and a later one reads what an earlier one wrote: per patch, in order, its body or its refusal. The
+    edit lock and each patched task's recording lock are taken first, in the order a lone patch takes them before the
+    write lock, so no writer holding one waits on the batch for the other; a holder is told of a park once it commits."""
+    if not patches:
+        return []
+    tasks = [onto.feed.locate(patch.task)[0] for patch in patches]
+    told: list[tuple[str, str]] = []
+    held = onto._replace(tell=lambda task, why: told.append((task, why)))
+
+    def one(at: int) -> BaseModel:
+        with _one_write(onto.board):  # a refused patch undoes its writes alone
+            return _patch(patches[at], tasks[at], held)
+
+    with ExitStack() as locks:
+        locks.enter_context(EDIT_LOCK)
+        for task in sorted(set(tasks)):
+            locks.enter_context(onto.feed.recording_of(task))
+        try:
+            with _one_write(onto.board):
+                answers = batched(range(len(patches)), one)
+        except OperationalError as error:
+            raise _locked(error) from error
+    if onto.tell is not None:
+        for task, why in told:
+            onto.tell(task, why)
+    return answers
+
+
 def _batched(request: TaskBatchRequest, into: _Into, onto: Onto) -> TasksBatched:
-    creates = [made.model if isinstance(made, Refusal) else made for made in _creates(request.creates, into, _REPLAYS)]
-    patches = batched(request.patches, lambda patch: _patch(patch, onto.feed.locate(patch.task)[0], onto))
-    return TasksBatched(creates=creates, patches=patches)
+    made = _creates(request.creates, into, _REPLAYS) if request.creates else []  # no creates take no write lock
+    creates = [one.model if isinstance(one, Refusal) else one for one in made]
+    return TasksBatched(creates=creates, patches=_patches(request.patches, onto))
 
 
 def _board_keys(
@@ -837,8 +868,9 @@ def write_tasks(
     onto: Onto,
     create: Callable[..., Written],
 ) -> TasksBatched:
-    """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does: per
-    item, in order, its route's body or the `error` that refused it. One refusal leaves the others written.
+    """File `request.creates` in one write, then run each of `request.patches` as `PATCH /api/tasks/{id}` does in a
+    second (`_patches`): per item, in order, its route's body or the `error` that refused it. One refusal leaves the
+    others written.
 
     A board set to `cohort_milestone` refuses each create with no `milestone` in a batch of two or more; a create's
     `dependsOnNew` positions name the earlier creates whose new tasks it waits on, and it is refused when one of those

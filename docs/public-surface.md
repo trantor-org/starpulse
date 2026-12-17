@@ -277,8 +277,9 @@ archives it and `POST /api/tasks/batch` carries `{creates, patches, request_key}
 all, answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
 transaction under one write lock with a savepoint each, so a refused one leaves the others filed; a create's
 `dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
-whose create was refused. Each `blocks` and `claim` runs after that commit, then each patch runs as its own
-`PATCH /api/tasks/{id}`. A single `POST /api/tasks` is filed the same way, as a list of one. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
+whose create was refused. Each `blocks` and `claim` runs after that commit. The patches then run as
+`PATCH /api/tasks/{id}` does, in a second write transaction under one write lock with a savepoint each, so a refused
+one leaves the others written and a later one reads what an earlier one wrote; a park's holder is told after it commits. A single `POST /api/tasks` is filed the same way, as a list of one. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
 `dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`
