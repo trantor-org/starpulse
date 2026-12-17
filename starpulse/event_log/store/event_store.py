@@ -165,7 +165,12 @@ class EventStore:
         changes.raise_change(
             db,
             changes.TASKS,
-            {"task": subject_id, "writer": written[-1]["actor"] if written else "", "fields": _changed_fields(written)},
+            {
+                "task": subject_id,
+                "writer": written[-1]["actor"] if written else "",
+                "fields": _changed_fields(written),
+                "version": written[-1]["version"] if written else expected_version,
+            },
         )
         if fold:
             fold_appended(db, stored)  # and the row they leave

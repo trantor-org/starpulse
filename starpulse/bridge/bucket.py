@@ -8,6 +8,7 @@ never silences it; it starts again, after a delay, when its connection or bucket
 import asyncio
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import nats
@@ -73,22 +74,30 @@ class JetStreamBucket(Publisher):
 
         self.run(write)
 
-    def entries(self, keys: str = ">") -> dict[str, bytes]:
+    def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
         """Read the last message of each key in one fetch from a consumer deleted at once, never a watch or a get per key:
         a watch leaves its consumer for the server to count against its limit for minutes, and a get per key loads the
-        server and this loop."""
+        server and this loop. With `since`, the consumer starts at the first message written then: the bucket keeps one
+        message per key, so those are the keys last written since, and the server skips the rest."""
         stream, prefix = f"KV_{self._kv_config.bucket}", f"$KV.{self._kv_config.bucket}."
 
         async def read(js: Any) -> dict[str, bytes]:
-            listed = (await js.stream_info(stream, subjects_filter=prefix + keys)).state.subjects or {}
-            if not listed:
+            count, policy, start = None, DeliverPolicy.BY_START_TIME, None
+            if since is None:
+                listed = (await js.stream_info(stream, subjects_filter=prefix + keys)).state.subjects or {}
+                count, policy = len(listed), DeliverPolicy.LAST_PER_SUBJECT
+            else:
+                start = datetime.fromtimestamp(since, UTC)
+            if count == 0:
                 return {}
             config = ConsumerConfig(
-                deliver_policy=DeliverPolicy.LAST_PER_SUBJECT, ack_policy=AckPolicy.NONE, inactive_threshold=_TIMEOUT_S
+                deliver_policy=policy, opt_start_time=start, ack_policy=AckPolicy.NONE, inactive_threshold=_TIMEOUT_S
             )
             reader = await js.pull_subscribe(prefix + keys, stream=stream, config=config)
             try:
-                messages = await reader.fetch(len(listed), timeout=_TIMEOUT_S)
+                if count is None:  # the keys written since `since` are the messages the consumer has pending
+                    count = (await reader.consumer_info()).num_pending
+                messages = await reader.fetch(count, timeout=_TIMEOUT_S) if count else []
             finally:
                 name = (await reader.consumer_info()).name
                 await reader.unsubscribe()

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { ClusterCell, ClustersModel } from "../../api";
 import { circleOf, middle, numberOf, ownOf, pixels, sectorName, type Placed, type Point, type Scope, type Stage } from "./clustersModel";
+import type { Frame } from "./morph";
 
 /** The tokens a sector's hue is taken from, in the order the sectors come; an incident sector is drawn in `--fail`. */
 const HUES = ["--waits", "--phase", "--agent", "--ready", "--released", "--hold", "--run"];
@@ -26,8 +27,8 @@ export interface Hover { id: string | null; up: ReadonlySet<string>; down: Reado
 
 /** The star chart: the scope's outlines moved and scaled to the chart's circle, drawn as the approved mockup does; a drill is a new circle. Every task is its own cell
  * with its star and number; a task holding others is also the group of the cells it holds. Hover, click and right click are the caller's. */
-export function ClustersChart({ model, scope, stage, roleOf, hover, on }: {
-  model: ClustersModel; scope: Scope; stage: Stage; roleOf: (state: string) => string | undefined; hover: Hover;
+export function ClustersChart({ model, scope, frame, stage, roleOf, hover, on }: {
+  model: ClustersModel; scope: Scope; frame: Frame; stage: Stage; roleOf: (state: string) => string | undefined; hover: Hover;
   on: { enter(cell: ClusterCell, e: React.PointerEvent): void; move(e: React.PointerEvent): void; leave(): void; click(cell: ClusterCell): void };
 }) {
   const board = scope.sector === null;
@@ -35,6 +36,7 @@ export function ClustersChart({ model, scope, stage, roleOf, hover, on }: {
   const stars = useMemo(() => sky(stage), [stage]);
   const ring = (radius: number, opacity: number) => <circle cx={cx} cy={cy} r={radius} fill="none" strokeOpacity={opacity} />;
   const lit = (id: string) => (hover.id === null ? "" : id === hover.id ? " hot" : hover.up.has(id) ? " up" : hover.down.has(id) ? " dn" : "");
+  const outline = (s: ClustersModel["sectors"][number]) => frame.sectors.get(s.id) ?? s.polygon;
   const named = board ? model.sectors.flatMap((s, i) => (s.count >= 3 ? [{ s, i }] : [])) : [];
   return (
     <svg id="cl-svg" className={hover.id === null ? undefined : "hovering"} width={stage.w} height={stage.h} role="group" aria-label="Clusters chart">
@@ -44,7 +46,7 @@ export function ClustersChart({ model, scope, stage, roleOf, hover, on }: {
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         {named.map(({ s, i }) => {
-          const [mx, my] = at(middle(s.polygon)), angle = Math.atan2(my - cy, mx - cx), rr = r + 14;
+          const [mx, my] = at(middle(outline(s))), angle = Math.atan2(my - cy, mx - cx), rr = r + 14;
           const span = Math.min(1.1, (s.count / model.linked) * 2 * Math.PI * 0.9), a0 = angle - span / 2, a1 = angle + span / 2;
           const p = (a: number) => `${cx + rr * Math.cos(a)} ${cy + rr * Math.sin(a)}`;
           return <path key={s.id} id={`cl-arc-${i}`} d={Math.sin(angle) > 0.25 ? `M${p(a1)}A${rr} ${rr} 0 0 0 ${p(a0)}` : `M${p(a0)}A${rr} ${rr} 0 0 1 ${p(a1)}`} />;
@@ -60,7 +62,7 @@ export function ClustersChart({ model, scope, stage, roleOf, hover, on }: {
         })}
       </g>
       {scope.drawn.map((p) => {
-        const { cell } = p, shape = scope.shapes.get(cell.id)!, own = ownOf(shape).map(at), [x, y] = middle(own);
+        const { cell } = p, shape = frame.shapes.get(cell.id)!, own = ownOf(shape).map(at), [x, y] = middle(own);
         return (
           <g key={cell.id} className={`star${lit(cell.id)}`} data-id={cell.id} aria-label={`${cell.id} ${cell.title}`} style={tint(p)}
             onPointerEnter={(e) => on.enter(cell, e)} onPointerMove={on.move} onPointerLeave={on.leave} onClick={() => on.click(cell)}>
@@ -71,8 +73,8 @@ export function ClustersChart({ model, scope, stage, roleOf, hover, on }: {
         );
       })}
       <g className="groups" aria-hidden="true">
-        {board && model.sectors.map((s, i) => <path key={s.id} className="sector" d={path(s.polygon.map(at))} style={tint({ sector: s, hue: i })} />)}
-        {scope.groups.map((p) => <path key={p.cell.id} d={path(scope.shapes.get(p.cell.id)!.polygon.map(at))} style={tint(p)} />)}
+        {board && model.sectors.map((s, i) => <path key={s.id} className="sector" d={path(outline(s).map(at))} style={tint({ sector: s, hue: i })} />)}
+        {scope.groups.map((p) => <path key={p.cell.id} d={path(frame.shapes.get(p.cell.id)!.polygon.map(at))} style={tint(p)} />)}
       </g>
       {named.map(({ s, i }) => (
         <text key={s.id} className="sec-l" dy={-14} style={tint({ sector: s, hue: i })} aria-hidden="true">

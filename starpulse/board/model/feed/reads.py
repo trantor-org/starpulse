@@ -181,7 +181,14 @@ class ReadMethods:
             elif agent:
                 agent = self._active(agent)
             self._publish(
-                "task", {"id": summary["id"], "agent": agent, "settled": settled, "archived_today": archived_today}
+                "task",
+                {
+                    "id": summary["id"],
+                    "agent": agent,
+                    "settled": settled,
+                    "archived_today": archived_today,
+                    "version": summary["version"],
+                },
             )
         if changed:
             self._followed = changed[-1]["seq"]

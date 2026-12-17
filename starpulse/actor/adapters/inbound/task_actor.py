@@ -48,7 +48,7 @@ it reads; what two concerns read is in `task_actor_shared` or set up here.
 
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Collection, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
@@ -353,8 +353,9 @@ class TaskActor(
         self._unread_settles: dict[str, list[Any]] = {}
         #: Open tasks still to watch and derive on the watches a policy write left.
         self._rewatch: set[str] = set()
-        #: What each task's last record change led to and when it was handled, until a write it follows is counted.
-        self._outcomes: dict[str, tuple[str, float]] = {}
+        #: What each task's last record changes led to, by the row version each read, oldest first, and the writes
+        #: (`task:changes` fields) handled before the record change of their row version.
+        self._outcomes: dict[str, tuple[deque[tuple[int, str]], list[Mapping[str, Any]]]] = {}
         #: The Board exit each task's rules refused, not sent again by this process; the next start sends it.
         self._exit_refused: dict[str, list[Any]] = {}
         #: Set once the start has indexed the open tasks and read their pull requests.

@@ -12,7 +12,8 @@ lazy from sqlalchemy import Connection
 
 __all__ = ["CHECKS", "POLICY", "PULLS", "TASKS", "raise_change"]
 
-#: `{task, writer, fields}`: a task's row was written, by the part `writer` names, changing `fields` (`EventStore`).
+#: `{task, writer, fields, version}`: a task's row was written, by the part `writer` names, changing `fields` and
+#: leaving the row at `version` (`EventStore`).
 TASKS = "task:changes"
 #: `{pulls: [[repo, number], ...]}`: one save changed these stored pull request records.
 PULLS = "pulls:changes"

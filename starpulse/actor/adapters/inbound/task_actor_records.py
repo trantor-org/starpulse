@@ -1,7 +1,7 @@
 """What a change of a task's record or of the board's watches touches in the actor's indexes."""
 
 import re
-import time
+from collections import deque
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +23,8 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
     from starpulse.event_log.event_log import Entry
 
+#: How many record changes of a task a write handled after them can still pair with.
+_PAIRED = 8
 #: The facts a comment or a description write alone raises, which the view does not show.
 _COMMENTED = frozenset(
     (
@@ -70,21 +72,33 @@ class RecordsMixin:
             self._open.by_pr.setdefault(url, set()).add(name)
 
     def _changed(self: TaskActor, data: dict[str, Any]) -> None:
+        """Re-derive what a change of one task's record touches, then count each write of the task (`_count_write`)
+        that the change follows: one at or before the row version the change read, `version` (none: a change no
+        write made)."""
+        name = data["id"]
+        outcome = self._rederived(name, data["agent"])
+        paired, waiting = self._outcomes.setdefault(name, (deque(maxlen=_PAIRED), []))
+        if (version := data.get("version", 0)) <= (paired[-1][0] if paired else 0):
+            return  # a redraw of a version already handled was made by no write of its own
+        paired.append((version, outcome))
+        due = [written for written in waiting if written.get("version", 0) <= version]
+        waiting[:] = [written for written in waiting if written.get("version", 0) > version]
+        for written in due:
+            self._count(name, written, outcome)
+
+    def _rederived(self: TaskActor, name: str, agent: dict[str, Any] | None) -> str:
         """Re-derive what a change of one task's record touches: the task itself when its lane, dependencies, pull
         requests or checked criteria changed, and the tasks depending on it when its lane or checked criteria did: a
-        dependency stays open for criteria its dependent may not need."""
+        dependency stays open for criteria its dependent may not need. Say what the change led to."""
         observed = self._clock()
-        name, agent = data["id"], data["agent"]
-        self._outcomes[name] = ("quiet", time.time())
         if agent is not None and self._quiet(name, agent):
-            return
+            return "quiet"
         with self._lock:
             before = self._open.seen.get(name)
             if agent is None:  # merged or gone: the tasks that waited on it may now proceed
-                self._outcomes[name] = ("derived", time.time())
                 self._forget(name)
                 self.touch(self._dependency_touched(self._dependents(name), name), observed)
-                return
+                return "derived"
             regated = self._watch(name, agent)
             held = self._memory.of(name).get("lint_held")
             repaired = held is not None and held != digest(_lint_record(agent))
@@ -96,9 +110,8 @@ class RecordsMixin:
             waits = self._waits.get(agent["state"], {})
             pushable = bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
             if before == (now := _view(agent)) and not (repaired or rearmed or regated or pushable):
-                return
+                return "quiet"
             unsettled = before == now and (pushable or regated)
-            self._outcomes[name] = ("unsettled" if unsettled else "derived", time.time())
             if unsettled:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
@@ -140,15 +153,23 @@ class RecordsMixin:
             if before is not None and lane and now[0] == self._feed.roles.done:
                 self._wake_citing(name)
             self.touch(events, observed)
+            return "unsettled" if unsettled else "derived"
 
     def _count_write(self: TaskActor, entry: Entry) -> None:
-        """Count one write of a task record (a `task:changes` entry) with what the task's record change handled after it
-        led to, taken once: one handled before the write, or none, counts it `unmatched`."""
+        """Count one write of a task record (a `task:changes` entry) with what the record change that read the row
+        version it made led to: the earliest change at or past that version, which may follow the entry; a task the
+        Board no longer holds open has no change to come, so its write counts `unmatched`."""
         written = entry.fields
         name = self._feed.current_id(written["task"])
-        outcome, handled = self._outcomes.pop(name, ("unmatched", entry.at))
-        if handled < entry.at:  # the change of an earlier write, which this write's own change has not followed
-            outcome = "unmatched"
+        version = written.get("version", 0)
+        if paired := next((outcome for seen, outcome in self._outcomes.get(name, ((), []))[0] if seen >= version), ""):
+            self._count(name, written, paired)
+        elif name in self._open.seen or self._feed.is_open(name):
+            self._outcomes.setdefault(name, (deque(maxlen=_PAIRED), []))[1].append(written)
+        else:
+            self._count(name, written, "unmatched")
+
+    def _count(self: TaskActor, name: str, written: Mapping[str, Any], outcome: str) -> None:
         lane = self._open.seen.get(name, ("",))[0]
         fields = ",".join(written.get("fields", ()))
         self.metrics.changes.labels(lane, written.get("writer", ""), fields, outcome).inc()

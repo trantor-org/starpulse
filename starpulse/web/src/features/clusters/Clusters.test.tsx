@@ -39,8 +39,7 @@ const read = () => rows().map((r) => [r.querySelector(".id")!.textContent, r.que
 
 describe("the Clusters view at rest", () => {
   it("reads the model once and draws one outline per cell, a firmer one per sector, and the sector names on the rim", () => {
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/views/clusters/model");
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(["/api/views/clusters/model", "/api/tasks?from=1"]); // the model once, then the Tasks stream from its position
     expect(qa("#cl .cell")).toHaveLength(6);
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]); // a sector of fewer than 3 is not named

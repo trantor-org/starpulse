@@ -40,8 +40,9 @@ class Bucket(Protocol):
         lost. Raises `stream.Unavailable`."""
         ...
 
-    def entries(self, keys: str = ">") -> dict[str, bytes]:
-        """Every key the bucket holds now that `keys` (a subject filter: `name.>`, a key) matches, to its value."""
+    def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
+        """Every key the bucket holds now that `keys` (a subject filter: `name.>`, a key) matches, to its value; with
+        `since` (epoch seconds), only a key last written at or after it, which the server finds without reading the rest."""
         ...
 
     def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:

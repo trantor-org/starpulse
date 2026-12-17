@@ -7,6 +7,7 @@ import { BOARD_DRAWN } from "./boardDrawn";
 import { clustersRead } from "../features/clusters/fixtures";
 import { card } from "../tests/cards";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
+import { sseBody } from "../tests/sseBody";
 import { detailOf, record } from "../tests/taskViewFixtures";
 import type { HudStore } from "../render/hud";
 
@@ -113,6 +114,27 @@ describe("the Clusters view's navigator and rail", () => {
     expect(rail()).not.toContain("none");
     await act(async () => void host.querySelector("#rail .inc")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(q("#kbm [role=dialog]")!.getAttribute("aria-label")).toContain("TASK-12");
+  });
+
+  it("removes an incident's sector and reads none in the rail when its owner closes while drawn", async () => {
+    const tasks = sseBody();
+    let read = clustersRead();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/views/clusters/model" ? Response.json(read) : url.startsWith("/api/tasks?from=") ? tasks.response : new Response("{}", { status: 200 }))));
+    await start("?view=clusters");
+    act(() => stores[0].set({ cards: [card("TASK-20", "review", { labels: ["incident"] })] }));
+    await settle();
+    expect([...host.querySelectorAll("#rail .inc")].map((e) => e.textContent)).toEqual(["TASK-20"]);
+    expect(host.querySelectorAll("#cl .groups .sector")).toHaveLength(2);
+
+    // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which reads the model again
+    read = { ...read, position: 2, model: { ...read.model, sectors: [read.model.sectors[0]] } };
+    act(() => stores[0].set({ cards: [card("TASK-20", LIFECYCLE_ROLES.done!, { labels: ["incident"] })] }));
+    await act(async () => tasks.send({ position: 2, id: "TASK-20", event: null, card: { id: "TASK-20", state: LIFECYCLE_ROLES.done, type: "story", dependencies: [], finishedDependencies: [] } }));
+    await settle();
+
+    expect(q('#cl .star[data-id="TASK-20"]')).toBeNull();
+    expect(host.querySelectorAll("#cl .groups .sector")).toHaveLength(1);
+    expect(rail()).toBe("Open incidentsnone");
   });
 
   it("keeps the recent events in the rail on the other views", async () => {
