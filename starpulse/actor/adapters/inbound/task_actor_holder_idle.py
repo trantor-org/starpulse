@@ -48,7 +48,7 @@ def _parked_wait(name: str, ask: object) -> str:
 
 
 _CRITERION_CHARS = 200
-#: The machine a pull request's check rollup moves, and its state while a required check has not reported.
+#: The machine a pull request's head checks move, and its state while a required check has not reported.
 _CHECKS, _PENDING = "pr-checks", "pending"
 START_ASK = ("Start a session on it?", ("start it by hand", "rescope the task"))
 

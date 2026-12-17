@@ -7,10 +7,9 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _ONE_TRY, BOARD, 
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.metrics.adapters.outbound import sieve
-from starpulse.pulls.adapters.inbound.pull_reader import JUDGED
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
+from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.ports.forge import ForgeReads
 
 if TYPE_CHECKING:  # annotation only
@@ -155,24 +154,23 @@ class PullReadsMixin:
         record = self._record(url)
         if record is None:
             return "", None, False, "", "", "", "", 0, False
+        verdict = verdict_of(record)
         return (
             record["state"],
             record["mergeSha"],
             record["isDraft"],
-            record["headRefOid"],
-            record["mergeable"],
-            checks_verdict(
-                record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-            ),
+            verdict["head"],
+            verdict["conflict"],
+            verdict["checks"],
             record.get("updatedAt") or "",
             record["threads"],
-            any(check["result"] == "pending" for check in record["requiredChecks"]),
+            verdict["settled"],
         )
 
     def _heads(self: TaskActor, agent: dict[str, Any]) -> dict[str, str]:
         """The head of each own pull request of the task the store holds."""
         records = {url: self._record(url) for url in self._own_prs(agent)}
-        return {url: record["headRefOid"] for url, record in records.items() if record}
+        return {url: verdict_of(record)["head"] for url, record in records.items() if record}
 
     def _merged_on_forge(self: TaskActor, name: str) -> bool:
         """Before the settle that would park `name`, ask the forge whether a ready pull request of its own merged, as
@@ -228,11 +226,10 @@ class PullReadsMixin:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, draft, _, mergeable, checks, _, _, required_running = self._pull_state(url)
-            unjudged = state == "OPEN" and not draft and checks == "pass" and mergeable not in JUDGED
-            # a rerun's checks report before the head's rollup leaves `failing`: a required check still running is a wait
-            running = checks == "pending" or checks == "failing" and required_running
-            if not state or state == "OPEN" and running and mergeable != "CONFLICTING" or unjudged:
+            state, _, draft, _, conflict, checks, _, _, settled = self._pull_state(url)
+            unjudged = state == "OPEN" and not draft and checks == "passed" and conflict == "unknown"
+            # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
+            if not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged:
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
                 # mergeability still computing hold Review, whose read lands as the event
                 found = PULL_URL.fullmatch(url)

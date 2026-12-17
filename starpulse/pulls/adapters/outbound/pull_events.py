@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
-from starpulse.pulls.model.verdict import Verdict, seeded
+from starpulse.pulls.model.verdict import Verdict, verdict_of
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
@@ -261,7 +261,14 @@ _TASK_DELTAS = {
     # read of that head begun before the push and saved after it never reads green again
     "PUSHED": _pushed,
 }
-_TASK_VERDICTS: dict[str, Patch] = {"PR_READY": lambda *_: {"draft": False}}
+
+
+def _task_pushed(verdict: Record, fields: Mapping[str, Any], at: float) -> Record:
+    """A task phase's `PUSHED` names the new head as `sha`, ahead of the delivery that carries its `key`."""
+    return _new_head(verdict, {"key": _said(fields, "sha"), "branch": verdict["branch"]}, at)
+
+
+_TASK_VERDICTS: dict[str, Patch] = {"PR_READY": lambda *_: {"draft": False}, "PUSHED": _task_pushed}
 _DELTAS |= dict.fromkeys(ROLLUPS, _rollup)
 _DELTAS[REPORTED] = _reported
 
@@ -358,7 +365,7 @@ class RecordProjection:
         detail = record.get("detail") or bare_detail(at)
         if name not in self._verdicts or at < detail.get("verdictAt", 0):
             return {}  # an event older than the last verdict one is already in it, as a replay of the log is
-        current = record.get("verdict") or seeded(record)
+        current = verdict_of(record)
         merged = Verdict.model_validate(current | self._verdicts[name](current, fields, at)).model_dump()
         return {"verdict": merged, "detail": detail | {"verdictAt": at}} if merged != record.get("verdict") else {}
 

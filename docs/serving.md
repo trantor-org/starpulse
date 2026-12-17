@@ -1335,8 +1335,7 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   A task moved from `review` to its working lane holds, for each pull request it cites, the head it was moved on: an open
   pull request still on that head is the reviewed work, so the fact does not hold for it until a push changes the head
   or the lane changes (the actor remembers it in memory only, so a restart clears it).
-- `pr_failing`: any pull request the task cites as its own delivery is open with a failing required-check rollup
-  (`checks` is `failing`). The comment names the pull requests, then `Blocker:`, `Options:` and a question, and is also the
+- `pr_failing`: any pull request the task cites as its own delivery is open and its checks verdict is `failed`. The comment names the pull requests, then `Blocker:`, `Options:` and a question, and is also the
   task's `## Needs attention` reason. A state may declare `waits: {pr_failing: DEMOTE}`.
 - `pr_draft`: any pull request the task cites as its own delivery is open and a draft. A state may declare
   `waits: {pr_draft: SEND_BACK}` to return its tasks to the working lane, which wakes the holder with its next step.
@@ -1500,7 +1499,7 @@ failed board write of it is logged and counted in `starpulse_task_actor_refusals
   omits them when it cannot, so a stuck turn never blocks the scrape; the recovery gauge needs no lock.
 - `starpulse_task_actor_idle_holders`, `starpulse_task_actor_idle_holder_since_timestamp_seconds` and
   `starpulse_task_actor_ready_tasks`: the In Progress tasks whose session reads settled (the harness machine not
-  `active`) with no event to wait on (no open pull request with pending checks or with a failing rollup and a required check still running, no awaited machine placement), when the
+  `active`) with no event to wait on (no open pull request whose checks verdict is not settled (pending, or failed with a required check still running), no awaited machine placement), when the
   oldest settled (epoch seconds, 0 when none), and the Ready tasks. The actor rewrites them after each of its turns, so
   a resume that wakes the session clears them; the holder's age is `time()` minus the timestamp, which keeps growing
   while nothing changes. The actor nudges an idle holder once, then parks the task.
