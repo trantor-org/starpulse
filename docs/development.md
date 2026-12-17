@@ -106,7 +106,7 @@ mounts a JSON route the document omits; a served route that is no JSON API route
 its path (`TAGS` and `tag` in `starpulse/contracts/api/declared.py`); a route whose segment has no tag fails the build, so
 add the segment there.
 [`bench/`](benchmarks.md) holds the instance event-log benchmark, the page-latency harness that times every
-request and page surface against the 50 ms budget, and a Locust load test that holds that budget under many viewers.
+request against its 50 ms budget and every page surface (first paint, view switch, task modal, fly-to) against its 200 ms one, and a Locust load test that holds the 50 ms request budget under many viewers.
 
 [`ci/ui_preview.py`](../ci/ui_preview.py) builds the public demo: the page
 is the normal multi-file build replaying a recording of a seeded server's reads, read-only
