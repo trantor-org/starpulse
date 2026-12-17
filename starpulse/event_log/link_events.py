@@ -1,6 +1,6 @@
 """The link asks a session's `deliver` made and the task actor has not yet answered: the `task:link-requests` stream.
 
-`deliver` publishes a CloudEvent of type `EVENT` on `ingest.<board>`; the ingest appends it here with the producer as its
+`deliver` publishes a CloudEvent of type `EVENT` on `ingest.<board>.<source>.<type>.<task>`; the ingest appends it here with the producer as its
 `source` and the CloudEvent id as its `request`. The task actor reads each entry as it is appended, writes the link or
 refuses it, and answers with a `link-written` or `link-refused` entry of the `MACHINE` on `machine:events`, which it also
 publishes at once on `starpulse.<board>.task.<uuid>.<event>`, as the bridge does behind every other event (its publish of
