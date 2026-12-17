@@ -57,6 +57,7 @@ from starpulse.views.application.commands.tasks import (
     task_record,
     write_tasks,
 )
+from starpulse.views.application.queries.machine_rows import rows_of_task
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
 from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
@@ -149,6 +150,12 @@ def history_key(task: str, feed: BoardFeed) -> str:
 def machine_rows(feed: BoardFeed, task: str) -> list[dict[str, Any]]:
     """`task`'s row on each machine but the board, each with its machine's name."""
     return [{"machine": machine, **row} for machine, row in feed.machine_agents(None, task)]
+
+
+@answers("task_rows")
+def rows(request: Request) -> Encoded:
+    api = seams(request)
+    return Encoded(rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api)), None)
 
 
 @answers("task_detail")
@@ -257,6 +264,11 @@ def routes(api: Api) -> list[ApiRoute]:
             "/tasks/{id}",
             detail,
             op=Op("A task's Detail: its Summary and everything it owns, an archived task's too", BODIES["task_detail"]),
+        ),
+        ReadRoute(
+            "/tasks/{id}/rows",
+            rows,
+            op=Op("A task's machine rows, each with its trail", BODIES["task_rows"]),
         ),
         WriteRoute(
             "/tasks/{id:path}/start",

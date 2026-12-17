@@ -14,6 +14,7 @@ from starpulse.contracts.api.dto.view_model import ClustersModel, JobsChange, Jo
 from starpulse.contracts.stamps import iso
 from starpulse.machine_engine.model.machine_ties import derive
 from starpulse.views.application.queries.jobs_read import read_jobs, read_week
+from starpulse.views.application.queries.machine_rows import ROW as _ROW
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model import star_map
 from starpulse.views.model.board_layout import board_layout
@@ -44,10 +45,6 @@ _MOVE = (
     ("machine", "machine", None),
     ("task", "task", None),
     ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at"))),
-)
-_ROW = (
-    *((name, name, None) for name in ("machine", "id", "title", "model", "task", "state", "steps", "active")),
-    ("trail", "trail", tuple((name, name, None) for name in ("state", "event", "at", "id"))),
 )
 #: More Tasks than a Board holds: a view draws every Task the list keeps.
 _EVERY = 1_000_000
