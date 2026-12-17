@@ -4,10 +4,15 @@ that asks it, since the model sits below the ports."""
 
 from typing import Protocol
 
+from starpulse.contracts.adapters import ChangeRef
 from starpulse.pulls.model.pins import Commits
 from starpulse.pulls.model.verdicts import Verdicts
 
-__all__ = ["Branches", "Commits", "Forge", "ForgeReads"]
+__all__ = ["Branches", "Changes", "Commits", "Forge", "ForgeReads", "PullMissing"]
+
+
+class PullMissing(OSError):
+    """The forge does not know the pull request."""
 
 
 class Forge(Protocol):
@@ -34,11 +39,23 @@ class Branches(Protocol):
         ...
 
 
+class Changes(Protocol):
+    """What a link asks of a forge: the one place a URL turns into a change reference and back."""
+
+    def change_ref(self, url: str) -> ChangeRef:
+        """The change `url` names; raises `ValueError` for a URL this forge does not own."""
+        ...
+
+    def change_url(self, ref: ChangeRef) -> str:
+        """The URL of the change `ref` names; raises `ValueError` for an id this forge does not own."""
+        ...
+
+
 class ForgeReads(Protocol):
-    """What a settle asks of a forge: one pull request as it stands now."""
+    """What a settle or a link write asks of a forge: one pull request as it stands now."""
 
     def verdicts(self, repo: str, number: int) -> Verdicts:
-        """The pull request's verdicts read from the forge now. An end the forge reports (a merge or a close) is also
+        """The pull request's verdicts read from the forge now; raises `PullMissing` for one the forge does not know. An end the forge reports (a merge or a close) is also
         posted as its `pull-request` event under the id the forge's own delivery would have had, so a late delivery
         appends nothing."""
         ...
