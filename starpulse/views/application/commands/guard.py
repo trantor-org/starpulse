@@ -58,8 +58,9 @@ logger = logging.getLogger(__name__)
 writers = tuple(map(ipaddress.ip_network, DEFAULT_WRITERS))
 
 
-#: Saves hold this from reading a task's current record to writing, so two browsers saving one task cannot both pass the stale check.
-EDIT_LOCK = threading.Lock()
+#: Saves hold this from reading a task's current record to writing, so two browsers saving one task cannot both pass the stale check;
+#: a batch of patches holds it across all of them.
+EDIT_LOCK = threading.RLock()
 
 
 #: Makes a doc or milestone patch's compare against its base and its write one step.
