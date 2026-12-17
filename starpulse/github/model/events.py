@@ -6,7 +6,7 @@ id is derived from that fact so two deliveries of one fact, and a redelivery, co
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from starpulse.github.model.checks import FAILED, PASSED
@@ -39,13 +39,14 @@ def backoff(attempts: int) -> int:
 
 @dataclass(frozen=True)
 class Fact:
-    """One thing GitHub said about a pull request: `event` is the machine event, `key` the SHA (with the close or reopen stamp) or check suite id it is about."""
+    """One thing GitHub said about a pull request: `event` is the machine event, `key` the SHA (with the close or reopen stamp) it is about, `more` the event's other data."""
 
     event: str
     repository: str
     number: int
     key: str
     bot: bool = False
+    more: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
 
 
 def event_id(fact: Fact) -> str:
@@ -63,7 +64,7 @@ def cloudevent(fact: Fact, task: str) -> dict[str, Any]:
         "subject": task,
         "machine": MACHINE,
         "actor": SOURCE,
-        "data": {"repository": fact.repository, "pull_request": fact.number, "key": fact.key},
+        "data": {"repository": fact.repository, "pull_request": fact.number, "key": fact.key, **fact.more},
     }
 
 
@@ -100,13 +101,18 @@ def _pull_request(repository: str, action: str, payload: dict[str, Any]) -> list
         stamp = _text(pull.get("updated_at"))
         return [Fact("PR_DRAFTED", repository, number, stamp, bot)] if stamp else []
     named = {"opened": "PR_OPENED", "reopened": "PR_REOPENED", "closed": "PR_CLOSED"}.get(action)
+    pushed = (
+        [Fact("PUSHED", repository, number, head, bot, {"branch": _text(_dict(pull.get("head")).get("ref"))})]
+        if action in {"opened", "synchronize"} and head
+        else []
+    )  # a new head: opening the pull request pushes one too
     if action in {
         "reopened",
         "closed",
     }:  # the same head can close and reopen again, so the stamp tells one from the next
         stamp = _text(pull.get("closed_at" if action == "closed" else "updated_at"))
         head = f"{head}@{stamp}" if head and stamp else head
-    return [Fact(named, repository, number, head, bot)] if named and head else []
+    return ([Fact(named, repository, number, head, bot)] if named and head else []) + pushed
 
 
 def _checks(repository: str, event: str, action: str, payload: dict[str, Any]) -> list[Fact]:

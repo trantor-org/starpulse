@@ -1,0 +1,51 @@
+"""The verdict record: the forge-neutral facts the task actor, the Board and the views judge a pull request on.
+
+It is a closed type: a key outside these fields (a per-check list, a rollup, a required set) is refused, so no forge term
+reaches a reader through it. Each field is the fact a machine event of the `pull-request` machine reports.
+"""
+
+from collections.abc import Mapping
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+__all__ = ["Verdict", "seeded"]
+
+
+class Verdict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    state: Literal["open", "closed", "merged"] = "open"
+    draft: bool = True
+    #: The head commit and its branch, as the last `PUSHED` named them.
+    head: str = ""
+    branch: str = ""
+    checks: Literal["pending", "passed", "failed"] = "pending"
+    #: Whether every required check of the head has finished; false for a pending verdict.
+    settled: bool = False
+    #: Unknown from a new head until the adapter answers for it.
+    conflict: Literal["unknown", "mergeable", "conflicted"] = "unknown"
+    unresolved: int = 0
+    merge_commit: str = ""
+    merged_at: str | None = None
+
+
+_STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
+_CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
+
+
+def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The verdict of a record no event has judged yet, from the forge fields the record holds until its readers move;
+    its checks are pending until the adapter reports them."""
+    return Verdict.model_validate(
+        {
+            "state": _STATES[record["state"]],
+            "draft": record["isDraft"],
+            "head": record["headRefOid"],
+            "branch": record.get("headRefName") or "",
+            "conflict": _CONFLICTS.get(record["mergeable"], "unknown"),
+            "unresolved": record["threads"],
+            "merge_commit": record["mergeSha"] or "",
+            "merged_at": record["mergedAt"],
+        }
+    ).model_dump()

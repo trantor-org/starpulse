@@ -333,6 +333,9 @@ def refresh(
         reads.required(repository, record["baseRefName"], force=False)
         if delivery.action == "synchronize":
             _behind(store, reads, record, record["headRefOid"], record["baseRefName"])
+        # a new head leaves the conflict verdict unknown until this answer: GitHub computes it on the first read
+        if heard is not None and not _judged(store, reads, record, pull["base"]["sha"], True, heard, ended):
+            raise LookupError(f"{repository}#{pull['number']}: GitHub has not judged whether the new head merges")
     elif delivery.event == "push":
         base = str(body.get("ref", "")).removeprefix(_HEADS)
         pushes = [_pushed(push) for push in (delivery, *burst)]

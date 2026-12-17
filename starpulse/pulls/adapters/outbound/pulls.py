@@ -39,7 +39,13 @@ _FIELDS = {
     "fetched_at": "fetchedAt",
 }
 #: The names of columns an older refresh did not fill: a record may lack them, and is served with them null.
-_LATER = {"head_ref": "headRefName", "unresolved": "unresolvedThreads", "title": "title", "rollup": "rollup"}
+_LATER = {
+    "head_ref": "headRefName",
+    "unresolved": "unresolvedThreads",
+    "title": "title",
+    "rollup": "rollup",
+    "verdict": "verdict",
+}
 
 
 #: How long after its last update a closed or merged pull request stays in memory: about 250 a day, 12 KB each.
@@ -244,12 +250,17 @@ class PullStore:
         head before the record holds it, and no later rollup event comes to settle them."""
         stored = db.execute(
             select(
-                *(pull_requests.c[name] for name in ("state", "fetched_at", "is_draft", "head", "required", "rollup"))
+                *(
+                    pull_requests.c[name]
+                    for name in ("state", "fetched_at", "is_draft", "head", "required", "rollup", "verdict")
+                )
             ).where(*(pull_requests.c[key] == row[key] for key in ("repo", "number")))
         ).first()
         if stored is None:
             return row
         fetched = stored.fetched_at.timestamp()
+        if row["verdict"] is None:  # a writer that never saw the verdict record leaves it as it was
+            row = row | {"verdict": stored.verdict}
         if row["rollup"] is None or (stored.rollup or {}).get("at", 0) > row["rollup"].get("at", 0):
             row = row | {"rollup": stored.rollup}
         rolled = row["rollup"] or {}

@@ -284,6 +284,7 @@ pull_requests = Table(
     Column("unresolved", JSON),
     Column("title", String),
     Column("rollup", JSON),
+    Column("verdict", JSON),
     one_of("pull_requests", "state", get_args(PullState)),
     one_of("pull_requests", "mergeable", get_args(Mergeable)),
     one_of("pull_requests", "checks", get_args(Checks)),

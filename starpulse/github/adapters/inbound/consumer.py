@@ -52,7 +52,9 @@ def one(
         except OSError as exc:  # GitHub refused a read the rollup needs: retried, nothing posted
             queue.fail(delivery_id, f"github read failed: {exc}")
             return
-        facts = [fact for fact in facts if fact.event != "CHECKS_PASSED"]  # a suite's success is not the required set's
+        facts = [  # a suite's result is not the required set's: the head's rollup reports the checks verdict
+            fact for fact in facts if fact.event not in {"CHECKS_PASSED", "CHECKS_FAILED"}
+        ]
     extra = planned.events if planned else []
     bots = bool(facts) and all(fact.bot for fact in facts)
     if bots:
