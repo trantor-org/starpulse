@@ -56,7 +56,7 @@ def create_milestone(request: MilestoneCreateRequest, board: NativeBoard) -> Acc
     write_steps.step("land")
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         raise SkillBadRequest(error=written.output, skill=written.skill).refused()
-    return Accepted.model_validate(accepted(board.read_milestone(written.output) or {"id": written.output, "uuid": ""}))
+    return Accepted.model_validate(accepted({"id": written.output, "uuid": written.uuid}))
 
 
 def patch_milestone(request: MilestonePatchRequest, milestone: str, board: NativeBoard) -> Accepted:

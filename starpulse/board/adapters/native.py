@@ -553,7 +553,7 @@ def _editor(
             held = guard.has_waiting(now) and target in {"", guard.waiting}
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
-            waited = set(_strings(frontmatter.get("dependencies")))
+            orphaned = set(frontmatter.get("dependency_kinds") or {}) - set(_strings(frontmatter.get("dependencies")))
             listed, declared = _items(_CRITERIA, body), _pushbacks(frontmatter)
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
             if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
@@ -564,8 +564,8 @@ def _editor(
                         "a criterion added to a Review task is a pushback: declare each in startCriteria as "
                         '{"id", "kind": "pushback", "subject": <what resolves it>, "needsCommit": <bool>}'
                     )
-            if "dependencies" in changes and "dependencyKinds" not in changes:
-                _unmark(frontmatter, waited - set(_strings(frontmatter.get("dependencies"))))
+            if "dependencies" in changes or "dependencyKinds" in changes:
+                _unmark(frontmatter, orphaned)
             if (
                 leaving and "ask" not in changes
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
@@ -629,10 +629,12 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
     return comment
 
 
-def _unmark(frontmatter: dict, dropped: set[str]) -> None:
-    """A dependency an edit drops loses its kind; an archive's unlink leaves it, so the history keeps the park."""
+def _unmark(frontmatter: dict, orphaned: set[str]) -> None:
+    """A mark stays on a dependency, or where it already was off them before the edit, as an archive's unlink leaves it,
+    so the history keeps the park; an edit drops every other, one it adds itself included."""
     marks = frontmatter.get("dependency_kinds") or {}
-    if kept := {name: mark for name, mark in marks.items() if name not in dropped}:
+    named = orphaned | set(_strings(frontmatter.get("dependencies")))
+    if kept := {name: mark for name, mark in marks.items() if name in named}:
         frontmatter["dependency_kinds"] = kept
     else:
         frontmatter.pop("dependency_kinds", None)
@@ -1312,19 +1314,23 @@ class NativeBoard:
     def create_milestone(self, title: str, details: Mapping[str, Any]) -> Written:
         """Open a milestone with this title and details (`outcome` and `retro` as text, `adrs` as a list, each optional; any
         other detail is refused). Its `specs` are the docs it owns, filed with `create_doc`, never set here. A successful
-        `Written.output` is the new milestone's id, and its open move is published on the `milestone` machine once."""
-        written = self._create_milestone(title, details)
-        if written.ok and self._milestone_log is not None:
-            milestone = written.output
-            machine_events.publish(
+        `Written.output` is the new milestone's id and `Written.uuid` its UUID; its row is stored in the transaction that
+        publishes its open move on the `milestone` machine once, so a create whose event is not appended stores nothing."""
+        if (log := self._milestone_log) is None:
+            return self._create_milestone(title, details, None)
+        return self._create_milestone(
+            title,
+            details,
+            lambda milestone, then: machine_events.publish(
                 MILESTONE,
                 OPENED,
                 actor="starpulse",
                 run=milestone,
                 event_id=f"{MILESTONE}:{milestone}:{OPENED}",
-                log=self._milestone_log,
-            )
-        return written
+                log=log,
+                then=then,
+            ),
+        )
 
     def edit_milestone(self, milestone: str, changes: Mapping[str, Any]) -> Written:
         """Replace the `title`, `outcome`, `adrs` or `retro` a milestone is given, keeping the rest. Its `specs` are the docs

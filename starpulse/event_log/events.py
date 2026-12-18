@@ -10,10 +10,12 @@ fired it), and `time` (epoch seconds).
 """
 
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from sqlalchemy import Connection
+
     from starpulse.event_log.event_log import EventLog
 
 STREAM = "machine:events"
@@ -67,12 +69,15 @@ def publish(
     event_id: str | None = None,
     data: Mapping[str, Any] | None = None,
     log: EventLog,
+    then: Callable[[Connection, int], None] | None = None,
 ) -> int | None:
     """Append one entry to `log`, fail-open; returns its cursor, or None when the log refused it.
 
     `data` is the event's extra fields, which a subscriber's line carries.
 
     With an `event_id`, an entry of that id the log already holds is not appended again and its cursor is returned.
+    `then` writes in the append's transaction what lands with the event or not at all: when it raises, nothing is
+    appended (`EventLog.publish`, `atomic`).
     """
     fields = fields_of(machine, event, actor=actor, task=task, run=run, now=now, event_id=event_id, data=data)
-    return log.publish(STREAM, fields)
+    return log.publish(STREAM, fields, then=then, atomic=True)

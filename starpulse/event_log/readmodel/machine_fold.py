@@ -19,17 +19,16 @@ from starpulse.machine_engine.model.transitions import Table, tables
 TRAIL = 12
 #: A machine a third party moves (`source`) keeps more: its history is the data the task view totals, not a recent-steps strip.
 TRAIL_SOURCED = 120
-#: The harness steps a restarted hook reads past the cap: a task's newest dispatch, start and end, kept as the log's latest-event rows kept them.
-PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_STARTED", "SESSION_ENDED"})
+#: The steps a reader needs past the cap, each event's newest: a task's harness dispatch, start and end, kept as the log's
+#: latest-event rows kept them, and its delivery run's start and finish, which say whether one ever ran and still is.
+PINNED = frozenset({"SESSION_DISPATCHED", "SESSION_STARTED", "SESSION_ENDED", "DELIVER_STARTED", "DELIVER_FINISHED"})
 #: A step's fields a list sends, in the order a stored trail names them.
 STEP_FIELDS = ("state", "event", "at", "id")
 
 
-def _cut(trail: list[dict], cap: int, pin: bool) -> list[dict]:
-    """The newest `cap` steps, and for a harness row the newest step of each pinned event the cap cut off."""
+def _cut(trail: list[dict], cap: int) -> list[dict]:
+    """The newest `cap` steps, and the newest step of each pinned event the cap cut off."""
     kept = trail[-cap:]
-    if not pin:
-        return kept
     seen = {step["event"] for step in kept}
     older = {step["event"]: step for step in trail[:-cap] if step["event"] in PINNED - seen}
     return [*sorted(older.values(), key=lambda step: step["at"]), *kept]
@@ -126,5 +125,5 @@ class Placer:
             step["id"] = event.event_id
         trail = [*(before["trail"] if before else []), step]
         steps = (before["steps"] if before else 0) + 1
-        agent = _agent(flow, task, state, steps, _cut(trail, self._trail[flow], flow == "harness"), event.time)
+        agent = _agent(flow, task, state, steps, _cut(trail, self._trail[flow]), event.time)
         return flow, task, agent | ({"gone": True} if flow == "harness" and state == "ended" and not event.task else {})

@@ -234,7 +234,7 @@ class DeriveMixin:
                 return self._fault(agent, f"fact {fact}", error)
             if held is None:
                 continue
-            idle = (fact == "deps_unresolved" and derivation.no_progress_ask(agent)) or (
+            idle = (fact in ("deps_unresolved", "criteria_checked") and derivation.no_progress_ask(agent)) or (
                 fact == "pr_merged" and derivation.cleared_merge(self._port, agent)
             )
             if (
@@ -276,7 +276,9 @@ class DeriveMixin:
                 continue
             self._try(name, sent)
             changes = derivation.stale(self._port, agent) if fact.startswith("deps_done") else {}
-            if idle:  # a wait or a cleared merge replaces the actor's own question: a stored ask would send the task back after it
+            if (
+                idle
+            ):  # a wait, a finished task or a cleared merge replaces the actor's own question, so its stored ask goes
                 changes = {"ask": None}
             if fact == "start_failed_board":
                 # one release gate: a dependency that still holds the task gates the park by itself, and one that no

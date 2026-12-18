@@ -42,6 +42,27 @@ def dependency_keys(task: str) -> str:
 
 #: A Task's dependencies as a list of keys, read in the statement that reads the Task.
 DEPENDENCIES = type_coerce(literal_column(dependency_keys(f'"{tasks.name}"."id"')), JSON).label("dependencies")
+
+
+def names_task(key: str, condition: str) -> str:
+    """The SQL of whether the Task keyed `key`, as `owner`, meets `condition`: one index seek."""
+    return f'EXISTS (SELECT 1 FROM "{tasks.name}" AS owner WHERE owner."key" = {key} AND ({condition}))'
+
+
+ARCHIVED_OWNER = 'owner."archived_at" IS NOT NULL'
+#: No `dependency_keys`: its order costs a sort, which a page of the archive must not.
+_WAITED_ON = (
+    f'EXISTS (SELECT 1 FROM "{dependencies.name}" AS d WHERE d."task_id" = "{tasks.name}"."id" '
+    'AND d."depends_on_task_id" = owner."id")'
+)
+
+
+#: The SQL of a Task's dependency marks, less each naming neither a Task it waits on nor an archived one, whose unlink
+#: left the mark: any other is no park.
+DEPENDENCY_MARKS = (
+    f'(SELECT json_group_object(mark.key, json(mark.value)) FROM json_each("{tasks.name}"."dependency_kinds") AS mark '
+    f"WHERE {names_task('mark.key', f'{ARCHIVED_OWNER} OR {_WAITED_ON}')})"
+)
 #: The key of the milestone a Task names, as the Task model holds it: empty when it names none.
 MILESTONE = func.coalesce(
     select(milestones.c.key).where(milestones.c.id == tasks.c.milestone_id).scalar_subquery(), ""
@@ -125,7 +146,7 @@ SUMMARY = (
     UUID,
     tasks.c.aliases,
     tasks.c.actor_memory,
-    tasks.c.dependency_kinds,
+    type_coerce(literal_column(DEPENDENCY_MARKS), JSON).label("dependency_kinds"),
     tasks.c.model,
     tasks.c.effort,
     tasks.c.impact,

@@ -153,10 +153,10 @@ class ActorFacts:
         phase = feed.delivery_phase
         if not phase or not (placed := feed.machine_task(phase, name)):
             return False
-        # entering the phase places the row at its initial state; a delivery step can return it there, as a re-run of the docs
-        # check does, so the trail says whether it ever left
-        initial = {state["id"] for state in feed.machines[phase]["states"] if state["initial"]}
-        return any(step["state"] not in initial for step in (placed, *(placed.get("trail") or ())))
+        # only a delivery run ships: a check run on its own moves the row too, and ships nothing
+        return any(
+            step["event"] == "DELIVER_STARTED" for step in placed.get("trail") or ()
+        )  # pinned past the trail's cap
 
     def holder_gone(self, name: str) -> bool:
         holder = self._actor._holder(name)
