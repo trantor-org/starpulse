@@ -63,7 +63,6 @@ from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReop
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
-    RELEASED_ASSIGNEE,
     REPLAY_WAIT_S,
     Who,
     batched,
@@ -881,7 +880,7 @@ def _tell_parked(agent: dict, task: str, names: list[str], who: Who, onto: Onto)
     holder = agent.get("assignee") or ""
     if onto.tell is None or onto.live is None or agent["state"] != onto.feed.roles.working:
         return
-    if holder in ("", RELEASED_ASSIGNEE) or is_holder(agent, who) or not onto.live(holder):
+    if not holder or is_holder(agent, who) or not onto.live(holder):
         return
     before = {name.partition("#")[0].casefold() for name in agent["dependencies"]}
     added = [

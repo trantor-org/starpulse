@@ -371,7 +371,8 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
 ### Version 1
 
 `/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
-`/harnesses`, `/sessions` and `/scheduler`, and `PATCH /api/v1/harnesses`; the other resources are under `/api` only. It follows
+`/harnesses`, `/sessions` and `/scheduler`, `PATCH /api/v1/harnesses`, and `POST /api/v1/tasks/{id}:start` and `:restart`; the
+other resources are under `/api` only. It follows
 [Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
 
 - `board` answers `{taskPrefix, roles}`, with no `views`.
@@ -383,6 +384,10 @@ Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. Th
   filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
 - `scheduler` names `sampledOn`.
 - A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
+- `tasks/{id}:start` and `:restart` take the unversioned bodies and answer 202 `{id, key}` (the task's UUID and key) once the task
+  actor has been handed the request. `:restart` refuses as `/restart` does, then the actor posts the checkpoint comment, stops the
+  session and resumes it; a session that turned busy or did not stop is said on the task, and one that did not resume moves it to
+  Needs attention, or is said on the task in a lane that parks no failed start.
 
 A refusal under `/api/v1`, the router's 404 and 405 included, is AIP-193's:
 `{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code` name,
@@ -558,7 +563,7 @@ POST /graphql      a Task's history is five fields of the Task detail: `lanePath
                    arrive into the history database (`database_url`, else starpulse-history.sqlite beside
                    the config), so the path outlives the stream's trim. A trim past entries the copy never read leaves it resuming at the oldest kept row
 POST /graphql      the views a board shows come from the task query: each Task carries `phase`, `substate`, `skill` {name, states, current, next},
-                   `criteria` [{text, checked}], `pauseReason`, `readable` and `released` {at, session, last_renewal, ttl, idle},
+                   `criteria` [{text, checked}], `pauseReason` and `readable`,
                    and `board` answers `columns`, `roles` (the state roles), `machines` (each machine's states, transitions, submachines and next edge),
                    `dags` and the runs `error`
 GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file

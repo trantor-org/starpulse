@@ -1409,11 +1409,6 @@ type Task {
   """
   causedBy: String!
 
-  """
-  The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.
-  """
-  released: JSON
-
   """The acceptance criteria, in order."""
   criteria: [Criterion!]!
 

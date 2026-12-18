@@ -73,10 +73,6 @@ REPLAY_WAIT_S = 5.0
 RETRY_AFTER_S = 3
 
 
-#: The assignee a release leaves; it names no session.
-RELEASED_ASSIGNEE = "released"
-
-
 def held_task(feed: BoardFeed, task: str, *, lean: bool = False) -> dict | None:
     """The open task `task` as the feed holds it (a cold done task as its stub), waiting up to `REPLAY_WAIT_S` for a
     replay that has not placed it. A `lean` answer judges none of the task's moves: for a caller that reads its state.
@@ -292,12 +288,7 @@ def who_of(request: _Writer) -> Who:
 def is_holder(agent: dict, who: Who) -> bool:
     """Whether `who` is the agent session that holds `agent`."""
     holder = agent.get("assignee") or ""
-    return (
-        who.actor == AGENT
-        and bool(who.session)
-        and holder not in ("", RELEASED_ASSIGNEE)
-        and same_session(holder, who.session)
-    )
+    return who.actor == AGENT and bool(who.session) and bool(holder) and same_session(holder, who.session)
 
 
 def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
@@ -307,12 +298,7 @@ def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal
     resting in another lane, where a handoff is the usual write.
     """
     holder = agent.get("assignee") or ""
-    if (
-        who.actor != AGENT
-        or not who.session
-        or holder in ("", RELEASED_ASSIGNEE)
-        or agent["state"] != feed.roles.working
-    ):
+    if who.actor != AGENT or not who.session or not holder or agent["state"] != feed.roles.working:
         return None
 
     if same_session(holder, who.session):

@@ -134,10 +134,6 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
         <div className="mach sess">
           <span className="p" /><b>session</b><span className="s">· {claim.phase === "starting" ? "starting" : "waiting for claim"}</span>
         </div>
-      ) : task.released ? (
-        <div className="mach released" title="Left Waiting when its dependencies finished">
-          <span className="p" /><b>released</b>
-        </div>
       ) : task.phase && task.lane === roles.working ? (
         <PhaseTrack at={task.phase} hot={now - task.phase.at < HOT_S} />
       ) : live && (

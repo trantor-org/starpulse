@@ -89,7 +89,6 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "startCriteria": ("start_criteria",),
     "ask": ("ask",),
     "follows": ("follows",),
-    "released": ("released",),
 }
 
 

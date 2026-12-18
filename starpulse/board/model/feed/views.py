@@ -44,7 +44,6 @@ _UNREAD: dict[str, Any] = {
     "milestone": "",
     "assignee": None,
     "previous": "",
-    "released": None,
     "archived": False,
     "labels": [],
     **dict.fromkeys(ALLOWED),
@@ -77,7 +76,7 @@ _DETAILED = frozenset({"description", "criteria", "links", "readable"})
 _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 #: The row columns a card copies as the row holds them: a read of these alone takes each row as its id, lane and them.
 _VERBATIM = frozenset(
-    {"title", "assignee", "released", "labels", "milestone", "type", "dependencies", "dependency_kinds", "actor_memory"}
+    {"title", "assignee", "labels", "milestone", "type", "dependencies", "dependency_kinds", "actor_memory"}
 )
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
@@ -178,7 +177,6 @@ def summary_agent(
         "frozen": dict(summary["frozen"]) if summary.get("frozen") else None,
         "assignee": summary["assignee"],
         "previous": summary.get("previous_key"),
-        "released": summary["released"],
         "labels": list(summary["labels"]),
         "milestone": summary["milestone"],
         "type": summary["type"],

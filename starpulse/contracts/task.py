@@ -9,7 +9,6 @@ from typing import TypedDict
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
-from starpulse.contracts.api.dto.task import ClaimRelease
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
@@ -78,7 +77,6 @@ class Task(BaseModel):
     definition_of_done: list[ChecklistItem]
     actor_memory: dict[str, JsonValue]
     frozen: FrozenEdit | None
-    released: ClaimRelease | None
     archived: bool
     archived_on: AwareDatetime | None
     comments: list[Comment]

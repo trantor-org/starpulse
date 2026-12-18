@@ -22,7 +22,7 @@ from starpulse.event_log import link_events, session_tasks, start_intents
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.start_requests import follow_failed, follow_waiting
+from starpulse.event_log.start_requests import follow_failed, follow_restarts, follow_waiting
 from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge
@@ -55,6 +55,7 @@ from starpulse.scheduler.model.harness_setting import HarnessSetting
 from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, scheduler_starter
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
+from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 from starpulse.sessions.adapters.outbound.session_start import starter
 
 if TYPE_CHECKING:
@@ -151,7 +152,7 @@ def _holder_running(harness: SessionHarness, read: Callable[[str], Any] | None) 
 
     def running(task: str) -> bool:
         holder = str(((read(task) if read else None) or {}).get("assignee") or "")
-        return holder not in ("", "released") and harness.process(harness.consumer_id(holder) or holder) is not None
+        return holder != "" and harness.process(harness.consumer_id(holder) or holder) is not None
 
     return running
 
@@ -471,6 +472,7 @@ def start_delivery(
             launch=_launcher(config, harness, base or Path.cwd(), HarnessSetting(log).get),
             session_start=_policy_session(config, harness, base or Path.cwd(), HarnessSetting(log).get, log),
             ask_start=resume,
+            restarts=HarnessRestarts(harness, config.bridge.resume) if config.start_sessions else None,
             policy=policy_actions(config, board, feed, edit, log, pulls, harness, base or Path.cwd()),
             archive_milestone=board.archive_milestone,
         )
@@ -498,6 +500,7 @@ def start_delivery(
             reviewing=actor.reviewing,
         )
         follow_waiting(actor.capacity_changed, state, stop)
+        follow_restarts(actor.restarts_asked, state, stop)
         follow_room(actor.capacity_changed, state, stop)
         follow_failed(actor.touch_failed_starts, state, stop)
         follow_limits(actor.limit_stopped, state, stop)

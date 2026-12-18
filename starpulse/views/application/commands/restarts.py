@@ -1,11 +1,11 @@
 """`POST /api/tasks/{id}/restart`: checkpoint a held task, stop its idle session and resume it under its own id.
+`POST /api/v1/tasks/{id}:restart` refuses the same and hands the restart to the task actor.
 
 Nothing writes the holder: the resumed process declares the id the task already holds, and the task actor keeps the
 lease through the stop the checkpoint comment announces.
 """
 
 import threading
-import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from typing import Any
@@ -22,12 +22,12 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.requests import TaskRestartRequest
 from starpulse.contracts.api.dto.results import Restarted
-from starpulse.contracts.operator_ask import AUTOMATED_NOTICE, RESTART_CHECKPOINT
+from starpulse.contracts.api.dto.v1 import TaskHandedV1
+from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
+from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
 from starpulse.sessions.ports.session import SessionRefused
 from starpulse.views.application.commands.guard import held_task, not_held, with_request
-from starpulse.views.ports.services import SessionRestarts
 
-_REVIEW_REFUSED = "Review refused:"
 _RESTARTING: set[str] = set()  # the holders a restart is stopping or resuming now
 _RESTARTING_LOCK = threading.Lock()
 
@@ -45,26 +45,22 @@ def _restarting(task: str, holder: str) -> Generator[None]:
             _RESTARTING.discard(holder)
 
 
-def _checkpoint_text(checkpoint: str, state: str, record: Mapping[str, Any]) -> str:
-    criteria = list(enumerate(record.get("acceptanceCriteria") or [], 1))
-    done = [f"#{n} {c['text']}" for n, c in criteria if c.get("checked")]
-    left = [f"#{n} {c['text']}" for n, c in criteria if not c.get("checked")]
-    comments = [comment["text"] for comment in record.get("comments") or []]
-    # A refusal that is still the latest comment is the word the resumed session has yet to act on.
-    refusal = comments[-1] if comments and comments[-1].startswith(_REVIEW_REFUSED) else ""
-    steps = ["rework per the refusal above", *left] if refusal else left or ["all criteria checked"]
-    pulls = "; ".join(f"#{pull['number']} {pull['state']}" for pull in record.get("pulls") or [])
-    return "\n".join(
-        [
-            f"{RESTART_CHECKPOINT}{checkpoint}",
-            f"state: {state}",
-            f"pull requests: {pulls or 'none'}",
-            "done: " + ("; ".join(done) or "no criterion checked yet"),
-            *([f"unanswered: {refusal}"] if refusal else []),
-            "next: " + "; ".join(steps),
-            "The session is stopped and resumed under the same session id; this comment is its handover.",
-        ]
-    )
+def _held(task: str, feed: BoardFeed) -> tuple[Mapping[str, Any], str]:
+    """The open task `task` and the session holding it; raises its refusal."""
+    if (agent := held_task(feed, task)) is None:
+        raise not_held(feed, task)
+    if not (holder := str(agent.get("assignee") or "")):
+        raise NoHolder(task=task).refused()
+    return agent, holder
+
+
+def _idle(task: str, holder: str, sessions: SessionRestarts) -> RunningSession:
+    """The running session of `holder`, which can be cut off now; raises its refusal."""
+    if (running := sessions.running(holder)) is None:
+        raise HolderNotRunning(task=task, session=holder).refused()
+    if running.busy:
+        raise HolderBusy(task=task, session=holder, busy=running.busy).refused()
+    return running
 
 
 @with_request(TaskRestartRequest, "Restarting a task's session")
@@ -73,46 +69,51 @@ def restart_task(
     task: str,
     feed: BoardFeed,
     sessions: SessionRestarts | None,
+    asked: Callable[[str], str | None] | None,
     record: Callable[[], Mapping[str, Any]],
     comment: Callable[[str, str], None],
 ) -> Restarted:
     """Restart the session holding `task`, `record` reading the task whole and `comment` writing as a holder.
 
     A 409 before anything is written when no session holds the task, none is running under its holder, the one that
-    is cannot be cut off now, or a restart of that holder is already under way; a 502 after the checkpoint when it does not stop or does not resume.
+    is cannot be cut off now, or a restart of that holder is already under way or `asked` of the task actor; a 502
+    after the checkpoint when it does not stop or does not resume.
     """
     if sessions is None:
         raise NoSessionService().refused()
-    if (agent := held_task(feed, task)) is None:
-        raise not_held(feed, task)
-    if not (holder := str(agent.get("assignee") or "")):
-        raise NoHolder(task=task).refused()
+    agent, holder = _held(task, feed)
+    if asked is not None and asked(holder):
+        raise HolderRestarting(task=task, session=holder).refused()
     with _restarting(task, holder):
-        return _restart(task, holder, agent, sessions, record, comment)
-
-
-def _restart(
-    task: str,
-    holder: str,
-    agent: Mapping[str, Any],
-    sessions: SessionRestarts,
-    record: Callable[[], Mapping[str, Any]],
-    comment: Callable[[str, str], None],
-) -> Restarted:
-    if (running := sessions.running(holder)) is None:
-        raise HolderNotRunning(task=task, session=holder).refused()
-    if running.busy:
-        raise HolderBusy(task=task, session=holder, busy=running.busy).refused()
-    checkpoint = f"ckpt-{uuid.uuid4().hex[:8]}"
-    comment(holder, _checkpoint_text(checkpoint, agent["state"], record()))
-    try:
-        sessions.stop(running)
-    except SessionRefused as exc:
-        raise SessionNotStopped(task=task, session=running.session, reason=str(exc)).refused() from exc
-    prompt = (
-        f"{AUTOMATED_NOTICE} Restarted. Read the task comment `{checkpoint}` on {task} "
-        f"(`board_task` of {task}), then continue from its next line."
-    )
-    if not sessions.resume(running, prompt):
-        raise SessionNotResumed(task=task, session=running.session).refused()
+        running = _idle(task, holder, sessions)
+        checkpoint, text = checkpoint_comment(agent["state"], record())
+        comment(holder, text)
+        try:
+            sessions.stop(running)
+        except SessionRefused as exc:
+            raise SessionNotStopped(task=task, session=running.session, reason=str(exc)).refused() from exc
+        if not sessions.resume(running, resume_prompt(task, checkpoint)):
+            raise SessionNotResumed(task=task, session=running.session).refused()
     return Restarted(task=task, session=running.session, checkpoint=checkpoint, cwd=running.cwd)
+
+
+@with_request(TaskRestartRequest, "Restarting a task's session")
+def ask_restart(
+    _request: TaskRestartRequest,
+    task: str,
+    feed: BoardFeed,
+    sessions: SessionRestarts | None,
+    ask: Callable[[str, str], bool] | None,
+    asked: Callable[[str], str | None] | None,
+) -> TaskHandedV1:
+    """Hand the task actor the restart of the session holding `task`, refused as `restart_task` refuses it. The request
+    reads whether the session is running and idle, and writes, stops and resumes nothing."""
+    if sessions is None or ask is None or asked is None:
+        raise NoSessionService().refused()
+    agent, holder = _held(task, feed)
+    if holder in _RESTARTING or asked(holder):
+        raise HolderRestarting(task=task, session=holder).refused()
+    _idle(task, holder, sessions)
+    if not ask(holder, task):
+        raise HolderRestarting(task=task, session=holder).refused()
+    return TaskHandedV1(id=agent["uuid"], key=task)

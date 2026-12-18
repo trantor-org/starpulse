@@ -261,7 +261,9 @@ def routes(api: Api) -> list[ApiRoute]:
             patch_task(client(request), to_json(body), task, onto)
 
         record = lambda: stored_record(api, task)[1]["record"]  # noqa: E731 - read only once the restart may go on
-        return restart_task(client(request), whole(request), task, feed, services.restarts, record, commented)
+        return restart_task(
+            client(request), whole(request), task, feed, services.restarts, services.restart_asked, record, commented
+        )
 
     return [
         ReadRoute(

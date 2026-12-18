@@ -22,6 +22,22 @@ class RunningSession:
     busy: str
 
 
+class SessionRestarts(Protocol):
+    """What a restart of a held session asks of the host it runs on."""
+
+    def running(self, holder: str) -> RunningSession | None:
+        """The running process of the session a task's holder names; None when none runs."""
+        ...
+
+    def stop(self, session: RunningSession) -> None:
+        """End `session`'s process; `SessionRefused` when it stays."""
+        ...
+
+    def resume(self, session: RunningSession, prompt: str) -> bool:
+        """Resume `session` under its own id with `prompt`; False when it did not resume."""
+        ...
+
+
 class SessionHarness(Protocol):
     name: str
     transcripts: Path

@@ -53,8 +53,6 @@ export interface KanbanTask {
   live: { machine: string; state: string; at: number; source?: string | null; skill?: string } | null;
   /** The phase machine the task is in and its step, when it is in one: see `climb`. */
   phase?: PhaseAt | null;
-  /** Ready again after waiting: its last Board move was out of Waiting, so a machine state from before it no longer describes the card. */
-  released: boolean;
   /** The freeze the task actor holds the task in, who asked and why; absent or null when the task runs free. */
   frozen?: Frozen | null;
   /** The card's closed stays in the working lane; the one it is in now is `entered` until now. */
@@ -197,7 +195,7 @@ export interface Layout {
 export const filtered = (t: KanbanTask, prefs: Prefs) =>
   matches(t, prefs.query) && (prefs.assignee === null || t.assignee === prefs.assignee) && (prefs.milestone === null || t.milestone === prefs.milestone);
 
-/** A task in the working lane that no session holds, whatever released it. */
+/** A task in the working lane that no session holds, however it came to be so. */
 export const unheld = (t: KanbanTask, roles: Roles) => t.lane === roles.working && t.assignee === "";
 
 /** What a held working card says of its session: the event the task awaits, else how long it has sat idle since its last turn, `unknown` when no running session holds the task, nothing while it works. */
@@ -277,7 +275,7 @@ export function offBoardTask(id: string, record: TaskRecord, roles: Roles, depen
   const lane = (record.status ?? "").toLowerCase().replace(/ /g, "_");
   if (lane !== roles.done && lane !== "completed") return null;
   const prs = cited(pullUrls(record), []);
-  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], parks: parksOf(dependencies), openDeps: 0, prs, pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
+  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], parks: parksOf(dependencies), openDeps: 0, prs, pauseReason: "", live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
 }
 
 /** The Board's tasks as cards: its own fields, the pull requests the server read for it and the machine that last placed it. */
@@ -302,7 +300,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks, openParks: a.incident_parks?.filter((q) => open.has(q.id)),
       openDeps: dependencies.filter((d) => open.has(d)).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      worked: a.worked, released: a.state === roles.ready && a.previous === roles.waiting, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      worked: a.worked, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id) ?? storedPhase(sky.flows, a),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

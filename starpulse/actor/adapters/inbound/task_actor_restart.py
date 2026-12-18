@@ -1,17 +1,23 @@
-"""Restarting or resuming a lost or unstarted session."""
+"""Restarting or resuming a lost or unstarted session, and the restart a request asked for."""
 
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _RESTARTED, _STARTED, logger
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.model.acceptance import resolved
+from starpulse.board.model.writes import locked
 from starpulse.event_log import start_requests
 from starpulse.pulls.adapters.inbound.task_memory import digest
+from starpulse.pulls.adapters.outbound.pull_requests import pull_record
+from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
+from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.sessions.ports.harness import SessionRestarts
 lazy from starpulse.contracts import operator_ask
 
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
@@ -20,6 +26,78 @@ _OPERATOR_RESUME = "operator"
 
 
 class RestartMixin:
+    def restarts_asked(self: TaskActor) -> None:
+        """The follower's callback for the restarts requests asked for: each is done in its task's own turn."""
+        if self._state is None:
+            return
+        for holder, name in start_requests.restarts(self._state).items():
+            self.queued(name, partial(self._restart_asked, name, holder))
+
+    def _restart_asked(self: TaskActor, name: str, holder: str) -> None:
+        """Do the restart of `holder` asked on `name`, then take the ask back. A failure no retry mends is said on the
+        task, so the ask never stays behind to refuse the next one."""
+        state, sessions = self._state, self._session_restarts
+        if state is None or sessions is None or start_requests.restart_asked(state, holder) != name:
+            return  # ended since this call was queued
+        try:
+            done = self._hand_over(name, holder, sessions)
+        except Exception as error:
+            if isinstance(error, shared.Raced) or locked(str(error)):
+                raise  # `queued` runs it again
+            logger.exception("task actor: the restart of %s failed", name)
+            self._not_restarted(name, holder, str(error))
+            done = True
+        if done:
+            start_requests.restarted(state, holder)
+
+    def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts) -> bool:
+        """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended or turned busy
+        since the request, or does not stop, is said on the task and left alone; one that does not resume parks the
+        task. False while a locked database holds the checkpoint back, which asks again."""
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        if agent is None or agent.get("assignee") != holder:
+            return True
+        running = sessions.running(holder)
+        if running is None:
+            if not self._under_restart(name, agent):  # one cut short after its stop is resumed by its start bound
+                self._not_restarted(name, holder, f"session {holder} is not running")
+            return True
+        if running.busy:
+            self._not_restarted(name, holder, f"session {holder} is not idle: {running.busy}")
+            return True
+        pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
+        checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), "pulls": pulls})
+        written = self._apply(
+            name, {}, text, again=lambda: self.queued(name, partial(self._restart_asked, name, holder)), session=holder
+        )
+        if not written.ok:
+            logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
+            return not written.transient
+        try:
+            sessions.stop(running)
+        except SessionRefused as refused:
+            self._not_restarted(name, holder, f"session {running.session} did not stop: {refused}")
+            return True
+        if not sessions.resume(running, resume_prompt(name, checkpoint)):
+            self._not_resumed(name, holder, running.session, text)
+        return True
+
+    def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
+        self._apply(name, {}, f"Not restarted: {why}", session=holder)
+
+    def _not_resumed(self: TaskActor, name: str, holder: str, session: str, checkpoint: str) -> None:
+        """Park the task whose stopped `session` did not resume; a lane that parks no failed start says it on the task."""
+        why = f"session {session} was stopped for a restart and did not resume"
+        with self._lock:
+            # the restart is over: its start bound resumes nothing past the park, and its checkpoint is spent
+            self._memory.keep(name, restarting=None, resumed=True, restart_spent=checkpoint)
+            agent = self._feed.task(name, lean=True)
+            if agent is not None and "start_failed" in self._waits.get(agent["state"], {}):
+                self._fail_start(name, why, "could not be restarted", *shared.HAND_START_ASK)
+                return
+        self._not_restarted(name, holder, why)
+
     def _lose(self: TaskActor, name: str, **flags: Any) -> None:
         """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
         nudge no session could take, a move into Needs attention with no holder): the loss is marked on its record, which a
@@ -137,8 +215,7 @@ class RestartMixin:
                             name,
                             why,
                             "could not be resumed",
-                            "Start one by hand or rescope?",
-                            ("start a session on it by hand", "rescope the task"),
+                            *shared.HAND_START_ASK,
                             getattr(error, "board_fault", False),
                             unstarted=True,
                         )

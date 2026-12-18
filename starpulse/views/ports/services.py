@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from starpulse.sessions.harness import DEFAULT as DEFAULT_HARNESS
 
@@ -18,22 +18,8 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
     from starpulse.scheduler.adapters.remote import Remote
     from starpulse.scheduler.adapters.runtime import Runtime
-    from starpulse.sessions.ports.harness import RunningSession
+    from starpulse.sessions.ports.harness import SessionRestarts
     from starpulse.views.ports.signal_folds import SignalFoldReader
-
-
-class SessionRestarts(Protocol):
-    def running(self, holder: str) -> RunningSession | None:
-        """The running process of the session a task's holder names; None when none runs."""
-        ...
-
-    def stop(self, session: RunningSession) -> None:
-        """End `session`'s process; `SessionRefused` when it stays."""
-        ...
-
-    def resume(self, session: RunningSession, prompt: str) -> bool:
-        """Resume `session` under its own id with `prompt`; False when it did not resume."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -64,7 +50,12 @@ class Services:
     """Whether the harness confirms the session an id names is running: a dispatch of any other id is refused."""
     events: CloudEventsIngest | None = None
     restarts: SessionRestarts | None = None
-    """Stops and resumes a held session for `POST /api/tasks/{id}/restart`; None starts and resumes none."""
+    """Stops and resumes a held session for `POST /api/tasks/{id}/restart`, and says whether one is idle for the v1 route;
+    None starts and resumes none."""
+    ask_restart: Callable[[str, str], bool] | None = None
+    """Hands the task actor the restart of `(holder, task)`; False when one of that session is already asked."""
+    restart_asked: Callable[[str], str | None] | None = None
+    """The task the unended restart of a holder was asked on, None for none."""
     webhook: Callable[[str | None, bytes], tuple[int, dict]] | None = None
     """Answers one `POST /intake/grafana`: `(authorization, body)` to `(status, JSON body)`."""
     scheduler: Runtime | Remote | None = None

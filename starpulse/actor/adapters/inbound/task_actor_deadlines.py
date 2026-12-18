@@ -99,8 +99,7 @@ class DeadlinesMixin:
                     name,
                     derivation.unstarted_why(session, shared._START_BOUND_S),
                     "dispatch never started",
-                    "Start one by hand or rescope?",
-                    ("start a session on it by hand", "rescope the task"),
+                    *shared.HAND_START_ASK,
                     unstarted=True,
                 )
                 return

@@ -58,6 +58,7 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionsV1,
     SessionV1,
+    TaskHandedV1,
 )
 from starpulse.contracts.api.dto.view_model import (
     ClustersViewModel,
@@ -114,6 +115,8 @@ BODIES: dict[str, Any] = {
     "v1_session_change": SessionV1,
     "v1_scheduler": SchedulerReadV1,
     "v1_scheduler_change": SchedulerChangeV1,
+    "v1_task_start": TaskHandedV1,
+    "v1_task_restart": TaskHandedV1,
     "scheduler": SchedulerRead | ApiError,
     "scheduler_change": SchedulerChange,
     "health_change": Health,
@@ -229,7 +232,7 @@ _TASK_PARAM = "The task's key, an alias it carries or its UUID."
 
 def path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
-    if path.startswith("/api/tasks/"):
+    if path.startswith(("/api/tasks/", "/api/v1/tasks/")):
         parameter["description"] = _TASK_PARAM
     return parameter
 

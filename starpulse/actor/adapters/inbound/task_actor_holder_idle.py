@@ -99,8 +99,7 @@ class HolderIdleMixin:
         self._lose(name, unreachable=True)
 
     def _holder(self: TaskActor, name: str) -> str:
-        holder = str((self._read(name) or {}).get("assignee") or "")
-        return "" if holder == "released" else holder
+        return str((self._read(name) or {}).get("assignee") or "")
 
     def _covering_blockers(self: TaskActor, name: str) -> list[str]:
         """The owner of each open `global` incident holding `name` that its holder did not find, which blocks its start."""

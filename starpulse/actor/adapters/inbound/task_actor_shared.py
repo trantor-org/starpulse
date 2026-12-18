@@ -112,6 +112,8 @@ _AT_WORK = WOKE - {DISPATCHED}  # the events a session itself reports while it w
 #: The longest a delivery run lasts: its gates and push are bounded at three hours, and marking the PR ready follows.
 RUN_MAX_S = 4 * 3600.0
 _LAUNCH = "launch"  # the operator moved an unheld task in: the actor starts its session
+#: The question and choices of a park for a session a hand could start.
+HAND_START_ASK = ("Start one by hand or rescope?", ("start a session on it by hand", "rescope the task"))
 _ASK = "ask"  # `POST /api/tasks/{id}/start` handed its start over: the actor launches it, room or none
 #: The prefix of the deadline key that checks whether a working task's session went silent (`SILENCE_S`).
 _SILENT = "silent:"

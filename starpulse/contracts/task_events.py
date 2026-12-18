@@ -305,7 +305,7 @@ class Empty(TypedDict):
     __pydantic_config__ = _STRICT  # type: ignore[misc]
 
 
-#: A release is empty, or a lapse that names its whole shape: the fold reads all three of a lapse's fields.
+#: A release is empty, or a lapse that names its whole shape, as stored History holds them.
 Released = Empty | ReleasedLapse
 
 

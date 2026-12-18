@@ -17,14 +17,6 @@ describe("the cards drawn from a snapshot with renamed States", () => {
     expect(merge(snapshot([])).roles).toEqual(RENAMED_ROLES);
   });
 
-  it("mark a card released when it moved from the waiting State to the ready State", () => {
-    const cards = kanbanTasks(merge(snapshot([
-      { id: "T-1", state: "todo", previous: "parked" }, { id: "T-2", state: "todo", previous: "inbox" }, { id: "T-3", state: "parked", previous: "todo" },
-    ])));
-
-    expect(cards.map((c) => [c.id, c.released])).toEqual([["T-1", true], ["T-2", false], ["T-3", false]]);
-  });
-
   it("leave the finished State's cards off the open set a card's dependencies count", () => {
     const cards = kanbanTasks(merge(snapshot([
       { id: "T-1", state: "shipped" }, { id: "T-2", state: "doing", dependencies: ["T-1"] } as never,

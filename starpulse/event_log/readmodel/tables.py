@@ -79,7 +79,6 @@ tasks = Table(
     Column("created_by", String, nullable=True),
     Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
-    Column("released", JSON, nullable=True),
     #: A Task's creation answers, the dependency needs it holds, its actor's memory and its aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),

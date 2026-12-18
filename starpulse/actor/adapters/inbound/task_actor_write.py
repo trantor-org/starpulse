@@ -140,9 +140,9 @@ class WriteMixin:
 
     def _refuse(self: TaskActor, name: str, source: str, target: str, written: Written) -> bool:
         """A move refused by a rule of the board (`lint`: a rule or guard names what is missing) tells the task's holder
-        when one is alive, else moves the task to Needs attention with the refusal; any other refusal is a failed action,
-        which goes to Needs attention too. The fault's own move is left: a refusal there has nowhere further to go. Say
-        whether the task moved."""
+        when one is alive or was already told, else moves the task to Needs attention with the refusal; any other refusal
+        is a failed action, which goes to Needs attention too. The fault's own move is left: a refusal there has nowhere
+        further to go. Say whether the task moved."""
         if target == self._moves.get((source, self._fault_event(source))):
             return False
         if written.lint and self._tell_refusal(name, target, written.output):

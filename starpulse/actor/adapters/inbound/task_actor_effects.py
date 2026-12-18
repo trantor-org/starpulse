@@ -103,9 +103,10 @@ class EffectsMixin:
         pull request changes, so without the note and the wake a task whose move is refused sits in its lane with the reason
         only in the service log, and without the memo of the note each retry would wake the holder with the same line
         again. The note names the head, so a restart, a lane round trip or a refusal that returns does not repeat what the
-        task's comments already hold. False when no holder is alive: the caller moves the task to Needs attention."""
+        task's comments already hold. False when no holder is alive and the note is not on the task: the caller moves
+        the task to Needs attention. A told refusal stays put though its holder stopped, as the note promises."""
         agent = self._feed.task(name, lean=True)
-        if agent is None or self._port.alive(name) is False:
+        if agent is None:
             return False
         roles = self._feed.roles
         prefix, wake = next((each for lane, each in _REFUSALS.items() if roles.has(lane, target)), _REFUSED)
@@ -115,10 +116,13 @@ class EffectsMixin:
             f"{prefix} {reason}. The task actor tries the move again when the task or its pull request changes; "
             f"do not retry it{f' (head {heads})' if heads else ''}"
         )
+        told = note in self._comment_texts(name)
+        if not told and self._port.alive(name) is False:
+            return False
         self._memory.keep(
             name, lint_held=digest(_lint_record(agent)), refused=note
         )  # an edit that repairs it is a change
-        if note in self._comment_texts(name):
+        if told:
             return True
         # the head goes in the wake too: without it a new head's line repeats the last one byte for byte
         if not self._wake_holder(name, wake, reason, **({"head": heads} if heads else {})):

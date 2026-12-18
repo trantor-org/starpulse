@@ -122,7 +122,6 @@ SUMMARY = (
     MILESTONE,
     tasks.c.assignee,
     PREVIOUS,
-    tasks.c.released,
     ARCHIVED,
     tasks.c.archived_on,
     tasks.c.labels,
