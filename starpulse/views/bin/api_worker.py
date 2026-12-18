@@ -61,6 +61,7 @@ from starpulse.runs.model import opt_in
 from starpulse.scheduler.adapters.exposition import autopilot_exposition, incident_hold_exposition
 from starpulse.scheduler.adapters.remote import Remote
 from starpulse.sessions import identity
+from starpulse.sessions.states import SessionStates
 from starpulse.views.adapters.inbound import documented_reads, tracing
 from starpulse.views.adapters.inbound.asgi_app import page_app
 from starpulse.views.adapters.inbound.page_server import DRAIN_S, PageServer
@@ -312,6 +313,7 @@ def serve_page(
         harnesses=config.harnesses,
         harness_settings=kept_harnesses,
         harness=config.harness,
+        sessions=SessionStates(log.engine, config.session_harnesses()).rows,
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
         dispatch=dispatcher(
             log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)

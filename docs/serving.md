@@ -404,6 +404,12 @@ GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) an
                    a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
                    for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
                    the position is no longer held, on which the client reads the status again
+GET /api/sessions  {position, items}: each harness's sessions bound to an open Task, as `{session, harness, task, state,
+                   lastTurnAt}`, `task` a `{uuid, key}` and `state` one of `working`, `idle`, `ended` (no process runs it) and
+                   `unknown` (its adapter reports none); `?task=` (key or UUID) keeps one Task's, archived too. With
+                   `stream=true`: a `next` event holding each session as it stands, then one for each whose state a harness
+                   event changes; turns send nothing. It takes no `from`: a reconnect is sent the sessions as they stand. A
+                   Cursor session publishes no turn event, so the stream hears it only when its Task's harness machine moves
 GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
                    record or history), in id order, and with `archived=true` newest first. The query names what every row must
                    hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,
@@ -548,6 +554,10 @@ only record. The `EventStore` name stays because the board still speaks in Event
   `pins` (the session each `Claimed` pinned, once, at its first claim) and `lane_request` (the `LaneRequested` the task
   actor has yet to settle, with its version and time) and `seed` (the `SeedReopened` that reopened the task, with the
   `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
+- `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
+  when the task leaves the state; `completed_at` is when it reached a done state, kept once archived from there and null
+  again once reopened; `task_dependencies.done` is whether the task waited on is archived or done, restated by a save of
+  either end.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the
   row's `seq`, the global, increasing position of the last Event folded onto it.
 - Event-log pruning never touches these tables.

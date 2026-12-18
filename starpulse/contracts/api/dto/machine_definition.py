@@ -1,12 +1,12 @@
 """A machine document and the board policy's table rows, as a machine write takes them: `machine.schema.json` field by
 field, and the policy tables' columns."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from pydantic import AfterValidator, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from starpulse.contracts.api._base import _Request
+from starpulse.contracts.api._base import _Api, _Request
 
 _NAME = r"^[A-Za-z][A-Za-z0-9_-]*$"
 _WORDS = r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -195,6 +195,26 @@ class MachineLink(_Request):
 MachineType = Literal["machine", "phase machine", "sub-machine"]
 
 
+class LedgerPlace(_Api):
+    """Where one state sits on the Star Map's machine screen, before the page scales it to its canvas."""
+
+    column: int = Field(..., description="Its breadth-first depth from the initial state, from 0.")
+    row: int = Field(..., description="0 on the main line, below zero above it, above zero below it.")
+    inColumn: int = Field(..., description="How many states share its column, itself included.")
+    sides: list[Literal["above", "below", "right", "left"]] = Field(
+        ..., description="The sides of the state its name tries, in order."
+    )
+
+
+class MachineGeometry(TypedDict, total=False):
+    """A machine's computed layout: every machine's `ledger` by state id, the Board's and the phase machine's `levels`,
+    and the Board's `review`."""
+
+    levels: JsonValue
+    review: JsonValue
+    ledger: dict[str, LedgerPlace]
+
+
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
@@ -215,12 +235,13 @@ class MachineRecord(_Request):
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
     geometry: Annotated[
-        dict[str, JsonValue],
+        MachineGeometry,
         Field(
-            default_factory=dict,
+            default_factory=MachineGeometry,
             json_schema_extra={"readOnly": True},
-            description="D8: the machine's computed layout (state places, tier grid, zoom per line count, path routes), "
-            "computed once per version of the machines it is worked out from, so it can change while this machine's `hash` "
-            "does not.",
+            description="D8: the machine's computed layout: its `ledger` (each state's column, row and name sides), and "
+            "the Board's and the phase machine's `levels` (state places, tier grid, zoom per line count, path routes), "
+            "computed once per version of the machines it is worked out from, so it can change while this machine's "
+            "`hash` does not.",
         ),
     ]

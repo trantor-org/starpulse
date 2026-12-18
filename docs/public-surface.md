@@ -311,7 +311,7 @@ A task, doc and milestone answer with `id` (its UUID, never changed by a rename)
 `/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
 `GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
 
-The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor`, `GET /api/health`, `GET /api/board` and `GET /api/scheduler` answer the models the document declares for them.
+The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor`, `GET /api/health`, `GET /api/board`, `GET /api/scheduler` and `GET /api/sessions` answer the models the document declares for them.
 
 A task's pull request link is keyed by the task's UUID (`task_links`, events `link-written` and `link-removed` on the
 `task-link` stream), so a renamed task keeps its links. No HTTP route writes or removes one. A session publishes a

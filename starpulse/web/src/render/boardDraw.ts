@@ -1,16 +1,15 @@
 // The Board's and the state levels' drawing: the galaxies, moons and planets with their stems, states and orbiting tasks, the DAG hangars tied to a
-// state, the Board's and machines' flow lines, the sun and the DAGs' own step graphs. It draws from the frame's context and primitives (draw.ts)
+// state, the Board's and machines' flow lines and the sun. It draws from the frame's context and primitives (draw.ts)
 // and from what the renderer owns (`BoardIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
-import { fanBadge, stepStatus } from "../features/fanout/fanoutModel";
 import { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, PHASE, easeO, rgba, tierColor, type Drawing, type DrawCtx } from "./draw";
 import { CORE, MACHINE_RING, NAME_INK, STEM } from "./boardPalette";
 import { ICE, token } from "./palette";
 import { activeDag, dagTurn, IDLE, nameLines, touches, turnDags, type Pivot, type Ties } from "./dagTies";
 import {
   BOARD_COLOR, SUN_R, TAU, bez, clip, curveOf, dotR, stateR, taskSlot, terminal, textW,
-  type BEdge, type Curve, type GNode, type MEdge, type MState, type Planet, type Pt, type Scene,
+  type BEdge, type Curve, type MEdge, type MState, type Planet, type Pt, type Scene,
 } from "./scene";
-import { FLARE, PULSE, RING, TRAVEL, countOn, type Move, type Moves, type Sky } from "./sky";
+import { FLARE, PULSE, TRAVEL, countOn, type Move, type Moves, type Sky } from "./sky";
 
 /** How a tied DAG's orbiter looks: the Spinner while its DAG runs, else its last run's colour, with a dashed ring after a failed run. */
 export const orbiterLook = (status: string) => ({ spin: status === "running", color: status === "queued" ? MUTED : DAG_COLOR[status] || MUTED, dashed: status === "failed" });
@@ -22,10 +21,6 @@ export const lensLook = (state: string) => {
   const look = orbiterLook(LENS_STATUS[state] ?? "queued");
   return state === "running" ? { ...look, color: PHASE } : look;
 };
-
-/** The ring a DAG's run ending at `fin` has on screen at `now`, as its age from 0 to 1: one ring per event, over PULSE, never repeated. */
-export const dagRings = (fin: number | undefined, now: number): number[] =>
-  fin !== undefined && fin <= now && now - fin < PULSE ? [(now - fin) / PULSE] : [];
 
 /** What the renderer owns and the Board's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
 export interface BoardIO {
@@ -451,60 +446,6 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       label(p.name, p.x + ux * (off + Math.abs(ux) * hw * 1.05), p.y + uy * off + (uy < 0 ? -16 : 0), hot, sub, size);
     }
   }
-  function drawStars() {
-    for (const grp of io.scene!.groups) {
-      for (const s of grp.stars) {
-        const live = !!s.active?.some((r) => r.status === "running"), status = live ? "running" : s.status;
-        const col = DAG_COLOR[status] || MUTED, hot = isHot("dag", s), g = s.glyph;
-        if (hot || status === "running") {
-          // no resting glow: only a hovered or currently running DAG gets a faint halo
-          const glow = cx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.br * 1.3);
-          glow.addColorStop(0, rgba(col, 0.09));
-          glow.addColorStop(1, rgba(col, 0));
-          cx.fillStyle = glow;
-          cx.beginPath();
-          cx.arc(s.x, s.y, s.br * 1.3, 0, TAU);
-          cx.fill();
-        }
-        label(s.label, s.x, s.y + g.h / 2 + 16 / dc.K, hot, null, 11);
-        // the DAG's own step graph in miniature: rounded links streaming toward the step that waits, ringed steps
-        const nr = (g.nodes.length === 1 ? 5.5 : 4) * (hot ? 1.15 : 1);
-        const ss = (n: GNode) => stepStatus(s, n.name, n.status);
-        for (const [p, q] of g.links) {
-          const a = { x: s.x + p.x, y: s.y + p.y, color: DAG_COLOR[ss(p)] || MUTED }, b = { x: s.x + q.x, y: s.y + q.y, color: DAG_COLOR[ss(q)] || MUTED };
-          const running = ss(p) === "running" || ss(q) === "running", dx = (b.x - a.x) / 2;
-          flowLine(a, b, hot || running ? 0.8 : 0.42, running ? 0.6 : 0, [1.5, 3.5]);
-          cx.beginPath();
-          cx.moveTo(a.x + nr, a.y);
-          cx.bezierCurveTo(a.x + dx, a.y, b.x - dx, b.y, b.x - nr, b.y);
-          cx.stroke();
-          cx.setLineDash([]);
-        }
-        for (const n of g.nodes) {
-          const st = ss(n), c = DAG_COLOR[st] || col, idle = st === "not_started", x = s.x + n.x, y = s.y + n.y;
-          dot(x, y, nr, rgba(token("bg0"), 0.9));
-          circle(x, y, nr, rgba(c, hot ? 1 : idle ? 0.45 : 0.85), hot ? 1.4 : 1);
-          dot(x, y, nr * 0.34, rgba(c, idle ? 0.45 : 0.9));
-          for (const r of io.moves.rings) if (r.dag === s.name && r.step === n.name) pulse(x, y, nr, (io.T - r.at) / RING, DAG_COLOR[r.status], 16); // a run entering or ending in this step rings it once
-        }
-        // the fan-out badge: the runs this DAG has running over its pool's cap, plus any waiting; red once the pool is full
-        const fan = fanBadge(s, io.S?.pools);
-        if (fan) {
-          const bc = fan.full ? DAG_COLOR.failed : ACT, bw = textW(fan.text, 10.5) / dc.K + 6 / dc.K, bh = 15 / dc.K;
-          const bx = s.x + g.w / 2 + nr + 8 / dc.K, by = s.y - g.h / 2 - nr - 10 / dc.K;
-          cx.fillStyle = rgba(token("bg0"), 0.85);
-          cx.strokeStyle = rgba(bc, 0.8);
-          cx.lineWidth = 1 / dc.K;
-          cx.beginPath();
-          cx.roundRect(bx, by - bh / 2, bw, bh, bh / 2);
-          cx.fill();
-          cx.stroke();
-          text(fan.text, bx + bw / 2, by + 0.5 / dc.K, 10.5 / dc.K, bc, "center", 500);
-        }
-        for (const age of dagRings(io.moves.flare[s.name], io.T)) pulse(s.x, s.y, s.br, age, ACT, 38); // each run ending rings its DAG
-      }
-    }
-  }
   /** The galaxies, moons and Board edges, which hold between changes: the clock moves none of them, so the renderer pastes them from a saved picture. */
   function drawStill() {
     drawGalaxies();
@@ -520,5 +461,5 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       sc.moons.map((m) => (m.pager?.hidden ?? [m.name]).flatMap(io.moving).length).join(),
     ];
   }
-  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawPlanets, drawTasks, drawLenses, drawMachineEdges, drawStates, drawMachineTasks, drawStars };
+  return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawPlanets, drawTasks, drawLenses, drawMachineEdges, drawStates, drawMachineTasks };
 }

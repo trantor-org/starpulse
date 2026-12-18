@@ -89,7 +89,7 @@ class Task(BaseModel):
 
 class TaskDependency(BaseModel):
     """One task a task waits on, as the `task_dependencies` table stores it: both ends by `id`, `n` the place in the
-    task's list."""
+    task's list, `done` whether the task waited on is finished."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -97,6 +97,7 @@ class TaskDependency(BaseModel):
     task_id: str
     depends_on_task_id: str
     n: int
+    done: bool
 
 
 #: The names a write body gives a field other than its canonical one. The ones below spell a record field in camel case.
@@ -161,6 +162,8 @@ EXTRA: dict[str, frozenset[str]] = {
             "seq",
             "version",
             "plan_revisions",
+            "state_times",
+            "completed_at",
             "pins",
             "lane_request",
             "seed",

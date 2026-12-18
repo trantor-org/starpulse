@@ -28,6 +28,7 @@ from starpulse.event_log.store.state_rows import keyed_ids, rows_of, with_ids
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.board_layout import board_layout
+from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import BOARD, Documents, document, parents_of, record
 from starpulse.views.model.progress_level import progress_layout
 from starpulse.views.model.review_level import review_level
@@ -68,8 +69,9 @@ def record_inputs(store: MachineStore | None) -> object:
 
 def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None = None) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under; 404 for a name the
-    store holds no active machine of. The Board's and the phase machine's carry their `geometry`, worked out from the
-    machines `feed` draws: the Board's laid out for its open lanes with its Review level, the phase machine's level."""
+    store holds no active machine of. Its `geometry` holds its ledger, and the Board's and the phase machine's also what
+    is worked out from the machines `feed` draws: the Board's laid out for its open lanes with its Review level, the
+    phase machine's level."""
     known = _stored(store)
     if name not in known:
         raise NotHere(noun="machine", ref=name).refused()
@@ -77,10 +79,11 @@ def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None
     if store and digest:
         # the version the hash names, not one a write since replaced
         known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
-    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": _geometry(name, feed)})
+    geometry = {"ledger": machine_ledger(known[name])} | _levels(name, feed)
+    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": geometry})
 
 
-def _geometry(name: str, feed: BoardFeed | None) -> dict[str, object]:
+def _levels(name: str, feed: BoardFeed | None) -> dict[str, object]:
     if feed is None:
         return {}
     if name == BOARD:

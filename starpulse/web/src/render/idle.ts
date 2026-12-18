@@ -88,8 +88,8 @@ const MOVE_S = Math.max(TRAVEL + PULSE, FLARE);
 
 const running = (d: Motion["dags"][number]) => d.status === "running" || !!d.active?.some((r) => r.status === "running");
 
-/** Motion that needs the display's pace: a task move in flight or queued, a just-finished DAG, a fly-to, a transition. */
-const driven = (m: Motion) => m.flying || m.transitioning || m.moves.some((e) => m.now - e.at < MOVE_S) || m.dags.some((d) => m.now - Date.parse(d.finishedAt) / 1000 < FLARE);
+/** Motion that needs the display's pace: a task move in flight or queued, a fly-to, a transition. */
+const driven = (m: Motion) => m.flying || m.transitioning || m.moves.some((e) => m.now - e.at < MOVE_S);
 
 /** Whether anything needs the next frame: `driven` motion, a running (in any of its runs) DAG or a running qa lens. */
 export const animating = (m: Motion): boolean => driven(m) || !!m.lens || m.dags.some(running);

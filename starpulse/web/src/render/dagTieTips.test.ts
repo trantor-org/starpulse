@@ -24,8 +24,9 @@ describe("a tied DAG's status", () => {
 describe("a hangar's tooltip", () => {
   const html = pivotTip({ state: "done", orbs: [orb("main-follow", anchor("write", "MERGED")), orb("apply-on-merge", anchor("cue", "MERGED"))] }, { sky, stateName });
 
-  it("says what a click and a right-click do", () => {
-    expect(plain(html)).toContain("click opens them · right-click comes back");
+  it("heads the card with the state its DAGs act on and offers no click", () => {
+    expect(plain(html)).toContain("DAGs that act on Done DAGs · Done");
+    expect(plain(html)).not.toContain("click");
   });
 
   it("names each DAG with its status and whether it writes or is cued", () => {

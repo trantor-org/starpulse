@@ -231,38 +231,31 @@ describe("the hover card and the pinned panel's hop table", () => {
 describe("what a hover draws", () => {
   const task = { kind: "task", o: { id: "PROJ-7" } }, other = { kind: "task", o: { id: "PROJ-8" } };
   const ses = { kind: "mtask", o: { id: "PROJ-7", flow: "in-progress" } };
-  const dag = { kind: "dag", o: { name: "board-scheduler" } };
   const pin: Subject = { kind: "task", id: "PROJ-7" };
 
   it("traces a hovered task or machine task but only highlights: nothing is veiled until a click pins it", () => {
-    expect(draws(task, null)).toEqual({ trace: { subject: { kind: "task", id: "PROJ-7" }, veil: false }, dag: null });
-    expect(draws(ses, null).trace).toEqual({ subject: { kind: "mtask", id: "PROJ-7", flow: "in-progress" }, veil: false });
+    expect(draws(task, null)).toEqual({ subject: { kind: "task", id: "PROJ-7" }, veil: false });
+    expect(draws(ses, null)).toEqual({ subject: { kind: "mtask", id: "PROJ-7", flow: "in-progress" }, veil: false });
   });
 
   it("veils from the click itself, even while the pointer still rests on the dot", () => {
-    expect(draws(task, subjectOf(task))).toEqual({ trace: { subject: pin, veil: true }, dag: null });
-    expect(draws(null, pin).trace).toEqual({ subject: pin, veil: true });
+    expect(draws(task, subjectOf(task))).toEqual({ subject: pin, veil: true });
+    expect(draws(null, pin)).toEqual({ subject: pin, veil: true });
   });
 
   it("traces another hovered task without a veil while one stays pinned", () => {
-    expect(draws(other, pin).trace).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });
-  });
-
-  it("draws no DAG tether for a hovered task and no trace for a hovered DAG", () => {
-    expect(draws(task, null).dag).toBeNull();
-    expect(draws(ses, null).dag).toBeNull();
-    expect(draws(dag, null)).toEqual({ trace: null, dag: dag.o });
+    expect(draws(other, pin)).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });
   });
 
   it("traces a task the Recent rail spots even when the level lights its state body in its place", () => {
     const spot: Subject = { kind: "task", id: "PROJ-9" };
-    expect(draws({ kind: "galaxy", o: {} }, null, spot)).toEqual({ trace: { subject: spot, veil: false }, dag: null });
-    expect(draws(other, pin, spot).trace).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });
+    expect(draws({ kind: "galaxy", o: {} }, null, spot)).toEqual({ subject: spot, veil: false });
+    expect(draws(other, pin, spot)).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });
   });
 
   it("draws nothing for any other hover", () => {
-    expect(draws({ kind: "state", o: {} }, null)).toEqual({ trace: null, dag: null });
-    expect(draws(null, null)).toEqual({ trace: null, dag: null });
+    expect(draws({ kind: "state", o: {} }, null)).toBeNull();
+    expect(draws(null, null)).toBeNull();
   });
 });
 

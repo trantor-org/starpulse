@@ -224,9 +224,12 @@ def main(argv: list[str] | None = None) -> None:
         from starpulse.runtime.wiring import run_adapters
         from starpulse.runtime.writer_followers import feed_followers
 
+        def followers(parser: argparse.ArgumentParser, config: Any) -> Any:
+            return feed_followers(run_adapters(parser, config), buckets.state(config), config.session_harnesses())
+
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
-            followers=lambda parser, config: feed_followers(run_adapters(parser, config), buckets.state(config)), hold=hold, relay=event_relay.start,
+            followers=followers, hold=hold, relay=event_relay.start,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
     from starpulse.pulls.bin import pulls_worker

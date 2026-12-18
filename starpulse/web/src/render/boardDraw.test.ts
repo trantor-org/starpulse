@@ -46,7 +46,6 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
   b.drawMachineEdges(sc.mEdges);
   b.drawStates(sc.mStates, true);
   b.drawMachineTasks();
-  b.drawStars();
   return seen;
 }
 

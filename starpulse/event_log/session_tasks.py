@@ -4,7 +4,7 @@ also holds the session's newest dispatch, which is where a restart reads whether
 which dispatch its session has not ended."""
 
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -15,7 +15,7 @@ from starpulse.contracts.harness import Harness, SessionId, holder_id
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import session_tasks
 
-__all__ = ["bind", "bound", "links", "newest_dispatch", "started"]
+__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "started"]
 
 _SESSION = TypeAdapter(SessionId)
 
@@ -95,6 +95,16 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
             {"session": row.session, "harness": row.harness, "boundAt": row.at, "replaces": holder_id(row.replaces)}
             for row in db.execute(found)
         ]
+
+
+def listed(engine: Engine, task: str | None) -> Sequence[Any]:
+    """The `harness`, `session` and task (`uuid`, `key`) of each session bound to `task`, or with none to any task not
+    archived, oldest binding first."""
+    c = session_tasks.c
+    bound_to = _of(task) if task is not None else c.task_id.in_(task_uuid.open_tasks())
+    found = select(c.harness, c.session, c.task_id.label("uuid"), task_uuid.key_of(c.task_id).label("key"))
+    with engine.connect() as db:
+        return db.execute(found.where(bound_to).order_by(c.at, c.id)).all()
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:
