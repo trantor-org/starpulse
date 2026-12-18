@@ -5,7 +5,7 @@ One script times a running page against its latency budget and another loads it 
 
 | Script | Measures | Needs |
 | --- | --- | --- |
-| `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms for a request and a stream, 200 ms for a page surface (first paint, view switch, task modal, fly-to), 16.7 ms a frame | a running StarPulse and Google Chrome |
+| `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, the Clusters view's first paint and a sector open (the first row's note lists the `/api` paths the page requested), each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms for a request and a stream, 200 ms for a page surface (first paint, view switch, task modal, fly-to), 16.7 ms a frame | a running StarPulse and Google Chrome |
 | `load.py` | a Locust crowd of viewers, each holding the `health` subscription open and reading the `/api` routes: per-route p50, p95 and p99 and the subscription's first event, against 50 ms | a running StarPulse |
 
 Run them from the repository root after `uv sync`; `page_latency.py` and `load.py` also need `uv sync --group bench`.

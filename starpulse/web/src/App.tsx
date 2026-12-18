@@ -172,7 +172,8 @@ export function App() {
 
   const toneOf = useCallback((state: string) => roleOf(hud.roles, state), [hud.roles]);
   // the states that close a task: a link to one draws nothing, so a task moving into one changes the Clusters chart
-  const closedStates = useMemo(() => [hud.roles.done, hud.roles.final].filter((s): s is string => !!s), [hud.roles]);
+  // null until the Board's roles arrive: a chart drawn before them would draw its Done tasks
+  const closedStates = useMemo(() => (Object.keys(hud.roles).length ? [hud.roles.done, hud.roles.final].filter((s): s is string => !!s) : null), [hud.roles]);
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {

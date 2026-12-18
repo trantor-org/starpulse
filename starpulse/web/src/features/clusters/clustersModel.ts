@@ -1,7 +1,7 @@
-// What the Clusters view holds beyond the server's model: where the operator has drilled to, which cells that draws and where, and the
-// move and scale from the unit circle to the stage. The model's polygons are drawn as sent (only moved and scaled): a drill draws the
-// layout the server sent for it, on the whole circle. This derives no grouping, count or outline.
-import type { ClusterCell, ClusterPlace, ClusterSector, ClustersModel, TaskChange } from "../../api";
+// What the Clusters view holds beyond its model: where the operator has drilled to, which cells that draws and where, and the
+// move and scale from the unit circle to the stage. The model's polygons are drawn as they are (only moved and scaled): a drill draws the
+// model's layout for it, on the whole circle. This derives no grouping, count or outline.
+import type { ClusterCell, ClusterPlace, ClusterSector, ClustersModel } from "../../api";
 
 export type Point = readonly [number, number];
 export interface Stage { w: number; h: number }
@@ -56,10 +56,10 @@ export function scopeOf(model: ClustersModel, trail: Trail): Scope {
   return { sector, cell: cell.cell, ...drilled(cell.cell.drill, holding(cell.cell.children)) };
 }
 
-/** `trail` cut to what `model` still holds: the sector, then each task that still holds others inside it, so a drill whose end is gone falls back to its nearest surviving parent. */
+/** `trail` (itself when nothing is cut) cut to what `model` still holds: the sector, then each task that still holds others inside it, so a drill whose end is gone falls back to its nearest surviving parent. */
 export function survivors(model: ClustersModel, trail: Trail): Trail {
   const sector = model.sectors.find((s) => s.id === trail[0]);
-  if (!sector) return [];
+  if (!sector) return trail.length ? [] : trail;
   const all = cellsOf(model);
   const kept = [sector.id];
   for (const id of trail.slice(1)) {
@@ -70,26 +70,7 @@ export function survivors(model: ClustersModel, trail: Trail): Trail {
   return kept.length === trail.length ? trail : kept;
 }
 
-/** What one change of the Tasks stream does to the chart: `reread` when a link or a drawn task's open state changed, `{ id, state }` when only a drawn task's lane did, else nothing.
- * A machine move carries no card, so it is neither; a card names the links it holds now, and a task is linked by the open tasks it waits on (a Done one, listed in `finishedDependencies`, draws no link), and one reopened from a closed lane is read for as any other task that opens. */
-export function reactionOf(all: ReadonlyMap<string, Placed>, { id, event, card }: TaskChange, closed: readonly string[]): "reread" | { id: string; state: string } | null {
-  if (event) return null;
-  const drawn = all.get(id)?.cell;
-  if (!card || closed.includes(card.state)) return drawn ? "reread" : null;
-  if (!drawn && card.previousLane && closed.includes(card.previousLane)) return "reread"; // reopened: the tasks that waited on it draw a link to it again
-  const waits = new Set(card.type === "retro" ? [] : card.dependencies.flatMap(({ kind, task }) => (kind !== "OPERATOR" && task && task.id !== id && !card.finishedDependencies.includes(task.id) ? [task.id] : [])));
-  const held = new Set(drawn?.waitsOn);
-  if (waits.size !== held.size || [...waits].some((w) => !held.has(w))) return "reread";
-  return drawn && drawn.state !== card.state ? { id, state: card.state } : null;
-}
-
-/** `model` with the task `id` in `state`, named `lane`: a lane move recolours its star and rewrites its tooltip and nothing else. */
-export function recoloured(model: ClustersModel, id: string, state: string, lane: string): ClustersModel {
-  const paint = (cell: ClusterCell): ClusterCell => ({ ...cell, ...(cell.id === id ? { state, lane } : {}), children: cell.children.map(paint) });
-  return { ...model, sectors: model.sectors.map((s) => ({ ...s, roots: s.roots.map(paint) })) };
-}
-
-/** The ranking the model sent for the scope: the board's, the drilled sector's or the drilled task's, in the model's order. */
+/** The model's ranking for the scope: the board's, the drilled sector's or the drilled task's, in the model's order. */
 export const blockersOf = (model: ClustersModel, scope: Scope): ClustersModel["blockers"] => (scope.cell ?? scope.sector ?? model).blockers;
 
 /** The chart's circle in the stage, as the mockup places it: inside a margin of 56 px above, 34 below and 20 aside, 34 px in from the

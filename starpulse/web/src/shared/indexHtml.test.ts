@@ -48,6 +48,7 @@ describe("index.html's early reads", () => {
       matchMedia: (q: string) => { matches: boolean };
       __boot?: { opensOn: string };
       __earlyRecord?: { id: string; read: unknown };
+      __earlyList?: Promise<{ ok: boolean; json: () => Promise<unknown> }>;
       __earlyRead?: { name: string; read: Promise<{ ok: boolean; json: () => Promise<unknown> }>; jobs?: Promise<{ ok: boolean; json: () => Promise<unknown> }> };
     } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
     if (filled) win.__boot = { opensOn };
@@ -120,6 +121,16 @@ describe("index.html's early reads", () => {
 
     expect(win.__earlyRead!.name).toBe(view);
     expect(asked.filter((a) => a.url !== "/api/views/jobs/model").map((a) => a.url)).toEqual([view === "kanban" ? MODEL : STAR_MODEL]);
+  });
+
+  it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
+    const { win, asked, parsed } = start("?view=clusters");
+    const list = await win.__earlyList!;
+
+    expect([list.ok, await list.json()]).toEqual([true, "read /api/tasks?limit=250"]);
+    expect(asked.map((a) => a.url)).toContain("/api/tasks?limit=250");
+    expect(parsed).toContain("/api/tasks?limit=250");
+    expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([undefined, undefined]);
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {

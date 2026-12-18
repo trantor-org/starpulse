@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { BOARD_DRAWN } from "./boardDrawn";
-import { clustersRead } from "../features/clusters/fixtures";
+import { listed, tasksPage } from "../features/clusters/fixtures";
 import { card } from "../tests/cards";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 import { sseBody } from "../tests/sseBody";
@@ -41,7 +41,7 @@ const start = async (search: string) => {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/views/clusters/model" ? new Response(JSON.stringify(clustersRead()), { status: 200 }) : url.startsWith("/api/tasks/") ? new Response(JSON.stringify(detailOf(record)), { status: 200 }) : new Response("{}", { status: 200 }))));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks?limit=250" ? new Response(JSON.stringify(tasksPage()), { status: 200 }) : url.startsWith("/api/tasks/") ? new Response(JSON.stringify(detailOf(record)), { status: 200 }) : new Response("{}", { status: 200 }))));
   localStorage.clear();
   stores.length = 0;
 });
@@ -78,7 +78,7 @@ describe("the navigator's Clusters entry", () => {
 });
 
 describe("?view=clusters", () => {
-  it("opens the Clusters view and draws what the server's model holds", async () => {
+  it("opens the Clusters view and draws what the task list holds", async () => {
     await start("?view=clusters");
 
     expect(views()[2].className).toContain("on here");
@@ -118,18 +118,16 @@ describe("the Clusters view's navigator and rail", () => {
 
   it("removes an incident's sector and reads none in the rail when its owner closes while drawn", async () => {
     const tasks = sseBody();
-    let read = clustersRead();
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/views/clusters/model" ? Response.json(read) : url.startsWith("/api/tasks?from=") ? tasks.response : new Response("{}", { status: 200 }))));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks?limit=250" ? Response.json(tasksPage()) : url.startsWith("/api/tasks?from=") ? tasks.response : new Response("{}", { status: 200 }))));
     await start("?view=clusters");
     act(() => stores[0].set({ cards: [card("TASK-20", "review", { labels: ["incident"] })] }));
     await settle();
     expect([...host.querySelectorAll("#rail .inc")].map((e) => e.textContent)).toEqual(["TASK-20"]);
     expect(host.querySelectorAll("#cl .groups .sector")).toHaveLength(2);
 
-    // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which reads the model again
-    read = { ...read, position: 2, model: { ...read.model, sectors: [read.model.sectors[0]] } };
+    // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which it derives again
     act(() => stores[0].set({ cards: [card("TASK-20", LIFECYCLE_ROLES.done!, { labels: ["incident"] })] }));
-    await act(async () => tasks.send({ position: 2, id: "TASK-20", event: null, card: { id: "TASK-20", state: LIFECYCLE_ROLES.done, type: "story", dependencies: [], finishedDependencies: [] } }));
+    await act(async () => tasks.send({ position: 2, id: "TASK-20", event: null, card: listed("TASK-20", { state: LIFECYCLE_ROLES.done! }) }));
     await settle();
 
     expect(q('#cl .star[data-id="TASK-20"]')).toBeNull();
