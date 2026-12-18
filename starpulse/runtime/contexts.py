@@ -249,7 +249,6 @@ def default_starters(
             log,
             state,
             feed.titled,
-            in_cell=feed.in_cell,
             phase_machine=feed.phase_machine,
             counted_once_since=config.analytics.counted_once_since,
         )

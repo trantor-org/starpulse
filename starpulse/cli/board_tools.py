@@ -5,18 +5,16 @@ A function raises `agent_wire.CliError`; its tool answers that as an error docum
 """
 
 import argparse
-import json
 import re
 import tomllib
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 from pydantic.json_schema import SkipJsonSchema
+lazy import httpx2
 
 from starpulse.cli import agent_wire
 from starpulse.contracts.adapters import MAX_CITES
@@ -83,25 +81,21 @@ def search(
     body = {"query": words, "limit": SEARCH_LIMIT if before else limit, "labels": list(labels)} | (
         {} if days is None else {"finished_within_days": days}
     )
-    request = urllib.request.Request(
-        f"{url.rstrip('/')}/tasks/search",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=SEARCH_SECONDS) as response:
-            found = json.load(response)["results"]
-    except urllib.error.HTTPError as refused:
-        try:
-            said = json.load(refused)["error"]
-        except ValueError, KeyError, TypeError:
-            said = str(refused)
-        raise agent_wire.CliError("unavailable", f"the task search at {url} failed: {said}") from refused
-    except TimeoutError as slow:  # a search waits for the query vector: slow, not unreachable
+        response = httpx2.request(
+            "POST", f"{url.rstrip('/')}/tasks/search", json=body, timeout=SEARCH_SECONDS, follow_redirects=True
+        )
+    except httpx2.TimeoutException as slow:  # a search waits for the query vector: slow, not unreachable
         raise agent_wire.CliError("unavailable", f"slow search at {url}: timed out after {SEARCH_SECONDS:g}s") from slow
-    except OSError as down:
+    except httpx2.HTTPError as down:
         raise agent_wire.CliError("unavailable", f"the task search at {url} is unreachable: {down}") from down
+    if not response.is_success:
+        try:
+            said = response.json()["error"]
+        except ValueError, KeyError, TypeError:
+            said = f"HTTP Error {response.status_code}: {response.reason_phrase}"
+        raise agent_wire.CliError("unavailable", f"the task search at {url} failed: {said}")
+    found = response.json()["results"]
     hits = [hit for hit in found if not before or _before(hit["task"], before)]
     return {"query": words, "hits": hits[:limit]}
 

@@ -4,7 +4,6 @@
 predicate the partial indexes carry, so the cost of a read follows the live board, not the whole History.
 """
 
-import json
 from collections.abc import Collection
 from typing import Any
 
@@ -363,20 +362,6 @@ def titled(ids: Collection[str] | None = None) -> Select[Any]:
 def created(ids: Collection[str]) -> Select[Any, Any]:
     """When each of the Tasks `ids` names was made, archived ones included: one seek of the primary key each."""
     return select(ID, tasks.c.created_at).where(tasks.c.id.in_(ids))
-
-
-_IN_CELL = (
-    f"SELECT json_group_array(t.key) FROM json_each(:ids) AS a CROSS JOIN {tasks.name} AS t ON t.key = a.value"  # one parameter, however many tasks
-    " WHERE t.kind = :kind AND t.size = :size AND t.labels NOT LIKE '%\"batch-umbrella\"%'"
-)
-
-
-def in_cell(kind: str, size: int, among: Collection[str]) -> tuple[str, dict[str, Any]]:
-    """The driver SQL and parameters for one JSON array of the id of each Task of `among` in the (kind, size) cell, a batch
-    umbrella in none: a Task's `kind` and `size` fields (`metrics.model.cells.cell_of`). It goes to the driver as it
-    is: the answer is read on every task modal, where compiling a statement costs more than running it. Only the Tasks
-    `among` are looked at, each a seek of `ix_tasks_cell`, which holds the cell's columns: a cell holds every Task ever filed in it, archived ones too."""
-    return _IN_CELL, {"ids": json.dumps(list(among)), "kind": kind, "size": size}
 
 
 def dependencies_of(ids: Collection[str]) -> Select[Any]:

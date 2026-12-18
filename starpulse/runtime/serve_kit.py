@@ -3,12 +3,12 @@
 import json
 import threading
 import time
-import urllib.request
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any
+
+import httpx2
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.board.adapters.native import NativeBoard
@@ -168,17 +168,23 @@ def url(server: PageServer, path: str) -> str:
     return f"http://127.0.0.1:{server.server_port}{path}"
 
 
-def subscribe(server: PageServer, query: str, variables: dict[str, Any] | None = None) -> HTTPResponse:
-    """The open `/graphql` stream of the subscription `query`, whose first `next` event `next_event` reads."""
-    body = json.dumps({"query": query, "variables": variables or {}}).encode()
-    request = urllib.request.Request(url(server, "/graphql"), data=body, headers={"content-type": "application/json"})
-    return urllib.request.urlopen(request, timeout=5)
+@contextmanager
+def subscribe(server: PageServer, query: str, variables: dict[str, Any] | None = None) -> Generator[Iterator[str]]:
+    """The lines of the open `/graphql` stream of the subscription `query`, whose first `next` event `next_event` reads."""
+    body = {"query": query, "variables": variables or {}}
+    with httpx2.stream("POST", url(server, "/graphql"), json=body, timeout=5) as response:
+        if response.is_error:
+            response.read()  # the refusal's body, for a caller that reads why
+        lines = (
+            response.raise_for_status().iter_lines()
+        )  # dropped, it closes the stream: held until the caller's `with` ends
+        yield lines
 
 
-def next_event(resp: HTTPResponse) -> tuple[str, dict]:
+def next_event(lines: Iterator[str]) -> tuple[str, dict]:
     """The next named event on the stream, skipping its keep-alive comments."""
     name = ""
-    while line := resp.readline().decode():
+    for line in lines:
         if line.startswith("event: "):
             name = line.removeprefix("event: ").strip()
         elif line.startswith("data: "):

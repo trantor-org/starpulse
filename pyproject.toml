@@ -24,6 +24,7 @@ dependencies = [
     "strawberry-graphql>=0.341.3",
     "fastmcp>=4.2.6",
     "fastapi>=0.115",
+    "httpx2>=2.16.0",
 ]
 
 [project.scripts]
@@ -36,7 +37,6 @@ bench = [
 ]
 dev = [
     "commitizen>=4.19.2",
-    "httpx2>=2.16.0",
     "import-linter>=2.15",
     "playwright>=1.63.0",
     "pytest>=9",

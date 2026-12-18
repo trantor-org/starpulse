@@ -77,12 +77,12 @@ class ReadMethods:
         """Within the block this thread loads each task's row from the read model once, for a pass that asks for the same
         rows again and again, and its reads share one connection. `repin` drops them when the read model moved, so a row
         is never older than the position the pass last saw. The rows of `ids` stored under those names are loaded
-        together on entry."""
+        together on entry, and each task's links are read once, until `relinked` or `repin` drops them."""
         if getattr(self._rows, "held", None) is not None:
             yield
             return
         with self._read_model.pinned():
-            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {}, {})
+            self._rows.held = (self._read_model.position(), self._read_model.tasks(ids) if ids else {}, {}, {})
             try:
                 yield
             finally:
@@ -96,7 +96,7 @@ class ReadMethods:
         if getattr(self._rows, "held", None) is not None:
             yield
             return
-        self._rows.held = (None, dict(rows), {})
+        self._rows.held = (None, dict(rows), {}, {})
         try:
             yield
         finally:
@@ -107,7 +107,7 @@ class ReadMethods:
         if (held := getattr(self._rows, "held", None)) is not None and held[0] != (
             position := self._read_model.position()
         ):
-            self._rows.held = (position, {}, {})
+            self._rows.held = (position, {}, {}, {})
 
     def _found(
         self, task_id: str, load: Callable[[str], Mapping[str, Any] | None] | None = None
@@ -218,7 +218,7 @@ class ReadMethods:
         return None if row is None else (row["state_key"], row["archived_at"] is not None)
 
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
-        key, row = self._found(task_id, self._read_model.stub)
+        key, row = self._found(task_id, self._lean)
         lacked = row is None or row["archived"]
         return key, None if lacked else row
 
@@ -292,9 +292,14 @@ class ReadMethods:
         return self._links_of([task_id])[task_id]
 
     def _links_of(self, ids: Collection[str]) -> dict[str, list[tuple[str, str]]]:
-        found = {task_id: row for task_id in ids if (row := self._found(task_id, self._lean)[1]) is not None}
-        links = self._pull_links(list(found.values())) if found else {}
-        return {task_id: links.get(str(found[task_id]["id"]), []) if task_id in found else [] for task_id in ids}
+        held = getattr(self._rows, "held", None)
+        read = {} if held is None else held[3]  # within `pinned_rows`, each task's links are read once
+        if asked := [task_id for task_id in ids if task_id not in read]:
+            found = {task_id: row for task_id in asked if (row := self._found(task_id, self._lean)[1]) is not None}
+            links = self._pull_links(list(found.values())) if found else {}
+            for task_id in asked:
+                read[task_id] = links.get(str(found[task_id]["id"]), []) if task_id in found else []
+        return {task_id: read[task_id] for task_id in ids}
 
     def turned(self, task_id: str) -> None:
         """Tell the feed the session holding the task moved, which moves no task row: the page gets the task again when
@@ -322,6 +327,8 @@ class ReadMethods:
 
     def relinked(self, task_id: str) -> None:
         """Tell the feed a link of the task was written or removed, which moves no task row: the page gets the task again."""
+        if (held := getattr(self._rows, "held", None)) is not None:
+            held[3].clear()
         self.redrawn(task_id)
         self._open_index.touch(task_id)
         for listener in self._relink_listeners:
@@ -407,10 +414,6 @@ class ReadMethods:
     def event_counts(self, flow: str, event: str, tasks: Collection[str]) -> dict[str, int]:
         """How many `event` steps `flow`'s machine has recorded for each of `tasks` that has any, by key, however many its row's trail still holds."""
         return self._read_model.event_counts(flow, event, tasks)
-
-    def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict]:
-        """The Tasks of `among` in the (kind, size) `cell`, by id, each with that `kind` and `size`."""
-        return self._read_model.in_cell(cell, among)
 
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,

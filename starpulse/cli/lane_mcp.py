@@ -14,7 +14,6 @@ made again carries it and the server applies the write once; after an answer the
 """
 
 import asyncio
-import http.client
 import json
 import logging
 import os
@@ -30,6 +29,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 import anyio.to_thread
+import httpx2
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context, get_http_request
 from fastmcp.server.http import StarletteWithLifespan
@@ -192,7 +192,7 @@ class LaneTools:
             status, body = self._api_send(tool, sent)
         except agent_wire.CliError as exc:
             return f"{name}: {exc}", True, False
-        except (OSError, http.client.HTTPException) as exc:
+        except (OSError, httpx2.HTTPError) as exc:
             landed = "" if tool.method.lower() == "get" else ", so the write may have landed"
             if "request_key" in sent:
                 landed += "; send the same call again, it applies once"

@@ -20,7 +20,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import urllib.request
 import zipfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -30,6 +29,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from starpulse.bridge.subscriptions import Rules
+lazy import httpx2
+
 lazy from starpulse.runtime import launch
 
 #: Names a `nats-server` config file the server also reads (`-c`), for a listener or user an install adds beside the loopback
@@ -129,8 +130,10 @@ def cache_root(system: str | None = None) -> Path:
 
 
 def _download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:
-        return response.read()
+    try:
+        return httpx2.request("GET", url, timeout=120, follow_redirects=True).raise_for_status().content
+    except httpx2.HTTPError as exc:  # `main` and the supervisor refuse the start on `OSError`
+        raise OSError(str(exc)) from exc
 
 
 def _sha256(data: bytes) -> str:

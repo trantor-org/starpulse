@@ -238,6 +238,10 @@ def _lane_row(db: Connection, event_id: str, status: str, at: float, actor: str 
     }
 
 
+def _creation(made: Mapping[str, Any] | None) -> dict | None:
+    return None if made is None else {"at": made["created_at"], "by": made["created_by"] or ""}
+
+
 def _lane_hops(rows: list[tuple[float, str | None, str, str | None]]) -> list[dict]:
     """`{at, from, to}` for each `(at, old, new, actor)` row that changed lane, with `by` where a write named its actor."""
     return [
@@ -589,9 +593,17 @@ class HistoryStore:
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""
-        if (made := self._facts([task], "created_at", "created_by").get(task)) is None:
-            return None
-        return {"at": made["created_at"], "by": made["created_by"] or ""}
+        return _creation(self._facts([task], "created_at", "created_by").get(task))
+
+    def own_facts(self, task: str) -> dict[str, Any]:
+        """The task's `planRevisions`, `sessions` (how many a claim pinned to it) and `creation`, from one read of its row."""
+        made = self._facts([task], "plan_revisions", "pins", "created_at", "created_by").get(task)
+        found = made or {}
+        return {
+            "planRevisions": found.get("plan_revisions", 0),
+            "sessions": len(found.get("pins", [])),
+            "creation": _creation(made),
+        }
 
     def plan_revisions(self, task: str) -> int:
         """How many times the task's plan was rewritten after work began."""
