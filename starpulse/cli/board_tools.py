@@ -25,6 +25,7 @@ lazy from starpulse.cli.lane_mcp import LocalTool
 lazy from starpulse.contracts.analytics import Analytics
 lazy from starpulse.event_log.event_log import read_only_engine
 lazy from starpulse.event_log.location import database_url
+lazy from starpulse.event_log.readmodel.machine_fold import TRAIL, TRAIL_SOURCED
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
 lazy from starpulse.event_log.store.machine_registry import TASK_MACHINE, LiveTask, check_mapping, state_mapping
 lazy from starpulse.harness.model.claude_code_config import ClaudeCode
@@ -100,12 +101,27 @@ def search(
     return {"query": words, "hits": hits[:limit]}
 
 
+def _task_rows(base: str, task: str) -> list[dict[str, Any]]:
+    try:
+        return agent_wire.read_json(base, f"/api/tasks/{urllib.parse.quote(task, safe='')}/rows")["items"]
+    except agent_wire.CliError as missing:
+        if missing.code != "not_found":
+            raise
+        return []
+
+
 def trace(base: str, task: str) -> dict[str, Any]:
     """The task's creation and Board lane changes, as the server's history has them."""
     found = agent_wire.get_task(base, task) or {}
-    path = found.get("lanePath", [])
-    if made := found.get("creation"):
-        path = [{"at": made["at"], "event": "created", "from": None, "to": None, "by": made["by"]}, *path]
+    steps = next((row["trail"] for row in _task_rows(base, task) if row["machine"] == TASK_MACHINE), [])
+    lanes = [None, *(step["state"] for step in steps)]
+    path = [
+        {"at": step["at"], "from": before, "to": step["state"], **({"by": step["by"]} if step["by"] else {})}
+        for before, step in zip(lanes, steps, strict=False)
+    ]
+    if steps:
+        made = {"at": steps[0]["at"], "event": "created", "from": None, "to": None, "by": steps[0]["by"]}
+        path.insert(0, made)
     return {
         "task": task,
         "machine": None,
@@ -119,16 +135,15 @@ def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
     """The latest steps of the task's row on `machine`, as the server's history has them, and every step it took."""
     if machine.lower() == TASK_MACHINE.lower():
         raise agent_wire.CliError("usage", f"{machine} is the board: its lane changes are `board_trace`'s")
-    found = agent_wire.get_task(base, task) or {}
-    row = next((row for row in found.get("machineTasks", []) if row["machine"] == machine), None)
+    row = next((row for row in _task_rows(base, task) if row["machine"] == machine), None)
     if row is None:
         agent_wire.read_json(
             base, f"/api/machines/{urllib.parse.quote(machine, safe='')}"
         )  # a machine the server lacks is not_found
         return {"task": task, "machine": machine, "path": [], "steps": 0}
-    traced = agent_wire.read_json(base, f"/api/views/star-map/tasks/{urllib.parse.quote(found['id'], safe='')}/model")
-    trail = next((each["trail"] for each in traced["model"]["rows"] if each["machine"] == machine), [])
-    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in trail]
+    # the rows read serves every logged step: keep as many as the machine's row stores, only a sourced one's steps named
+    kept = TRAIL_SOURCED if any(step["id"] for step in row["trail"]) else TRAIL
+    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in row["trail"][-kept:]]
     return {"task": task, "machine": machine, "path": path, "steps": row["steps"]}
 
 
