@@ -1,13 +1,14 @@
 """The body of `GET /api/tasks/{id}`: a Task's Detail, its Summary and everything it owns. It holds no Event history and
 no machine path: a list that grows with every Event is a resource of its own."""
 
-from pydantic import Field, JsonValue
+from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
 from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineRow
 from starpulse.contracts.api.dto.task_list import PullRequestCard, TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
+from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 
 class PullRequestFull(PullRequestCard):
@@ -19,10 +20,26 @@ class PullRequestFull(PullRequestCard):
     headRefOid: str = Field(..., description="The head commit.")
 
 
+class SessionLink(_Api):
+    """A harness session bound to a Task."""
+
+    session: SessionId
+    harness: Harness
+    boundAt: AwareDatetime | None = Field(
+        ..., description="When it was bound to the task; null for a binding that kept no time."
+    )
+    replaces: HolderId | None = Field(
+        ..., description="The holder its newest dispatch replaced; null for none, or one with no session id."
+    )
+
+
 class TaskDetailRel(_Api):
     """What a Task in the Detail shape links to, keyed by relation."""
 
     pull_requests: list[PullRequestFull]
+    sessions: list[SessionLink] = Field(
+        ..., description="The harness sessions bound to the task, oldest binding first."
+    )
 
 
 class DetailMachineTask(MachineRow):
@@ -43,7 +60,6 @@ class TaskDetail(TaskFields):
     lanePath: list[LaneStep]
     planRevisions: int
     creation: Creation | None
-    sessions: int = Field(..., description="How many sessions a claim pinned to the task, each once.")
     machineTasks: list[DetailMachineTask] = Field(
         ..., description="The task's rows on every machine but the board, each without its trail."
     )

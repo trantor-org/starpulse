@@ -40,6 +40,7 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_list import TaskChange, TaskCount
+from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import answers, client, query, seams
@@ -176,12 +177,14 @@ def detail(request: Request) -> TaskDetail:
             "spend": _spend(api, key),
             "lanePath": history.lane_paths([past])[past],
             "planRevisions": history.plan_revisions(past),
-            "sessions": len(history.sessions([past])[past]),
             "creation": history.creation(past),
             "machineTasks": rows,
             "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
             "incident": incident_row(record, feed.delivered(key)),
-            "rel": {"pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False)},
+            "rel": {
+                "pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False),
+                "sessions": session_tasks.links(history.engine, past),
+            },
         }
     )
 

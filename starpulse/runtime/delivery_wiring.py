@@ -4,6 +4,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -238,7 +239,8 @@ def _resumer(
         start = _no_session
 
     def resume(task: str, text: str | None = None, **asked: str) -> None:
-        session = start(task, **{"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})})
+        query = {"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})}
+        session = start(task, **query)
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session:
@@ -250,7 +252,7 @@ def _resumer(
                 f"{task} is held by running session {holder}, so the session {session} started for it is unpinned"
             )
         rebind = agent.get("state") in (feed.roles.attention, feed.roles.review)
-        if not dispatch(task, session, holder, rebind):
+        if not dispatch(task, session, holder, rebind, query["harness"]):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return resume
@@ -269,8 +271,9 @@ def _policy_session(
     dispatch = dispatcher(log, harness.local_id)
 
     def session_start(task: str, verb: str, holder: str) -> None:
-        session = start(task, harness=selected(), verb=verb)
-        if not dispatch(task, session, holder, False):
+        chosen = selected()
+        session = start(task, harness=chosen, verb=verb)
+        if not dispatch(task, session, holder, False, chosen):
             raise StartFailedError(f"{task} is running at {session} but was not pinned")
 
     return session_start
@@ -348,7 +351,12 @@ def start_delivery(
         harness = config.session_harness()
         # the board's resume, and the start `POST /api/tasks/{id}/start` hands over, which names its own harness and verb
         resume = _resumer(
-            config, harness, base or Path.cwd(), HarnessSetting(log).get, feed, dispatcher(log, harness.local_id)
+            config,
+            harness,
+            base or Path.cwd(),
+            HarnessSetting(log).get,
+            feed,
+            dispatcher(log, harness.local_id),
         )
         actor = TaskActor(
             feed,
@@ -386,7 +394,7 @@ def start_delivery(
             answer_start=lambda ask: answer_start(
                 ask,
                 feed,
-                dispatcher(log, harness.local_id),
+                dispatcher(log, harness.local_id, partial(identity.harness_of, default=harness.name)),
                 lambda task: started(log.engine, task),
                 identity.current().live,
             ),

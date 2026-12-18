@@ -37,9 +37,12 @@ class Snapshots:
         return missed, stream
 
     def unsubscribe(self, stream: queue.Queue) -> None:
+        """Detach `stream` and end its reader's wait: a frame still being made on an abandoned thread is blocked on the
+        next change, and would hold that thread until the next ping."""
         with self._lock:
             close = self._streams.pop(stream)
         close()
+        stream.put(None)  # after the close, so no change follows the end
 
     def announce(self, kind: str, data: dict, wait_s: float = 1.0) -> None:
         """Give every open stream one event outside the Board's changes, and wait up to `wait_s` for each stream to have

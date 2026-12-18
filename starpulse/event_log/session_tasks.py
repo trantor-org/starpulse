@@ -3,6 +3,7 @@ session's spend bills to it. A session keeps its first binding, and one the boar
 also holds the session's newest dispatch, which is where a restart reads whether a task was ever dispatched to and
 which dispatch its session has not ended."""
 
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,11 +11,11 @@ from pydantic import TypeAdapter
 from sqlalchemy import Connection, Engine, select
 from sqlalchemy.dialects import sqlite
 
-from starpulse.contracts.harness import Harness, SessionId
+from starpulse.contracts.harness import Harness, SessionId, holder_id
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import session_tasks
 
-__all__ = ["bind", "bound", "newest_dispatch", "started"]
+__all__ = ["bind", "bound", "links", "newest_dispatch", "started"]
 
 _SESSION = TypeAdapter(SessionId)
 
@@ -27,7 +28,7 @@ def bind(
     at: float | None = None,
     dispatch: Mapping[str, Any] | None = None,
 ) -> None:
-    """Bind `session` of `harness` to `task`, dispatched at `at`, unless it is bound already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
+    """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
     session bound to the task already takes it in place of its last."""
@@ -43,6 +44,7 @@ def bind(
         if dispatch is not None
         else {}
     )
+    at = time.time() if at is None else at
     stored = task_uuid.of(task)
     insert = sqlite.insert(session_tasks).values(
         harness=Harness(harness).value,
@@ -62,7 +64,7 @@ def bind(
 
 
 def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float | None]:
-    """The task `session` of `harness` is bound to and when it was dispatched: no task when the board never dispatched
+    """The task `session` of `harness` is bound to and when it was bound: no task when the board never dispatched
     it, and no time when its binding kept none."""
     row = db.execute(
         select(task_uuid.key_of(session_tasks.c.task_id).label("task"), session_tasks.c.at).where(
@@ -81,6 +83,18 @@ def started(engine: Engine, task: str) -> bool:
     found = select(session_tasks.c.session).where(_of(task), session_tasks.c.dispatched_at.is_not(None)).limit(1)
     with engine.connect() as db:
         return db.execute(found).first() is not None
+
+
+def links(engine: Engine, task: str) -> list[dict[str, Any]]:
+    """`{session, harness, boundAt, replaces}` of each session bound to `task`, oldest binding first; `replaces` is None
+    for a holder with no session id."""
+    c = session_tasks.c
+    found = select(c.session, c.harness, c.at, c.replaces).where(_of(task)).order_by(c.at, c.id)
+    with engine.connect() as db:
+        return [
+            {"session": row.session, "harness": row.harness, "boundAt": row.at, "replaces": holder_id(row.replaces)}
+            for row in db.execute(found)
+        ]
 
 
 def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> dict[str, Any] | None:
