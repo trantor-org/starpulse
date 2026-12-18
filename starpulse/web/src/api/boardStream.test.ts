@@ -313,6 +313,24 @@ describe("openStream", () => {
     stream.close();
   });
 
+  it("keeps the status lines, without that task's trail, when a row's trail read fails to answer", async () => {
+    const row = { machine: "harness", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "working", steps: 1, active: Date.now() / 1000 };
+    const s = server({ ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "harness" }] }, tasks: { ...READ.tasks, machineTasks: [row] as never } });
+    const post = async (url: string, init?: RequestInit) => {
+      if (url === "/api/tasks/TASK-1/rows") throw new Error("timeout");
+      return s.post(url, init);
+    };
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const harness = skies.at(-1)!.flows.find((f) => f.name === "harness")!.agents;
+    expect([harness.map((a) => [a.state, a.trail]), s.models.length]).toEqual([[["working", []]], 1]);
+    stream.close();
+  });
+
   it("draws the Kanban's cards before its rows answer, partial, then fills the rows in", async () => {
     const step = { state: "working", event: "TURN", at: 300 };
     const row = { machine: "harness", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "working", steps: 1, active: 300 };
