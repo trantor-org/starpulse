@@ -34,7 +34,7 @@ from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.pulls.adapters.outbound.card_prs import restater, saved
+from starpulse.pulls.adapters.outbound.card_prs import restate_all, restater, saved
 from starpulse.pulls.adapters.outbound.forge_reads import GitHubReads
 from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
@@ -515,12 +515,15 @@ def start_delivery(
         if log is not None:  # no log, no card rows
             model = ReadModel(log.engine)
             restate = restater(model, pulls, feed.cited, feed.redrawn)
+            feed.on_relinked(lambda task: restate([task]))  # a link written here may name a pull no save moves again
             pulls.subscribe_saves(
                 saved(model, restate)
             )  # the card rows hold each task's pull requests, so a save restates them
             threading.Thread(
-                target=lambda: (feed.wait_replayed(), restate(model.cited())), name="card-prs-backfill", daemon=True
-            ).start()  # a row folded before the card stored them holds none, until a save or a link moves it
+                target=lambda: (feed.wait_replayed(), restate_all(model, restate)),
+                name="card-prs-backfill",
+                daemon=True,
+            ).start()  # no save or link need ever move a row again, so one left behind is restated here
     if config.release is not None:
         if not (feed.roles.waiting and feed.roles.ready):
             raise ValueError("[release] needs a board that edits tasks and draws waiting and ready lanes")

@@ -240,6 +240,19 @@ def cited() -> Select[Any]:
     )
 
 
+def linking(ref: str) -> Select[Any]:
+    """The Tasks, archived or not, with a `delivers` or `cites` link to the change `ref`, in id order."""
+    linked = select(task_links.c.task_id).where(task_links.c.ref == ref, task_links.c.role.in_(("delivers", "cites")))
+    return select(tasks.c.id).where(tasks.c.uuid.in_(linked)).order_by(tasks.c.id)
+
+
+def drawing_open_prs() -> Select[Any]:
+    """The Tasks, archived or not, whose row draws a pull request open, in id order: a scan, for the pulls worker's start."""
+    each = func.json_each(tasks.c.prs).table_valued("value")
+    drawn = select(1).select_from(each).where(func.json_extract(each.c.value, "$.state") == "OPEN")
+    return select(tasks.c.id).where(drawn.exists()).order_by(tasks.c.id)
+
+
 def citing(ref: str, any_case: bool = False) -> Select[Any]:
     """The unarchived Tasks with a `delivers` or `cites` link to the change `ref`, in id order: a seek of the links' reference.
 

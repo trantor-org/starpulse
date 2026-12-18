@@ -38,8 +38,15 @@ def restater(
     return restate
 
 
+def restate_all(model: ReadModel, restate: Callable[[Iterable[str]], None]) -> None:
+    """Restate every row a start must: each task citing a pull request, and each whose row still draws one open, which an
+    archived task or one with no link left is otherwise never restated from."""
+    restate([*model.cited(), *model.drawing_open_prs()])
+
+
 def saved(model: ReadModel, restate: Callable[[Iterable[str]], None]) -> Callable[[list[tuple[str, int]]], None]:
-    """The listener of the pull store's saves (`PullStore.subscribe_saves`): it restates each task citing a saved pull request."""
+    """The listener of the pull store's saves (`PullStore.subscribe_saves`): it restates each task citing a saved pull
+    request, an archived one too: a task is archived within seconds of its merge, which may be saved after."""
     return lambda keys: restate(
-        task for repo, number in keys for task in model.citing(f"change:github:{repo}:{number}")
+        task for repo, number in keys for task in model.linking(f"change:github:{repo}:{number}")
     )

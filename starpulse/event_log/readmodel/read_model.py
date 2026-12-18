@@ -335,6 +335,14 @@ class ReadModel:
         """The ids of unarchived Tasks with a `delivers` or `cites` link to any change, in id order."""
         return self._ids(queries.cited())
 
+    def linking(self, ref: str) -> list[str]:
+        """The ids of Tasks, archived or not, with a `delivers` or `cites` link to the change `ref`, in id order."""
+        return self._ids(queries.linking(ref))
+
+    def drawing_open_prs(self) -> list[str]:
+        """The ids of Tasks, archived or not, whose row draws a pull request open, in id order."""
+        return self._ids(queries.drawing_open_prs())
+
     def assignees(self) -> list[str]:
         """Every id a task is held under."""
         with self._reading() as db:
