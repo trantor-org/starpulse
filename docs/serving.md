@@ -467,7 +467,10 @@ GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: 
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `stateTimes` (by lane), `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (body and refs) and `rel.sessions`, the
-                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort}`, `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
+                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort, reason}`, `reason` being why
+                   it started (`claim` for a dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
+                   `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`, `restart`,
+                   `usage_limit` or `policy`; null for a session the board drove no start of), `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
                    a claude.ai session link, else null. No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machine `board`, a step per lane change, the first

@@ -1,23 +1,73 @@
 """The task each session was dispatched to: the board binds a session to a task as it publishes the dispatch, and the
 session's spend bills to it. A session keeps its first binding, and one the board never dispatched has none. The row
 also holds the session's newest dispatch, which is where a restart reads whether a task was ever dispatched to and
-which dispatch its session has not ended."""
+which dispatch its session has not ended.
 
+A binding also says why its session started. A new session is bound by whichever hears it first, its dispatch or its own
+first event, so whoever drives a start keeps the reason in the `state` bucket first, for the binding to take."""
+
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Connection, Engine, select, update
+from sqlalchemy import Connection, Engine, func, select, update
 from sqlalchemy.dialects import sqlite
+from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.contracts.harness import Harness, SessionId, holder_id
+from starpulse.event_log import kept
+from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.readmodel import task_uuid
+from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.tables import session_tasks
 
-__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "ran", "started"]
+__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "ran", "started", "waking", "waking_session", "woken"]
+
+logger = logging.getLogger(__name__)
 
 _SESSION = TypeAdapter(SessionId)
+
+_WAKING = "waking"
+#: Seconds a kept reason stands: a start the board drove binds its session within them.
+WAKING_S = 300.0
+
+
+def waking(state: Bucket, task: str, reason: str | None) -> None:
+    """Keep `reason` as why the next session bound to `task` starts, or with None drop the one kept, fail-open: a start
+    never waits on it."""
+    row = None if reason is None else {"reason": reason, "at": time.time()}
+    try:
+        kept.keep_entry(state, _WAKING, task, row)
+    except Unavailable:
+        logger.warning("why %s's session starts was not kept", task, exc_info=True)
+
+
+def waking_session(engine: Engine, state: Bucket, harness: str, session: str, reason: str | None) -> None:
+    """`waking` for the task `session` of `harness` is bound to; nothing for one bound to none, or a store that cannot
+    be read."""
+    try:
+        with engine.connect() as db:
+            task = bound(db, harness, session)[0]
+    except SQLAlchemyError:
+        logger.warning("why %s's task is woken was not kept", session, exc_info=True)
+        return
+    if task is not None:
+        waking(state, task, reason)
+
+
+def woken(state: Bucket, task: str) -> str | None:
+    """Take the reason kept for `task`'s start: None when none was kept within `WAKING_S`, or it cannot be read."""
+    try:
+        row = kept.load(state, kept.key(_WAKING, task))
+        if row is None:
+            return None
+        kept.keep_entry(state, _WAKING, task, None)
+    except Unavailable:
+        logger.warning("why %s's session started cannot be read", task, exc_info=True)
+        return None
+    return row["reason"] if time.time() - row["at"] < WAKING_S else None
 
 
 def bind(
@@ -27,11 +77,13 @@ def bind(
     task: str,
     at: float | None = None,
     dispatch: Mapping[str, Any] | None = None,
+    reason: str | None = None,
 ) -> None:
     """Bind `session` of `harness` to `task`, dispatched at `at` (now when None), unless it is bound already. A blank `session` binds nothing; a `harness` outside the enum or a `session` that is no UUID raises ValueError.
 
     A `dispatch` (`{session, replaces, rebind}` as the dispatch event carries it) is also the session's newest one: a
-    session bound to the task already takes it in place of its last."""
+    session bound to the task already takes it in place of its last. `reason` is why the session started: a session
+    keeps the first one given."""
     if not session:
         return
     newest = (
@@ -51,12 +103,15 @@ def bind(
         session=_SESSION.validate_python(session),
         task_id=stored,
         at=at,
+        reason=reason,
         **newest,
     )
     with engine.begin() as db:
         db.execute(
             insert.on_conflict_do_update(
-                index_elements=["harness", "session"], set_=newest, where=session_tasks.c.task_id == stored
+                index_elements=["harness", "session"],
+                set_={**newest, "reason": func.coalesce(session_tasks.c.reason, reason)},
+                where=session_tasks.c.task_id == stored,
             )
             if newest
             else insert.on_conflict_do_nothing()
@@ -95,10 +150,15 @@ def started(engine: Engine, task: str) -> bool:
 
 
 def links(engine: Engine, task: str) -> list[dict[str, Any]]:
-    """`{session, harness, boundAt, replaces, model, effort}` of each session bound to `task`, oldest binding first;
-    `replaces` is None for a holder with no session id, `model` and `effort` for a session whose telemetry gave none."""
+    """`{session, harness, boundAt, replaces, model, effort, reason}` of each session bound to `task`, oldest binding
+    first; `replaces` is None for a holder with no session id, `model` and `effort` for a session whose telemetry gave
+    none, `reason` for one the board drove no start of."""
     c = session_tasks.c
-    found = select(c.session, c.harness, c.at, c.replaces, c.model, c.effort).where(_of(task)).order_by(c.at, c.id)
+    found = (
+        select(c.session, c.harness, c.at, c.replaces, c.model, c.effort, c.reason)
+        .where(_of(task))
+        .order_by(c.at, c.id)
+    )
     with engine.connect() as db:
         return [
             {
@@ -108,6 +168,7 @@ def links(engine: Engine, task: str) -> list[dict[str, Any]]:
                 "replaces": holder_id(row.replaces),
                 "model": row.model,
                 "effort": row.effort,
+                "reason": row.reason,
             }
             for row in db.execute(found)
         ]

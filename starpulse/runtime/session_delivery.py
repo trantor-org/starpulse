@@ -286,6 +286,14 @@ def _unrepeated(
     return kept, marks
 
 
+def _woke_by(subject: str) -> str:
+    """`subject` less its stream and board, and a task's less the task: `task.holder_resume`, `incident.ci.wedged`."""
+    parts = subject.split(".")
+    if parts[0] != "starpulse":
+        return subject
+    return f"task.{parts[-1]}" if parts[2:3] == ["task"] else ".".join(parts[2:])
+
+
 def running(harness: SessionHarness) -> Callable[[str], bool]:
     """Whether the consumer `name` names, a local session id or a holder URL, has a running process."""
     return lambda name: harness.process(harness.consumer_id(name) or name) is not None
@@ -310,6 +318,7 @@ def route(
     closed: Callable[[str], bool] | None = None,
     frozen: Callable[[str], bool] | None = None,
     state: Bucket | None = None,
+    waking: Callable[[str, str | None], None] | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -329,7 +338,9 @@ def route(
     unfreeze resumes the session. A failing-checks event reporting the head, check and
     failure time the session last heard on that subject is acked with no line too. So is a task's session event
     (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
-    act on, and only a subscription naming the event asks for it."""
+    act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is
+    told that session's local id and what woke it, for the session the resume starts, and None once no new one can be:
+    the resume failed, or reopened the session itself."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     failed: dict[str, dict[str, tuple[str, str, str]]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
@@ -369,8 +380,15 @@ def route(
         elif kept.get(key) != registration:
             kept.put(key, registration)
 
+        session = registration.session
+
         def deliver(events: list[Event]) -> bool:
-            own = harness.local_id(registration.session)
+            own = harness.local_id(session)
+
+            def woke(reason: str | None) -> None:
+                if waking is not None:
+                    waking(own, reason)
+
             stated = roles()
             received = seen[key] = seen.pop(key, {})
             sent = [
@@ -404,18 +422,22 @@ def route(
                 last.clear()
                 last.update(before[1])
                 keep_heard()
+                woke(None)
 
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
             resuming = bool(lines) and not running(harness)(key)
             if resuming:
                 remember()
                 keep_heard()
+                woke(", ".join(dict.fromkeys(_woke_by(line.subject) for line in lines)))
             try:
                 notified = notifier.notify(registration, lines) if lines else True
             except Exception:
                 if resuming:
                     forget()
                 raise
+            if resuming and notified and harness.identity().live(own):  # reads the records anew
+                woke(None)  # reopened under its own id, which is bound already
             if resuming and not notified:
                 forget()
             elif notified and not resuming:

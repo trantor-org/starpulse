@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -294,6 +295,7 @@ def default_starters(
 
     def bridge(own: threading.Event) -> Callable[[], None]:
         from starpulse.bridge import worker
+        from starpulse.event_log import session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
         from starpulse.runtime.session_delivery import exit_watcher, forget_ended, route, running
@@ -375,6 +377,7 @@ def default_starters(
                 closed,
                 frozen=frozen,
                 state=state,
+                waking=partial(session_tasks.waking_session, log.engine, state, harness.name),
             ),
             forget_ended(registry, harness),
             exit_watcher(log, registry, harness, held_by, session_ledger()),

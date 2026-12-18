@@ -18,7 +18,7 @@ from starpulse.bridge.subjects import headers_for, payload, subject_for
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.harness import session_ref
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import link_events, start_intents
+from starpulse.event_log import link_events, session_tasks, start_intents
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
@@ -263,6 +263,11 @@ def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[s
     return {name: other.local_id for name, other in config.session_harnesses().items() if name != harness.name}
 
 
+def _woken(config: Config) -> Callable[[str], str | None]:
+    """Takes the reason the actor or the bridge kept for a task's start, for the dispatch to bind the session with."""
+    return lambda task: session_tasks.woken(buckets.state(config), task)
+
+
 def _policy_session(
     config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
 ) -> Callable[..., None]:
@@ -273,7 +278,7 @@ def _policy_session(
         if config.start_sessions
         else _no_session
     )
-    dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness))
+    dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config))
 
     def session_start(task: str, verb: str, holder: str) -> None:
         chosen = selected()
@@ -361,7 +366,7 @@ def start_delivery(
             base or Path.cwd(),
             HarnessSetting(log).get,
             feed,
-            dispatcher(log, harness.local_id, others=_other_ids(config, harness)),
+            dispatcher(log, harness.local_id, others=_other_ids(config, harness), woken=_woken(config)),
         )
         actor = TaskActor(
             feed,

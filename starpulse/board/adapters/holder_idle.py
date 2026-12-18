@@ -67,6 +67,7 @@ def dispatcher(
     local_id: Callable[[str], str],
     harness_of: Callable[[str], str] = lambda _session: CLAUDE_CODE,
     others: Mapping[str, Callable[[str], str]] | None = None,
+    woken: Callable[[str], str | None] = lambda _task: None,
 ) -> Callable[..., bool]:
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
@@ -74,7 +75,8 @@ def dispatcher(
     task, so its spend bills there from its first request, and records the dispatch on that binding; a session
     `local_id` finds no running transcript for, or whose binding fails, is left unbound. It is bound under the harness
     the dispatch names its session started on, else the one `harness_of` the session answers. When `others` holds the
-    `local_id` of the harness it started on, that one resolves the id, and `local_id` what it cannot."""
+    `local_id` of the harness it started on, that one resolves the id, and `local_id` what it cannot. The binding says
+    the session started for what `woken` of the task answers, else `claim`."""
 
     def dispatch(task: str, session: str, replaces: str, rebind: bool, started_on: str = "") -> bool:
         data = {
@@ -92,7 +94,9 @@ def dispatcher(
             # a chat its own harness has no transcript of yet is still resolved by `local_id`
             resolve = (others or {}).get(started_on, local_id)
             local = resolve(session) or local_id(session)
-            session_tasks.bind(log.engine, started_on or harness_of(local), local, task, at, dispatch=data)
+            harness = started_on or harness_of(local)
+            reason = (woken(task) or "claim") if local else None  # none found: the session's own event binds it
+            session_tasks.bind(log.engine, harness, local, task, at, dispatch=data, reason=reason)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.
             logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)

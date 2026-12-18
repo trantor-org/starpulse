@@ -119,6 +119,7 @@ class SessionTaskRow(_Row):
     dispatched_at: AwareDatetime | None
     model: str | None
     effort: str | None
+    reason: str | None
 
 
 class SpendRow(_Row):

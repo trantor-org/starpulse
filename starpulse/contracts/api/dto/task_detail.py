@@ -37,6 +37,13 @@ class SessionLink(_Api):
     effort: str | None = Field(
         ..., description="The effort that model ran at; null with no `model`, or when the harness recorded none."
     )
+    reason: str | None = Field(
+        ...,
+        description="Why it started: `claim` for a dispatch nothing woke; what woke the task, as the events delivered to "
+        "its ended session (`task.holder_resume`, `incident.ci.wedged`) or the board's cause (`released`, "
+        "`holder_lost`, `host_boot`, `operator_answer`, `restart`, `usage_limit`, `policy`); null for a session the board "
+        "drove no start of.",
+    )
 
 
 class TaskDetailRel(_Api):

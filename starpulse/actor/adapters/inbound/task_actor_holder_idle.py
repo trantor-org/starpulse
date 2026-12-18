@@ -1,6 +1,7 @@
 """An idle holder: its nudges, wakes, failed starts and the answers it follows."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -21,7 +22,7 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import session_activity, start_requests
+from starpulse.event_log import session_activity, session_tasks, start_requests
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.machine_engine.model.phase import phase_machine
@@ -263,19 +264,31 @@ class HolderIdleMixin:
             raise ValueError("no session-start service is configured")
         with self._lock:
             agent = self._feed.task(name, lean=True) or {}
+        text = None
         if agent.get("state") == self._feed.roles.attention:  # revived to receive the operator's answer, not to work
-            self._resumer(name, text=_parked_wait(name, agent.get("ask")))
+            text = _parked_wait(name, agent.get("ask"))
         elif refusal := self._memory.of(name).get(
             "refused"
         ):  # an unheld task's resume is told why its Review move was refused
-            self._resumer(name, text=_refusal_step(refusal))
-        else:
-            self._resumer(name)
+            text = _refusal_step(refusal)
+        self._resumer(name, **({"text": text} if text else {}))
+
+    @contextmanager
+    def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:
+        """Keep `cause` as why a session started within starts, for its binding; one no binding took goes with it."""
+        if self._state is not None:
+            session_tasks.waking(self._state, name, cause)
+        try:
+            yield
+        finally:
+            if self._state is not None:
+                session_tasks.woken(self._state, name)
 
     def _wake_released(self: TaskActor, name: str, lane: str | None) -> None:
         """A task out of Waiting into Review or In Progress gets its session; a Ready one is the scheduler's."""
         if lane in (self._feed.roles.review, self._feed.roles.working):
-            self._start_session_of(name)
+            with self._caused(name, "released"):
+                self._start_session_of(name)
 
     def _wake_nudge(self: TaskActor, name: str) -> None:
         with self._lock:
