@@ -968,8 +968,9 @@ def overdue(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def criteria_met(facts: TaskFacts, agent: Agent) -> Held:
-    """The subjects heard when an event the task is parked on arrived and no dependency is open, which would hold it back."""
-    heard = sorted(facts.heard(agent["id"]))
+    """The subjects heard that the task still waits on, when no dependency is open, which would hold it back. An event can
+    be heard for a wait an edit has just dropped, before the actor indexes the edit."""
+    heard = sorted(set(facts.heard(agent["id"])) & set(criteria.subjects(agent["start_criteria"])))
     if not heard or unmet(facts, agent):
         return None
     return tuple(heard), f"Event {', '.join(heard)} arrived."
