@@ -11,7 +11,7 @@
         },
         "reason": {
           "default": "",
-          "description": "What the refusing guard needs; empty when the move is allowed.",
+          "description": "What the refusing guard needs; empty when the move is allowed, but for the archived move, which says how an agent requests it.",
           "title": "Reason",
           "type": "string"
         },

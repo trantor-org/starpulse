@@ -109,7 +109,10 @@ class Move(_Contract):
     """The verdict on moving a task to one column: allowed, or guarded by a declared rule."""
 
     allowed: bool = Field(description="False when a guard the board writer enforces would refuse the move.")
-    reason: str = Field(default="", description="What the refusing guard needs; empty when the move is allowed.")
+    reason: str = Field(
+        default="",
+        description="What the refusing guard needs; empty when the move is allowed, but for the archived move, which says how an agent requests it.",
+    )
     skill: str = Field(default="", description="The skill that produces what the guard needs; empty when allowed.")
     writers: tuple[str, ...] = Field(
         default=(),
