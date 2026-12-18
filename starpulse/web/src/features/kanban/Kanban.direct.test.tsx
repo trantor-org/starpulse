@@ -38,7 +38,7 @@ const draw = (search: string, state: HudState = hud) => {
 beforeEach(() => {
   localStorage.clear();
   drawn.length = 0;
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ record: null }) })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })));
   ({ host, root } = mount(null));
 });
 afterEach(() => {
@@ -106,7 +106,7 @@ describe("a Kanban opened on a direct task link", () => {
     expect(host.querySelector("[role=dialog]")?.getAttribute("aria-busy")).toBe("false");
     expect(host.querySelector(".mh")?.textContent).toContain("the Detail's description");
     // the milestone's own document is its own resource; the task is read once, over REST
-    expect(asked.filter((url) => url.startsWith("/api/tasks") || url === "/graphql")).toEqual(["/api/tasks/TASK-9", "/api/tasks/TASK-9/rows"]);
+    expect(asked.filter((url) => url.startsWith("/api/tasks") || url === "/graphql")).toEqual(["", "/rows", "/moves", "/spend"].map((own) => `/api/tasks/TASK-9${own}`));
   });
 
   it("opens nothing for an id the board has no record of", async () => {

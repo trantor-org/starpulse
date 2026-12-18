@@ -20,6 +20,7 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
+from starpulse.contracts.classification import Mode
 from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 
@@ -79,6 +80,21 @@ class SessionLink(_Api):
     )
 
 
+class NumberedCriterion(TaskCriterion):
+    """A checklist item with the number the board gave it."""
+
+    n: int
+
+
+class TaskComment(_Api):
+    """One comment on a Task."""
+
+    n: int = Field(..., description="Its place among the task's comments, from 1.")
+    at: AwareDatetime = Field(..., description="When it was written; the epoch for one that kept no time.")
+    actor: str = Field(..., description="Who wrote it, empty for one that names none.")
+    text: str
+
+
 class TaskDetailRel(_Api):
     """What a Task in the Detail shape links to, keyed by relation."""
 
@@ -98,7 +114,20 @@ class TaskDetail(TaskFields):
     record: dict[str, JsonValue] = Field(
         ..., description="Every field the board stores, with the pull requests it cites as `pulls`: an edit's base."
     )
-    criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
+    criteria: list[NumberedCriterion] = Field(..., description="The acceptance criteria, in order.")
+    definitionOfDone: list[NumberedCriterion] = Field(..., description="The definition of done, in order.")
+    description: str
+    notes: str
+    plan: str
+    finalSummary: str
+    comments: list[TaskComment] = Field(..., description="Oldest first.")
+    references: list[str]
+    documentation: list[str]
+    mode: Mode | None
+    model: str | None = Field(
+        ..., description="The model the Task itself names, null for none; a list draws the board's default for those."
+    )
+    effort: str | None = Field(..., description="The effort the Task itself names, null for none.")
     moves: list[GraphMove] = Field(..., description="The verdict on each column the task may move to, judged now.")
     spend: list[SpendPhase] | None = Field(
         ..., description="The task's tokens by phase over the last week; null on a server with no harness telemetry."

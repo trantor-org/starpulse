@@ -706,7 +706,7 @@ describe("the task view's Pull requests rail", () => {
     const rows = [{ task: task.id, phase: "implement", steps: 3, wte: 1000, models: [], background_models: [], compactions: 0, task_wte: 1000, norm_wte: null, above_norm: false }];
     const host = document.body.appendChild(document.createElement("div")), root = createRoot(host);
     try {
-      await act(async () => root.render(<TaskView {...props({ detail: detailOf(record, { spend: rows as never }) })} />));
+      await act(async () => root.render(<TaskView {...props({ spend: rows as never })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("1.0K WTE");
       await act(async () => root.render(<TaskView {...props({ task: { ...task, id: "TASK-404" } })} />));
       expect(host.querySelector(".tvrail")!.textContent).toContain("Reading spend…");

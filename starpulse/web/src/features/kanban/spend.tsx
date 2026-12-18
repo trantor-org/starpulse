@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { SpendPhase } from "../../api";
-import type { TaskDetail } from "./taskViewModel";
 
 /** Weighted tokens as `812`, `4.2K`, `1.3M`. */
 export function compactWte(wte: number): string {
@@ -60,11 +59,7 @@ export function SpendRows({ rows }: { rows: SpendPhase[] }) {
   </>} />;
 }
 
-/** What the Spend section draws for a modal's Detail: undefined until it lands, null once its read failed or it holds no spend. */
-export const spendOf = (detail: Pick<TaskDetail, "spend"> | null | undefined, failed: boolean): SpendPhase[] | null | undefined =>
-  detail ? detail.spend : failed ? null : undefined;
-
-/** The Spend section of the task's Detail: `spend` is its phases, undefined until the Detail lands (a skeleton of the phase rows' loaded height) and null when it holds none ("Spend unavailable"). */
+/** The Spend section of a task: `spend` is its phases, undefined until its read lands (a skeleton of the phase rows' loaded height) and null once that read failed ("Spend unavailable"). */
 export function SpendRail({ task, spend }: { task: string; spend: SpendPhase[] | null | undefined }) {
   if (spend === undefined) return <SpendFrame pending head={<span className="none" role="status">Reading spend…</span>} />;
   if (spend === null) return <SpendFrame head={<span className="none" role="status">Spend unavailable</span>} />;

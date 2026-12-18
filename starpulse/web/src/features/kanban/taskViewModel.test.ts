@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchTrails, labelRuleError, machineRows, menuKey, mergeRows, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { detailOf } from "../../tests/taskViewFixtures";
+import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const record = {
   title: "T", model: "standard", effort: "high", priority: "High", tier: "bug", labels: ["needs-review"], milestone: "m-89", dependencies: ["TASK-1"],
@@ -68,12 +70,14 @@ describe("taskActivity", () => {
 
 describe("fetching a task's Detail", () => {
   it("asks GET /api/tasks/{id} and returns the Detail, and from it the record, the server sends", async () => {
-    const detail = { record, planRevisions: 2 };
+    const detail = detailOf(record, { planRevisions: 2 });
     const asked: [string, RequestInit | undefined][] = [];
     const fetcher = async (url: string, init?: RequestInit) => { asked.push([url, init]); return new Response(JSON.stringify(detail)); };
 
     expect(await fetchDetail("TASK-2712", fetcher)).toEqual(detail);
-    expect(await fetchRecord("TASK-2712", fetcher)).toEqual(record);
+    expect(await fetchRecord("TASK-2712", fetcher)).toEqual(recordOf(detail));
+    // the view draws no priority, so the Detail holds none
+    expect(recordOf(detail)).toMatchObject({ ...record, priority: "" });
     expect(asked.map(([url]) => url)).toEqual(["/api/tasks/TASK-2712", "/api/tasks/TASK-2712"]);
     expect(asked.map(([, init]) => init?.method)).toEqual([undefined, undefined]);
   });
@@ -402,24 +406,55 @@ describe("a task's rows read over those the stream held", () => {
     expect(mergeRows(read, held)).toEqual([{ machine: "ci", state: "s3", at: 3, steps: 3, trail: [step(1), step(2), step(3)] }]);
   });
 
-  it("keeps the held trail of a row whose whole trail is not read yet, and draws the read one once it is", () => {
-    const detail = { machineTasks: [{ machine: "ci", state: "s2", steps: 2, active: 2 }] } as unknown as Parameters<typeof machineRows>[0];
-    const held = [{ machine: "ci", state: "s2", at: 2, steps: 2, trail: [step(2)] }];
+});
 
-    expect(mergeRows(machineRows(detail), held)[0].trail).toEqual([step(2)]);
-    expect(mergeRows(machineRows(detail, new Map([["ci", [step(1), step(2)]]])), held)[0].trail).toEqual([step(1), step(2)]);
+describe("a task's machine rows", () => {
+  it("are read from GET /api/tasks/{id}/rows without the board's, each with its trail, and are null when that read fails", async () => {
+    const asked: string[] = [];
+    const trail = [{ state: "s", event: "E", at: 1 }];
+    const items = [{ machine: "board", state: "ready", trail }, { machine: "ci", state: "s", steps: 1, active: 1, trail }];
+    const fetcher = async (url: string) => { asked.push(url); return new Response(JSON.stringify({ position: 1, items })); };
+
+    expect(await fetchRows("TASK-1", fetcher)).toEqual([{ machine: "ci", state: "s", steps: 1, at: 1, trail }]);
+    expect(asked).toEqual(["/api/tasks/TASK-1/rows"]);
+    expect(await fetchRows("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
+    expect(await fetchRows("TASK-1", async () => { throw new TypeError("offline"); })).toBeNull();
   });
 });
 
-describe("a task's whole trails", () => {
-  it("are read by machine from GET /api/tasks/{id}/rows, and are null when that read fails", async () => {
-    const asked: string[] = [];
-    const fetcher = async (url: string) => { asked.push(url); return new Response(JSON.stringify({ position: 1, items: [{ machine: "ci", trail: [{ state: "s", event: "E", at: 1 }] }] })); };
+describe("the record a Detail holds", () => {
+  const detail = detailOf({ ...record, comments: [] });
+  const event = { id: "rows", kind: "event", subject: "task.done.TASK-2", met: false };
+  const check = { id: "c", kind: "check", subject: "it runs" };
 
-    expect(await fetchTrails("TASK-1", fetcher)).toEqual(new Map([["ci", [{ state: "s", event: "E", at: 1 }]]]));
-    expect(asked).toEqual(["/api/tasks/TASK-1/rows"]);
-    expect(await fetchTrails("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
-    expect(await fetchTrails("TASK-1", async () => { throw new TypeError("offline"); })).toBeNull();
+  it("links the holder's session, else the newest comment's Session Link line, else the notes'", () => {
+    const comment = (n: number, text: string) => ({ n, at: n, actor: "agent", text });
+    const notes = "**Session Link:** https://claude.ai/code/session_1";
+
+    expect(recordOf({ ...detail, notes }).session).toBe("https://claude.ai/code/session_1");
+    expect(recordOf({ ...detail, notes, comments: [comment(1, "**Session Link:** local claude session `abc`"), comment(2, "see **Session Link:** mid-line")] }).session).toBe("abc");
+    expect(recordOf({ ...detail, notes, assignee: "holder" }).session).toBe("holder");
+  });
+
+  it("keeps the start gate's Start Criteria in force in the task's lane, each with what it waits on and how it stands", () => {
+    const stored = { ...detail, startCriteria: [event, check, { id: "stop", kind: "check", subject: "never drawn", gate: "stop" }] };
+    const ids = (state: string, archiveTime: number | null = null) => recordOf({ ...stored, state, archiveTime }, LIFECYCLE_ROLES).start_criteria!.map((c) => c.id);
+
+    expect(recordOf({ ...stored, state: LIFECYCLE_ROLES.waiting! }, LIFECYCLE_ROLES).start_criteria)
+      .toEqual([{ id: "rows", kind: "event", expr: "task.done.TASK-2", status: "unmet" }, { id: "c", kind: "check", expr: "it runs" }]);
+    expect(ids("ready")).toEqual(["c"]);
+    expect(ids(LIFECYCLE_ROLES.done!)).toEqual([]);
+    expect(ids("ready", 1)).toEqual([]);
+  });
+
+  it("names each dependency as the card does, a criterion with its number, and none for a wait on the operator", () => {
+    const dependencies = [
+      { kind: "TASK" as const, task: { id: "TASK-2", key: "TASK-2" }, criterion: 3 },
+      { kind: "INCIDENT" as const, task: { id: "TASK-7", key: "TASK-7" }, source: "incident.ci.x" },
+      { kind: "OPERATOR" as const, task: null },
+    ];
+
+    expect(recordOf({ ...detail, dependencies }).dependencies).toEqual(["TASK-2#3", "TASK-7"]);
   });
 });
 

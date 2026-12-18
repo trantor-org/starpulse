@@ -1,8 +1,9 @@
-// The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
+// The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
 import type { CreateRequest, Dependency } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import type { Incident, SpendPhase } from "../../api";
+import { dependencyOf } from "../../api/stream";
+import type { Incident, Roles, SpendPhase } from "../../api";
 import { KANBAN_READS } from "../../api/kanbanReads";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
@@ -282,30 +283,90 @@ export function labelRuleError(label: string): string {
 /** The levels of a task's Impact and Urgency, which the scheduler's Priority matrix maps to a weight. */
 export const LEVELS = ["high", "medium", "low"];
 
-/** A task's rows on a machine but the board, as its Detail answers them: `active` is when the machine last moved it. */
+/** A task's row on a machine but the board, as the API answers it: `active` is when the machine last moved it. */
 export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | "trail"> & { active: number | null };
 
-/** The members of a task's Detail the modal draws, as `GET /api/tasks/{id}` answers them. */
+/** The members of a task's Detail the page draws, as `GET /api/tasks/{id}` answers them: the task's own fields, each once. Its moves, spend and trails are reads of their own. */
 export interface TaskDetail {
-  record: TaskRecord;
+  title: string;
+  /** The lane's State id. */
+  state: string;
+  assignee: string;
+  milestone: string | null;
+  tier: string;
+  type: string;
+  kind: TaskRecord["kind"];
+  size: TaskRecord["size"];
+  mode: TaskRecord["mode"];
+  follows: string | null;
+  /** The model and effort the task itself names, null for none: what an edit diffs against, not the board's default the card draws. */
+  model: TaskRecord["model"];
+  effort: TaskRecord["effort"];
+  labels: string[];
   /** What the task waits on, one per link row; an incident's park says so and names its source. */
-  dependencies?: Dependency[];
+  dependencies: Dependency[];
+  startCriteria: StoredCriterion[];
+  archiveTime: number | null;
+  description: string;
+  plan: string;
+  notes: string;
+  comments: { n: number; at: number; actor: string; text: string }[];
+  references: string[];
+  documentation: string[];
+  criteria: Item[];
+  definitionOfDone: Item[];
   planRevisions: number;
-  moves: Judged[];
   machineTasks: MachineRow[];
-  spend: SpendPhase[] | null;
   incident: Incident | null;
+}
+
+/** A Start Criterion as the task stores it: `subject` is what it waits on, `met` how one with a state stands, and no `gate` means the start gate. */
+export interface StoredCriterion { id: string; kind: string; subject: string; gate?: string; met?: boolean }
+
+/** The lanes that decide which Start Criteria are still in force. */
+type CriteriaLanes = Pick<Roles, "done" | "waiting">;
+
+/** The kinds only the Waiting lane holds a task on. */
+const WAITS = ["event", "milestone"];
+
+/** The Start Criteria the rail draws: the start gate's, none once the task is Done or archived, and no wait outside Waiting. */
+function startCriteria(d: TaskDetail, roles?: CriteriaLanes): StartCriterion[] {
+  if (d.archiveTime || d.state === roles?.done) return [];
+  const outside = roles?.waiting && d.state !== roles.waiting;
+  return d.startCriteria
+    .filter((c) => (c.gate ?? "start") === "start" && !(outside && WAITS.includes(c.kind)))
+    .map(({ id, kind, subject, met }) => ({ id, kind, expr: subject, ...(met !== undefined && { status: met ? "met" : "unmet" }) }) as StartCriterion);
+}
+
+const SESSION_LINE = /^\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))/gm;
+
+/** The holder, else the link of the newest comment's Session Link line, else the notes'. */
+const sessionLink = (d: TaskDetail): string => d.assignee
+  || [d.notes, ...d.comments.map((c) => c.text)].flatMap((text) => [...text.matchAll(SESSION_LINE)]).map((m) => m[1] || m[2]).at(-1)
+  || "";
+
+/** The record the view draws and an edit diffs against, from the Detail's fields; `roles` say which lane holds which Start Criteria. */
+export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
+  return {
+    title: d.title, model: d.model, effort: d.effort, priority: "", tier: d.tier, kind: d.kind, size: d.size, mode: d.mode,
+    labels: d.labels, milestone: d.milestone ?? "", documentation: d.documentation, type: d.type,
+    dependencies: d.dependencies.flatMap((x) => (x.task ? [dependencyOf(x)] : [])),
+    description: d.description, plan: d.plan, notes: d.notes, acceptanceCriteria: d.criteria, definitionOfDone: d.definitionOfDone,
+    start_criteria: startCriteria(d, roles), session: sessionLink(d), follows: d.follows ?? "",
+    comments: d.comments.map(({ at, actor, text }) => ({ created: new Date(at * 1000).toISOString(), text, ...(actor && { author: actor }) })),
+    status: d.state, references: d.references,
+  };
 }
 
 /** Milliseconds a Detail read may wait for the server's answer before it is aborted and counts as failed, so the modal shows its Retry rather than staying busy. */
 export const DETAIL_TIMEOUT_MS = 15_000;
 
-/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null when the board cannot read it, holds no such task or the request failed or was aborted. index.html's early read asks the same. */
-export async function fetchDetail(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<TaskDetail | null> {
+/** One read of the task `id`'s `route`, or null when the board cannot read it, holds no such task or the request failed or was aborted. */
+async function readTask<T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal): Promise<T | null> {
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), DETAIL_TIMEOUT_MS);
   try {
-    const response = await fetcher(`/api/tasks/${encodeURIComponent(id)}`, { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
+    const response = await fetcher(route.replace("{id}", encodeURIComponent(id)), { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
     return response.ok ? await response.json() : null;
   } catch {
     return null;
@@ -314,40 +375,41 @@ export async function fetchDetail(id: string, fetcher: typeof apiFetch = apiFetc
   }
 }
 
-/** The task's stored record, or null as `fetchDetail` is. */
-export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch): Promise<TaskRecord | null> {
-  return (await fetchDetail(id, fetcher))?.record ?? null;
+/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null as `readTask` is. index.html's early read asks the same. */
+export const fetchDetail = (id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal) => readTask<TaskDetail>(KANBAN_READS.task, id, fetcher, signal);
+
+const readItems = async <T>(route: string, id: string, fetcher: typeof apiFetch) => (await readTask<{ items?: T[] }>(route, id, fetcher))?.items ?? null;
+
+/** The verdict on each column the task may move to, or null as `fetchDetail` is. */
+export const fetchMoves = (id: string, fetcher: typeof apiFetch = apiFetch) => readItems<Judged>(KANBAN_READS.taskMoves, id, fetcher);
+
+/** The task's spend by phase, or null as `fetchDetail` is. */
+export const fetchSpend = (id: string, fetcher: typeof apiFetch = apiFetch) => readItems<SpendPhase>(KANBAN_READS.taskSpend, id, fetcher);
+
+/** The task's record, or null as `fetchDetail` is. */
+export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch, roles?: CriteriaLanes): Promise<TaskRecord | null> {
+  const detail = await fetchDetail(id, fetcher);
+  return detail && recordOf(detail, roles);
 }
 
-/** The task's whole trail on each machine, by machine, from its rows read; null when it cannot be read. */
-export async function fetchTrails(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<Map<string, KanbanTask["machines"][number]["trail"]> | null> {
-  try {
-    const response = await fetcher(KANBAN_READS.taskRows.replace("{id}", encodeURIComponent(id)), { signal });
-    return response.ok ? new Map(((await response.json()) as { items: KanbanTask["machines"] }).items.map((r) => [r.machine, r.trail ?? []])) : null;
-  } catch {
-    return null;
-  }
+/** The task's row on each machine but the board, from its rows read, or null as `fetchDetail` is. */
+export async function fetchRows(id: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["machines"] | null> {
+  const items = await readItems<MachineRow & { trail?: KanbanTask["machines"][number]["trail"] }>(KANBAN_READS.taskRows, id, fetcher);
+  return items && items.filter((r) => r.machine !== "board").map(({ active, ...row }) => ({ ...row, at: active ?? 0, trail: row.trail ?? [] }));
 }
-
-/** A machine row the Detail serves: its trail is not among its fields, so one not yet read leaves the held row's. */
-export type ReadRow = Omit<KanbanTask["machines"][number], "trail"> & { trail?: KanbanTask["machines"][number]["trail"] };
-
-/** The Detail's machine rows as the Kanban's machine rows hold them, each with its whole trail once `trails` is read. */
-export const machineRows = (detail: TaskDetail, trails: Awaited<ReturnType<typeof fetchTrails>> = null): ReadRow[] =>
-  detail.machineTasks.map(({ active, ...row }) => ({ ...row, at: active ?? 0, ...(trails && { trail: trails.get(row.machine) ?? [] }) }));
 
 /**
  * The rows `read` for a task over those the view's stream `held`: one a machine, the read one unless the held one has moved since,
  * whose later steps then follow the read trail: a first load cuts a held trail short and a move builds only its own step.
  */
-export function mergeRows(read: ReadRow[], held: KanbanTask["machines"]): KanbanTask["machines"] {
+export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machines"]): KanbanTask["machines"] {
   const rows = new Map(held.map((r) => [r.machine, r]));
   for (const r of read) {
     const had = rows.get(r.machine);
-    if (!had || r.at >= had.at) rows.set(r.machine, { trail: [], ...had, ...r });
+    if (!had || r.at >= had.at) rows.set(r.machine, { ...had, ...r });
     else {
       const since = had.trail.filter((s) => s.at > r.at);
-      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...(r.trail ?? had.trail.filter((s) => s.at <= r.at)), ...since] });
+      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...r.trail, ...since] });
     }
   }
   return [...rows.values()];

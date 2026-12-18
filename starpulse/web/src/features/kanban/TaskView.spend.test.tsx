@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskView } from "./TaskView";
 import sheet from "../../style.css?raw";
-import { detailOf, props, record } from "../../tests/taskViewFixtures";
+import { props } from "../../tests/taskViewFixtures";
 
 const row = { task: "TASK-1", phase: "implement", steps: 3, compactions: 2, models: ["claude-sonnet-5-5"], background_models: [], wte: 900, task_wte: 900, norm_wte: null, above_norm: false, no_norm_reason: "under 5 peers in kind × size" };
 
@@ -25,7 +25,7 @@ describe("the task view's Spend rail", () => {
     const pending = boxes(host);
     expect(host.querySelector(".spend.skel .ghost")).not.toBeNull();
 
-    await act(async () => { root.render(<TaskView {...props({ task: own, detail: detailOf(record, { spend: spend as never }) })} />); });
+    await act(async () => { root.render(<TaskView {...props({ task: own, spend: spend as never })} />); });
 
     expect(host.querySelector(".spend.skel")).toBeNull();
     expect(pending.filter((c) => c === "spend-row")).toHaveLength(5);

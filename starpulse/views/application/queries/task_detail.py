@@ -1,6 +1,7 @@
 """The parts of a Task's Detail worked out from what a read answers."""
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from starpulse.contracts.adapters import Move
@@ -23,6 +24,33 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
             row["reason"] = ARCHIVE_REQUEST
         out.append(row)
     return out
+
+
+def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of `record` the Detail serves at its top: the text, links, checklists and comments the task owns, and
+    the `model`, `effort` and `mode` it names itself, never the default a card draws."""
+    return {
+        **{name: record.get(name) or "" for name in ("description", "notes", "plan", "finalSummary")},
+        **{name: record.get(name) or [] for name in ("references", "documentation")},
+        **{name: record.get(name) or None for name in ("model", "effort", "mode")},
+        "criteria": _numbered(record.get("acceptanceCriteria")),
+        "definitionOfDone": _numbered(record.get("definitionOfDone")),
+        "comments": [
+            {"n": n, "at": _written(each.get("created", "")), "actor": each.get("author", ""), "text": each["text"]}
+            for n, each in enumerate(record.get("comments") or [], start=1)
+        ],
+    }
+
+
+def _numbered(items: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    return [{"n": n, **each} for n, each in enumerate(items or [], start=1)]  # a board's own number, else its place
+
+
+def _written(created: str) -> datetime:
+    try:
+        return datetime.fromisoformat(created).astimezone()  # a record stamps a comment in this server's local time
+    except ValueError:
+        return datetime.fromtimestamp(0, UTC)
 
 
 def incident_row(record: Mapping[str, Any], fixes: list[str]) -> dict[str, Any] | None:

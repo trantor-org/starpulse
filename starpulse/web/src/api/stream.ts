@@ -83,7 +83,7 @@ const pullOf = (p: GqlPull): Pull => ({
 type Waited = { kind: string; source?: string | null; task?: { key: string } | null; criterion?: number | null };
 
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
-const dependencyOf = ({ task, criterion }: Waited) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
+export const dependencyOf = ({ task, criterion }: Waited) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
 /** The dependencies an incident's park made, none as undefined so a card without one holds nothing for it. */
 export const parksOf = (dependencies: Waited[]) => {

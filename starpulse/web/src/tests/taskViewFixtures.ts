@@ -6,10 +6,19 @@ import type { TaskView } from "../features/kanban/TaskView";
 import type { TaskDetail, TaskRecord } from "../features/kanban/taskViewModel";
 
 /** Test fixtures shared by the task view's test files. */
-/** A Task's Detail as `GET /api/tasks/{id}` answers it, around `record`. */
-export const detailOf = (record: TaskRecord | object, over: Partial<TaskDetail> = {}): TaskDetail => ({
-  record: record as TaskRecord, planRevisions: 0, moves: [], machineTasks: [], spend: [], incident: null, ...over,
-});
+/** A Task's Detail as `GET /api/tasks/{id}` answers it, its owned fields each once, as `record` holds them. */
+export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDetail => {
+  const r = record as Partial<TaskRecord>;
+  return {
+    title: r.title ?? "", state: r.status ?? "ready", assignee: "", milestone: r.milestone || null, tier: r.tier ?? "", type: r.type ?? "",
+    kind: r.kind ?? null, size: r.size ?? null, mode: r.mode ?? null, follows: r.follows || null, model: r.model ?? null, effort: r.effort ?? null, labels: r.labels ?? [],
+    dependencies: (r.dependencies ?? []).map((key) => ({ kind: "TASK" as const, task: { id: key, key } })),
+    startCriteria: [], archiveTime: null, description: r.description ?? "", plan: r.plan ?? "", notes: r.notes ?? "",
+    comments: (r.comments ?? []).map((c, i) => ({ n: i + 1, at: Date.parse(c.created.replace(" ", "T")) / 1000, actor: c.author ?? "", text: c.text })),
+    references: r.references ?? [], documentation: r.documentation ?? [], criteria: r.acceptanceCriteria ?? [], definitionOfDone: r.definitionOfDone ?? [],
+    planRevisions: 0, machineTasks: [], incident: null, ...over,
+  };
+};
 
 
 export const task: KanbanTask = {
@@ -33,7 +42,8 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   close: () => {}, hide: () => {}, starMap: () => {}, move: () => {}, start: () => {}, ...over,
 });
 
-/** Install `writer` as fetch, except that the dialog's Docs and spend reads (the board's and the task's) are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
+/** Install `writer` as fetch, except that the dialog's Docs and spend reads (the board's and the task's) and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) => vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) => (
-  /^\/(api\/(milestones\/|docs$|analytics\/spend$))/.test(String(url)) ? Promise.resolve(new Response("{}", { status: 404 })) : writer(url, init)
+  /^\/(api\/(milestones\/|docs$|analytics\/spend$))/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
+    ? Promise.resolve(new Response("{}", { status: 404 })) : writer(url, init)
 ));

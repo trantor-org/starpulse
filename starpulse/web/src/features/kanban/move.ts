@@ -3,7 +3,7 @@
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import type { Move, RuleBreak } from "../../api";
 import type { KanbanTask } from "./kanbanModel";
-import { fetchDetail, type TaskDetail } from "./taskViewModel";
+import { fetchMoves } from "./taskViewModel";
 
 /** How long a taken move may wait for the task actor to make it before the card returns. */
 export const TAKEN_WAIT_MS = 30_000;
@@ -201,18 +201,18 @@ export async function postMove(task: string, to: string, from: string, fetcher: 
 /** `task` with the guarded `moves` read over its streamed, unjudged ones. */
 export const judgedBy = (task: KanbanTask, moves: KanbanTask["moves"]): KanbanTask => ({ ...task, moves: { ...task.moves, ...moves } });
 
-/** The verdict on one column as a task's Detail lists it: each actor's verdict beside the column's own. */
+/** The verdict on one column as the task's moves read lists it: each actor's verdict beside the column's own. */
 export type Judged = Omit<Move, "actors"> & { to: string; actors: ({ actor: string } & NonNullable<Move["actors"]>[string])[] };
 
-/** A Detail's guarded verdicts by column, as the streamed snapshot's unjudged moves are keyed. */
-export const standingOf = (detail: Pick<TaskDetail, "moves">): KanbanTask["moves"] =>
+/** Guarded verdicts by column, as the streamed snapshot's unjudged moves are keyed. */
+export const standingOf = (moves: Judged[]): KanbanTask["moves"] =>
   Object.fromEntries(
-    detail.moves.map(({ to, actors, ...move }) => [to, { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) }]),
+    moves.map(({ to, actors, ...move }) => [to, { ...move, actors: Object.fromEntries(actors.map(({ actor, ...verdict }) => [actor, verdict])) }]),
   );
 
-/** The guarded verdict on each column for `task`, read from its Detail; the streamed snapshot leaves them unjudged. */
+/** The guarded verdict on each column for `task`, from its moves read; the streamed snapshot leaves them unjudged. */
 export async function fetchStanding(task: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["moves"] | null> {
-  const found = await fetchDetail(task, fetcher);
+  const found = await fetchMoves(task, fetcher);
   return found && standingOf(found);
 }
 
