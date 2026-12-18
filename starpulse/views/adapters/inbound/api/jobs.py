@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.dag import DagBody, Jobs
+from starpulse.contracts.api.dto.dag import JobBody, Jobs
 from starpulse.contracts.api.dto.errors import ApiError, Gone
 from starpulse.contracts.api.dto.requests import JobStreamRequest
 from starpulse.contracts.api.dto.view_model import JobsChange
@@ -42,7 +42,7 @@ def changes(request: Request) -> Response:
 
 
 @answers("job")
-def job(request: Request) -> DagBody:
+def job(request: Request) -> JobBody:
     name = request.path_params["name"]
     return job_record(partial(read_jobs, seams(request).feed, names=(name,)), name)
 

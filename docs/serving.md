@@ -389,6 +389,11 @@ GET /api/jobs      {position, items, total, domains, cues, pools, error}; the qu
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
                    `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for the job it names; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
                    position is no longer held, and 503 when the runs' changes are unavailable
+                   Each job also holds `phase` (`running` for a job with a run in flight, `queued`, `failed`, an aborted job included, `idle`
+                   before any run, else `ok`); `note`, the line of the run the job is in, else of its newest failed run, empty when neither has
+                   one to tell; `stepStatus`, each step's status in the first run in flight, else as the latest run left it; and `runs`, the
+                   runs in flight then the closed ones newest first, each `{key, status, line, url, live, startedAt, endedAt}` with epoch seconds.
+                   A stream row's `job` holds the same four
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/views/jobs/model
                    The Jobs view's first load: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
@@ -432,7 +437,7 @@ GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: 
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (body and refs) and `rel.sessions`, the
-                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces}`, `replaces` being a UUID or
+                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort}`, `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
                    a claude.ai session link, else null. No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready

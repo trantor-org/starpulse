@@ -136,28 +136,58 @@ class HolderIdleMixin:
     def _hear_silence(self: TaskActor, name: str) -> None:
         """A working task's silence check fell due. Its session, silent for `SILENCE_S` since it was last heard or the task
         entered the lane, with no wait holding the nudge off (`liveness.held`) and no delivery or lens running, is nudged
-        once at the task's progress, on the settle's count. The check is armed again one threshold after the session was
-        last heard, or from now once it is silent."""
+        once at the task's progress, on the settle's count. One whose Review move stands refused and is still silent at that
+        progress a threshold after the nudge is parked. The check is armed again one threshold after the session was last
+        heard or nudged, or from now once it is silent."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             if agent is None or agent["state"] != self._feed.roles.working or self._state is None or self._idle is None:
                 return
             heard = session_activity.entry(self._state, name)
-            quiet, now = max(heard["at"], derivation.entered(agent)), self._wall()
+            nudged = self._memory.of(name).get("nudged") or 0.0
+            quiet, now = max(heard["at"], derivation.entered(agent), nudged), self._wall()
             silent = now - quiet > SILENCE_S
             self._deadlines.arm(_SILENT + name, (now if silent else quiet) + SILENCE_S)
             if not silent or agent.get("frozen") or self._awaits(agent):
                 return
             key = self._nudge_key(agent)
-            if self._memory.resumes(name, key)[1] >= _ONE_TRY:
+            spent = self._memory.resumes(name, key)[1] >= _ONE_TRY
+            # a resume no session has reported yet is its start bound's to answer
+            if spent and not (nudged and self._memory.has(name, "refused") and not self._memory.has(name, "resumed")):
                 return
             checks = self._feed.machine_task(_CHECKS, name) or {}
             pipeline = checks.get("active") if checks.get("state") == _PENDING else None
             call = heard["since"] if heard["calls"] else None
-        if not held(
+        if held(
             Waits(call, self._background_at(name), pipeline), now, SILENCE_S
         ):  # off the lock: it reads the transcript
+            return
+        if spent:
+            self._park_silent(name, key, heard["at"])
+        else:
             self._send_nudge(name, lambda: self._count_nudge(name, key))
+
+    def _park_silent(self: TaskActor, name: str, key: tuple[Any, ...], heard_at: float) -> None:
+        """Park the refused task whose holder stayed silent after its one nudge at progress `key`."""
+        if self._asking(name):
+            return
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            # read again: the holder may have been heard, moved on or progressed while its transcript was read
+            if (
+                agent is None
+                or self._state is None
+                or agent["state"] != self._feed.roles.working
+                or session_activity.entry(self._state, name)["at"] != heard_at
+                or self._nudge_key(agent) != key
+                or derivation.unmet(self._port, agent)
+            ):
+                return
+            self._memory.keep(
+                name, stuck=True
+            )  # silent past every wait: its turn never ends, so the park waits for none
+            failure = derivation.nudge_spent(self._port, agent, open_criteria(agent.get("criteria", ())))
+            self._fail_start(name, failure.reason, failure.what, failure.ask)
 
     def _nudge_key(self: TaskActor, agent: dict[str, Any]) -> tuple[Any, ...]:
         """What a nudge is counted at: the task's progress. A settle at another key follows progress, so it is nudged anew.
@@ -261,13 +291,16 @@ class HolderIdleMixin:
             raise ValueError("the log refused the wake")
 
     def _next_step(self: TaskActor, name: str, agent: dict[str, Any]) -> str:
-        """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else
-        its open phase and state, then each open criterion by number and text."""
+        """What a holder is woken with: the recorded Review refusal, else a conflicting pull request and its rebase, else a
+        mergeability no event will deliver and its open phase, else its open phase and state, then each open criterion by
+        number and text."""
         refusal = self._memory.of(name).get("refused")
         if refusal:
             step = _refusal_step(refusal)
         elif conflicting := derivation.pr_conflicting(self._port, agent):
             step = f"{conflicting[1]} Rebase it on {derivation.rebase_target(self._port, agent)} and push (review-fix)"
+        elif dead := self._dead_wait(agent):
+            step = f"{dead}; {self._phase_step(name)}"
         else:
             step = self._phase_step(name)
         if opened := open_criteria(agent.get("criteria", ())):

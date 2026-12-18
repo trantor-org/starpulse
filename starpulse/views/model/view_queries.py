@@ -153,22 +153,35 @@ def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | N
     return homes
 
 
+def job_body(job: Mapping[str, Any]) -> dict[str, Any]:
+    """`job` with its `phase`, `note`, `stepStatus` and `runs`, as `JobBody` holds them."""
+    run = (job.get("active") or [None])[0]
+    return {
+        **job,
+        "phase": "running" if run or job["status"] == "running" else _PHASES.get(job["status"], "ok"),
+        "note": _run_note(job),
+        "stepStatus": {
+            step["name"]: (run["steps"].get(step["name"]) if run else None) or step["status"] for step in job["steps"]
+        },
+        "runs": _runs(job),
+    }
+
+
 def _row(
     job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]], week: Mapping[str, Any]
 ) -> dict[str, Any]:
     domain, process = homes.get(job["name"], ("Other", None))
     run = (job.get("active") or [None])[0]
     stats = week.get(job["name"]) or {}
+    body = job_body(job)
     return {
         "name": job["name"],
         "domain": domain,
         "process": process,
         "group": job["name"].partition("/")[0],
-        "phase": "running" if run or job["status"] == "running" else _PHASES.get(job["status"], "ok"),
-        "note": _run_note(job),
-        "steps": {
-            step["name"]: (run["steps"].get(step["name"]) if run else None) or step["status"] for step in job["steps"]
-        },
+        "phase": body["phase"],
+        "note": body["note"],
+        "steps": body["stepStatus"],
         "startedAt": _epoch((run or job)["startedAt"]) or 0,
         "finishedAt": _epoch(job["finishedAt"]) or 0,
         "step": run.get("step", "") if run else "",
@@ -177,8 +190,8 @@ def _row(
             **{name: stats.get(name) for name in _STATS},
             "rerun": job.get("rerun"),
         },
-        "runs": _runs(job),
-        "job": job,
+        "runs": body["runs"],
+        "job": body,
     }
 
 

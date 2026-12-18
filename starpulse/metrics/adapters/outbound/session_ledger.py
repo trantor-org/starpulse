@@ -42,7 +42,7 @@ from starpulse.event_log.kept import keep_entry, load_map, swap_entry
 from starpulse.event_log.session_activity import Activity
 from starpulse.metrics.adapters.outbound import skill_cases, stays
 from starpulse.metrics.model import ledger
-from starpulse.metrics.model.steps import session_totals
+from starpulse.metrics.model.steps import profile_of_most, profile_totals, session_totals
 
 __all__ = ["SPENT", "Counting", "SessionLedger", "decode", "encode", "key_of"]
 
@@ -85,6 +85,8 @@ class _Fold(NamedTuple):
     held: dict[str, Any]
     """What the session's key holds from now on."""
     tail: dict[str, Signal]
+    profile: tuple[str, str | None] | None
+    """The model and effort that did most of the session's main-thread work so far, None before any."""
 
 
 class SessionLedger:
@@ -142,6 +144,8 @@ class SessionLedger:
         # one statement that commits itself: the write lock is never held while this thread waits for the GIL
         with self._events.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
             stays.spend(db, fold.taken, [(bound, at) for at in fold.compacted] if bound else [])
+            if bound and fold.profile and any(s.kind == "request" and s.origin == "main" for s in batch):
+                session_tasks.ran(db, harness, session, *fold.profile)
         self._ledgers.put(key, encode(fold.held))
         if bound:
             try:
@@ -201,4 +205,5 @@ class SessionLedger:
             "counted_calls": session_totals(ledger.steps_of(folded.rows), folded.done["calls"]),
         }
         cut_short = [folded.cut_short] if folded.cut_short else []
-        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail)
+        profile = profile_of_most(profile_totals(ledger.steps_of(folded.rows), folded.done.get("profiles")))
+        return _Fold(folded.closed, cut_short, taken, untaken, folded.compacted, keeping, folded.tail, profile)

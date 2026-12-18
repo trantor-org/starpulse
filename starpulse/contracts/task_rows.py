@@ -117,6 +117,8 @@ class SessionTaskRow(_Row):
     replaces: str | None
     rebind: bool | None
     dispatched_at: AwareDatetime | None
+    model: str | None
+    effort: str | None
 
 
 class SpendRow(_Row):

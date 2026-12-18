@@ -1382,27 +1382,33 @@ def stalled(facts: TaskFacts, name: str, since: str) -> str:
 
 
 def settled_idle_spent(facts: TaskFacts, agent: Agent) -> Held:
-    """The holder settled idle again after its one nudge with no progress: the task is parked in Needs attention naming the
-    nudge, when it was sent and that no progress followed."""
+    """The holder settled idle again after its one nudge with no progress: the task is parked in Needs attention."""
     settle = settle_of(facts, agent)
-    name = agent["id"]
-    if settle is None or settle.count < ONE_NUDGE or facts.refusal(name) or facts.asking(name):
-        return None  # a refusal was told the holder: the task stays In Progress until a change repairs it
+    if settle is None or settle.count < ONE_NUDGE or facts.asking(agent["id"]):
+        return None
     if unmet(facts, agent):
         return None  # it waits on a dependency, whose finish is its next event
-    if settle.opened:
-        listing = "; ".join(f"#{number} {text}" for number, text in settle.opened)
-        failure = StartFailure(
-            stalled(facts, name, "no criterion checked or struck through, phase event or new head followed"),
+    failure = nudge_spent(facts, agent, settle.opened)
+    return (settle.seen.seq, settle.key, settle.seen.at), park_ask(facts, agent, failure)
+
+
+def nudge_spent(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]]) -> StartFailure:
+    """The failure of a holder idle after its one nudge: it names the nudge, when it was sent, that no progress followed
+    and a standing Review refusal."""
+    name = agent["id"]
+    refusal = facts.refusal(name)
+    refused = f". {refusal}" if refusal else ""
+    if opened:
+        listing = "; ".join(f"#{number} {text}" for number, text in opened)
+        return StartFailure(
+            stalled(facts, name, "no criterion checked or struck through, phase event or new head followed") + refused,
             "has open criteria",
             f"Open: {listing}. Which will you resolve, strike through or rescope?",
         )
-    else:
-        failure = StartFailure(
-            f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}",
-            "was nudged with no progress",
-        )
-    return (settle.seen.seq, settle.key, settle.seen.at), park_ask(facts, agent, failure)
+    return StartFailure(
+        f"{stalled(facts, name, 'no phase event or new head followed')}; {facts.fault_seen(agent)}{refused}",
+        "was nudged with no progress",
+    )
 
 
 #: Each fact kind a lane's `waits` name, and the function that answers it.

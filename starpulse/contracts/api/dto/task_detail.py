@@ -31,6 +31,12 @@ class SessionLink(_Api):
     replaces: HolderId | None = Field(
         ..., description="The holder its newest dispatch replaced; null for none, or one with no session id."
     )
+    model: str | None = Field(
+        ..., description="The model that did most of its main-thread work; null before its telemetry named one."
+    )
+    effort: str | None = Field(
+        ..., description="The effort that model ran at; null with no `model`, or when the harness recorded none."
+    )
 
 
 class TaskDetailRel(_Api):
