@@ -830,19 +830,17 @@ def landed_requested(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
-    """The task's pending archive request, else at its session's settle the answer that chose archive to the
-    closed-unmerged ask, so the choice archives whether or not the session wrote the request. An open own pull request
-    does not hold it: the `archived` hook closes the pull request. A merged one drops it (`archive_dropped`)."""
+    """The task's pending archive request, else, once its holder's turn ends, the recorded answer that chose archive,
+    to any ask, so the choice archives whether or not the session wrote the request. An open own pull request does not hold it: the `archived`
+    hook closes the pull request. A merged one drops it (`archive_dropped`)."""
     if held := _archive_comment(facts, agent):
         if (states := _own_pull_states(facts, agent)) is None:
             facts.unsettled()
             return None
         return None if "MERGED" in states else held
-    if not facts.settling(agent["id"]):
-        return None
-    if (closed := closed_unmerged(facts, agent)) is None:
-        return None
-    answer = answer_to(agent, closed[1])
+    if facts.mid_turn(agent["id"]):
+        return None  # the holder's turn may still redeliver: its settle derives the task again
+    answer = criteria.answer_of(agent["start_criteria"])
     return (f"archive:{answer['evidence']}", answer["evidence"]) if answer and answer["choice"] == "archive" else None
 
 
