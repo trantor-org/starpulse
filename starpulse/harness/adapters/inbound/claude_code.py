@@ -184,17 +184,18 @@ def limit_reporter(state: Bucket) -> Callable[[dict[str, Any]], None]:
     return report
 
 
-def _bound_task(log: EventLog, sessions: Path, session: str) -> str | None:
+def _bound_task(log: EventLog, sessions: Path, session: str, *, state: Bucket | None = None) -> str | None:
     """The task `session` is bound to, fail-open: a store that cannot be read names none, and the next event asks again.
     A session the board never dispatched, as one the task actor resumed on a parked task, binds to the task its running
-    record is named for."""
+    record is named for, with the reason `state` kept for that start."""
     try:
         with log.engine.connect() as db:
             task = session_tasks.bound(db, CLAUDE_CODE, session)[0]
         record = claude_sessions.record_of(sessions, session) if task is None else None
         if record and TASKS.matches(name := str(record.get("name", ""))):
             task = TASKS.canonical(name)
-            session_tasks.bind(log.engine, CLAUDE_CODE, session, task)
+            reason = None if state is None else session_tasks.woken(state, task)
+            session_tasks.bind(log.engine, CLAUDE_CODE, session, task, reason=reason)
         return task
     except SQLAlchemyError:
         logger.warning("session map unreadable; event keyed by its session", exc_info=True)
@@ -214,7 +215,7 @@ def configured(
     transcripts = Path(config.board.get("transcripts", claude_sessions.DEFAULT_TRANSCRIPTS)).expanduser()
     sessions = claude_sessions.sessions_dir(os.environ)
     adapter = ClaudeCodeAdapter(
-        partial(_bound_task, log, sessions),
+        partial(_bound_task, log, sessions, state=state),
         halted=claude_sessions.terminal_halt(partial(claude_sessions.last_turn, transcripts)),
     )
     publish = publisher(log)

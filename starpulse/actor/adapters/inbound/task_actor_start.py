@@ -263,9 +263,11 @@ class StartMixin:
         roles = self._feed.roles
         if not self._room(name, _POLICY, slot=now["state"] not in (roles.attention, roles.review), keep=True):
             return
-        if self._attempt(
-            name, lambda: session_start(name, asked["prompt"], asked["holder"]), lambda: self._send_policy(name)
-        ):
+        with self._caused(name, "policy"):
+            started = self._attempt(
+                name, lambda: session_start(name, asked["prompt"], asked["holder"]), lambda: self._send_policy(name)
+            )
+        if started:
             self._policy_done(name)
 
     def limit_stopped(self: TaskActor) -> None:
@@ -298,7 +300,7 @@ class StartMixin:
             if not waited:
                 self._apply(name, {}, wait)
             return
-        resumed = self._resume(name, lambda: self._send_limit(name))
+        resumed = self._resume(name, lambda: self._send_limit(name), cause="usage_limit")
         if resumed is None:  # refused or unanswered: tried again once the start bound passes
             if not waited:
                 self._apply(name, {}, wait)

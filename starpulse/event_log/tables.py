@@ -573,7 +573,8 @@ task_spend = Table(
 #: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
 #: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
-#: session ledger folds its telemetry; null before any.
+#: session ledger folds its telemetry; null before any. `reason` is why the session started: `claim` for a dispatch nothing
+#: woke, else what woke the task; null for a session the board drove no start of.
 session_tasks = Table(
     "session_tasks",
     metadata,
@@ -588,6 +589,7 @@ session_tasks = Table(
     Column("dispatched_at", UtcDateTime),
     Column("model", String),
     Column("effort", String),
+    Column("reason", String),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),

@@ -77,7 +77,8 @@ class RestartMixin:
             self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
             if lost.parked:
                 self._memory.keep(name, resume_sent=self._wall())
-        if self._resume(name, again):
+        cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
+        if self._resume(name, again, cause=cause):
             with self._lock:
                 self._memory.count(name, lost.key, lost.count + 1)
                 self._memory.keep(name, revive=None)
@@ -103,14 +104,15 @@ class RestartMixin:
         or its stop is heard and no session started. The actor then starts no session of its own."""
         return self._memory.has(name, "restarting") or self._restart_checkpoint(name, agent) is not None
 
-    def _resume(self: TaskActor, name: str, again: Callable[[], None], before: str = "") -> bool | None:
+    def _resume(self: TaskActor, name: str, again: Callable[[], None], before: str = "", *, cause: str) -> bool | None:
         """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
         the board or the session-start service did not answer (`transient`) parks nothing: `again` runs once the start
         bound has passed, unless a session started meanwhile; None then. One refused because another session holds the
         task parks nothing; False then. Any other failure parks a task still In Progress (`_fail_start`) naming why
-        after `before`; False then."""
+        after `before`; False then. The session it starts names `cause` as why."""
         try:
-            self._idle(name, "resume")
+            with self._caused(name, cause):
+                self._idle(name, "resume")
         except Exception as error:
             if start_requests.held_elsewhere(str(error)):
                 logger.info("task actor: %s is not resumed, another session runs it: %s", name, error)
@@ -171,7 +173,7 @@ class RestartMixin:
             return
         with self._lock:
             self._memory.keep(name, restart=None)
-        if self._resume(name, lambda: self._restart_again(name, before), before) is False:
+        if self._resume(name, lambda: self._restart_again(name, before), before, cause="restart") is False:
             # parked: a return to In Progress starts its nudges and restart afresh
             with self._lock:
                 self._memory.keep(name, resumes=None, restarted=None)
