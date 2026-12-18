@@ -86,7 +86,7 @@ from starpulse.views.application.commands import guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
 from starpulse.views.model.board_layout import board_layout
-from starpulse.views.model.progress_level import warm
+from starpulse.views.model.progress_level import progress_layout
 from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
@@ -236,7 +236,10 @@ def serve_page(
         target=board_layout, args=(feed.machines, feed.roles.wire().get("lanes")), name="board-layout", daemon=True
     ).start()
     threading.Thread(
-        target=warm, args=(feed.machines, feed.roles.wire(), feed.phase_machine), name="progress-layout", daemon=True
+        target=progress_layout,
+        args=(feed.machines, feed.roles.wire(), feed.phase_machine),
+        name="progress-layout",
+        daemon=True,
     ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does

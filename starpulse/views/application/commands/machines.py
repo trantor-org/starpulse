@@ -29,6 +29,8 @@ from starpulse.machine_engine.model.machine_definition import MachineDefinitionE
 from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_shape import BOARD, Documents, document, parents_of, record
+from starpulse.views.model.progress_level import progress_layout
+from starpulse.views.model.review_level import review_level
 
 
 def known_machines(
@@ -66,8 +68,8 @@ def record_inputs(store: MachineStore | None) -> object:
 
 def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None = None) -> MachineRecord:
     """`name`'s definition in the structured shape and the `hash` of what the store runs it under; 404 for a name the
-    store holds no active machine of. The Board's carries its `geometry`: the machines `feed` draws laid out for its open
-    lanes, worked out once per version of them."""
+    store holds no active machine of. The Board's and the phase machine's carry their `geometry`, worked out from the
+    machines `feed` draws: the Board's laid out for its open lanes with its Review level, the phase machine's level."""
     known = _stored(store)
     if name not in known:
         raise NotHere(noun="machine", ref=name).refused()
@@ -75,8 +77,18 @@ def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None
     if store and digest:
         # the version the hash names, not one a write since replaced
         known = {**known, name: with_ids(store.definition(digest), store.read(lambda db: rows_of(db, name)))}
-    geometry = {"levels": board_layout(feed.machines, feed.roles.wire().get("lanes"))} if feed and name == BOARD else {}
-    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": geometry})
+    return MachineRecord.model_validate(record(name, known) | {"hash": digest, "geometry": _geometry(name, feed)})
+
+
+def _geometry(name: str, feed: BoardFeed | None) -> dict[str, object]:
+    if feed is None:
+        return {}
+    if name == BOARD:
+        review = review_level(feed.machines[BOARD], feed.roles.review, feed.roles.working)
+        return {"levels": board_layout(feed.machines, feed.roles.wire().get("lanes")), "review": review}
+    if name == feed.phase_machine:
+        return {"levels": progress_layout(feed.machines, feed.roles.wire(), name)}
+    return {}
 
 
 def _held(store: MachineStore | None) -> MachineStore:

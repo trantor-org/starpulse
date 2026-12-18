@@ -220,6 +220,7 @@ class MachineRecord(_Request):
             default_factory=dict,
             json_schema_extra={"readOnly": True},
             description="D8: the machine's computed layout (state places, tier grid, zoom per line count, path routes), "
-            "computed once per machine version; it changes only when `hash` changes.",
+            "computed once per version of the machines it is worked out from, so it can change while this machine's `hash` "
+            "does not.",
         ),
     ]

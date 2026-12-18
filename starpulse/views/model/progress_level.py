@@ -70,10 +70,12 @@ def progress_model(feed: BoardFeed, cards: Sequence[Mapping[str, Any]]) -> dict[
     return {"layout": _layout(inputs), "lenses": inputs["lenses"], "tasks": tasks}
 
 
-def warm(machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], phase: str | None) -> None:
-    """Lay the level out now, so the first read of it finds it held."""
-    if (inputs := _inputs(machines, roles, phase)) is not None:
-        _layout(inputs)
+def progress_layout(
+    machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], phase: str | None
+) -> list[dict[str, Any]]:
+    """The level's layout for these machines, held once worked out; empty when the Board declares no phase machine."""
+    inputs = _inputs(machines, roles, phase)
+    return [] if inputs is None else _layout(inputs)
 
 
 def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str], qa: Mapping[str, Any]) -> dict[str, str]:
