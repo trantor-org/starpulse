@@ -5,6 +5,7 @@ from contextlib import nullcontext
 
 from alembic import context
 from sqlalchemy import create_engine
+from starpulse.event_log.migrations import kept  # noqa: F401 -- registers the operations that skip what a store holds
 from starpulse.event_log.migrations.compared import METADATA, include_object
 from starpulse.event_log.tables import VERSION_TABLE
 
