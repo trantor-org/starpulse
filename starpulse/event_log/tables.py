@@ -570,7 +570,7 @@ session_tasks = Table(
     Column("harness", String, nullable=False),
     Column("session", String, nullable=False),
     Column("task_id", String, task_key(), nullable=False),
-    Column("at", UtcDateTime),  # the dispatch event's time; NULL for a binding written before it was kept
+    Column("at", UtcDateTime),  # when bound, a dispatch's event time; NULL for a binding written before it was kept
     Column("dispatch_name", String),
     Column("replaces", String),
     Column("rebind", Boolean),

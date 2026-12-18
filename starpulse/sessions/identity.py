@@ -52,6 +52,11 @@ def using(identity: SessionIdentity) -> Iterator[None]:
         _identity = previous
 
 
+def harness_of(session: str, default: str) -> str:
+    """The shipped harness that confirms `session` running, `default` when none does."""
+    return next((name for name in ADAPTERS if configured(name, os.environ).identity().live(session)), default)
+
+
 def same_session(held: str | None, wanted: str) -> bool:
     """Whether the assignee `held` and the session `wanted` name one session, in any of its ids. A name they share,
     as every session started for a task does, joins them only while the two are not both running."""

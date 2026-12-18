@@ -62,14 +62,17 @@ def teller(log: EventLog, feed: BoardFeed) -> Callable[[str, str], None]:
     return tell
 
 
-def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., bool]:
+def dispatcher(
+    log: EventLog, local_id: Callable[[str], str], harness_of: Callable[[str], str] = lambda _session: CLAUDE_CODE
+) -> Callable[..., bool]:
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
     appended also binds the session, by its Claude Code transcript id (`local_id` of the name the dispatch carries), to the
     task, so its spend bills there from its first request, and records the dispatch on that binding; a session
-    `local_id` finds no running transcript for, or whose binding fails, is left unbound."""
+    `local_id` finds no running transcript for, or whose binding fails, is left unbound. It is bound under the harness
+    the dispatch names its session started on, else the one `harness_of` the session answers."""
 
-    def dispatch(task: str, session: str, replaces: str, rebind: bool) -> bool:
+    def dispatch(task: str, session: str, replaces: str, rebind: bool, started_on: str = "") -> bool:
         data = {
             "session": session,
             **({"replaces": replaces} if replaces else {}),
@@ -82,7 +85,8 @@ def dispatcher(log: EventLog, local_id: Callable[[str], str]) -> Callable[..., b
         if published is None:
             return False
         try:
-            session_tasks.bind(log.engine, CLAUDE_CODE, local_id(session), task, at, dispatch=data)
+            local = local_id(session)
+            session_tasks.bind(log.engine, started_on or harness_of(local), local, task, at, dispatch=data)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.
             logger.warning("holder idle: cannot bind %s to %s", session, task, exc_info=True)
