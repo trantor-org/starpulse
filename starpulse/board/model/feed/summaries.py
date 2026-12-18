@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
-from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
+from starpulse.event_log.readmodel.hot_sql import CARD_JSON, SUMMARY_ONLY, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.entry import Cells
@@ -35,8 +35,8 @@ def _fields(names: str, **nested: Shape) -> Shape:
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind size source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
-    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel",
-    dependencies=_fields("kind task criterion question", task=_fields("id key")),
+    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime",
+    dependencies=_fields("kind task criterion question done", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
     sessionActivity=_fields("state last_turn_at"),
@@ -44,7 +44,7 @@ SUMMARY_FIELDS = _fields(
     criteria=_fields("text checked"),
 ) + (("follows", "followsKey", None),)  # null when unset: the Task's `follows` card field answers an empty string
 #: Those SQL writes: the rest only the feed holds, in `SummaryMethods._held_fields`.
-_WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | {"finishedDependencies", "rel"})
+_WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | SUMMARY_ONLY)
 _SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS}
 
 

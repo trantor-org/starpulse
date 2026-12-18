@@ -34,8 +34,10 @@ def iso(at: datetime | float) -> str:
 TIME_FIELDS = frozenset(
     {
         "active",
+        "archiveTime",
         "at",
         "boundAt",
+        "completeTime",
         "created",
         "entered",
         "enteredAt",

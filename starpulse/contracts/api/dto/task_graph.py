@@ -188,6 +188,13 @@ class Worked(_Api):
     stays: int = Field(..., description="How many there are.")
 
 
+class StateTime(_Api):
+    """A task's closed stays in one lane; the stay it is in now, if any, is not among them."""
+
+    seconds: float = Field(..., description="Their total length in seconds.")
+    stays: int = Field(..., description="How many there are.")
+
+
 class TaskSession(_Api):
     """One session pinned to a task."""
 

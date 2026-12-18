@@ -401,6 +401,12 @@ class ReadMethods:
             return key, False, False, None
         return key, not row["archived"], bool(row["archived"]), row["updated_at"]
 
+    def lane_of(self, token: str) -> tuple[str, str | None]:
+        """The key the task a key, UUID or alias names answers to now, and the lane it is in, an archived one too; no lane
+        for a task the Board does not hold."""
+        key, row = self._found(token, self._lean)
+        return key, None if row is None else row["state_key"] or ""
+
     def placement(self, task_id: str) -> tuple[bool, bool, float | None]:
         """Whether the task is open, whether it is archived, and when the read model last changed its row (for a
         settled Done task, when it entered Done), from one lookup of its row. The last is None without a row."""
@@ -420,8 +426,9 @@ class ReadMethods:
         """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
         return self._read_model.machine_agents(flow, tasks)
 
-    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str]]]:
-        """Every event the log holds of `task`, by machine and oldest first, as (event, state it left the task in, when, id)."""
+    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
+        """Every event the log holds of `task`, by machine and oldest first, as (event, state it left the task in, when, id,
+        actor)."""
         return self._read_model.task_events(task)
 
     def event_counts(self, flow: str, event: str, tasks: Collection[str]) -> dict[str, int]:
