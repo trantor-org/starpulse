@@ -1,16 +1,15 @@
 """How an agent verb reaches a server: its address and token, the JSON reads and writes, and the error a verb raises."""
 
 import functools
-import http.client
 import json
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
+
+lazy import httpx2
 
 from starpulse.contracts.stamps import epochs
 from starpulse.sessions.ports.harness import SessionHarness
@@ -108,13 +107,13 @@ def auth(base: str) -> dict[str, str]:
     return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
 
 
-def _open_get(request: urllib.request.Request, timeout: float) -> Any:
+def _open_get(url: str, headers: Mapping[str, str], timeout: float) -> httpx2.Response:
     """The response to a GET, sent once more when the server closed the connection before any byte (an empty reply, as
     a restart does to a request it had taken); a second empty reply, and any other failure, raises."""
     try:
-        return urllib.request.urlopen(request, timeout=timeout)
-    except ConnectionResetError:  # `RemoteDisconnected` is one; a refused connection is not
-        return urllib.request.urlopen(request, timeout=timeout)
+        return httpx2.request("GET", url, headers=headers, timeout=timeout, follow_redirects=True)
+    except httpx2.RemoteProtocolError, httpx2.ReadError:  # a closed connection; a refused one is neither
+        return httpx2.request("GET", url, headers=headers, timeout=timeout, follow_redirects=True)
 
 
 def get(base: str, path: str, timeout: float = 10.0) -> tuple[int, Any]:
@@ -133,19 +132,18 @@ def get(base: str, path: str, timeout: float = 10.0) -> tuple[int, Any]:
 def _get_once(base: str, path: str, timeout: float) -> tuple[int, Any, str]:
     """One read's status, JSON body and `Retry-After` header (empty when absent)."""
     try:
-        with _open_get(urllib.request.Request(f"{base}{path}", headers=auth(base)), timeout) as resp:
-            return resp.status, epochs(json.load(resp)), ""
-    except urllib.error.HTTPError as exc:
-        wait = exc.headers.get("Retry-After", "") if exc.headers else ""
-        try:
-            body = json.load(exc)
-        except ValueError:
-            body = None
-        if isinstance(base, Server) and (refusal := base.refusal(exc.code, body)):
-            raise refusal from exc
-        return exc.code, body, wait
-    except (OSError, ValueError) as exc:
+        resp = _open_get(f"{base}{path}", auth(base), timeout)
+        if resp.is_success:
+            return resp.status_code, epochs(resp.json()), ""
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}") from exc
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if isinstance(base, Server) and (refusal := base.refusal(resp.status_code, body)):
+        raise refusal
+    return resp.status_code, body, resp.headers.get("Retry-After", "")
 
 
 def get_checked(base: str) -> dict[str, Any]:
@@ -301,37 +299,32 @@ class Link:
     TLS handshake once, not per page, which is a fifth of a cold archive page's time."""
 
     def __init__(self, base: str) -> None:
-        self._base = urllib.parse.urlsplit(base)
-        self._connection: http.client.HTTPConnection | None = None
+        self._base = str(base)
+        self._client = httpx2.Client(follow_redirects=True)
+        self._answered = False
 
     def __enter__(self) -> Link:
         return self
 
     def __exit__(self, *_: object) -> None:
-        if self._connection is not None:
-            self._connection.close()
+        self._client.close()
 
     def exchange(
         self, method: str, path: str, data: bytes | None, headers: Mapping[str, str], timeout: float
-    ) -> tuple[int, http.client.HTTPMessage, dict[str, Any]]:
+    ) -> tuple[int, httpx2.Headers, dict[str, Any]]:
         """The status, headers and JSON object of the answer; a connection the server closed since the last request is
         opened again once, which resends the request: carry reads only."""
-        for fresh in (self._connection is None, True):
-            if self._connection is None:
-                kind = http.client.HTTPSConnection if self._base.scheme == "https" else http.client.HTTPConnection
-                self._connection = kind(self._base.netloc, timeout=timeout)
-            self._connection.timeout = timeout
-            if self._connection.sock is not None:
-                self._connection.sock.settimeout(timeout)
+        for reused in (self._answered, False):
             try:
-                self._connection.request(method, f"{self._base.path}{path}", data, dict(headers))
-                answer = self._connection.getresponse()
-                return answer.status, answer.msg, _json_or_empty(answer)
-            except http.client.RemoteDisconnected, ConnectionResetError, BrokenPipeError:
-                self._connection.close()
-                self._connection = None
-                if fresh:
+                answer = self._client.request(
+                    method, f"{self._base}{path}", content=data, headers=headers, timeout=timeout
+                )
+            except httpx2.RemoteProtocolError, httpx2.ReadError, httpx2.WriteError:
+                if not reused:
                     raise
+                continue
+            self._answered = True
+            return answer.status_code, answer.headers, _json_or_empty(answer)
         raise AssertionError("unreachable")
 
 
@@ -352,19 +345,20 @@ def _send(
             if code >= 400 and (refusal := _refusal(base, code, reply, answered)):
                 raise refusal
             return code, reply
-        request = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
-        with urllib.request.urlopen(
-            request,
+        resp = httpx2.request(
+            method,
+            f"{base}{path}",
+            content=data,
+            headers=headers,
             timeout=timeout,  # seconds the board writer or the runs adapter may take to answer
-        ) as resp:
-            return resp.status, _json_or_empty(resp)
-    except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
-        reply = _json_or_empty(exc)
-        if refusal := _refusal(base, exc.code, reply, exc.headers):
-            raise refusal from exc
-        return exc.code, reply
-    except (OSError, ValueError) as exc:
-        named = _migrating(base) if isinstance(exc, TimeoutError) and method != "GET" else ""
+            follow_redirects=True,
+        )
+        reply = _json_or_empty(resp)
+        if not resp.is_success and (refusal := _refusal(base, resp.status_code, reply, resp.headers)):
+            raise refusal
+        return resp.status_code, reply
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError) as exc:
+        named = _migrating(base) if isinstance(exc, httpx2.TimeoutException) and method != "GET" else ""
         raise CliError("unavailable", f"cannot reach StarPulse at {base}: {exc}{named}") from exc
 
 
@@ -409,8 +403,7 @@ def put_keyed(
         except CliError as unavailable:
             if unavailable.code != "unavailable":
                 raise
-            cause = unavailable.__cause__
-            refused = isinstance(getattr(cause, "reason", cause), ConnectionRefusedError)
+            refused = isinstance(unavailable.__cause__, httpx2.ConnectError)  # no connection, so nothing was sent
             landed_maybe |= "retry_after" not in unavailable.extra and not refused
             if send == KEYED_SENDS:
                 if landed_maybe:
@@ -425,9 +418,9 @@ def put_keyed(
     raise AssertionError("unreachable")
 
 
-def _json_or_empty(resp: Any) -> dict[str, Any]:
+def _json_or_empty(resp: httpx2.Response) -> dict[str, Any]:
     try:
-        document = json.load(resp)
+        document = resp.json()
     except ValueError:
         return {}
     return epochs(document) if isinstance(document, dict) else {}

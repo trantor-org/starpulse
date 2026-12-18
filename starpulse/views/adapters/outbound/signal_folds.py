@@ -13,10 +13,11 @@ The ledger holds what it counted, so an export folds into the series once whatev
 import json
 import logging
 import threading
+from collections import defaultdict
 from collections.abc import Callable, Collection, Mapping
 from functools import cache
 from itertools import chain
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
 
@@ -138,6 +139,17 @@ class SpendNorm:
         self._spent = spent
 
 
+Cell = tuple[str, int]
+
+
+class _Peers(NamedTuple):
+    """The weights `SpendNorm` keeps, as the follower last took them: each peer's `[entered, rows]`, and each cell's
+    oldest entry, member tasks and rows, so a read looks its cell up and groups no peer."""
+
+    held: Mapping[str, tuple[float, list[tuple[tuple[str, str], tuple[str, float]]]]]
+    cells: Mapping[Cell, tuple[float, Mapping[str, Mapping[str, Any]], Weighed]]
+
+
 class SignalFolds:
     """Reads a task's spend from its Stays."""
 
@@ -146,7 +158,6 @@ class SignalFolds:
         events: EventLog,
         state: Bucket,
         titled: Callable[[set[str]], Mapping[str, Mapping[str, Any]]] | None = None,
-        in_cell: Callable[[tuple[str, int], Collection[str]], Mapping[str, Mapping[str, Any]]] | None = None,
         phase_machine: str | None = None,
         counted_once_since: float | None = None,
     ) -> None:
@@ -157,11 +168,11 @@ class SignalFolds:
         self._titled = titled  # the board's tasks, by id
         self._engine = events.engine
         self._state = state
-        # the weights kept under `PEER_STATE`, by task: when it entered a state, and each (task, phase) with its (profile, wte), ready to join
-        self._peers: dict[str, tuple[float, list[tuple[tuple[str, str], tuple[str, float]]]]] = {}
-        self._in_cell = in_cell or (
-            lambda *_: {}
-        )  # the board's tasks, of those with rows, in a (kind, size) cell, by id
+        # the weights kept under `PEER_STATE` by task (when it entered a state, and each (task, phase) with its (profile, wte)), and by cell
+        self._peers = _Peers({}, {})
+        self._cell_of: dict[
+            str, Cell | None
+        ] = {}  # each peer's cell, from the board's tasks when the follower took it in
 
     def follow(self, stop: StopEvent) -> None:
         """Hold the peers' weights `SpendNorm` keeps, as they are now and at each change, until `stop`: a read fetches
@@ -174,7 +185,7 @@ class SignalFolds:
         self._state.watch(self._take, stop, keys)
 
     def _take(self, changes: Changes) -> None:
-        peers = dict(self._peers)
+        peers = dict(self._peers.held)
         for key, value in changes.items():
             task = kept.entry_of(PEER_STATE, key)
             if value is None:
@@ -182,7 +193,27 @@ class SignalFolds:
             else:
                 entered, phases = json.loads(value)
                 peers[task] = entered, [((task, phase), (profile, wte)) for phase, (profile, wte) in phases.items()]
-        self._peers = peers  # swapped whole and never changed after, so a read on another thread sees one map
+        named = {kept.entry_of(PEER_STATE, key) for key, value in changes.items() if value is not None}
+        board = (self._titled or (lambda _: {}))(named) if named else {}
+        of = {task: cell for task, cell in self._cell_of.items() if task in peers}
+        of |= {task: cells.cell_of(board, task) for task in named}
+        members: dict[Cell, list[str]] = defaultdict(list)
+        for task, cell in of.items():
+            if cell:
+                members[cell].append(task)
+        self._cell_of = of
+        # swapped whole and never changed after, so a read on another thread sees one map
+        self._peers = _Peers(
+            peers,
+            {
+                cell: (
+                    min(peers[task][0] for task in tasks),
+                    {task: {"kind": cell[0], "size": cell[1]} for task in tasks},
+                    dict(chain.from_iterable(peers[task][1] for task in tasks)),
+                )
+                for cell, tasks in members.items()
+            },
+        )
 
     def task_spend(self, task: str, since: float, before: float | None = None) -> Spend:
         """`tasks_spend` of `task` alone."""
@@ -204,32 +235,31 @@ class SignalFolds:
         """Each of `tasks`' phase rows (`spend.phases`, read from its Stays' running totals), the phase rows of the tasks
         in its (kind, size) cell that entered a board state at or after `since`,
         as `spend.task_spend` weighs it against them, and the board's labels of those tasks and it. A peer's row is its
-        spend over all its Stays, as `SpendNorm` last kept it. The board's `in_cell` says which of the recent tasks are in
-        a cell, once a read for each cell; no archived task of the cell is looked at. Without a board (`titled`,
-        `in_cell`), no task has a cell and no peers. However many `tasks`, the Stays and the overcounted marks are one
-        read each. With `before`, a task's own rows count only the Stays it entered before then."""
+        spend over all its Stays, as `SpendNorm` last kept it. The follower placed each peer in its cell (the board's
+        `titled`) as it took the peer in, so a read looks its cell up. Without a board (`titled`), no task has a cell and no
+        peers. However many `tasks`, the Stays and the overcounted marks are one read each. With `before`, a task's own rows
+        count only the Stays it entered before then."""
         titled = (self._titled or (lambda _: {}))(set(tasks))
         held = stays.of_tasks(self._engine, tasks, live=True)
         cutoff = self._counted_once_since
         early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
-        recent: dict[str, tuple[float, list]] = {}
-
-        @cache
-        def peers_of(cells_of: frozenset[tuple[str, int]]) -> tuple[dict[str, Mapping[str, Any]], Weighed]:
-            if cells_of and not recent:
-                recent.update({peer: value for peer, value in self._peers.items() if value[0] >= since})
-            peers: dict[str, Mapping[str, Any]] = {}
-            for cell in cells_of:
-                peers |= in_cell(cell)
-            return peers, dict(chain.from_iterable(recent[peer][1] for peer in peers))
-
-        in_cell = cache(lambda cell: self._in_cell(cell, list(recent)))
+        peers_of = cache(lambda cell: self._peers_in(self._peers, cell, since))
         found: dict[str, Spend] = {}
         for task in tasks:
             mine = {task: titled[task]} if task in titled else {}
             kept = [stay for stay in held[task] if before is None or stay["enteredAt"] < before]
             own = spend.phases(kept, self._phase_machine)
             rows = {(task, phase): row | {"overcounted": task in early} for phase, row in own.items()}
-            peers, weighed = peers_of(frozenset([cell] if (cell := cells.cell_of(mine, task)) else []))
+            peers, weighed = peers_of(cells.cell_of(mine, task))
             found[task] = rows, weighed, {**peers, **mine}
         return found
+
+    @staticmethod
+    def _peers_in(known: _Peers, cell: Cell | None, since: float) -> tuple[Mapping[str, Mapping[str, Any]], Weighed]:
+        """The peers of `cell` that entered a board state at or after `since`, and their rows: the cell's own entry unless
+        the follower has not yet dropped one older."""
+        oldest, members, weighed = known.cells.get(cell, (since, {}, {})) if cell else (since, {}, {})
+        if oldest >= since:
+            return members, weighed
+        live = {peer: found for peer, found in members.items() if known.held[peer][0] >= since}
+        return live, dict(chain.from_iterable(known.held[peer][1] for peer in live))

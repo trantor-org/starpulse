@@ -7,7 +7,6 @@ It holds the server's event stream (`Stream`), the one reader of it: each pipeli
 """
 
 import base64
-import http.client
 import json
 import logging
 import os
@@ -15,12 +14,12 @@ import re
 import threading
 import time
 import urllib.parse
-import urllib.request
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx2
 import yaml
 
 from starpulse.contracts.adapters import RunEventsSink, RunStatus
@@ -69,15 +68,21 @@ _STATUS: dict[str, RunStatus] = {
 _OPEN = ("running", "queued")
 
 
-def request(url: str) -> urllib.request.Request:
-    """A GET of `url` carrying the server's token from `WOODPECKER_TOKEN`."""
-    return urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ.get('WOODPECKER_TOKEN', '')}"})
+def headers() -> dict[str, str]:
+    """The headers of a GET carrying the server's token from `WOODPECKER_TOKEN`."""
+    return {"Authorization": f"Bearer {os.environ.get('WOODPECKER_TOKEN', '')}"}
 
 
 def get(url: str):
-    """The JSON the server at `url` answers; a failure to reach it raises `OSError`."""
-    with urllib.request.urlopen(request(url), timeout=_TIMEOUT) as response:
-        return json.load(response)
+    """The JSON the server at `url` answers; a failure to reach it, or a refusal, raises `OSError`."""
+    try:
+        return (
+            httpx2.request("GET", url, headers=headers(), timeout=_TIMEOUT, follow_redirects=True)
+            .raise_for_status()
+            .json()
+        )
+    except httpx2.HTTPError as exc:
+        raise OSError(str(exc)) from exc
 
 
 def _iso(epoch: int | None) -> str:
@@ -364,7 +369,7 @@ class Stream:
             except OSError, ValueError, KeyError, TypeError:
                 logger.exception("woodpecker: catch-up of %s", repository["full_name"])
 
-    def read(self, lines: Iterable[bytes], stop: StopEvent) -> None:
+    def read(self, lines: Iterable[str], stop: StopEvent) -> None:
         """Catch up, then handle each `data:` line of an open stream until it ends or `stop` is set."""
         # The stream is open before the catch-up reads, so a change in between waits in it.
         self.catch_up()
@@ -372,19 +377,23 @@ class Stream:
         for line in lines:
             if stop.is_set():
                 return
-            if line.startswith(b"data:") and (message := json.loads(line[5:])).get("pipeline"):
+            if line.startswith("data:") and (message := json.loads(line[5:])).get("pipeline"):
                 self.handle(message["repo"]["full_name"], message["pipeline"])
 
     def run(self, stop: StopEvent) -> None:
         """Hold the stream until `stop`, opening it again when it ends or fails."""
         while not stop.is_set():
             try:
-                with urllib.request.urlopen(
-                    request(f"{self.server}/api/stream/events"), timeout=STREAM_TIMEOUT
-                ) as lines:
-                    self.read(lines, stop)
+                with httpx2.stream(
+                    "GET",
+                    f"{self.server}/api/stream/events",
+                    headers=headers(),
+                    timeout=STREAM_TIMEOUT,
+                    follow_redirects=True,
+                ) as response:
+                    self.read(response.raise_for_status().iter_lines(), stop)
                 logger.warning("woodpecker: the server closed the event stream")
-            except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
+            except (OSError, ValueError, KeyError, TypeError, httpx2.HTTPError) as exc:
                 logger.warning("woodpecker: event stream: %s", exc)
             stop.wait(RECONNECT_S)  # adr-exempt: retry
 

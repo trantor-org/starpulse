@@ -18,8 +18,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -29,6 +27,7 @@ from starpulse.runtime.hold import REHEARSE_ENV
 
 # importing the config module costs most of a second, which the parent pays while `migrate` already runs
 lazy from starpulse.runtime.config import load
+lazy import httpx2
 
 #: Seconds the whole rehearsal may take unless `--budget` says otherwise.
 BUDGET_S = 120.0
@@ -71,15 +70,13 @@ def free_port(*taken: int) -> int:
 def read_ready(port: int) -> tuple[int | None, dict | None]:
     """The status and JSON body `/api/health` answers on `port`; `None` status while nothing answers."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=READ_S) as reply:
-            return reply.status, json.load(reply)
-    except urllib.error.HTTPError as exc:
-        try:
-            return exc.code, json.load(exc)
-        except ValueError:
-            return exc.code, None
-    except (OSError, ValueError):
+        reply = httpx2.request("GET", f"http://127.0.0.1:{port}/api/health", timeout=READ_S, follow_redirects=True)
+    except httpx2.HTTPError:
         return None, None
+    try:
+        return reply.status_code, reply.json()
+    except ValueError:
+        return (None if reply.is_success else reply.status_code), None
 
 
 def unready(body: dict | None) -> str:

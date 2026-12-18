@@ -5,15 +5,14 @@ JSON body's properties as one flat object, so the agent names every argument onc
 """
 
 import json
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, TypeAdapter, ValidationError, with_config
 from pydantic_core import ErrorDetails
+lazy import httpx2
 
 from starpulse.cli import agent_wire
 lazy from starpulse.cli.lane_verbs import verb_tools
@@ -197,9 +196,7 @@ def _op_schema(items: Mapping[str, Any], op: Mapping[str, Any]) -> Mapping[str, 
     return items
 
 
-def api_request(
-    base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]
-) -> urllib.request.Request:
+def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> httpx2.Request:
     """The request that runs `tool` with `arguments`, naming the calling session and harness as the writer."""
     path = tool.path
     query = []
@@ -230,23 +227,27 @@ def api_request(
         body = rest.get(_BODY) if tool.whole else _signed(tool.schema, rest, signed)
     url = f"{base}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
     identity = {f"X-StarPulse-{field.title()}": value for field, value in writer.items()}
-    return urllib.request.Request(
+    return httpx2.Request(
+        tool.method,
         url,
-        data=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
+        content=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
         headers={"Content-Type": "application/json", **agent_wire.auth(base), **identity},
-        method=tool.method,
     )
 
 
 def send(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ: Mapping[str, str]) -> tuple[int, Any]:
     """The status and JSON body the server answers `tool`'s call with; the text of a body that is no JSON."""
     timeout = _START_TIMEOUT_S if tool.name == _START else _TIMEOUT_S
+    request = api_request(base, tool, arguments, environ)
+    response = httpx2.request(
+        request.method,
+        request.url,
+        content=request.content,
+        headers=request.headers,
+        timeout=timeout,
+        follow_redirects=True,
+    )
     try:
-        with urllib.request.urlopen(api_request(base, tool, arguments, environ), timeout=timeout) as response:
-            status, text = response.status, response.read().decode()
-    except urllib.error.HTTPError as exc:  # before OSError, which it subclasses
-        status, text = exc.code, exc.read().decode()
-    try:
-        return status, json.loads(text)
+        return response.status_code, response.json()
     except ValueError:
-        return status, text
+        return response.status_code, response.text

@@ -5,11 +5,10 @@ raises and never waits past the labeller's `timeout`: an endpoint that is down, 
 the label empty, so ingest goes on without it.
 """
 
-import http.client
-import json
 import logging
-import urllib.request
 from typing import Any
+
+import httpx2
 
 from starpulse.contracts.analytics import Labeller
 
@@ -30,12 +29,13 @@ def _question(labeller: Labeller) -> dict[str, Any]:
 
 def intent_label(labeller: Labeller, text: str) -> str:
     """The configured label the endpoint chose for `text`, `unsure` for any other choice, empty when it did not answer."""
-    body = json.dumps({"state": text, "questions": _question(labeller), "model": labeller.model}).encode()
-    request = urllib.request.Request(labeller.url, data=body, headers={"Content-Type": "application/json"})
+    body = {"state": text, "questions": _question(labeller), "model": labeller.model}
     try:
-        with urllib.request.urlopen(request, timeout=labeller.timeout) as response:
-            choice = json.loads(response.read())["answers"]["intent"]["choice"]
-    except (http.client.HTTPException, OSError, ValueError, KeyError, TypeError) as exc:
+        response = httpx2.request(
+            "POST", labeller.url, json=body, timeout=labeller.timeout, follow_redirects=True
+        ).raise_for_status()
+        choice = response.json()["answers"]["intent"]["choice"]
+    except (httpx2.HTTPError, httpx2.InvalidURL, ValueError, KeyError, TypeError) as exc:
         log.warning("prompt labeller unavailable (%s); the prompt is left unlabelled", exc)
         return ""
     return choice if isinstance(choice, str) and choice in labeller.criteria else UNSURE

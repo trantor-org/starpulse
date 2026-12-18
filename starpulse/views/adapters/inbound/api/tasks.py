@@ -163,30 +163,30 @@ def rows(request: Request) -> Encoded:
 def detail(request: Request) -> TaskDetail:
     """The Detail of the task a key, alias or UUID names; its record's refusal for one the board does not hold."""
     api = seams(request)
-    status, stored = stored_record(api, request.path_params["id"])
-    if status != 200:
-        raise reraised(status, stored)
-    key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
-    past, rows = history_key(key, feed), machine_rows(feed, key)
-    return TaskDetail.model_validate(
-        from_json(feed.summaries(Selection(ids=[key]), 1, history.worked)[0])[0]
-        | {
-            "record": record,
-            "criteria": record.get("acceptanceCriteria") or [],
-            "moves": move_rows(feed.moves_of(key)),
-            "spend": _spend(api, key),
-            "lanePath": history.lane_paths([past])[past],
-            "planRevisions": history.plan_revisions(past),
-            "creation": history.creation(past),
-            "machineTasks": rows,
-            "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
-            "incident": incident_row(record, feed.delivered(key)),
-            "rel": {
-                "pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False),
-                "sessions": session_tasks.links(history.engine, past),
-            },
-        }
-    )
+    with api.feed.pinned_rows():  # the task's row and links are read once for every member
+        status, stored = stored_record(api, request.path_params["id"])
+        if status != 200:
+            raise reraised(status, stored)
+        key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
+        past, rows = history_key(key, feed), machine_rows(feed, key)
+        return TaskDetail.model_validate(
+            from_json(feed.summaries(Selection(ids=[key]), 1, history.worked)[0])[0]
+            | {
+                "record": record,
+                "criteria": record.get("acceptanceCriteria") or [],
+                "moves": move_rows(feed.moves_of(key)),
+                "spend": _spend(api, key),
+                "lanePath": history.lane_paths([past])[past],
+                **history.own_facts(past),
+                "machineTasks": rows,
+                "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
+                "incident": incident_row(record, feed.delivered(key)),
+                "rel": {
+                    "pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False),
+                    "sessions": session_tasks.links(history.engine, past),
+                },
+            }
+        )
 
 
 def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:

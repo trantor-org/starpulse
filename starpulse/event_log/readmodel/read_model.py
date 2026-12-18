@@ -306,12 +306,6 @@ class ReadModel:
         with self._reading() as db:
             return {key: made.timestamp() for key, made in db.execute(queries.created(ids))}
 
-    def in_cell(self, cell: tuple[str, int], among: Collection[str]) -> dict[str, dict[str, Any]]:
-        """The Tasks of `among` in the (kind, size) `cell`, each as `cell_of` reads its cell from, by id."""
-        with self._reading() as db:
-            found = from_json(db.exec_driver_sql(*queries.in_cell(*cell, among)).scalar_one())
-        return {id_: {"kind": cell[0], "size": cell[1]} for id_ in found}
-
     def linked(self, uuids: Collection[str], roles: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         """The `(role, reference)` of each link of `roles` that each task holds, oldest first, by the task's UUID; a task with none is absent."""
         found: dict[str, list[tuple[str, str]]] = {}

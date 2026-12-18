@@ -6,11 +6,11 @@ import logging
 import os
 import re
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+import httpx2
 
 logger = logging.getLogger(__name__)
 
@@ -82,25 +82,19 @@ def endpoint_of(path: str) -> str:
     return _SHA.sub("/{sha}", _ID.sub("/{n}", shape))
 
 
-def _open(request: urllib.request.Request, path: str, timeout: float, caller: str) -> Any:
-    """`urlopen`, logging the call as one `github-rest` line, as the gh shim logs a `gh-call`: an hour's count per caller
-    and endpoint is a Loki `count_over_time` over those lines. A 304 counts, though it spends no rate limit."""
+def _open(method: str, url: str, path: str, timeout: float, caller: str, **request: Any) -> httpx2.Response:
+    """The response to the call, logged as one `github-rest` line, as the gh shim logs a `gh-call`: an hour's count per
+    caller and endpoint is a Loki `count_over_time` over those lines. A 304 counts, though it spends no rate limit. A
+    call that gets no answer raises `OSError` (`TimeoutError` when it ran out of time), as the callers expect."""
     status: int | str = "error"
     try:
-        response = urllib.request.urlopen(request, timeout=timeout)
-        status = response.status
+        response = httpx2.request(method, url, timeout=timeout, follow_redirects=True, **request)
+        status = response.status_code
         return response
-    except urllib.error.HTTPError as exc:
-        status = exc.code
-        raise
+    except httpx2.HTTPError as exc:
+        raise (TimeoutError if isinstance(exc, httpx2.TimeoutException) else OSError)(str(exc)) from exc
     finally:
-        logger.info(
-            "github-rest caller=%s method=%s endpoint=%s status=%s",
-            caller,
-            request.get_method(),
-            endpoint_of(path),
-            status,
-        )
+        logger.info("github-rest caller=%s method=%s endpoint=%s status=%s", caller, method, endpoint_of(path), status)
 
 
 #: GitHub's `mergeable` boolean as the PR store names it; null (still computing) has no name.
@@ -149,23 +143,27 @@ def connect(token: str | None, timeout: float = 30.0, caller: str = "other") -> 
     )
 
     def send(method: str, path: str, body: dict | None) -> tuple[int, dict]:
-        request = urllib.request.Request(
-            base + path, data=None if body is None else json.dumps(body).encode(), method=method, headers=headers
+        response = _open(
+            method,
+            base + path,
+            path,
+            timeout,
+            caller,
+            content=None if body is None else json.dumps(body).encode(),
+            headers=headers,
         )
-        try:
-            with _open(request, path, timeout, caller) as response:
-                raw = response.read()
-                decoded = json.loads(raw) if raw else {}
-                if isinstance(decoded, list):  # a list endpoint's array comes back as `{"items": [...]}`
-                    decoded = {"items": decoded}
-                return response.status, decoded if isinstance(decoded, dict) else {}
-        except urllib.error.HTTPError as exc:
-            until = _reset_of(exc.headers, time.time()) if exc.code in (403, 429) else None
+        if not response.is_success:
+            until = _reset_of(response.headers, time.time()) if response.status_code in (403, 429) else None
             if until is not None:
-                raise RateLimited(exc.code, path, until) from exc
-            return exc.code, {}
+                raise RateLimited(response.status_code, path, until)
+            return response.status_code, {}
+        try:
+            decoded = json.loads(response.content) if response.content else {}
         except json.JSONDecodeError as exc:
             raise OSError(f"GitHub returned malformed JSON: {exc}") from exc
+        if isinstance(decoded, list):  # a list endpoint's array comes back as `{"items": [...]}`
+            decoded = {"items": decoded}
+        return response.status_code, decoded if isinstance(decoded, dict) else {}
 
     return send
 
@@ -190,19 +188,17 @@ def connect_client(
             headers["Authorization"] = f"Bearer {bearer}"
         if etag:
             headers["If-None-Match"] = etag
-        request = urllib.request.Request(base + path, method=method, headers=headers)
+        response = _open(method, base + path, path, timeout, caller, headers=headers)
+        if not response.is_success:
+            return Reply(response.status_code, {}, etag if response.status_code == 304 else None)
         try:
-            with _open(request, path, timeout, caller) as response:
-                raw = response.read()
-                decoded = json.loads(raw) if raw else {}
-                body = {"items": decoded} if isinstance(decoded, list) else decoded if isinstance(decoded, dict) else {}
-                link = _NEXT.search(response.headers.get("Link", ""))
-                following = link[1].removeprefix(base) if link else None
-                return Reply(response.status, body, response.headers.get("ETag"), following)
-        except urllib.error.HTTPError as exc:
-            return Reply(exc.code, {}, etag if exc.code == 304 else None)
+            decoded = json.loads(response.content) if response.content else {}
         except json.JSONDecodeError as exc:
             raise OSError(f"GitHub returned malformed JSON: {exc}") from exc
+        body = {"items": decoded} if isinstance(decoded, list) else decoded if isinstance(decoded, dict) else {}
+        link = _NEXT.search(response.headers.get("Link", ""))
+        following = link[1].removeprefix(base) if link else None
+        return Reply(response.status_code, body, response.headers.get("ETag"), following)
 
     return send
 

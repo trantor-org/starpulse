@@ -6,11 +6,10 @@ it could not. A Resume
 of a task whose session another start is still booting answers `{"task", "deferred": true}`. Its address is the config's `session_start_url`.
 """
 
-import json
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
+
+import httpx2
 
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.contracts.harness import Harness
@@ -49,22 +48,23 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
         if text:  # a Resume's first message: what the holder must do next
             params["text"] = text
         query = f"?{urllib.parse.urlencode(params)}"
-        request = urllib.request.Request(f"{base}/start/{task}{query}", method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
-                answer = json.load(response)
+            response = httpx2.request("POST", f"{base}/start/{task}{query}", timeout=_TIMEOUT_S, follow_redirects=True)
+            if response.is_success:
+                answer = response.json()
                 session = answer.get("url")
-        except urllib.error.HTTPError as exc:
-            # a 400 is the request the board built, a 5xx the service: neither is the task's
-            board_fault = exc.code == 400 or exc.code >= 500
-            raise StartFailedError(
-                exc.read().decode(errors="replace").strip() or str(exc), board_fault=board_fault
-            ) from exc
-        except (OSError, ValueError) as exc:
-            refused = isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)  # nothing took the start
+        except (httpx2.HTTPError, ValueError) as exc:
+            refused = isinstance(exc, httpx2.ConnectError)  # nothing took the start
             raise StartFailedError(
                 f"the session-start service at {base} did not answer: {exc}", unanswered=not refused
             ) from exc
+        if not response.is_success:
+            # a 400 is the request the board built, a 5xx the service: neither is the task's
+            board_fault = response.status_code == 400 or response.status_code >= 500
+            raise StartFailedError(
+                response.text.strip() or f"HTTP Error {response.status_code}: {response.reason_phrase}",
+                board_fault=board_fault,
+            )
         if not isinstance(session, str) or not session:
             if answer.get("deferred"):  # another start's session is booting: transient, so sent again, nothing parked
                 raise StartFailedError(f"{task} was not started: its session is still starting")
