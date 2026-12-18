@@ -180,6 +180,7 @@ class LogStream(MemoryStream):
         super().__init__({PROBE: [f"{SUBJECT_PREFIX}>"], **durable})
         self._held: EventLog | None = None
         self._opening, self._open = threading.Lock(), 0
+        self._released: list[threading.Thread] = []  # followers told to stop, which `end` waits out
         self._log, self._stop, self._follower = (
             weakref.ref(log),
             StopEvent(),
@@ -217,13 +218,14 @@ class LogStream(MemoryStream):
             self._open -= 1
             if self._open == 0 and self._follower is not None:
                 self._stop.set()
+                self._released.append(self._follower)
                 self._follower, self._stop, self._held = None, StopEvent(), None
 
     def end(self) -> None:
         self._stop.set()
         with self._opening:  # a reader's `subscribe` names its follower before the start it holds this lock through
-            follower = self._follower
-        if follower:
+            followers = [*self._released, self._follower]
+        for follower in filter(None, followers):
             follower.join(timeout=10)
 
 

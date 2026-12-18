@@ -2,6 +2,9 @@
 head and main's health. The task actor asks `record` and gets the stored record with GitHub's answer laid over it, or the
 stored one while a read is out; it never reads GitHub itself.
 
+A record no `pull_request` delivery wrote, as a link made after the pull request opened leaves it, takes the forge's
+answer to the one ask of whether it ended (`_read_ended`): its draft flag, head and verdicts.
+
 A read that fails is logged and counted in `errors`, and fires no row: the stored record stands. Each await has one
 source that sends its end event, and one scheduled event at that source's bound: a head's checks end with a result
 delivery, within `CI_BOUND_S`, and a base push's mergeability with the answer `pull_deliveries` reads, within
@@ -21,11 +24,13 @@ from typing import Any
 
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
-from starpulse.pulls.adapters.outbound.pull_requests import pull_record
+from starpulse.pulls.adapters.outbound.pull_events import as_read, opened, undelivered
+from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state
 from starpulse.pulls.model.verdict import verdict_of
-from starpulse.pulls.ports.forge import ForgeReads
+from starpulse.pulls.model.verdicts import Verdicts
+from starpulse.pulls.ports.forge import ForgeReads, PullMissing
 
 __all__ = ["AWAITS", "CHECKS_AWAIT", "CI_BOUND_S", "JUDGED", "JUDGE_AWAIT", "JUDGE_BOUND_S", "PullReader"]
 
@@ -112,7 +117,7 @@ class PullReader:
         #: The versions whose conflict was confirmed against GitHub's head.
         self._head_read: set[tuple[str, Version]] = set()
         self._reading: set[tuple[str, Version]] = set()
-        #: The pull requests whose end this process asked about; `endRead` in a record's detail is the answer "open".
+        #: The pull requests this process asked the forge about; `endRead` in a record's detail is the answer "open".
         self._ended_read: set[str] = set()
 
     @property
@@ -183,6 +188,8 @@ class PullReader:
         ):
             self._read_checks(url, record)
         self._await_checks(url, record)
+        if record is None and (found := PULL_URL.fullmatch(url)):
+            self._read_ended(url, found[1], int(found[2]))
         if not (record and record["state"] == "OPEN"):
             self._stop_judging(url)
             if (held := self._settled.get(url)) and held[1] not in JUDGED:  # a reopen reads it anew, retries and all
@@ -190,7 +197,7 @@ class PullReader:
                 self._unanswered.pop((url, held[0]), None)
             return record
         detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
-        if not detail.get("endRead"):
+        if not detail.get("endRead") or undelivered(record | {"detail": detail}):
             self._read_ended(url, record["repo"], record["number"])
         version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
         settled = self._settled.get(url, ((), None, 0.0))
@@ -343,10 +350,10 @@ class PullReader:
         ).start()
 
     def _read_ended(self, url: str, repo: str, number: int) -> None:
-        """Once per pull request, ask the forge on a thread of its own whether it merged or closed: a pull request linked
-        after its end gets no delivery of it, and its stored open record would wait on checks that never come. The forge
-        posts the end it finds as its event, which stores it and derives the tasks citing it. A failed read is tried
-        again after `RETRY_S`."""
+        """Once per pull request, ask the forge on a thread of its own how it stands: a pull request linked after it
+        opened or ended gets no delivery of that, and its record would wait on checks that never come. The forge posts
+        an end it finds as its event, which stores it and derives the tasks citing it; an open one is stored over a
+        record no delivery wrote. A failed read is tried again after `RETRY_S`."""
         if self._forge is None or url in self._ended_read:
             return
         self._ended_read.add(url)
@@ -357,29 +364,43 @@ class PullReader:
     def _settle_ended(self, url: str, repo: str, number: int) -> bool:
         """Ask the forge whether the pull request ended, which posts the end it finds, and say whether it found one."""
         assert self._forge is not None
+        asked = self._wall()
         try:
             found = self._forge.verdicts(repo, number)
         except Exception as error:
             self._failed("ended", f"whether {url} ended", error)
-            self._retry_ended(url)
+            if not isinstance(error, PullMissing):  # a pull request the forge does not know never ends
+                self._retry_ended(url)
             return False
         if found.state == "open":
-            self._store_open(repo, number)
+            if self._store_open(repo, number, found, asked):
+                self._hand_in(url, "open read")
             return False
         return True
 
-    def _store_open(self, repo: str, number: int) -> None:
-        # stored, so a worker a restart or reload replaced does not ask about every open pull request again
+    def _store_open(self, repo: str, number: int, found: Verdicts, asked: float) -> bool:
+        """Store that the pull request is open, with `found` on a record no delivery wrote; say whether that changed
+        what its tasks read. Stored, so a worker a restart or reload replaced does not ask about every one again."""
+        moved = False
+
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
-            detail = current and current["state"] == "OPEN" and current.get("detail")
-            if not current or not detail or detail.get("endRead"):
+            nonlocal moved
+            record = current or opened(repo, number, "", asked)
+            if record["state"] != "OPEN":
                 return None
-            return current | {"detail": detail | {"endRead": True}}
+            if undelivered(record):
+                record = as_read(record, found, asked)
+            moved = record != current
+            if not (detail := record.get("detail")):
+                return None
+            stored = record | {"detail": detail | {"endRead": True}}
+            return None if stored == current else stored
 
         try:
-            self._store.amend(repo, number, change)
+            return self._store.amend(repo, number, change) and moved
         except Exception:
             logger.exception("task actor: cannot store that %s#%s is open", repo, number)
+            return False
 
     def _retry_ended(self, url: str) -> None:
         # no PR event may follow to derive again, so the retry derives on its own

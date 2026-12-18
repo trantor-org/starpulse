@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.contracts.stamps import iso_utc
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import Verdict, verdict_of
+from starpulse.pulls.model.verdicts import Verdicts
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
     from starpulse.board.model.board_feed import BoardFeed
@@ -98,6 +99,58 @@ def opened(repo: str, number: int, body: str, at: float) -> Record:
         "title": "",
         "detail": bare_detail(at),
     }
+
+
+def _verdict_said(record: Record, at: float, say: Callable[[Record], Record]) -> Record:
+    """The record's new verdict when what `say` says of it at `at` is news, else nothing. Each field keeps its own time,
+    so one older than the last that said something of it is already in it, as a replay of the log is."""
+    detail = record.get("detail") or bare_detail(at)
+    held = detail.get("verdictAt") or {}
+    # one time per field, so an event of one never discards the newer say of another; a record kept with one time for all fields has it for each
+    times = held if isinstance(held, Mapping) else dict.fromkeys(Verdict.model_fields, held)
+    current = verdict_of(record)
+    said = {field: value for field, value in say(current).items() if at >= times.get(field, 0)}
+    merged = Verdict.model_validate(current | said).model_dump()
+    stamped = times | dict.fromkeys(
+        said, at
+    )  # an answer of the value held still dates the field, so an older one cannot replace it
+    if merged == record.get("verdict") and stamped == times:
+        return {}
+    return {"verdict": merged, "detail": detail | {"verdictAt": stamped}}
+
+
+_READ_CHECKS = {"passed": "passed", "failing": "failed", "pending": "pending"}
+
+
+def undelivered(record: Record) -> bool:
+    """Whether no `pull_request` delivery has written `record` and it is still a draft or names no head, as the events
+    open one: a pull request linked after it opened may get none."""
+    return not (record.get("detail") or {}).get("deliveredAt") and (record["isDraft"] or not record["headRefOid"])
+
+
+def as_read(record: Record, found: Verdicts, at: float) -> Record:
+    """`record` with what the forge answered of its open pull request, asked at `at`; a field an event has said of it
+    since then keeps the event's."""
+    said = {
+        "draft": found.draft,
+        "head": found.head_sha,
+        "branch": found.head_branch,
+        "checks": _READ_CHECKS[found.checks],
+        "settled": found.settled,
+        "unresolved": found.threads,
+    } | ({} if found.conflict == "unknown" else {"conflict": found.conflict})
+    if not (patch := _verdict_said(record, at, lambda _current: said)):
+        return record
+    verdict = patch["verdict"]
+    fields = {
+        "isDraft": verdict["draft"],
+        "headRefOid": verdict["head"],
+        "headRefName": verdict["branch"],
+        "threads": verdict["unresolved"],
+    }
+    if verdict == record.get("verdict") and fields.items() <= record.items():
+        return record
+    return record | patch | fields | {"fetchedAt": max(at, record["fetchedAt"])}
 
 
 def _closed(state: str) -> Callable[[Record, Mapping[str, Any], float], Record]:
@@ -382,24 +435,7 @@ class RecordProjection:
         """The record's new verdict when `name` says something of it, else nothing."""
         if name not in self._verdicts:
             return {}
-        detail = record.get("detail") or bare_detail(at)
-        held = detail.get("verdictAt") or {}
-        # one time per field, so an event of one never discards the newer say of another; a record kept with one time for all fields has it for each
-        times = held if isinstance(held, Mapping) else dict.fromkeys(Verdict.model_fields, held)
-        current = verdict_of(record)
-        # a field's event older than the last that said something of it is already in it, as a replay of the log is
-        said = {
-            field: value
-            for field, value in self._verdicts[name](current, fields, at).items()
-            if at >= times.get(field, 0)
-        }
-        merged = Verdict.model_validate(current | said).model_dump()
-        stamped = times | dict.fromkeys(
-            said, at
-        )  # an answer of the value held still dates the field, so an older one cannot replace it
-        if merged == record.get("verdict") and stamped == times:
-            return {}
-        return {"verdict": merged, "detail": detail | {"verdictAt": stamped}}
+        return _verdict_said(record, at, lambda current: self._verdicts[name](current, fields, at))
 
     @staticmethod
     def _rolled(fields: Mapping[str, Any]) -> bool:
