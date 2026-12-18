@@ -125,10 +125,7 @@ class SummaryMethods(ViewMethods):
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
-        archived = row.lane is None  # `_card_row` draws an archived Task no lane
         fields = {"model": model, "effort": effort, "worked": stays.get(row.id)}
         for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
-            # an archived Task still names what it awaited, as `task(id)` answers it
-            drawn = held or (archived and name == "awaiting")
-            fields[name] = _project(self._card_field(name, row, drawn), _SHAPES[name])
+            fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
         return to_json(fields).decode()[1:]

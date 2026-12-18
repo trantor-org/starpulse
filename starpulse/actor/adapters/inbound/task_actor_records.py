@@ -150,6 +150,8 @@ class RecordsMixin:
                 if now[0] != working:
                     kept.update(busy=None, resumes=None, revive=None, released_visit=None)
                 roles = self._feed.roles
+                if now[0] not in (working, roles.attention):  # a parked settle is still held on what it awaits
+                    kept["awaited"] = None
                 if before and before[0] == roles.attention and (spent := derivation.answer_key(agent)) is not None:
                     kept["spent_answer"] = spent
                 elif now[0] == roles.attention and derivation.answer_key(agent) is None:

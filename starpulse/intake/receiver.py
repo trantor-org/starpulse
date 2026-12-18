@@ -65,10 +65,17 @@ class Receiver:
     def __init__(self, server: ThreadingHTTPServer, metrics: Metrics) -> None:
         self._server, self.metrics = server, metrics
         self.port: int = server.server_address[1]
-        self._thread = threading.Thread(target=server.serve_forever, name="intake-receiver", daemon=True)
+        self._thread: threading.Thread | None = None
+
+    def serve(self) -> None:
+        """Accept on the socket, the requests already waiting on it first."""
+        self._thread = threading.Thread(target=self._server.serve_forever, name="intake-receiver", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
+        if self._thread is None:  # `shutdown` would wait forever for a `serve_forever` that never ran
+            self._server.server_close()
+            return
         self._server.shutdown()
         self._server.server_close()
         self._thread.join()
@@ -217,12 +224,17 @@ def bind(
     listening: socket.socket | None = None,
     routes: Mapping[tuple[str, str], Route] | None = None,
     exposition: Callable[[], str] = str,
+    serving: bool = True,
 ) -> Receiver:
     """The receiver serving `adapters`, and `routes` beside them, on `listening` when `serve` holds the socket, else on
     `host:port` (0 picks a free one), publishing to `intake` while `readable`. `GET /metrics` answers the per-adapter
-    series followed by `exposition()`. Raises `OSError` for an address that cannot be bound."""
+    series followed by `exposition()`. With `serving` false it accepts nothing until `Receiver.serve`, so a request waits on
+    the socket meanwhile. Raises `OSError` for an address that cannot be bound."""
     metrics = metrics or Metrics()
     handler = _handler(adapters, intake, readable, limits, metrics, routes or {}, exposition)
     server = _Held(listening, handler) if listening is not None else ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
-    return Receiver(server, metrics)
+    receiver = Receiver(server, metrics)
+    if serving:
+        receiver.serve()
+    return receiver

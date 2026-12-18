@@ -32,6 +32,7 @@ class ReadMethods:
     _rows: Any  # the thread's held rows (`threading.local`), set by the feed
     _machine_index: MachineIndex
     _default_profiles: Mapping[str, Any]
+    _roles: Any  # the board's `StateRoles`, set by the feed
     _publish: Callable[[str, dict], None]
 
     def task(self, task_id: str, *, lean: bool = False) -> dict | None:
@@ -153,6 +154,8 @@ class ReadMethods:
         ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
         moves = self._read_model_moves(row)
         agent = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
+        if agent["state"] != self._roles.working or not agent["assignee"]:
+            agent["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
         marks = agent.get("dependency_kinds", {})  # a whole row holds every mark, the summaries' SQL only the parks
         if gone := marks.keys() - set(agent["dependencies"]):
             for name in gone:
