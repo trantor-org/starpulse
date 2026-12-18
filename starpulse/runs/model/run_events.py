@@ -10,10 +10,11 @@ or `StepFinished`), `workflow`, `run_id`, `status` (one of `contracts.RunStatus`
 a Jobs row draws, each when known: `task`, `pr`, `commit`, `attempt`, `failure`, `url`, `raw` (the engine's own status
 of the run, or of the step when the entry names one, which an entry's status replaces: one without `raw` leaves none),
 `params` (the run's `KEY=value` parameters by name) and for a step's entry `started`, when the step started (epoch
-seconds). A workflow's entry (`WorkflowDeclared`, which sets what it carries and
-resets the rest, or `WorkflowChanged`, which sets only what it carries) names the `workflow`, no `run_id`, and adds
-`schedule`, `pool`, `rerun` and `start_url`. An entry the ingest wrote also carries `instance`, the producer that posted
-it: it is that instance's, so another instance's reader ignores it.
+seconds); a step's `StepStarted` without it that repeats the step's status keeps the start the step has. A workflow's
+entry (`WorkflowDeclared`, which sets what it carries and resets the rest, or `WorkflowChanged`, which sets only what
+it carries) names the `workflow`, no `run_id`, and adds `schedule`, `pool`, `rerun` and `start_url`. An entry the
+ingest wrote also carries `instance`, the producer that posted it: it is that instance's, so another instance's reader
+ignores it.
 """
 
 from collections.abc import Mapping

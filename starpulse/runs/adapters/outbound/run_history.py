@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
+from pydantic_core import from_json
 from sqlalchemy import Connection, Engine, Select, bindparam, delete, select
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.dialects.sqlite import Insert
@@ -40,8 +41,12 @@ _IMPORT = "import:"
 
 def record(log: EventLog, event_id: str, fields: Mapping[str, Any]) -> bool:
     """Append `fields`, a `runs:events` entry with its `instance`, to the history and publish it, in one transaction;
-    false, with nothing written, when the store would not take it."""
+    false, with nothing written, when the store would not take it. An entry that would leave every row as the store holds
+    it is not written."""
     try:
+        with log.engine.connect() as db:  # a read, so a reading that says nothing new never takes the write lock
+            if not _moves(db, fields):
+                return True
         with log.engine.begin() as db:
             queue_event(db, run_events.STREAM, fields, event_id)
             append(db, event_id, fields)
@@ -70,16 +75,31 @@ def append(db: Connection, event_id: str, entry: Mapping[str, Any]) -> None:
     if not held.rowcount:
         return
     flow = (entry["instance"], entry["workflow"])
-    rows, key = Rows(), (*flow, entry.get("run_id", ""))
-    if found := _load(db, runs, key, _RUN_KEY):
-        rows.runs[key] = found
-    found_flow = _load(db, workflows, flow, _FLOW_KEY)
-    if found_flow:
-        rows.workflows[flow] = found_flow
+    rows = _rows(db, entry)
+    found_flow = rows.workflows.get(flow)
     run_fold.apply(rows, entry)
     _save(db, runs, _RUN_KEY, rows.runs)
     if rows.workflows[flow] != found_flow:  # a step event leaves a workflow the model holds as it is
         _save(db, workflows, _FLOW_KEY, rows.workflows)
+
+
+def _rows(db: Connection, entry: Mapping[str, Any]) -> Rows:
+    """The rows `entry` folds onto, as the store holds them."""
+    flow = (entry["instance"], entry["workflow"])
+    rows, key = Rows(), (*flow, entry.get("run_id", ""))
+    if found := _load(db, runs, key, _RUN_KEY):
+        rows.runs[key] = found
+    if found_flow := _load(db, workflows, flow, _FLOW_KEY):
+        rows.workflows[flow] = found_flow
+    return rows
+
+
+def _moves(db: Connection, entry: Mapping[str, Any]) -> bool:
+    """Whether folding `entry` adds or changes a row; the fold replaces a row, never changes one in place."""
+    rows = _rows(db, entry)
+    after = Rows(dict(rows.runs), dict(rows.workflows))
+    run_fold.apply(after, entry)
+    return after != rows
 
 
 def refold(db: Connection) -> tuple[int, int]:
@@ -139,35 +159,34 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
     `<instance>/<workflow>` in `names`: the rows are read in the order they were written, and of the runs only those
     the page draws: each workflow's unsettled and newest, and of its last day the newest failed and newest closed. The
     page reads this on each request, so each workflow's rows are sought by index (`ix_runs_history`, `ix_runs_unsettled`)
-    and the rest are never read or decoded."""
+    and the rest are never read or decoded. SQLite writes the workflows and their runs as one row each: a driver row
+    releases and retakes the GIL, so reads fetched row by row convoy and hold back every request of the worker."""
     if names is not None and not names:
         return []
     floor = _text_of(now - job_rows.WINDOW_S)
     live = ",".join(f"'{status}'" for status in sorted(UNSETTLED))  # spelled out, for the planner to match the index
     asked = tuple(names or ())
-    only = "" if names is None else f"WHERE instance || '/' || workflow IN ({','.join('?' * len(asked))})"
-    seek = "SELECT rowid FROM runs WHERE instance = :instance AND workflow = :workflow"
+    only = "" if names is None else f"AND w.instance || '/' || w.workflow IN ({','.join('?' * len(asked))})"
+    seek = "SELECT rowid FROM runs AS s WHERE s.instance = w.instance AND s.workflow = w.workflow"
     newest = "ORDER BY started_at DESC, rowid DESC"
-    fresh = "AND coalesce(finished_at, started_at, '') >= :floor"
-    per_flow = (
-        f"SELECT {','.join(_RUN_COLUMNS)} FROM runs WHERE rowid IN ("
+    fresh = "AND coalesce(finished_at, started_at, '') >= ?"
+    drawn = (
+        f"SELECT {_as_array('r', _RUN_COLUMNS, 'r.rowid')} FROM workflows AS w CROSS JOIN runs AS r WHERE r.rowid IN ("
         # named, since the planner may take the covering history index and walk the workflow's whole history
         f"SELECT rowid FROM runs INDEXED BY ix_runs_unsettled "
-        f"WHERE instance = :instance AND workflow = :workflow AND status IN ({live}) "
+        f"WHERE instance = w.instance AND workflow = w.workflow AND status IN ({live}) "
         f"UNION SELECT * FROM ({seek} {newest} LIMIT 1) "
-        f"UNION SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT :failed) "
-        f"UNION SELECT * FROM ({seek} AND status NOT IN ({live}) {fresh} {newest} LIMIT :closed)) ORDER BY rowid"
+        f"UNION SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT {job_rows.FAILED_SHOWN}) "
+        f"UNION SELECT * FROM ({seek} AND status NOT IN ({live}) {fresh} {newest} LIMIT {job_rows.CLOSED_SHOWN})) "
+        f"{only}"
     )
-    shown = {"floor": floor, "failed": job_rows.FAILED_SHOWN, "closed": job_rows.CLOSED_SHOWN}
     with engine.connect() as db:
-        flows = db.exec_driver_sql(
-            f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows {only} ORDER BY rowid", asked
-        ).fetchall()
-        held = [
-            row
-            for instance, workflow, *_ in flows
-            for row in db.exec_driver_sql(per_flow, {"instance": instance, "workflow": workflow, **shown})
-        ]
+        flows = from_json(
+            db.exec_driver_sql(
+                f"SELECT {_as_array('w', _FLOW_COLUMNS, 'w.rowid')} FROM workflows AS w WHERE 1 {only}", asked
+            ).scalar_one()
+        )
+        held = from_json(db.exec_driver_sql(drawn, (floor, floor, *asked)).scalar_one())
     return job_rows.dags_of(
         Rows(
             runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
@@ -204,14 +223,18 @@ def stored_week(engine: Engine, now: float, names: Collection[str] | None = None
     asked = tuple(names or ())
     only = "" if names is None else f"AND instance || '/' || workflow IN ({','.join('?' * len(asked))})"
     with engine.connect() as db:
-        week = db.exec_driver_sql(f"{_SPANS} {only}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)).fetchall()
+        week = from_json(
+            db.exec_driver_sql(f"{_SPANS} {only}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)).scalar_one()
+        )
     return {f"{instance}/{workflow}": found for (instance, workflow), found in job_rows.stats_of(week).items()}
 
 
 #: What the statistics read of each run that began in the week: its workflow, its status and how long it lasted when it is over
-#: (a Julian day is a day to the microsecond; the seconds are rounded to the millisecond).
+#: (a Julian day is a day to the microsecond; the seconds are rounded to the millisecond). One row holds them all: a week is
+#: thousands of runs, and each driver row would be a GIL handoff.
 _SPANS = (
-    "SELECT instance, workflow, status, round((julianday(finished_at) - julianday(started_at)) * 86400.0, 3) "
+    "SELECT json_group_array(json_array("
+    "instance, workflow, status, round((julianday(finished_at) - julianday(started_at)) * 86400.0, 3))) "
     "FROM runs WHERE started_at >= ?"
 )
 _RUN_COLUMNS = [
@@ -221,6 +244,12 @@ _RUN_COLUMNS = [
 _FLOW_COLUMNS = ["instance", "workflow", "schedule", "pool", "rerun", "start_url"]
 _JSON = frozenset({"params", "steps", "schedule", "rerun"})
 _TIMES = frozenset({"started_at", "finished_at"})
+
+
+def _as_array(table: str, columns: Sequence[str], order: str) -> str:
+    """The SQL of one JSON array holding each row of `table` as an array of `columns`, in `order`."""
+    values = ", ".join(f"{table}.{column}" for column in columns)
+    return f"json_group_array(json_array({values}) ORDER BY {order})"
 
 
 def _text_of(at: float) -> str:

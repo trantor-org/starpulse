@@ -78,7 +78,9 @@ def _run(held: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str, Any
             "started_at": row["started_at"] if row["started_at"] is not None else at,
         }
     prior = row["steps"].get(step) or {"depends": [], "status": "not_started", "started_at": None, "finished_at": None}
-    began = entry.get("started", at if started else None)
+    # an adapter times a step it no longer reads as current at its run's start, so a repeat of the status names no start
+    repeats = prior["status"] == entry["status"] and prior["started_at"] is not None
+    began = entry.get("started", at if started and not repeats else None)
     if started and prior["status"] not in UNSETTLED:  # a late start never reopens a step that has ended, as for a run
         moved = prior | {
             "depends": entry.get("depends", prior["depends"]),
