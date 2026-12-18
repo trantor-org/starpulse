@@ -33,8 +33,9 @@ class SessionHarness(Protocol):
         """How this harness tells one session from another."""
         ...
 
-    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
-        """The command that starts `task`'s session, `verb` its prompt and `agent` the harness's `(model, effort)`."""
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
+        """The command that starts `task`'s session, `verb` its prompt and `agent` the harness's `(model, effort)`. It
+        carries `session`, the new session's id, when the harness takes one at launch."""
         ...
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
