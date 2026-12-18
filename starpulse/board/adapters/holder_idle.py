@@ -4,7 +4,7 @@ branch, or another session moving the task it parked back to In Progress."""
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -63,14 +63,18 @@ def teller(log: EventLog, feed: BoardFeed) -> Callable[[str, str], None]:
 
 
 def dispatcher(
-    log: EventLog, local_id: Callable[[str], str], harness_of: Callable[[str], str] = lambda _session: CLAUDE_CODE
+    log: EventLog,
+    local_id: Callable[[str], str],
+    harness_of: Callable[[str], str] = lambda _session: CLAUDE_CODE,
+    others: Mapping[str, Callable[[str], str]] | None = None,
 ) -> Callable[..., bool]:
     """What publishes the dispatch of a session to a task, naming the holder it replaces when the caller found one dead
     and whether it is a rebind that leaves a parked task parked, and says whether the log appended it. A dispatch it
     appended also binds the session, by its Claude Code transcript id (`local_id` of the name the dispatch carries), to the
     task, so its spend bills there from its first request, and records the dispatch on that binding; a session
     `local_id` finds no running transcript for, or whose binding fails, is left unbound. It is bound under the harness
-    the dispatch names its session started on, else the one `harness_of` the session answers."""
+    the dispatch names its session started on, else the one `harness_of` the session answers. When `others` holds the
+    `local_id` of the harness it started on, that one resolves the id, and `local_id` what it cannot."""
 
     def dispatch(task: str, session: str, replaces: str, rebind: bool, started_on: str = "") -> bool:
         data = {
@@ -85,7 +89,9 @@ def dispatcher(
         if published is None:
             return False
         try:
-            local = local_id(session)
+            # a chat its own harness has no transcript of yet is still resolved by `local_id`
+            resolve = (others or {}).get(started_on, local_id)
+            local = resolve(session) or local_id(session)
             session_tasks.bind(log.engine, started_on or harness_of(local), local, task, at, dispatch=data)
         except Exception:
             # The dispatch is on the log: raising would have the caller publish it again.

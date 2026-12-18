@@ -338,7 +338,8 @@ class NativeBoard:
         project = project_board(root, settings, base, _statuses(states))
         config, roles = project.config, project.roles
         spelled = _Spelled(roles, config.statuses)
-        shelf = _Shelf(root, view, spelled, roles.done, roles.final)
+        history = TaskHistory(roles.key_of)
+        shelf = _Shelf(root, view, spelled, roles.done, roles.final, history.writing)
         gate = replace(
             guard,
             waiting=roles.waiting,
@@ -355,7 +356,6 @@ class NativeBoard:
 
             return _update(shelf, task, edit, gate, actor)
 
-        history = TaskHistory(roles.key_of)
         complete = history.recorded(_completer(shelf, roles, settings.get("complete_keep_labels"), gate))
         reopen_milestone = stored_milestones.reopener(lambda: store.engine, restore_doc)
 

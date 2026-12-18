@@ -258,6 +258,11 @@ def _resumer(
     return resume
 
 
+def _other_ids(config: Config, harness: SessionHarness) -> dict[str, Callable[[str], str]]:
+    """The `local_id` of each harness but `harness`, whose own instance holds the chats it made."""
+    return {name: other.local_id for name, other in config.session_harnesses().items() if name != harness.name}
+
+
 def _policy_session(
     config: Config, harness: SessionHarness, base: Path, selected: Callable[[], str], log: EventLog
 ) -> Callable[..., None]:
@@ -268,7 +273,7 @@ def _policy_session(
         if config.start_sessions
         else _no_session
     )
-    dispatch = dispatcher(log, harness.local_id)
+    dispatch = dispatcher(log, harness.local_id, others=_other_ids(config, harness))
 
     def session_start(task: str, verb: str, holder: str) -> None:
         chosen = selected()
@@ -356,7 +361,7 @@ def start_delivery(
             base or Path.cwd(),
             HarnessSetting(log).get,
             feed,
-            dispatcher(log, harness.local_id),
+            dispatcher(log, harness.local_id, others=_other_ids(config, harness)),
         )
         actor = TaskActor(
             feed,
