@@ -357,8 +357,8 @@ class DeriveMixin:
         return False
 
     def _release_dead(self: TaskActor, agent: dict[str, Any], digest: str) -> bool | None:
-        """Release a Waiting task whose wait can never end, with no ask: a dependency the board holds in no store or
-        archived is dropped. None while the wait is live; else whether a release was written."""
+        """Release a Waiting task whose wait can never end, with no ask: a dependency the board holds in no store is
+        dropped. None while the wait is live; else whether a release was written."""
         name = agent["id"]
         lost = derivation.lost(self._port, agent)
         if not lost:

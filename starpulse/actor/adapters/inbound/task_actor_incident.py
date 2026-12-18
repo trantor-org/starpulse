@@ -31,9 +31,6 @@ class IncidentMixin:
         #: Stores each ref a task lacks as a `cites` link of it, given the task's name and UUID.
         self._cite = cite
 
-    def _dependency_kinds(self: TaskActor, name: str) -> Mapping[str, Any]:
-        return (self._read(name) or {}).get("dependencyKinds") or {}
-
     def _record_parked(self: TaskActor, owner: str, names: Iterable[str]) -> None:
         # under the lock: a memory write replaces the task's whole record
         if incident := self._memory.of(owner).get(INCIDENT_LABEL):
@@ -225,7 +222,7 @@ class IncidentMixin:
                 continue
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
-            changes = incident_park.changes(waits, self._dependency_kinds(name), {owner: source})
+            changes = incident_park.changes(waits, {owner: source})
             written = self._apply(name, changes, comment, again=self.incidents_requested)
             if written.ok:
                 self._record_parked(owner, [name])  # now: a retry after a restart skips a task that waits on `owner`

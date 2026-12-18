@@ -599,7 +599,7 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
     void records.read(missing).then((detail) => {
       if (!current) return;
       const record = detail?.record ?? null;
-      const task = record && offBoardTask(missing, record, roles);
+      const task = record && offBoardTask(missing, record, roles, detail?.dependencies);
       setOffBoard({ id: missing, task, active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived" });
     });
     return () => { current = false; };

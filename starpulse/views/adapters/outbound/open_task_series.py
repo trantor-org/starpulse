@@ -144,7 +144,7 @@ _HELP = {
     "age_seconds": "Seconds since an open task first entered the working lane.",
     "waiting_depth": "Open dependencies between a Waiting task and a root.",
     "open_dependencies": "Dependencies a Waiting task still waits on.",
-    "dead_dependencies": "Dependencies of a Waiting task that are Archived or missing, so never Done.",
+    "dead_dependencies": "Dependencies of a Waiting task that are missing, so never Done.",
     "downstream_points": "Size points of the longest chain of open tasks waiting on an attention task.",
     "waiting_behind": "Waiting tasks behind an open task with no open dependency.",
     "deepest_chain": "Open dependents in the longest chain behind an open task with no open dependency.",

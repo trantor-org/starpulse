@@ -14,7 +14,7 @@ from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
 from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
-from starpulse.contracts.task_events import DependencyMark, FrozenEdit, StartCriteria
+from starpulse.contracts.task_events import FrozenEdit, StartCriteria
 from starpulse.contracts.tiers import Override
 
 __all__ = ["ALIASES", "EXTRA", "FORMS", "Comment", "Task", "TaskDependency"]
@@ -71,7 +71,6 @@ class Task(BaseModel):
     labels: list[str]
     dependencies: list[str]
     dependency_needs: list[str]
-    dependency_kinds: dict[str, DependencyMark]
     references: list[str]
     documentation: list[str]
     modified_files: list[str]
@@ -98,6 +97,8 @@ class TaskDependency(BaseModel):
     depends_on_task_id: str
     n: int
     done: bool
+    kind: str
+    source: str | None
 
 
 #: The names a write body gives a field other than its canonical one. The ones below spell a record field in camel case.
@@ -109,7 +110,6 @@ _WRITE = {
     "duplicateSearch": "duplicate_search",
     "duplicateResolution": "duplicate_resolution",
     "dependencyNeeds": "dependency_needs",
-    "dependencyKinds": "dependency_kinds",
     "modifiedFiles": "modified_files",
     "acceptanceCriteria": "acceptance_criteria",
     "definitionOfDone": "definition_of_done",
@@ -181,7 +181,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "entered_on",
         }
     ),
-    "event": frozenset({"meta"}),
+    "event": frozenset({"meta", "dependency_kinds"}),  # a mark is stored on its dependency's link row
 }
 
 #: Per surface, the fields it takes in another form than the record holds them in, by design: a create takes criteria

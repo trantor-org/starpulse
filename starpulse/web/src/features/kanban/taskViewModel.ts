@@ -1,5 +1,5 @@
 // The task view's model: the full record the task query's `record` returns, and the Move to menu's keyboard.
-import type { CreateRequest, DependencyMark } from "../../api/types.gen";
+import type { CreateRequest, Dependency } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import type { Incident, SpendPhase } from "../../api";
@@ -43,8 +43,6 @@ export interface TaskRecord {
   /** The task's type (`story`); read-only, and absent from a record the board does not type. */
   type?: string;
   dependencies: string[];
-  /** Which dependencies are an incident's park, by the owner; read-only, and absent from a record the board marks none on. */
-  dependencyKinds?: Record<string, DependencyMark>;
   description: string;
   plan: string;
   notes: string;
@@ -290,6 +288,8 @@ export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | 
 /** The members of a task's Detail the modal draws, as `GET /api/tasks/{id}` answers them. */
 export interface TaskDetail {
   record: TaskRecord;
+  /** What the task waits on, one per link row; an incident's park says so and names its source. */
+  dependencies?: Dependency[];
   planRevisions: number;
   moves: Judged[];
   machineTasks: MachineRow[];

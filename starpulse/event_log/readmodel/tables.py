@@ -80,13 +80,11 @@ tasks = Table(
     Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     Column("released", JSON, nullable=True),
-    #: A Task's creation answers, the dependency needs and kinds it holds, its actor's memory and its
-    #: aliases.
+    #: A Task's creation answers, the dependency needs it holds, its actor's memory and its aliases.
     Column("adr_needed", Text, nullable=False, server_default=""),
     Column("duplicate_search", Text, nullable=False, server_default=""),
     Column("duplicate_resolution", Text, nullable=False, server_default=""),
     Column("dependency_needs", JSON, nullable=False, server_default="[]"),
-    Column("dependency_kinds", JSON, nullable=False, server_default="{}"),
     Column("actor_memory", JSON, nullable=False, server_default="{}"),
     Column("aliases", JSON, nullable=False, server_default="[]"),
     #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
@@ -236,10 +234,14 @@ comments = Table(
     UniqueConstraint("task_id", "n"),
 )
 
+#: The `kind` of a dependency no incident parked the task on.
+PLAIN_KIND = "task"
+
 #: One row per task a Task waits on, numbered from 0 in the order the Task lists them, so a read gives the list back as
 #: written. Both ends are `tasks.id` and cascade, so deleting a task deletes the rows that name it on either side, and the
 #: `ix_task_dependencies_depends_on` index finds a task's dependents with no scan of the tasks. The checks wait for the
-#: commit: a Task that takes its UUID late moves the rows that name it before its new row is written.
+#: commit: a Task that takes its UUID late moves the rows that name it before its new row is written. A row's `kind` and
+#: `source` tell an incident's park from a plain dependency. Archiving a task keeps the rows that name it.
 dependencies = Table(
     "task_dependencies",
     metadata,
@@ -259,6 +261,8 @@ dependencies = Table(
     Column("n", Integer, nullable=False),
     #: Whether the Task waited on is finished, archived or in a done state: each save of either end restates it.
     Column("done", Boolean, nullable=False, server_default=false()),
+    Column("kind", String, nullable=False, server_default=PLAIN_KIND),
+    Column("source", String, nullable=True),
     UniqueConstraint("task_id", "depends_on_task_id"),
     Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
 )

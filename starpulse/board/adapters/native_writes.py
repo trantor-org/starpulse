@@ -48,11 +48,10 @@ from starpulse.board.adapters.native_scan import (
     BacklogConfig,
     _strings,
 )
-from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, Refused, TaskHistory, appended, revises_plan
+from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, revises_plan
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, rules, write_steps
 from starpulse.board.model.guard import Guard
-from starpulse.board.model.markdown import DEPENDENCY_REMOVED
 from starpulse.board.model.writes import (
     COMMENT_CAP,
     FLAGGED,
@@ -106,17 +105,6 @@ class _Shelf(NamedTuple):
     def front(self, row: Row) -> dict:
         """The front matter of `row`'s file as the board rules read it."""
         return _plain(_front_of(_record_from(row, self.spelled)))
-
-    def names(self, task: str) -> set[str]:
-        """`task` and, when it is on the board, its `id` and `aliases`, casefolded: every spelling a dependency may use."""
-        names = {task.casefold()}
-        if (row := self.view.row(task)) is not None:
-            names |= {name.casefold() for name in (str(row["id"]), *row["aliases"]) if name}
-        return names
-
-    def dependents(self, wanted: set[str]) -> list[str]:
-        """Ids of the open tasks (unarchived, not Done) that list any of `wanted` as a dependency, in id order."""
-        return self.view.open_dependents(self.done, wanted)
 
     def holders(self, field: str, value: str) -> list[str]:
         """The ids of the open tasks whose front matter `field` holds `value`; inside `_scanned`, each field's values are
@@ -341,7 +329,6 @@ def _editor(
             held = guard.has_waiting(now) and target in {"", guard.waiting}
             leaving = guard.has_waiting(now) and target not in {"", guard.waiting, attention or ""}
             held_asks = criteria.asks(frontmatter.get("start_criteria") or [])
-            orphaned = set(frontmatter.get("dependency_kinds") or {}) - set(_strings(frontmatter.get("dependencies")))
             listed, declared = _items(_CRITERIA, body), _pushbacks(frontmatter)
             body = _apply(task, frontmatter, body, link(_storing(frontmatter, changes)), spelled)
             if now == review and actor != OPERATOR and not actor.startswith("starpulse/"):
@@ -352,8 +339,6 @@ def _editor(
                         "a criterion added to a Review task is a pushback: declare each in startCriteria as "
                         '{"id", "kind": "pushback", "subject": <what resolves it>, "needsCommit": <bool>}'
                     )
-            if "dependencies" in changes or "dependencyKinds" in changes:
-                _unmark(frontmatter, orphaned)
             if (
                 leaving and "ask" not in changes
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
@@ -417,45 +402,11 @@ def _commenter(shelf: _Shelf, history: TaskHistory) -> Callable[[str, str, str],
     return comment
 
 
-def _unmark(frontmatter: dict, orphaned: set[str]) -> None:
-    """A mark stays on a dependency, or where it already was off them before the edit, as an archive's unlink leaves it,
-    so the history keeps the park; an edit drops every other, one it adds itself included."""
-    marks = frontmatter.get("dependency_kinds") or {}
-    named = orphaned | set(_strings(frontmatter.get("dependencies")))
-    if kept := {name: mark for name, mark in marks.items() if name in named}:
-        frontmatter["dependency_kinds"] = kept
-    else:
-        frontmatter.pop("dependency_kinds", None)
-
-
-def _unlinker(task: str, names: set[str], reason: str, actor: str) -> Callable[[dict, str], str]:
-    """An edit that drops `task` from a task's dependencies and says why. It moves no lane: the task actor derives the
-    edited task again and releases a Waiting one left with nothing to wait on, to In Progress when it was started."""
-    note = f"{DEPENDENCY_REMOVED} {task}: archived" + (f" ({reason.strip()})" if reason.strip() else "")
-
-    def edit(frontmatter: dict, body: str) -> str:
-        frontmatter["dependencies"] = [
-            name for name in _strings(frontmatter.get("dependencies")) if name.casefold() not in names
-        ]
-        if needs := [
-            need
-            for need in _strings(frontmatter.get("dependency_needs"))
-            if need.partition("#")[0].casefold() not in names
-        ]:
-            frontmatter["dependency_needs"] = needs
-        else:
-            frontmatter.pop("dependency_needs", None)
-        return _comment(body, note, actor)
-
-    return edit
-
-
 def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
-    An archived task never reaches Done, so each open task that depends on it has that dependency removed first, with
-    a comment saying why; the task actor releases a Waiting one left with no dependency. All of it lands together: a
-    refused or failed step leaves every task as it was."""
+    A dependent keeps its link to the archived task, which counts as finished: the task actor releases one that waits on
+    nothing else. The reason's comment and the archive land together: a failed step leaves the task as it was."""
 
     def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
         with shelf.together():
@@ -475,15 +426,6 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
                 noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), leaving, actor, audit=True)
             if not noted.ok:
                 return noted
-            names = shelf.names(task)
-            dependents = shelf.dependents(names)
-            # The dependent's lane gate may judge it ungated once this archive unlinks it; the task actor releases it.
-            ungated = replace(guard, rules=())
-            for dependent in dependents:
-                if not (
-                    unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)
-                ).ok:
-                    raise Refused(unlinked.output)
             shelf.view.release()  # the head the append is judged against is the History's now, after the comment's audit
             held = shelf.view.row(task)
             appended(
@@ -494,8 +436,7 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
                 head=None if held is None else held["version"],
                 lane=shelf.final or "",
             )
-            unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
-            return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
+            return _moved(Written(True, f"Archived task {task}"), shelf.final or "")
 
     return archive
 

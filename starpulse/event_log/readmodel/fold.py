@@ -112,6 +112,11 @@ def _set(row: Row, values: dict[str, Any]) -> None:
             row[name] = [{**comment, "at": utc(comment["at"])} for comment in value]
         else:
             row[name] = copy.deepcopy(value)
+    if values.keys() & {"dependencies", "dependency_kinds"}:  # a mark is its dependency's: none outlives or lacks one
+        waited = {name.casefold() for name in row["dependencies"]}
+        row["dependency_kinds"] = {
+            name: mark for name, mark in row["dependency_kinds"].items() if name.casefold() in waited
+        }
 
 
 def _held(values: Mapping[str, Any]) -> dict[str, Any]:

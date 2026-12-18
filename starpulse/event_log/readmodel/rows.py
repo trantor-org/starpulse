@@ -16,8 +16,8 @@ from starpulse.event_log import fixed_sql
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.card_fields import STORED
 from starpulse.event_log.readmodel.fold import Row
-from starpulse.event_log.readmodel.queries import dependency_keys
-from starpulse.event_log.readmodel.tables import comments, criteria, dependencies, tasks
+from starpulse.event_log.readmodel.queries import dependency_keys, dependency_marks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import milestones
@@ -39,7 +39,7 @@ _RAISE = (
 _ID = f'"{tasks.name}"."id"'
 #: Fixed SQL, so a cold worker's read builds and compiles no statement (`fixed_sql`). The frozen `comments` column is
 #: never read: a Task's comments come from their own table. A milestone is stored as an id and read as the key the Task
-#: model holds, empty when the Task names none; its dependencies as the JSON list of their keys.
+#: model holds, empty when the Task names none; its dependencies as the JSON list of their keys, and their marks.
 _HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."state_id" AND "role" = \'{{}}\')'
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
@@ -51,7 +51,7 @@ ARCHIVED_SQL = (
 _COLUMNS = (
     f'{fixed_sql.columns(tasks, "comments", "milestone_id")}, coalesce((SELECT "key" FROM "{milestones.name}"'
     f' WHERE "id" = "{tasks.name}"."milestone_id"), \'\') AS "milestone", '
-    f'{dependency_keys(_ID)} AS "dependencies"'
+    f'{dependency_keys(_ID)} AS "dependencies", {dependency_marks(_ID)} AS "dependency_kinds"'
     + "".join(
         f', (SELECT "key" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id") AS "{column}_key",'
         f' coalesce((SELECT "label" FROM "{machine_states.name}" WHERE "id" = "{tasks.name}"."{column}_id"), \'\') AS "{column}"'
@@ -153,7 +153,7 @@ def _upsert_changed(table: Table, keys: tuple[str, ...], fields: tuple[str, ...]
 
 
 _SAVE_CRITERIA = _upsert_changed(criteria, ("task_id", "kind", "n"), ("text", "checked", "evidence"))
-_SAVE_DEPENDENCIES = _upsert_changed(dependencies, ("task_id", "depends_on_task_id"), ("n",))
+_SAVE_DEPENDENCIES = _upsert_changed(dependencies, ("task_id", "depends_on_task_id"), ("n", "kind", "source"))
 _DROP_OTHER_CRITERIA = (
     f'DELETE FROM "{criteria.name}" WHERE "task_id" = :task AND ("kind", "n") NOT IN '
     "(SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(:kept))"
@@ -288,6 +288,7 @@ def _row(found: Mapping[str, Any], items: Iterable[Mapping[str, Any]], notes: It
     return {key: value for key, value in found.items() if key not in _UNSAVED} | {
         "uuid": found["uuid"] if UUID.fullmatch(found["uuid"]) else "",
         "dependencies": fixed_sql.loads(found["dependencies"]),
+        "dependency_kinds": fixed_sql.loads(found["dependency_kinds"]),
         "archived": bool(found["archived"]),
         "criteria": [
             {key: value for key, value in fixed_sql.decode(criteria, item).items() if key != "task_id"}
@@ -336,6 +337,7 @@ def save_all(
                 "criteria",
                 "comments",
                 "dependencies",
+                "dependency_kinds",
                 "milestone",
                 "state",
                 "previous",
@@ -372,7 +374,9 @@ def save_all(
     stored_before = {uuid for row, _, uuid in items if row["id"] in stored or uuid in held}
     changing = [(row, uuid) for row, _, uuid in items if moved or row["id"] not in unchanged]
     _save_criteria(db, [(uuid, row["criteria"]) for row, uuid in changing], stored_before)
-    _save_dependencies(db, [(uuid, row["dependencies"]) for row, uuid in changing], stored_before)
+    _save_dependencies(
+        db, [(uuid, row["dependencies"], row["dependency_kinds"]) for row, uuid in changing], stored_before
+    )
     mark_done(db, [uuid for _, _, uuid in items])
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
@@ -416,24 +420,35 @@ def _save_criteria(db: Connection, listed: list[tuple[str, list[dict]]], held: s
     )
 
 
-def _save_dependencies(db: Connection, listed: list[tuple[str, list[str]]], held: set[str]) -> None:
-    """Make each Task's dependency rows the Tasks its list names, each once, in order, writing only the rows that differ.
-    A dependency naming no Task is reported and left out, as a milestone no row holds is."""
+def _save_dependencies(db: Connection, listed: list[tuple[str, list[str], dict]], held: set[str]) -> None:
+    """Make each Task's dependency rows the Tasks its list names, each once, in order and with the mark it names them by,
+    writing only the rows that differ. A dependency naming no Task is reported and left out, as a milestone no row holds
+    is; a mark naming no listed dependency is stored nowhere."""
     found: dict[str, str] = {}
-    if named := {key.lower() for _, keys in listed for key in keys}:
+    if named := {key.lower() for _, keys, _ in listed for key in keys}:
         found = dict(db.exec_driver_sql(_BY_KEY, {"keys": json.dumps(sorted(named))}).all())
         if lacking := named - found.keys():  # a key that is no Task's may be one's alias
             for name, task in db.exec_driver_sql(_BY_ALIAS, {"keys": json.dumps(sorted(lacking))}).all():
                 found.setdefault(name, task)
     rows, kept = [], []
-    for uuid, keys in listed:
-        targets: dict[str, None] = {}
+    for uuid, keys, kinds in listed:
+        marks = {name.lower(): mark for name, mark in kinds.items()}
+        targets: dict[str, dict | None] = {}
         for key in keys:
             if (target := found.get(key.lower())) is None:
                 log.warning("Task %s waits on %s, which no Task has: it folds without that dependency", uuid, key)
             elif target != uuid:
-                targets[target] = None
-        rows += [{"task_id": uuid, "depends_on_task_id": target, "n": n} for n, target in enumerate(targets)]
+                targets[target] = targets.get(target) or marks.get(key.lower())
+        rows += [
+            {
+                "task_id": uuid,
+                "depends_on_task_id": target,
+                "n": n,
+                "kind": mark["kind"] if mark else PLAIN_KIND,
+                "source": mark["source"] if mark else None,
+            }
+            for n, (target, mark) in enumerate(targets.items())
+        ]
         kept.append((uuid, list(targets)))
     if rows:
         db.execute(_SAVE_DEPENDENCIES, rows)

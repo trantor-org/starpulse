@@ -83,7 +83,7 @@ The open tasks are also exported one series each, labelled `task` and `lane` as 
 Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
 `starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`
 (seconds in the lane, seconds since the task first entered the working lane, open dependencies down to a root, a Waiting task's open and
-Archived-or-missing dependencies, the size points of the longest chain behind an attention task (3 when unsized), the Waiting tasks and the
+missing dependencies, the size points of the longest chain behind an attention task (3 when unsized), the Waiting tasks and the
 longest chain behind a task with no open dependency, and the sessions ever pinned) and `starpulse_board_task_{backward_moves,rework_moves}`
 (moves to an earlier lane, and send-backs out of Review or Done, in the trailing 30 days).
 `starpulse_autopilot_enabled` (0/1), `starpulse_autopilot_switch_changed_timestamp_seconds` (when the `scheduler_settings.enabled`
@@ -248,7 +248,7 @@ the value under that key:
 | `field` | `{ field = "references", matches = "/pull/\\d+$", in = [...], min = 1 }` | a scalar or list front matter field has at least `min` (default 1) items that match the pattern and are in the set; one of `matches`, `in` or `min` is required |
 | `label` | `{ contains = "adr-needed" }`, `{ starts_with = "board-lint-" }` or `{ prefix = "size-", in = [1, 2, 3, 5, 8] }` | the task has the label, has a label that starts with the text, or has a label with the prefix and every such label is the prefix and a value of `in` |
 | `section` | `{ heading = "Needs attention", nonempty = true }` or `{ heading = "Needs attention", not_matching = "\\bTASK-\\d+\\b", except_self = true }` | the body has a `## <heading>` section (up to the next `##`); with `nonempty` it is not blank; with `not_matching` its text, an absent section's counting as empty, does not match, `except_self` first dropping the task's own id and `except_in = ["Done"]` passing a match that names a task in one of those states |
-| `dependencies` | `{ all_in = ["Done"] }` | every task in `dependencies` is in one of the named states; a dependency with no task file is in none, and no dependencies holds |
+| `dependencies` | `{ all_in = ["Done"] }` | every task in `dependencies` is archived or in one of the named states; a dependency with no task file is neither, and no dependencies holds |
 | `checklist` | `{ sections = ["acceptance_criteria", "definition_of_done"], all_checked = true }` or `{ sections = ["acceptance_criteria"], min_items = 3 }` | every item of the named lists is checked (an empty or absent list holds), and/or the named lists hold at least `min_items` items between them; `all_checked` and `min_items` combine |
 | `unique` | `{ field = "source" }` | no other open task (under `tasks/`, not in the Done state) holds a value the task's scalar or list front matter `field` holds; a task with no value holds. A task's own id is not another task |
 | `names_ids` | `{ from = "dependencies", matches = "TASK-\\d+", in = "source" }` | every match of the pattern in the values of front matter field `from` is also a match in the values of field `in` of `named` (optional, default the `matches` pattern), compared without regard to case; a `from` with no match holds, and a refusal names the IDs left out |

@@ -13,6 +13,10 @@ from starpulse.event_log.store.state_rows import state_index
 from starpulse.machine_engine.model.state_roles import StateRoles
 
 
+def _children(row: Row) -> tuple[list, list, dict]:
+    return row["criteria"], row["dependencies"], row["dependency_kinds"]
+
+
 class RowWriter:
     """Folds the Events a command appended onto its Task's row and saves the row, its criteria, comments and card fields
     in the caller's transaction. The row remembers the position it folded to, so a second fold skips them."""
@@ -26,12 +30,12 @@ class RowWriter:
         loaded with comments is passed on without them: it adds only the ones the Events list."""
         stream = appended[0].subject_id
         held: dict[str, tuple[Row | None, int]] = {} if row is None else {stream: ({**row, "comments": []}, seq)}
-        children = None if row is None else (deepcopy(row["criteria"]), list(row["dependencies"]))
+        children = None if row is None else deepcopy(_children(row))
         listed = fold_into(appended, held, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
         unchanged = {  # the row was read in this transaction, so its children are the stored ones
             folded["id"]
             for folded, _ in held.values()
-            if children is not None and folded is not None and (folded["criteria"], folded["dependencies"]) == children
+            if children is not None and folded is not None and _children(folded) == children
         }
         rows.save_all(db, held, replaced=listed, unchanged=unchanged)
         working = self._roles and self._roles.working

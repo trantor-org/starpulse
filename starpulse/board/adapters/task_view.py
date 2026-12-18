@@ -61,10 +61,6 @@ class TaskView:
         """The open tasks' ids, each with its `column` of `open` alone: a rule that looks across them reads no other."""
         return [] if self._model is None else self._model.live_values(done or "", _FOREVER, column)
 
-    def open_dependents(self, done: str | None, ids: Collection[str]) -> list[str]:
-        """The ids of the open tasks that list any of the tasks `ids` name as a dependency, in id order."""
-        return [] if self._model is None else self._model.dependents(done or "", _FOREVER, ids)
-
     def holding(self, done: str | None, milestone: Collection[str]) -> list[str] | None:
         """The ids of the open tasks whose milestone is one of the names in `milestone`, in any case; None before the view
         is attached, when no task can be read."""

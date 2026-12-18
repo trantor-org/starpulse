@@ -20,7 +20,6 @@ from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.task_events import (
-    DependencyMark,
     FrozenEdit,
     FrozenRequest,
     SeedCleared,
@@ -94,8 +93,6 @@ class _Fields(TypedDict, total=False):
     labels: list[str]
     dependencies: list[str]
     dependencyNeeds: list[str]
-    #: Which dependencies are an incident's park, by the owner waited on, each with the incident's source.
-    dependencyKinds: dict[str, DependencyMark]
     references: list[str]
     modifiedFiles: list[str]
     acceptanceCriteria: list[ChecklistItem]

@@ -337,6 +337,15 @@ describe("the task view's right rail", () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it("draws an archived task's title with an Archived label, and opens nothing", async () => {
+      const { className, text, open } = await mounted({ title: "A dropped task", status: "Archived" });
+      expect(className).toBe("dep off");
+      expect(text).toContain("A dropped task");
+      expect(text).toContain("Archived");
+      expect(text).not.toContain("not on the board");
+      expect(open).not.toHaveBeenCalled();
+    });
+
     it("claims nothing while its record is being read", () => {
       expect(rows(draw({ task: { ...task, dependencies: ["TASK-404"] } }), "Dependencies")).not.toContain("not on the board");
     });

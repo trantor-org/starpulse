@@ -3,7 +3,8 @@
 import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
 import { skillOf } from "../../render/skills";
-import type { TaskRecord } from "./taskViewModel";
+import { parksOf } from "../../api/stream";
+import type { TaskDetail, TaskRecord } from "./taskViewModel";
 import type { Frozen, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
@@ -88,7 +89,7 @@ export const applyTaskRecord = (task: KanbanTask, record: TaskRecord): KanbanTas
   labels: record.labels,
   milestone: record.milestone,
   dependencies: record.dependencies,
-  parks: Object.entries(record.dependencyKinds ?? {}).map(([id, { source }]) => ({ id, source })),
+  parks: task.parks?.filter((p) => record.dependencies.includes(p.id)),
 });
 
 const numbered = (items: { text: string; checked: boolean }[]) => items.map((item, i) => ({ n: i + 1, text: item.text, checked: item.checked }));
@@ -272,11 +273,11 @@ export const withRecordPulls = (task: KanbanTask, record: TaskRecord, roles: Rol
   task.lane === roles.done ? { ...task, prs: cited(pullUrls(record), task.prs) } : task;
 
 /** A Done task the snapshot leaves out, as its modal and a dependency rail draw it from its record; null for a record that is not Done, which only an archived task has off the board. */
-export function offBoardTask(id: string, record: TaskRecord, roles: Roles): KanbanTask | null {
+export function offBoardTask(id: string, record: TaskRecord, roles: Roles, dependencies: TaskDetail["dependencies"] = []): KanbanTask | null {
   const lane = (record.status ?? "").toLowerCase().replace(/ /g, "_");
   if (lane !== roles.done && lane !== "completed") return null;
   const prs = cited(pullUrls(record), []);
-  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], openDeps: 0, prs, pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
+  return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], parks: parksOf(dependencies), openDeps: 0, prs, pauseReason: "", live: null, released: false, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
 }
 
 /** The Board's tasks as cards: its own fields, the pull requests the server read for it and the machine that last placed it. */

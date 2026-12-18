@@ -162,11 +162,6 @@ class ReadModel:
         with self._reading() as db:
             return [(task, value) for task, value in db.execute(queries.live_values(done, since, column))]
 
-    def dependents(self, done: str, since: float, ids: Collection[str]) -> list[str]:
-        """The live Tasks that list a Task `ids` name as a dependency, in id order."""
-        with self._reading() as db:
-            return list(db.exec_driver_sql(*hot_sql.dependents(ids, done, since)).scalars())
-
     def listed(
         self,
         done: str,

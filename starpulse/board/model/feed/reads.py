@@ -156,11 +156,6 @@ class ReadMethods:
         agent = summary_agent(row, ready, moves if lean else self._guarded(task_id, moves), self._default_profiles)
         if agent["state"] != self._roles.working or not agent["assignee"]:
             agent["awaiting"] = None  # only a held working task awaits, whatever its memory still holds
-        marks = agent.get("dependency_kinds", {})  # a whole row holds every mark, the summaries' SQL only the parks
-        if gone := marks.keys() - set(agent["dependencies"]):
-            for name in gone:
-                if not self.is_archived(name):
-                    del marks[name]
         detail = read_model_detail(row, self._roles.attention, self._pull_links([row]).get(task_id, ()))
         agent = agent | detail | {"final_summary": row["final_summary"], "references": list(row["references"])}
         return agent if lean else agent | self._read_model_readable(row)
