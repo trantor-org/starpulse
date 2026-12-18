@@ -191,7 +191,7 @@ _MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state
 
 def get_machine(base: str, name: str) -> dict[str, Any] | None:
     """The flow of the machine `name` with each of its tasks as id and state, or None when the server draws no such
-    machine. Kept only for `trantor_lib.starpulse_client.machine_view`, which still reads over GraphQL; no CLI read uses it."""
+    machine. Still reads over GraphQL; no CLI read uses it."""
     held = _BOARD_HELD if name == "board" else _MACHINE_HELD
     query = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} {held} }}"
     data = graphql(base, query, {"name": name}, whole=True)
