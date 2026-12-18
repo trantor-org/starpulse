@@ -5,6 +5,8 @@ requests the Board says the task cites (`BoardFeed.cited`); an event of a task t
 that names its pull request, which applies to that one (a worker's feed may not yet hold the citation). An event
 patches the fields it causes on the stored record, or on a new one it opens, and dates the record by its own time
 (`fetchedAt`): a record is current until a newer event lands, and an event older than the record is already in it.
+An event that would move only the read times (`fetchedAt`, `updatedAt`) is not saved: the projection holds its time in
+memory, so an event older than it still changes nothing until the process ends.
 Applying an event twice leaves the record as one application did, so the log may be replayed from any point.
 
 A completed job of `ci:jobs` names the pull request it ran for, so it needs no task: it sets the head commit the job
@@ -282,10 +284,14 @@ class RecordProjection:
         store: PullStore,
         feed: BoardFeed,
         changed: Callable[[], None] | None = None,
+        unsaved: dict[tuple[str, int], float] | None = None,
     ) -> None:
         self._store = store
         self._feed = feed
         self._changed = changed
+        #: The time of the latest event of each (repository, number) that moved only the read times, so was not saved;
+        #: a caller that rebuilds the projection passes the same one in.
+        self._unsaved = {} if unsaved is None else unsaved
         self._readied: dict[str, tuple[tuple[str, str], str, Mapping[str, Any], float]] = {}
         #: Each event of a task's phase machines (`BoardFeed.delivery_phase`, `phase_machine`) patches a cited record too.
         phases = [machine for machine in (feed.delivery_phase, feed.phase_machine) if machine]
@@ -341,8 +347,9 @@ class RecordProjection:
         # read under the store's lock, so a delivery naming the head between a read and the save is never written over
 
         def change(found: Record | None) -> Record | None:
+            read = self._read_at(found) if found else at
             stale = bool(found) and (
-                (at < found["fetchedAt"] and name != MERGING and name not in ROLLUPS)  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
+                (at < read and name != MERGING and name not in ROLLUPS)  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
                 or (name in ROLLUPS and at < ((found.get("rollup") or {}).get("at") or 0))  # an older rollup, of a head the pull request has since left, must not replace the newer verdict
                 or (name in self._deltas and name[1] == "PUSHED" and at < ((found["detail"] or {}).get("headAt") or 0))  # a delivery applied after this push already named the head it made
             )  # fmt: skip
@@ -353,13 +360,23 @@ class RecordProjection:
             verdict = self._judged(record | delta, name, fields, at)
             if stale and not verdict:
                 return None
-            stamps = (
-                {} if stale else {"fetchedAt": max(at, record["fetchedAt"]), "updatedAt": iso_utc(at)}
-            )  # a late event never ages it
+            # a late event never ages it
+            stamps = {} if stale else {"fetchedAt": max(at, read), "updatedAt": iso_utc(at)}
             patched = record | delta | verdict | stamps
-            return patched if not found or patched != record else None
+            return self._unless_only_read(found, patched) if found else patched
 
         return self._store.amend(repo, number, change)
+
+    def _read_at(self, record: Record) -> float:
+        """The time of the latest event or delivery `record` holds, saved or not."""
+        return max(record["fetchedAt"], self._unsaved.get((record["repo"], record["number"]), 0))
+
+    def _unless_only_read(self, record: Record, patched: Record) -> Record | None:
+        """`patched` to save over `record`, or None when at most its read times moved, whose `fetchedAt` is then held."""
+        if patched | {name: record[name] for name in ("fetchedAt", "updatedAt")} != record:
+            return patched
+        self._unsaved[(record["repo"], record["number"])] = patched["fetchedAt"]
+        return None
 
     def _judged(self, record: Record, name: tuple[str, str], fields: Mapping[str, Any], at: float) -> Record:
         """The record's new verdict when `name` says something of it, else nothing."""
@@ -453,16 +470,16 @@ class RecordProjection:
         def change(record: Record | None) -> Record | None:
             if not record:
                 return None
+            read = self._read_at(record)
             if head != record["headRefOid"]:
-                if at < record["fetchedAt"]:
+                if at < read:
                     return None
                 checks, moved = [], unjudged(record)
             else:
                 checks, moved = [check for check in record["requiredChecks"] if check["name"] != job], {}
             checks = sorted([*checks, {"name": job, "result": result}], key=lambda check: check["name"])
-            stamps = {"headRefOid": head, "requiredChecks": checks, "fetchedAt": max(at, record["fetchedAt"])}
-            patched = record | moved | stamps
-            return patched if patched != record else None
+            stamps = {"headRefOid": head, "requiredChecks": checks, "fetchedAt": max(at, read)}
+            return self._unless_only_read(record, record | moved | stamps)
 
         if self._store.amend(repo, number, change) and self._changed:
             self._changed()

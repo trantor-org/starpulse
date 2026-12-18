@@ -6,7 +6,7 @@ keeps, for each pull request, those facts and the detail the Board needs beside 
 behind main, changed files and the CI history). `PullRequests` reads the records of the PRs open tasks cite from the
 store, never from GitHub, and keeps them in the feed so a snapshot is served from memory. For the pin bumps of
 `[[repos]]`, `pins.link` finds the parent merge that applies each child merge. A record is current until a newer
-event lands, so `stale` is always false; its `fetchedAt` is the time of the last event that touched it.
+event lands, so `stale` is always false; its `fetchedAt` is the time of the last event that changed it.
 """
 
 import logging
