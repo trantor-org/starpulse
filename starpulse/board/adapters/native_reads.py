@@ -7,6 +7,7 @@ import json
 import threading
 from collections.abc import Callable, Collection, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import replace
 from typing import Any
 
 from starpulse.board.adapters.native_doc_index import DocIndex
@@ -27,9 +28,10 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
     refusing rule maps to None, and a task with no History to no lane.
 
     A task is read once and each lane judged once while it stands (its History row) under the same rules, the verdicts
-    shared by every reader thread: judging the rules costs tens of milliseconds, the read and parse under one."""
+    shared by every reader thread: judging the rules costs tens of milliseconds, the read and parse under one. A machine
+    trail a rule read is no part of the row, so each later read reads it again and judges anew once it has moved."""
 
-    versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None]]] = {}
+    versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None], dict[tuple[str, str], list]]] = {}
     judging = threading.Lock()
 
     def standing(task: str, lanes: Collection[str]) -> dict[str, dict[str, Any] | None]:
@@ -39,14 +41,25 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
             held = versions.get(row["id"])
             fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
             content = (tuple(guard.rules), fields)
-            if held is None or held[0] != content:
+            if (
+                held is None
+                or held[0] != content
+                or any(list(guard.trail_of(*key)) != steps for key, steps in held[4].items())
+            ):
                 record = _record_from(row, {})
-                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {})
+                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {}, {})
                 if len(versions) > _STANDING_KEPT:
                     del versions[next(iter(versions))]
+            trails = held[4]
+
+            def trail_of(machine: str, key: str) -> list:
+                if (machine, key) not in trails:
+                    trails[machine, key] = list(guard.trail_of(machine, key))
+                return trails[machine, key]
+
             for lane in lanes:
                 if lane not in held[3]:
-                    held[3][lane] = guard.standing(held[1], held[2], lane)
+                    held[3][lane] = replace(guard, trail_of=trail_of).standing(held[1], held[2], lane)
             return {lane: held[3][lane] for lane in lanes}
 
     return standing

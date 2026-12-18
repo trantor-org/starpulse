@@ -854,13 +854,16 @@ def standing_verdict(
     enter: Callable[[Mapping[str, Any]], Mapping[str, Any]] = lambda moved: moved,
     warned_actors: frozenset[str] = frozenset(),
     key_of: Callable[[object], str | None] = keyed,
+    trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] | None = None,
 ) -> Verdict:
     """What the rules say of moving the task to `lane` by `actor` whatever other tasks hold: `evaluate`'s verdict on the
     move, naming every rule an `actor` in `warned_actors` is warned of. `enter` runs the lane's entry effects on the
     moved task, as the write does.
 
-    A rule that reads another task can change its verdict without the task's file changing; the write still enforces
-    it, but a standing verdict recorded with the task leaves it out."""
+    A rule that reads another task, a pull request or a link can change its verdict without the task's file changing;
+    the write still enforces it, but a standing verdict recorded with the task leaves it out. So does a rule that reads
+    a machine's trail, unless `trail_of` answers it: a caller that gives one judges it, and keeps its verdict only while
+    the trail stands."""
     read: list[str] = []
 
     def unread(task: str) -> None:
@@ -877,14 +880,15 @@ def standing_verdict(
         read.append(uuid)
         return []
 
-    before = Record(front, body, unread, pull_of=unread_pull, trail_of=unread_trail, linked=unread_links, key_of=key_of)
+    trails = trail_of or unread_trail
+    before = Record(front, body, unread, pull_of=unread_pull, trail_of=trails, linked=unread_links, key_of=key_of)
     after = Record(
         enter({**front, "status": lane}),
         body,
         unread,
         before,
         unread_pull,
-        trail_of=unread_trail,
+        trail_of=trails,
         linked=unread_links,
         key_of=key_of,
     )

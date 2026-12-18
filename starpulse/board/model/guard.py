@@ -72,6 +72,7 @@ class Guard:
                 lambda moved: self.entered(moved, front),
                 self.warn_actors,
                 self.key_of,
+                self.trail_of,
             )
             record = rules.Record(front, body, key_of=self.key_of)
             broken = judged.refused
