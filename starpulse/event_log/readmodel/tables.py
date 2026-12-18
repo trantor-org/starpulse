@@ -40,13 +40,13 @@ tasks = Table(
     Column("key", String, key="id", nullable=False),
     Column("seq", Integer, nullable=False),
     Column("version", Integer, nullable=False),
-    Column("created_at", UtcDateTime, nullable=False),
-    Column("updated_at", UtcDateTime, nullable=False),
+    Column("created_on", UtcDateTime, nullable=False),
+    Column("updated_on", UtcDateTime, nullable=False),
     #: When the Task entered the lane it holds: its creation, or its last lane change. A write that keeps the lane keeps it.
-    Column("entered_at", UtcDateTime, nullable=False, server_default="1970-01-01 00:00:00.000000"),
-    #: When the Task was last archived, a Done one included; None while it is not. `updated_at` moves with every write, this only
+    Column("entered_on", UtcDateTime, nullable=False, server_default="1970-01-01 00:00:00.000000"),
+    #: When the Task was last archived, a Done one included; None while it is not. `updated_on` moves with every write, this only
     #: with `Archived`. A Task not Done that is archived holds the final state, which is all that says it is archived.
-    Column("archived_at", UtcDateTime, nullable=True),
+    Column("archived_on", UtcDateTime, nullable=True),
     Column("title", Text, nullable=False),
     Column("type", String, nullable=False),
     #: The `machine_states` row the Task's lane is, whose `label` is the lane the Task shows; null for a Task with none. A
@@ -127,13 +127,13 @@ tasks = Table(
     Index("ux_tasks_id", "id", unique=True),
     Index("ix_tasks_seq", "seq"),
     Index("ix_tasks_lower_id", text("lower(key)")),
-    #: A live Task is one never archived, or rehydrated since: `archived_at` is null. Its partial indexes serve the live reads.
-    Index("ix_tasks_live_id", "id", sqlite_where=text("archived_at IS NULL")),
-    Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_at IS NULL")),
-    Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived_at IS NULL")),
-    Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived_at IS NULL")),
-    Index("ix_tasks_archived_at", "archived_at", sqlite_where=text("archived_at IS NOT NULL")),
-    Index("ix_tasks_live_set", "archived_at", "state_id", "updated_at", sqlite_where=text("archived_at IS NULL")),
+    #: A live Task is one never archived, or rehydrated since: `archived_on` is null. Its partial indexes serve the live reads.
+    Index("ix_tasks_live_id", "id", sqlite_where=text("archived_on IS NULL")),
+    Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_on IS NULL")),
+    Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived_on IS NULL")),
+    Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived_on IS NULL")),
+    Index("ix_tasks_archived_on", "archived_on", sqlite_where=text("archived_on IS NOT NULL")),
+    Index("ix_tasks_live_set", "archived_on", "state_id", "updated_on", sqlite_where=text("archived_on IS NULL")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.
     Index("ix_tasks_aliased", "id", "aliases", sqlite_where=text("aliases != '[]'")),
     Index("ix_tasks_source", "source"),
@@ -145,23 +145,23 @@ tasks = Table(
 #: It holds what a label, a search and a finished count match on too, so none reads the row of a Task it rejects or counts.
 Index(
     "ix_tasks_archived_updated",
-    tasks.c.updated_at.desc(),
+    tasks.c.updated_on.desc(),
     tasks.c.id,
     tasks.c.labels,
     tasks.c.title,
     tasks.c.state_id,
-    tasks.c.entered_at,
-    tasks.c.archived_at,
-    sqlite_where=text("archived_at IS NOT NULL"),
+    tasks.c.entered_on,
+    tasks.c.archived_on,
+    sqlite_where=text("archived_on IS NOT NULL"),
 )
 #: The same order within each milestone, for one milestone's pages and count.
 Index(
     "ix_tasks_archived_milestone",
     tasks.c.milestone_id,
-    tasks.c.updated_at.desc(),
+    tasks.c.updated_on.desc(),
     tasks.c.id,
-    tasks.c.archived_at,
-    sqlite_where=text("archived_at IS NOT NULL"),
+    tasks.c.archived_on,
+    sqlite_where=text("archived_on IS NOT NULL"),
 )
 
 #: One row per (machine, task): the state the task holds on that lifecycle machine, how many steps put it there, its
@@ -179,7 +179,7 @@ machine_tasks = Table(
     Column("steps", Integer, nullable=False),
     Column("trail", Text, nullable=False),
     Column("step_data", JSON(none_as_null=True)),
-    Column("active_at", UtcDateTime, nullable=False),
+    Column("active_on", UtcDateTime, nullable=False),
     #: What the row's subject is: a `task`, named by `task_id`, which goes with its task's row, or a `run` (a harness
     #: session, an alert, a run of a machine that places runs), named by `run` and no task's own.
     Column("subject_kind", String, nullable=False),
@@ -193,8 +193,8 @@ machine_tasks = Table(
     *machine_constraints(),
     UniqueConstraint("machine_id", "task_id"),
     UniqueConstraint("machine_id", "run"),
-    Index("ix_machine_tasks_machine_active", "machine_id", "active_at"),
-    Index("ix_machine_tasks_active", "active_at"),
+    Index("ix_machine_tasks_machine_active", "machine_id", "active_on"),
+    Index("ix_machine_tasks_active", "active_on"),
     #: Only a task's rows: a run's null `task_id` would be most of the index, and a reader of one task's rows wants none of them.
     Index("ix_machine_tasks_task_id", "task_id", sqlite_where=text("task_id IS NOT NULL")),
 )

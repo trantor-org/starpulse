@@ -33,7 +33,7 @@ _NAMED = select(
     machine_refs.name_of(machine_tasks.c.machine_id).label("machine"),
     machine_tasks.c.task_id,
     machine_refs.key_of(machine_tasks.c.state_id).label("state"),
-    machine_tasks.c.active_at,
+    machine_tasks.c.active_on,
 ).where(machine_tasks.c.task_id.in_(bindparam("uuids", expanding=True)))
 _RESTATE = (
     update(tasks)
@@ -63,7 +63,7 @@ def restate_phase(
     for row in db.execute(_NAMED, {"uuids": list(keys)}):
         if row.machine in agents:
             agents[row.machine].append(
-                {"task": keys[row.task_id], "state": row.state, "active": row.active_at.timestamp()}
+                {"task": keys[row.task_id], "state": row.state, "active": row.active_on.timestamp()}
             )
     snapshot = {
         "flows": [{"name": name, "machine": machine, "agents": agents[name]} for name, machine in drawn.items()]

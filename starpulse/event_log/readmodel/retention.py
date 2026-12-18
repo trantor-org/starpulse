@@ -36,7 +36,7 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
         return 0
     cutoff = (time.time() if now is None else now) - _RETAIN
     archived = tasks.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == "final"))
-    gone = or_(tasks.c.state_id == state_named(done), archived), tasks.c.entered_at < cutoff
+    gone = or_(tasks.c.state_id == state_named(done), archived), tasks.c.entered_on < cutoff
     pruned = 0
     while True:
         with engine.begin() as db:

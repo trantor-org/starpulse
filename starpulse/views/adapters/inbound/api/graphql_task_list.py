@@ -67,15 +67,15 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     ),
     **{name: (name,) for name in ("impact", "urgency", "source", "frozen", "kind", "size", "mode")},
     "tier": ("tier", "type", "kind"),
-    "created": ("created_at",),
-    "entered": ("entered_at",),
+    "created": ("created_on",),
+    "entered": ("entered_on",),
     "prs": ("prs",),
     "description": ("description",),
     "pauseReason": ("description", "ask"),  # the detail a description reads draws it, from the ask
     **{name: (name,) for name in ("title", "assignee", "labels", "type")},
     "milestone": ("milestone",),
     "dependencies": ("dependencies", "dependency_kinds"),
-    "machineStates": ("entered_at",),
+    "machineStates": ("entered_on",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
     **dict.fromkeys(("model", "effort"), ("model", "effort", "kind", "size")),
     "previousLane": ("previous",),
@@ -85,7 +85,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "resumeHeld": ("actor_memory",),
     "replyOwed": ("actor_memory",),
     "waitingForRoom": ("actor_memory",),
-    "updatedAt": ("updated_at",),
+    "updatedAt": ("updated_on",),
     "startCriteria": ("start_criteria",),
     "ask": ("ask",),
     "follows": ("follows",),
@@ -101,7 +101,7 @@ _FILTER_READS = {
     "source": ("source",),
     "milestone": ("milestone",),
     "assignee": ("assignee",),
-    "doneWithinDays": ("entered_at",),
+    "doneWithinDays": ("entered_on",),
 }
 
 

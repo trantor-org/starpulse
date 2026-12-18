@@ -65,9 +65,9 @@ def _blank(event: StoredEvent) -> Row:
     row: Row = {
         "id": event.subject_id,
         "version": 0,
-        "created_at": utc(event.at),
-        "entered_at": utc(event.at),
-        "updated_at": utc(event.at),
+        "created_on": utc(event.at),
+        "entered_on": utc(event.at),
+        "updated_on": utc(event.at),
     }
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
@@ -90,7 +90,7 @@ def _blank(event: StoredEvent) -> Row:
         "previous": "",
         "released": None,
         "archived": False,
-        "archived_at": None,
+        "archived_on": None,
         "start_criteria": [],
         "ask": None,
         "criteria": [],
@@ -103,7 +103,7 @@ def _set(row: Row, values: dict[str, Any]) -> None:
         if name not in _HELD:
             raise UnheldField(f"{row['id']}: {name!r} is not a Task field")
         if name == "archived":  # an older import named the flag; the archive time stands for it
-            row["archived_at"] = (row["archived_at"] or row["updated_at"]) if value else None
+            row["archived_on"] = (row["archived_on"] or row["updated_on"]) if value else None
         elif name in CHECKED:
             row[name] = settled(name, value)
         elif name in OWN_FIELDS:
@@ -245,10 +245,10 @@ def _released(row: Row, event: StoredEvent) -> None:
 
 def _moved(row: Row, event: StoredEvent) -> None:
     """Enter the lane `event` names at its time; a move into the lane the Task holds leaves `previous`, the lane before
-    the last change, and `entered_at`, when the Task entered its lane, as they were."""
+    the last change, and `entered_on`, when the Task entered its lane, as they were."""
     lane = event.payload["to"]
     if lane != row["state"]:
-        row.update(previous=row["state"], state=lane, entered_at=utc(event.at))
+        row.update(previous=row["state"], state=lane, entered_on=utc(event.at))
 
 
 def _freeze(row: Row, frozen: dict[str, Any] | None) -> None:
@@ -283,8 +283,8 @@ _RULES: dict[str, Callable[[Row, StoredEvent], None]] = {
     "TaskUnfrozen": lambda row, _: _freeze(row, None),
     "Transitioned": _moved,
     "Remapped": _remapped,
-    "Archived": lambda row, event: row.update(archived_at=utc(event.at)),
-    "Rehydrated": lambda row, event: row.update(archived_at=None),
+    "Archived": lambda row, event: row.update(archived_on=utc(event.at)),
+    "Rehydrated": lambda row, event: row.update(archived_on=None),
     "Migrated": _nothing,  # a stored History holds these, and the migration that restores criteria replays it
 }
 
@@ -294,14 +294,14 @@ def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
     `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
     role = states.role_of(states.resolve(None, row["state"]))
     if event.type == "Rehydrated" and role == "final" and row["previous"]:
-        row.update(state=row["previous"], previous=row["state"], entered_at=utc(event.at))
+        row.update(state=row["previous"], previous=row["state"], entered_on=utc(event.at))
     elif (
         event.type != "Rehydrated"
-        and row["archived_at"] is not None
+        and row["archived_on"] is not None
         and role not in ("done", "final")
         and (final := states.final_label())
     ):
-        row.update(previous=row["state"], state=final, entered_at=utc(event.at))
+        row.update(previous=row["state"], state=final, entered_on=utc(event.at))
     else:
         return False
     return True
@@ -328,7 +328,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
-    lane, held, was, entered = row["state"], row["state_id"], row["previous"], row["entered_at"]
+    lane, held, was, entered = row["state"], row["state_id"], row["previous"], row["entered_on"]
     rule(row, _known(event, strict=strict))
     shifted = states is not None and _archive_state(row, event, states)
     if states is not None and row["state"] != lane:
@@ -355,10 +355,10 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     if states is not None:  # derived like the keys, never stored: the state says a Task is archived
         role = states.role_of(row["state_id"])
         row["archived"] = role == "final" or (  # a Board with no final state leaves an archived Task in its lane
-            role != "done" and row["archived_at"] is not None and states.final_label() is None
+            role != "done" and row["archived_on"] is not None and states.final_label() is None
         )
     row["version"] = event.version
-    row["updated_at"] = utc(event.at)
+    row["updated_on"] = utc(event.at)
     return row
 
 

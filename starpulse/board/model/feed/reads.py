@@ -120,7 +120,7 @@ class ReadMethods:
         candidates = (task_id, self._aliases.get(task_id))
         rows = {key: (load or self._row)(key) for key in candidates if key}
         held = [key for key, row in rows.items() if row is not None]
-        live = [key for key in held if rows[key]["archived_at"] is None]
+        live = [key for key in held if rows[key]["archived_on"] is None]
         key = next(iter(live or held), task_id)
         if (row := rows.get(key)) is not None and str(row["id"]) != key:
             key = str(row["id"])  # a UUID or alias the read model resolved: draw it under the task's own key
@@ -148,7 +148,7 @@ class ReadMethods:
     ) -> dict | None:
         row = row or self._read_model.task(task_id)
         if row is None or (
-            row["archived_at"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
+            row["archived_on"] is not None and not (settled_done and self._roles.has("done", row["state_key"]))
         ):
             return None
         ready = bool(self._read_model.ready(row["state_key"], self._roles.done, task_id))
@@ -180,12 +180,12 @@ class ReadMethods:
             for alias in summary["aliases"]:
                 self.alias(alias, summary["id"])
             if states_only:
-                archived = summary["archived_at"] is not None
+                archived = summary["archived_on"] is not None
                 agent = None if archived else summary_agent(summary, False, {}, self._default_profiles)
                 self._publish("task", {"id": summary["id"], "agent": agent, "settled": None, "archived_today": None})
                 continue
             task_id, settled = summary["id"], None
-            if summary["archived_at"] is not None:
+            if summary["archived_on"] is not None:
                 settled = self.settled(task_id).get(task_id)
                 known = task_id in self._gone  # a task the page already lacks, edited with nothing settled to draw
                 self._gone.add(task_id)
@@ -193,7 +193,7 @@ class ReadMethods:
                     continue
             else:
                 self._gone.discard(task_id)
-            agent = None if summary["archived_at"] is not None else self._read_model_agent(task_id)
+            agent = None if summary["archived_on"] is not None else self._read_model_agent(task_id)
             if agent and agent["state"] == self._roles.done:
                 agent = done_dot(agent)
             elif agent:
@@ -224,7 +224,7 @@ class ReadMethods:
         """The state of the task's row and whether it is archived, None where the Board holds none, read from the row
         alone: a caller that needs no more than the state skips the readiness and pull-link reads of the card."""
         _, row = self._found(task_id)
-        return None if row is None else (row["state_key"], row["archived_at"] is not None)
+        return None if row is None else (row["state_key"], row["archived_on"] is not None)
 
     def _held_stub(self, task_id: str) -> tuple[str, Mapping[str, Any] | None]:
         key, row = self._found(task_id, self._lean)
@@ -317,7 +317,7 @@ class ReadMethods:
         row = self._found(task_id)[1]
         if (
             row is None
-            or row["archived_at"] is not None
+            or row["archived_on"] is not None
             or not self._roles.has("working", row["state_key"])
             or not row["assignee"]
         ):
@@ -392,14 +392,14 @@ class ReadMethods:
     def is_archived(self, task_id: str) -> bool:
         """Whether the Board holds the task as archived, a Done one included: it left the lanes by archive."""
         row = self._found(task_id)[1]
-        return row is not None and row["archived_at"] is not None
+        return row is not None and row["archived_on"] is not None
 
     def locate(self, token: str) -> tuple[str, bool, bool, float | None]:
         """The key the task a key, UUID or alias names answers to now, then what `placement` gives, from one lookup of its row."""
         key, row = self._found(token, self._lean)
         if row is None:
             return key, False, False, None
-        return key, not row["archived"], bool(row["archived"]), row["updated_at"]
+        return key, not row["archived"], bool(row["archived"]), row["updated_on"]
 
     def lane_of(self, token: str) -> tuple[str, str | None]:
         """The key the task a key, UUID or alias names answers to now, and the lane it is in, an archived one too; no lane

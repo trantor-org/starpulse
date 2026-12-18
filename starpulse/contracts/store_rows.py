@@ -80,7 +80,7 @@ class MachineTaskRow(_Row):
     steps: int
     trail: str
     step_data: list[JsonValue] | None
-    active_at: AwareDatetime
+    active_on: AwareDatetime
     subject_kind: str
     task_id: str | None
     run: str | None
