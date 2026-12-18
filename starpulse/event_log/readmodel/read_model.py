@@ -15,6 +15,7 @@ from sqlalchemy import (
     Connection,
     Engine,
     Select,
+    and_,
     bindparam,
     func,
     literal_column,
@@ -31,7 +32,7 @@ from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, t
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
-from starpulse.event_log.tables import epoch, epoch_sql, machine_events, stored
+from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, machine_events, stored
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
@@ -505,6 +506,33 @@ class ReadModel:
                 ).all()
             for uuid, count in counted:
                 found.update(dict.fromkeys(keyed[uuid], count))
+        return found
+
+    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str]]]:
+        """Every event the log holds of the task or run `task`, by machine and oldest first, as (event, state it left the task in,
+        when, id). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
+        c = machine_events.c
+        kept_runs = [machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]
+        statement = (
+            select(
+                machine_refs.name_of(c.machine_id),
+                c.event,
+                machine_refs.key_of(c.state_id),
+                c.occurred_at,
+                c.event_id,
+            )
+            .where(
+                or_(
+                    c.task_id == task_uuid.of(task),
+                    and_(c.run == task, c.task_id.is_(None), c.machine_id.in_(kept_runs)),
+                )
+            )
+            .order_by(c.occurred_at, c.seq)
+        )
+        found: dict[str, list[tuple[str, str | None, datetime, str]]] = {}
+        with self._reading() as db:
+            for machine, *event in db.execute(statement):
+                found.setdefault(machine, []).append(cast("tuple[str, str | None, datetime, str]", tuple(event)))
         return found
 
     def machine_lanes(

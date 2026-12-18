@@ -341,6 +341,16 @@ runs = Table(
     Column("steps", JSON, nullable=False),
     UniqueConstraint("instance", "workflow", "run_id"),
     one_of("runs", "status", get_args(RunStatus)),
+    #: The jobs read seeks each workflow's newest, failed and closed runs by this index, which holds what it tests, so it
+    #: ranks no run of the table and reads no table row it leaves out.
+    Index("ix_runs_history", "instance", "workflow", "started_at", "status", "finished_at"),
+    #: Each workflow's unsettled runs; `run_fold.UNSETTLED` spelled out, which the planner needs to match a read to it.
+    Index(
+        "ix_runs_unsettled",
+        "instance",
+        "workflow",
+        sqlite_where=text("status IN ('not_started', 'queued', 'running')"),
+    ),
 )
 
 #: The Run read model's workflows, one row each, folded from the same history as `runs`.

@@ -138,29 +138,36 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
     """Every workflow the Run read model holds as the page draws it at `now` (`job_rows.dags_of`), or only those named
     `<instance>/<workflow>` in `names`: the rows are read in the order they were written, and of the runs only those
     the page draws: each workflow's unsettled and newest, and of its last day the newest failed and newest closed. The
-    page reads this on each request, so the rows are read as the driver gives them and the rest are never decoded."""
+    page reads this on each request, so each workflow's rows are sought by index (`ix_runs_history`, `ix_runs_unsettled`)
+    and the rest are never read or decoded."""
     if names is not None and not names:
         return []
     floor = _text_of(now - job_rows.WINDOW_S)
-    marks = ",".join("?" * len(UNSETTLED))
+    live = ",".join(f"'{status}'" for status in sorted(UNSETTLED))  # spelled out, for the planner to match the index
     asked = tuple(names or ())
     only = "" if names is None else f"WHERE instance || '/' || workflow IN ({','.join('?' * len(asked))})"
+    seek = "SELECT rowid FROM runs WHERE instance = :instance AND workflow = :workflow"
+    newest = "ORDER BY started_at DESC, rowid DESC"
+    fresh = "AND coalesce(finished_at, started_at, '') >= :floor"
+    per_flow = (
+        f"SELECT {','.join(_RUN_COLUMNS)} FROM runs WHERE rowid IN ("
+        # named, since the planner may take the covering history index and walk the workflow's whole history
+        f"SELECT rowid FROM runs INDEXED BY ix_runs_unsettled "
+        f"WHERE instance = :instance AND workflow = :workflow AND status IN ({live}) "
+        f"UNION SELECT * FROM ({seek} {newest} LIMIT 1) "
+        f"UNION SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT :failed) "
+        f"UNION SELECT * FROM ({seek} AND status NOT IN ({live}) {fresh} {newest} LIMIT :closed)) ORDER BY rowid"
+    )
+    shown = {"floor": floor, "failed": job_rows.FAILED_SHOWN, "closed": job_rows.CLOSED_SHOWN}
     with engine.connect() as db:
         flows = db.exec_driver_sql(
             f"SELECT {','.join(_FLOW_COLUMNS)} FROM workflows {only} ORDER BY rowid", asked
         ).fetchall()
-        held = db.exec_driver_sql(
-            f"SELECT {','.join(_RUN_COLUMNS)} FROM runs WHERE rowid IN (SELECT rid FROM ("
-            "SELECT rid, live, fresh, status, row_number() OVER w AS newest, "
-            "sum(fresh AND status = 'failed') OVER w AS failed_nth, sum(fresh AND NOT live) OVER w AS closed_nth FROM ("
-            f"SELECT rowid AS rid, instance, workflow, status, started_at, status IN ({marks}) AS live, "
-            f"coalesce(finished_at, started_at, '') >= ? AS fresh FROM runs {only}) "
-            "WINDOW w AS (PARTITION BY instance, workflow ORDER BY coalesce(started_at, '') DESC, rid DESC "
-            "ROWS UNBOUNDED PRECEDING)) "
-            "WHERE live OR newest = 1 OR (fresh AND status = 'failed' AND failed_nth <= ?) "
-            "OR (fresh AND NOT live AND closed_nth <= ?)) ORDER BY rowid",
-            (*sorted(UNSETTLED), floor, *asked, job_rows.FAILED_SHOWN, job_rows.CLOSED_SHOWN),
-        ).fetchall()
+        held = [
+            row
+            for instance, workflow, *_ in flows
+            for row in db.exec_driver_sql(per_flow, {"instance": instance, "workflow": workflow, **shown})
+        ]
     return job_rows.dags_of(
         Rows(
             runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
