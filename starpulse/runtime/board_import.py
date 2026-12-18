@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from starpulse.board.adapters.board_import import import_board
-from starpulse.board.adapters.native import _record_of
+from starpulse.board.adapters.native_record import _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.store import EventStore
