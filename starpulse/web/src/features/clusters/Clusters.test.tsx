@@ -3,9 +3,16 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountAsync } from "../../tests/mount";
 import { Clusters } from "./Clusters";
-import { clustersModel, clustersRead } from "./fixtures";
+import { listed } from "./fixtures";
 import pkg from "../../../package.json?raw";
 
+// the drawing is held to a fixed model: `foldClusters.test.ts` and `treemap.test.ts` hold what the page derives
+vi.mock("./pageModel", async () => {
+  const { clustersModel } = await import("./fixtures");
+  return { pageModels: () => (tasks: readonly unknown[]) => (tasks.length ? clustersModel() : { ...clustersModel(), sectors: [] }) };
+});
+
+const page = (...ids: string[]) => new Response(JSON.stringify({ items: ids.map((id) => listed(id)), next: null, position: 1 }), { status: 200 });
 const sources = import.meta.glob<string>("./*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
 let host: HTMLElement, slot: HTMLElement;
@@ -29,7 +36,7 @@ const rightClick = (el: Element) => {
 
 beforeEach(async () => {
   open.mockClear();
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(clustersRead()), { status: 200 })));
+  vi.stubGlobal("fetch", vi.fn(async () => page("TASK-10")));
   slot = document.body.appendChild(document.createElement("section"));
   host = (await mountAsync(<Clusters roleOf={(s) => ({ ready: "ready", working: "working", waiting: "waiting", review: "review", attention: "attention" })[s]} open={open} blockersSlot={slot} />)).host;
 });
@@ -38,10 +45,10 @@ const rows = () => [...slot.querySelectorAll<HTMLElement>(".lb-row")];
 const read = () => rows().map((r) => [r.querySelector(".id")!.textContent, r.querySelector(".w")!.textContent, Math.round(parseFloat(r.querySelector<HTMLElement>(".bar > i")!.style.width))]);
 
 describe("the Clusters view at rest", () => {
-  it("reads the model once and draws one outline per cell, a firmer one per sector, and the sector names on the rim", () => {
+  it("reads the list once and draws one outline per cell, a firmer one per sector, and the sector names on the rim", () => {
     const urls = vi.mocked(fetch).mock.calls.map(([url]) => url);
-    expect(urls.filter((u) => u === "/api/views/clusters/model")).toHaveLength(1); // the model once
-    expect(urls.slice(0, 2)).toEqual(["/api/views/clusters/model", "/api/tasks?from=1"]); // then the Tasks stream from its position; a slow run may see its retry after
+    expect(urls.filter((u) => u === "/api/tasks?limit=250")).toHaveLength(1); // the list once
+    expect(urls.slice(0, 2)).toEqual(["/api/tasks?limit=250", "/api/tasks?from=1"]); // then the Tasks stream from its position; a slow run may see its retry after
     expect(qa("#cl .cell")).toHaveLength(6);
     expect(qa("#cl .groups .sector")).toHaveLength(2);
     expect(qa("#cl .sec-l").map((t) => t.textContent)).toEqual(["m-500 · 4"]); // a sector of fewer than 3 is not named
@@ -54,7 +61,7 @@ describe("the Clusters view at rest", () => {
     expect(qa("#cl .groups .sector").map((p) => p.getAttribute("style"))).toEqual(["--hue: var(--waits);", "--hue: var(--fail);"]);
   });
 
-  it("draws the polygons it was sent, only moved and scaled, and the counts it was sent", () => {
+  it("draws the model's polygons, only moved and scaled, and the model's counts", () => {
     // a task holding others is drawn as its own cell, the piece of its group the model sent as `own`, its group outlined around it
     expect(corners("TASK-10")).toBe(4);
     expect(qa("#cl .groups path:not(.sector)")).toHaveLength(2);
@@ -222,7 +229,7 @@ describe("a model that cannot be read", () => {
     await act(async () => click(q("#cl")!));
     const fresh = (await mountAsync(<Clusters roleOf={() => undefined} open={open} />)).host;
     expect(fresh.querySelector("#cl [role=alert]")!.textContent).toContain("could not be read");
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ view: "clusters", template: "clusters", position: 1, model: { ...clustersModel(), sectors: [] } }), { status: 200 })));
+    vi.stubGlobal("fetch", vi.fn(async () => page()));
     await act(async () => fresh.querySelector<HTMLElement>("#cl [role=alert] button")!.click());
     expect(fresh.querySelector("#cl .cl-note")!.textContent).toContain("No open task links");
   });

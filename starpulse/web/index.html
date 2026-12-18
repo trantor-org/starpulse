@@ -36,6 +36,11 @@
       window.__earlyRead.jobs = fetch("/api/views/jobs/model", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
       window.__earlyRead.jobs.catch(function () {});
     }
+    // The Clusters view's first page of tasks, asked for now as well; src/api/clusters.ts takes it over (its URL and time limit).
+    if (chosen === "clusters" && !phone) {
+      window.__earlyList = fetch("/api/tasks?limit=250", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
+      window.__earlyList.catch(function () {});
+    }
   }
   // A task the address names: its Detail is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other
   // fetches. src/boot.ts takes the answer over.

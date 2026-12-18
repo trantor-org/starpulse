@@ -1,17 +1,19 @@
-// The Clusters view: the linked open tasks as a star chart of nested cells, read from the server's View model and drawn as sent.
-// The page holds only where the operator has drilled to and what the pointer is on. It follows the Tasks stream from the model's position: a link or
-// open-state change reads the model again and the chart animates to it, a lane move recolours a star in place, and a 410 REREAD reads again.
+// The Clusters view: the linked open tasks as a star chart of nested cells, derived in the page from `GET /api/tasks`.
+// It follows the Tasks stream from the list's position: a change to what the chart reads of a task is derived again, so a link or
+// open-state change animates to the new layout, a lane move recolours a star in place, and a 410 REREAD reads the list again.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { readClusters } from "../../api/clusters";
+import { readTasks } from "../../api/clusters";
 import { followEvents } from "../../api/subscribe";
 import { retryWait } from "../../api/retry";
-import type { ClusterCell, ClustersModel, TaskChange } from "../../api";
+import type { ClusterCell, TaskChange, TaskSummary } from "../../api";
 import { ClusterTip, type Action } from "./ClusterTip";
 import { ClustersBlockers } from "./ClustersBlockers";
 import { ClustersChart } from "./ClustersChart";
 import { ClustersCrumb } from "./ClustersCrumb";
-import { blockersOf, cellsOf, reactionOf, recoloured, scopeOf, survivors, type Stage, type Trail } from "./clustersModel";
+import { blockersOf, scopeOf, survivors, type Stage, type Trail } from "./clustersModel";
+import type { ClusterTask } from "./foldClusters";
+import { pageModels } from "./pageModel";
 import { frameOf, useMorph } from "./morph";
 
 const HINT = "hover a task: the cells it waits on tint with a solid edge, the cells it holds with a dashed edge · ";
@@ -36,82 +38,73 @@ function useStage(el: React.RefObject<HTMLElement | null>): Stage {
 
 const NONE: Record<string, string> = {};
 
-/** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task and `names` the label of each state, for a lane move the stream shows. */
+/** What the chart reads of a card, so a change that moves nothing else is not derived again. */
+const drawnOf = ({ id, title, state, type, milestone, dependencies }: TaskSummary): ClusterTask => ({ id, title, state, type, milestone, dependencies });
+
+/** `blockersSlot` is the navigator's section, where Biggest blockers draws for the scope drilled to; `closed` are the states that close a task, null until the Board's roles are known, and `names` the label of each state. */
 export function Clusters({ roleOf, open, blockersSlot = null, closed = [], names = NONE }: {
-  roleOf: (state: string) => string | undefined; open: (id: string) => void; blockersSlot?: HTMLElement | null; closed?: readonly string[]; names?: Record<string, string>;
+  roleOf: (state: string) => string | undefined; open: (id: string) => void; blockersSlot?: HTMLElement | null; closed?: readonly string[] | null; names?: Record<string, string>;
 }) {
-  const [read, setRead] = useState<{ model: ClustersModel; epoch: number } | null>(null);
+  const [read, setRead] = useState<{ tasks: ClusterTask[]; epoch: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [trail, setTrail] = useState<Trail>([]);
+  const [drilled, setTrail] = useState<Trail>([]);
   const [tip, setTip] = useState<{ id: string; x: number; y: number } | null>(null);
   const [row, setRow] = useState<string | null>(null);
+  const [derive] = useState(pageModels);
   const main = useRef<HTMLElement>(null);
   const stage = useStage(main);
-  const lanes = useRef({ closed, names });
-  useEffect(() => { lanes.current = { closed, names }; });
   useEffect(() => {
-    let over = false, busy = false, again = true, at = 0, seen = 0, wanted = 0, lost = 0, held: ClustersModel | null = null, stream: { close(): void } | null = null, timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = () => { stream = followEvents<TaskChange>(`/api/tasks?from=${Math.max(at, seen)}`, { change, end }); };
-    // one read at a time; a change that lands during it is read for again only when the read did not already cover its position
+    let over = false, at = 0, lost = 0, held: Map<string, ClusterTask> | null = null, stream: { close(): void } | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+    const publish = () => { const tasks = [...held!.values()]; setRead((p) => ({ tasks, epoch: (p?.epoch ?? 0) + 1 })); };
+    const follow = () => { stream = followEvents<TaskChange>(`/api/tasks?from=${at}`, { change, end }); };
     const pull = async () => {
-      if (busy) return;
-      busy = true;
-      try {
-        while (again) {
-          again = false;
-          wanted = 0;
-          const r = await readClusters().catch(() => null);
-          if (over) return;
-          if (!r) {
-            // a chart already drawn stays, and the read is tried again after the wait that grows to a cap; a first read that fails waits for Retry
-            if (!held) return setFailed(true);
-            again = true;
-            timer = setTimeout(pull, retryWait(++lost));
-            return;
-          }
-          at = r.position;
-          again = wanted > at;
-          held = r.model;
-          setFailed(false);
-          setTrail((t) => survivors(r.model, t));
-          setRead((p) => ({ model: r.model, epoch: (p?.epoch ?? 0) + 1 }));
-          if (!stream) follow();
-        }
-      } finally {
-        busy = false;
+      const list = await readTasks().catch(() => null);
+      if (over) return;
+      if (!list) {
+        // a chart already drawn stays, and the read is tried again after the wait that grows to a cap; a first read that fails waits for Retry
+        if (!held) return setFailed(true);
+        timer = setTimeout(pull, retryWait(++lost));
+        return;
       }
+      at = list.position;
+      held = new Map(list.items.map((t) => [t.id, drawnOf(t)]));
+      setFailed(false);
+      publish();
+      follow();
     };
-    const change = (c: TaskChange) => {
+    const change = ({ position, id, event, card }: TaskChange) => {
       lost = 0;
-      seen = Math.max(seen, c.position);
-      if (!held || c.position <= at) return;
-      const found = reactionOf(cellsOf(held), c, lanes.current.closed);
-      if (found === "reread") {
-        wanted = Math.max(wanted, c.position);
-        if (!busy) {
-          again = true;
-          void pull();
-        }
-      } else if (found) {
-        wanted = Math.max(wanted, c.position); // a read in flight that began before it would otherwise replace the recolour
-        const next = recoloured(held, found.id, found.state, lanes.current.names[found.state] ?? found.state);
-        held = next;
-        setRead((p) => p && { ...p, model: next });
+      at = Math.max(at, position);
+      if (event) return; // a machine move carries no card
+      if (!card) {
+        if (held!.delete(id)) publish();
+        return;
       }
+      const next = drawnOf(card), was = held!.get(id);
+      if (was && JSON.stringify(was) === JSON.stringify(next)) return;
+      held!.set(id, next);
+      publish();
     };
     // a position the server no longer holds is read again at once; a stream that closed is followed again from the last position it sent, after a wait that grows to a cap
     const end = (why: "closed" | "reread") => {
       stream = null;
-      if (why === "reread") {
-        again = true;
-        void pull();
-      } else timer = setTimeout(() => !over && !stream && follow(), retryWait(++lost));
+      if (why === "reread") void pull();
+      else timer = setTimeout(() => !over && !stream && follow(), retryWait(++lost));
     };
     void pull();
     return () => { over = true; stream?.close(); clearTimeout(timer); };
   }, [attempt]);
-  const model = read?.model ?? null;
+  // the Board's roles and names arrive as new objects with each snapshot; only a changed value derives again
+  const known = JSON.stringify([closed, names]);
+  const model = useMemo(
+    () => (read && closed ? derive(read.tasks, names, closed) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `known` is the value of `closed` and `names`
+    [derive, read, known],
+  );
+  // a drill whose end the model no longer holds falls back to its nearest surviving parent, and stays there
+  const trail = useMemo(() => (model ? survivors(model, drilled) : drilled), [model, drilled]);
+  if (trail !== drilled) setTrail(trail);
   const scope = useMemo(() => (model ? scopeOf(model, trail) : null), [model, trail]);
   const frame = useMorph(useMemo(() => (model && scope ? frameOf(model, scope) : null), [model, scope]), read?.epoch ?? 0);
   const tipCell = (tip && scope?.all.get(tip.id)?.cell) || null;

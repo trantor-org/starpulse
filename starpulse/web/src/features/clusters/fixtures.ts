@@ -1,4 +1,4 @@
-import type { ClusterCell, ClusterPlace, ClustersModel, ClustersViewModel } from "../../api";
+import type { ClusterCell, ClusterPlace, ClustersModel, TaskSummary, TaskSummaryPage } from "../../api";
 
 type P = [number, number];
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -44,4 +44,22 @@ export const clustersModel = (): ClustersModel => {
   };
 };
 
-export const clustersRead = (): ClustersViewModel => ({ view: "clusters", template: "clusters", position: 1, model: clustersModel() });
+/** What a listed task or a stream card holds that the chart reads: a ready story that waits on nothing, `over` naming what differs. */
+export const listed = (id: string, over: Partial<TaskSummary> = {}): TaskSummary =>
+  ({ id, title: `title ${id}`, state: "ready", type: "story", milestone: null, dependencies: [], ...over }) as TaskSummary;
+export const waitsOn = (...ids: string[]) => ids.map((id) => ({ kind: "TASK" as const, task: { id, key: id }, criterion: null, question: null }));
+
+/** A Board's task list: TASK-10 holds 11 (which holds 12) and 13, TASK-20 holds 21, which is parked on its incident; three tasks link to nothing and TASK-40 is Done. */
+export const tasksPage = (): TaskSummaryPage => ({
+  position: 1, next: null,
+  items: [
+    listed("TASK-10", { state: "waiting", milestone: "m-500" }),
+    listed("TASK-11", { state: "waiting", dependencies: waitsOn("TASK-10") }),
+    listed("TASK-12", { state: "working", milestone: "m-500", dependencies: waitsOn("TASK-11") }),
+    listed("TASK-13", { milestone: "m-500", dependencies: waitsOn("TASK-10", "TASK-40") }),
+    listed("TASK-20", { state: "review" }),
+    listed("TASK-21", { state: "attention", dependencies: [{ kind: "INCIDENT", task: { id: "TASK-20", key: "TASK-20" }, criterion: null, question: null }] }),
+    listed("TASK-30"), listed("TASK-31"), listed("TASK-32"),
+    listed("TASK-40", { state: "done" }),
+  ],
+});
