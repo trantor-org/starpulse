@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from starpulse.contracts.adapters import StartFailedError
 from starpulse.harness.model.harnesses import Harnesses
@@ -31,7 +32,8 @@ def builtin_starter(
     run: Callable[..., Any] = subprocess.run,
     which: Callable[[str], str | None] = shutil.which,
 ) -> Callable[..., str]:
-    """Start a task's session in a detached tmux session started in `cwd` and answer `tmux:<session name>`.
+    """Start a task's session in a detached tmux session started in `cwd` and answer the new session's id, else, for a
+    harness that takes none at launch, `tmux:<session name>`.
 
     A missing `tmux` or the adapter's binary, or a tmux that exits non-zero, raises `StartFailedError` naming the cause. It starts
     only the configured harness: another `harness` raises `StartFailedError` naming `session_start_url`, the seam that dispatches one.
@@ -56,7 +58,8 @@ def builtin_starter(
                 f"the built-in starter starts only {adapter.name}; set session_start_url to start {harness}"
             )
         known = harnesses.harnesses.get(adapter.name) if harnesses else None
-        launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None)
+        session = str(uuid4())
+        launch = adapter.launch(task, verb, known.agents().get((model or "", effort)) if known else None, session)
         if missing := next((name for name in ("tmux", launch[0]) if which(name) is None), None):
             raise StartFailedError(f"the built-in starter needs {missing} on PATH")
         name = f"starpulse-{task}"
@@ -64,6 +67,6 @@ def builtin_starter(
         done = run(argv, capture_output=True, text=True, check=False)
         if done.returncode != 0:
             raise StartFailedError(f"tmux could not start {name}: {done.stderr.strip() or f'exit {done.returncode}'}")
-        return f"tmux:{name}"
+        return session if session in launch else f"tmux:{name}"
 
     return start

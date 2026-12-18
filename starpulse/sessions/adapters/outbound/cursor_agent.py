@@ -30,7 +30,8 @@ class CursorAgentSessions:
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)
 
-    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None) -> list[str]:
+    def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
+        # cursor-agent takes no id for a new chat, so `session` goes unused.
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []
