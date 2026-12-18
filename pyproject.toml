@@ -158,6 +158,16 @@ source_modules = [
 forbidden_modules = ["starpulse.contracts.api"]
 
 [[tool.importlinter.contracts]]
+id = "github-adapter-private"
+name = "The task actor, the Board and Views do not import the GitHub adapter"
+type = "forbidden"
+# A forge's readers and models reach them as ports and values the composition roots hand in. Indirect imports are
+# allowed while adapter modules still sit in `pulls`, which the actor and Views read.
+source_modules = ["starpulse.actor", "starpulse.board", "starpulse.views"]
+forbidden_modules = ["starpulse.github"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 id = "store-table-private"
 name = "Only the store package imports the machine registry's tables"
 type = "forbidden"

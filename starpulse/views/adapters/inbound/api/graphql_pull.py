@@ -2,7 +2,7 @@
 
 import strawberry
 
-from starpulse.github.model.pulls import pull_url
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.views.adapters.inbound.api.graphql_runtime import _worker, query
 from starpulse.views.application.queries.responses import task_pulls
 

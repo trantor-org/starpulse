@@ -31,11 +31,11 @@ from starpulse.pulls.adapters.inbound.delivery import (
     publish_after_turns,
 )
 from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
-from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_events import JOBS_STREAM, MACHINE_STREAM, RecordProjection
 from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
+from starpulse.pulls.model.pins import Pins
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -53,7 +53,7 @@ class Delivery:
         feed: BoardFeed,
         log: EventLog,
         pulls: PullStore,
-        pins: GitHub,
+        pins: Pins,
         start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
         *,
         state: Bucket,
@@ -143,6 +143,7 @@ def start(
     worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
+    pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
     state: Bucket,
@@ -174,7 +175,7 @@ def start(
             go.wait()
         if stop.is_set():
             return lambda: None
-    pins = GitHub(lambda: feed.pull_answers().get("pins", {}))
+    pins = pins_of(lambda: feed.pull_answers().get("pins", {}))
     store = PullStore(log.engine)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
@@ -210,6 +211,7 @@ def main(
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
+    pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -242,6 +244,7 @@ def main(
             worker_board=worker_board,
             history_store=history_store,
             start_delivery=start_delivery,
+            pins_of=pins_of,
             go=go,
             prepared=prepared,
             state=state,

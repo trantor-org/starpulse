@@ -15,9 +15,10 @@ from functools import cache
 from importlib import metadata
 from typing import Protocol
 
-from starpulse.github.model.pulls import PullAt, pull_at
+from starpulse.contracts.pull_urls import PullAt, pull_at
 
-__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "build_commit", "contained", "link", "running_commit"]
+__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "build_commit", "contained", "link", "running_commit"]
+
 
 @dataclass(frozen=True)
 class Repo:
@@ -71,6 +72,29 @@ class Pins(Commits, Protocol):
     def head(self, repo: str) -> str | None: ...
 
     def failing(self) -> list[str]: ...
+
+    def answers(self) -> Mapping[str, object]:
+        """The answers read so far, saved with the Board."""
+        ...
+
+
+class UnreadPins:
+    """The pins of a composition that hands in no forge: nothing is read, so a pin rule holds its dependents."""
+
+    def pointer(self, repo: str, sha: str, path: str) -> str | None:
+        return None
+
+    def reaches(self, repo: str, sha: str, pointer: str) -> bool:
+        return False
+
+    def head(self, repo: str) -> str | None:
+        return None
+
+    def failing(self) -> list[str]:
+        return []
+
+    def answers(self) -> Mapping[str, object]:
+        return {}
 
 
 def link(

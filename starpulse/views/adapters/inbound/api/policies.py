@@ -38,7 +38,7 @@ def routes(api: Api) -> list[ApiRoute]:
 
     def put(request: Request) -> object:
         body, name = model_body(request, PolicyDocument), request.path_params["name"]
-        return put_policy(body, name, services.documents, services.machines, registry)
+        return put_policy(body, name, services.documents, services.machines, registry, services.forge_machines)
 
     def archived(request: Request) -> object:
         return delete_policy(request.path_params["name"], registry)

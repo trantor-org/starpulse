@@ -19,9 +19,9 @@ from graphql import (
 from pydantic_core import to_json
 
 from starpulse.board.model.feed.views import CARD_FIELDS
+from starpulse.contracts.pull_urls import cited_pull
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.event_log.stream import Unavailable
-from starpulse.github.model.pulls import cited_pull
 from starpulse.sessions.identity import same_session
 from starpulse.views.adapters.inbound.api.graphql_runtime import (
     _worker,

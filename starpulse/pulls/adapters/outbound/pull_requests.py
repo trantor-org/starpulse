@@ -17,9 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.pulls.adapters.outbound.pin_reader import GitHub
-from starpulse.pulls.application.commands.ci_trail import PullHistory, parse
-from starpulse.pulls.model.pins import Pins, Repo, link
+from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.event_log.wake import StopEvent
@@ -87,7 +85,11 @@ def coalesced(
 class CiRecorder(Protocol):
     """Takes each task's pull request histories after a read, to record as the task's CI trail."""
 
-    def record(self, pulls: Mapping[str, Sequence[PullHistory]]) -> None: ...
+    def parse(self, url: str, node: dict, head: str, *, passed: bool) -> Any:
+        """The history of the pull request at `url` from its stored CI detail."""
+        ...
+
+    def record(self, pulls: Mapping[str, Sequence[Any]]) -> None: ...
 
 
 class PullRequests:
@@ -110,7 +112,7 @@ class PullRequests:
         self._feed = feed
         self._store = store
         self._repos = repos
-        self._pins = pins or GitHub(lambda: feed.pull_answers().get("pins", {}))
+        self._pins = pins or UnreadPins()
         self._trail = trail
         self._published = published
         self._lock = threading.RLock()
@@ -202,9 +204,10 @@ class PullRequests:
             self._trail.record(
                 {
                     task: [
-                        parse(
+                        self._trail.parse(
                             url,
-                            stored[url]["detail"]["ci"] | {"closed": stored[url]["state"] == "CLOSED"},  # the state outranks a stale flag
+                            stored[url]["detail"]["ci"]
+                            | {"closed": stored[url]["state"] == "CLOSED"},  # the state outranks a stale flag
                             stored[url]["headRefOid"],
                             passed=self._passed(stored[url]),
                         )
@@ -219,11 +222,14 @@ class PullRequests:
     def _passed(record: Mapping[str, Any]) -> bool:
         """Whether every check the base requires passed on the record's head: its rollup says so while open, and a merge
         could not have happened otherwise."""
-        return record["state"] == "MERGED" or checks_verdict(
-            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-        ) == "pass"
+        return (
+            record["state"] == "MERGED"
+            or checks_verdict(
+                record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
+            )
+            == "pass"
+        )
 
     def answers(self) -> dict:
         """The records and pin answers read so far, for the feed to save with the Board."""
-        pins = self._pins.answers() if isinstance(self._pins, GitHub) else {}
-        return {"records": self._last, "pins": pins}
+        return {"records": self._last, "pins": self._pins.answers()}

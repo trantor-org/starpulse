@@ -34,8 +34,8 @@ from starpulse.bridge.subscriptions import parse_rules
 from starpulse.cli.project import Project, ProjectError, parse_project
 from starpulse.contracts.analytics import Analytics, AnalyticsError, parse_analytics
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.event_log.location import database_url
-from starpulse.github.model.github_config import GitHub, GitHubConfigError, parse_github
 from starpulse.harness.model.claude_code_config import (
     OTLP_PORT,
     ClaudeCode,
