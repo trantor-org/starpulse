@@ -109,6 +109,10 @@ _WAL_TRUNCATE_RETRY_S = 5.0
 #: A run of failed truncates logs its first try and every this many after (5 min at `_WAL_TRUNCATE_RETRY_S`).
 _WAL_FAILURE_LOG_EVERY = 60
 
+#: A -wal past this many bytes (SQLite's default 1000-page autocheckpoint at 4 KiB pages) gets a PASSIVE checkpoint
+#: from the `wal-truncate` thread, so no request's COMMIT runs it.
+_WAL_CHECKPOINT_BYTES = 4 * 1024 * 1024
+
 #: The -shm byte offsets SQLite locks for WAL read marks 1-4 (`WAL_READ_LOCK(1)` to `(4)`); mark 0 reads the database
 #: file alone and never holds the log.
 _WAL_READ_MARK_LOCKS = (124, 127)
@@ -266,7 +270,7 @@ def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
     cursor.close()
 
 
-def bound_wal(engine: Engine, stop: threading.Event) -> None:
+def bound_wal(engine: Engine, stop: threading.Event, *writers: Engine) -> None:
     """Start the thread that truncates the engine's database's -wal file whenever it is past `WAL_SIZE_LIMIT`, until
     `stop` is set. One process runs it (the api worker's); a connection checkin runs no checkpoint.
 
@@ -279,18 +283,29 @@ def bound_wal(engine: Engine, stop: threading.Event) -> None:
     A try that leaves the file oversized is logged as a warning on the first try and every `_WAL_FAILURE_LOG_EVERY`
     tries after, naming the frames it could not backfill and the processes reading the log; the try that ends the run
     of failures logs how many there were.
+
+    Below the bound the thread runs the PASSIVE checkpoint SQLite would otherwise run in the COMMIT that crosses its
+    1000-page autocheckpoint, and the connections of `engine` and of `writers` (the process's other engines on the
+    database) turn that autocheckpoint off, so no request waits on it.
     """
     database = engine.url.database
     if database in (None, "", ":memory:"):
         return
     wal = Path(f"{database}-wal")
     unpooled = unpooled_engine(engine)
+    for writer in (engine, *writers):
+        event.listen(writer, "connect", _no_autocheckpoint)
+        writer.dispose()  # the connections pooled before keep their autocheckpoint
 
     def checkpoint() -> str | None:
         try:
-            if wal.stat().st_size <= WAL_SIZE_LIMIT:
+            size = wal.stat().st_size
+            if size <= min(_WAL_CHECKPOINT_BYTES, WAL_SIZE_LIMIT):
                 return None
             with unpooled.connect() as db:
+                if size <= WAL_SIZE_LIMIT:
+                    db.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)")
+                    return None
                 raw = db.connection.dbapi_connection
                 raw.execute(f"PRAGMA busy_timeout={_WAL_TRUNCATE_WAIT_MS}")
                 busy, frames, backfilled = raw.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
@@ -319,6 +334,10 @@ def bound_wal(engine: Engine, stop: threading.Event) -> None:
             failures += 1
 
     threading.Thread(target=truncate, name="wal-truncate", daemon=True).start()
+
+
+def _no_autocheckpoint(dbapi_connection: Any, _record: Any) -> None:
+    dbapi_connection.execute("PRAGMA wal_autocheckpoint=0")
 
 
 def _size_or_none(path: Path) -> int | None:
