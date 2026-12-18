@@ -218,6 +218,7 @@ def _mergeability(value: str) -> Callable[[Record, Mapping[str, Any], float], Re
 _DELTAS: dict[tuple[str, str], Callable[[Record, Mapping[str, Any], float], Record]] = {
     (PULL_MACHINE, "PR_OPENED"): lambda *_: {"state": "OPEN"},
     REOPENING: reopened,
+    (PULL_MACHINE, "PR_DRAFTED"): lambda *_: {"isDraft": True},
     (PULL_MACHINE, "CONFLICTED"): _mergeability("CONFLICTING"),
     (PULL_MACHINE, "MERGEABLE"): _mergeability("MERGEABLE"),
     (PULL_MACHINE, "THREADS_CHANGED"): _threads,

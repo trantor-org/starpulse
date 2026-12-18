@@ -1,7 +1,14 @@
-"""A pull request's checks status, derived from the required checks of its current head: what the board reads everywhere."""
+"""What the board reads of a pull request everywhere: its checks status, derived from the required checks of its current
+head, and the fields of its stored verdict the record itself holds newer."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+
+def held_verdict(verdict: Mapping[str, Any], state: str, draft: bool) -> dict[str, Any]:
+    """`verdict` with the state and draft flag its record holds. A webhook or a read writes those on the record with no
+    machine event, so the events' verdict can trail them. A merge is final."""
+    return dict(verdict) if verdict["state"] == "merged" else {**verdict, "state": state.lower(), "draft": draft}
 
 
 def checks_verdict(
