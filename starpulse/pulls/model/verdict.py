@@ -39,8 +39,15 @@ _CHECKS = {"pass": "passed", "failing": "failed"}
 
 
 def verdict_of(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The verdict record of a pull request record: the one its events projected, else the one its forge fields seed."""
-    return record.get("verdict") or seeded(record)
+    """The verdict record of a pull request record: the one its events projected, else the one its forge fields seed.
+    A merge is final. Short of one, the state is the forge field's: a delivery that saves a merge, close or reopen ahead
+    of its event leaves that event no pull request to apply to, so the projected verdict never hears of it."""
+    if not (verdict := record.get("verdict")):
+        return seeded(record)
+    if verdict["state"] == "merged":
+        return verdict
+    ended = {"merged_at": record["mergedAt"], "merge_commit": record["mergeSha"] or ""}
+    return verdict | {"state": _STATES[record["state"]]} | ended
 
 
 def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
