@@ -271,7 +271,7 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/tasks/{id}/rows",
             rows,
-            op=Op("A task's machine rows, each with its trail", BODIES["task_rows"]),
+            op=Op("A task's machine rows, each with every step the event log holds of it", BODIES["task_rows"]),
         ),
         WriteRoute(
             "/tasks/{id:path}/start",

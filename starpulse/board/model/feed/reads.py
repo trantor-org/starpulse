@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Engine
@@ -415,6 +416,10 @@ class ReadMethods:
     def machine_rows(self, flow: str, tasks: Collection[str]) -> dict[str, dict]:
         """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
         return self._read_model.machine_agents(flow, tasks)
+
+    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str]]]:
+        """Every event the log holds of `task`, by machine and oldest first, as (event, state it left the task in, when, id)."""
+        return self._read_model.task_events(task)
 
     def event_counts(self, flow: str, event: str, tasks: Collection[str]) -> dict[str, int]:
         """How many `event` steps `flow`'s machine has recorded for each of `tasks` that has any, by key, however many its row's trail still holds."""

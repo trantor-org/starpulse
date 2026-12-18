@@ -24,7 +24,8 @@ class MachinePage(_Api):
 
 
 class MachineTaskPage(_Api):
-    """`GET /api/tasks/{id}/rows`: every machine row of one task, each with its trail, and the stream position they were read at."""
+    """`GET /api/tasks/{id}/rows`: every machine row of one task and the stream position they were read at. Each trail is
+    every step the event log holds of the row, oldest first; a machine that records no events keeps its newest steps."""
 
     position: int = Field(..., description="The stream position the rows were read at.")
     items: list[MachineTask]
