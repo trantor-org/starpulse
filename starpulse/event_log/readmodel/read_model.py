@@ -531,9 +531,9 @@ class ReadModel:
                 found.update(dict.fromkeys(keyed[uuid], count))
         return found
 
-    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str]]]:
+    def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
         """Every event the log holds of the task or run `task`, by machine and oldest first, as (event, state it left the task in,
-        when, id). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
+        when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
         c = machine_events.c
         kept_runs = [machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]
         statement = (
@@ -543,6 +543,7 @@ class ReadModel:
                 machine_refs.key_of(c.state_id),
                 c.occurred_at,
                 c.event_id,
+                c.actor,
             )
             .where(
                 or_(
@@ -552,10 +553,12 @@ class ReadModel:
             )
             .order_by(c.occurred_at, c.seq)
         )
-        found: dict[str, list[tuple[str, str | None, datetime, str]]] = {}
+        found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
         with self._reading() as db:
             for machine, *event in db.execute(statement):
-                found.setdefault(machine, []).append(cast("tuple[str, str | None, datetime, str]", tuple(event)))
+                found.setdefault(machine, []).append(
+                    cast("tuple[str, str | None, datetime, str, str | None]", tuple(event))
+                )
         return found
 
     def machine_lanes(

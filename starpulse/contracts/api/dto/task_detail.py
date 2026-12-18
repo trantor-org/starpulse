@@ -5,7 +5,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineRow
+from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineRow, StateTime
 from starpulse.contracts.api.dto.task_list import PullRequestCard, TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
@@ -65,6 +65,7 @@ class TaskDetail(TaskFields):
     )
     lanePath: list[LaneStep]
     planRevisions: int
+    stateTimes: dict[str, StateTime] = Field(..., description="By lane, the closed stays the Task made there.")
     creation: Creation | None
     machineTasks: list[DetailMachineTask] = Field(
         ..., description="The task's rows on every machine but the board, each without its trail."

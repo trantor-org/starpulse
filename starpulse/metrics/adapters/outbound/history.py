@@ -596,13 +596,15 @@ class HistoryStore:
         return _creation(self._facts([task], "created_at", "created_by").get(task))
 
     def own_facts(self, task: str) -> dict[str, Any]:
-        """The task's `planRevisions`, `sessions` (how many a claim pinned to it) and `creation`, from one read of its row."""
-        made = self._facts([task], "plan_revisions", "pins", "created_at", "created_by").get(task)
+        """The task's `planRevisions`, `sessions` (how many a claim pinned to it), `creation` and `stateTimes`, from one
+        read of its row."""
+        made = self._facts([task], "plan_revisions", "pins", "created_at", "created_by", "state_times").get(task)
         found = made or {}
         return {
             "planRevisions": found.get("plan_revisions", 0),
             "sessions": len(found.get("pins", [])),
             "creation": _creation(made),
+            "stateTimes": found.get("state_times", {}),
         }
 
     def plan_revisions(self, task: str) -> int:

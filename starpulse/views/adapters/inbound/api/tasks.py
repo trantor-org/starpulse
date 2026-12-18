@@ -4,6 +4,8 @@
 - The same with `Accept: text/event-stream` and `from`: a `next` event holding a `TaskChange` for each change past that
   position to a Task the filters keep; 410 `REREAD` when the position is no longer held.
 - `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
+- `GET /api/tasks/{id}/rows`, `/moves` and `/spend`: its machine rows with their trails, the verdict on each move, and
+  its spend by phase.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   an archive is a `PATCH` of `changes.archived`; `POST /api/tasks/batch` files its creates in one write, then runs its patches: the task writes.
 - `POST /api/tasks/{id}/start` hands a task's session start to the task actor, which launches it and pins it as the holder.
@@ -25,10 +27,12 @@ from starpulse.contracts.api.dto.errors import (
     ApiError,
     ChangesUnavailable,
     Gone,
+    NotHere,
     Refusal,
     relayed,
     reraised,
 )
+from starpulse.contracts.api.dto.pages import TaskMoves, TaskSpend
 from starpulse.contracts.api.dto.requests import (
     CreateRequest,
     TaskBatchRequest,
@@ -156,7 +160,30 @@ def machine_rows(feed: BoardFeed, task: str) -> list[dict[str, Any]]:
 @answers("task_rows")
 def rows(request: Request) -> Encoded:
     api = seams(request)
-    return Encoded(rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api)), None)
+    creation = lambda task: api.history.creation(history_key(task, api.feed))  # noqa: E731
+    return Encoded(rows_of_task(request.path_params["id"], api.feed, partial(stream_position, api), creation), None)
+
+
+def _held(request: Request) -> tuple[Api, str]:
+    """The request's seams and the key of the task its path names, an archived one too; 404 for none."""
+    api = seams(request)
+    name = request.path_params["id"]
+    key, lane = api.feed.lane_of(name)
+    if lane is None:
+        raise NotHere(noun="task", ref=name).refused()
+    return api, key
+
+
+@answers("task_moves")
+def moves(request: Request) -> TaskMoves:
+    api, key = _held(request)
+    return TaskMoves.model_validate({"items": move_rows(api.feed.moves_of(key))})
+
+
+@answers("task_spend")
+def spend(request: Request) -> TaskSpend:
+    api, key = _held(request)
+    return TaskSpend.model_validate({"items": _spend(api, key) or []})
 
 
 @answers("task_detail")
@@ -273,6 +300,10 @@ def routes(api: Api) -> list[ApiRoute]:
             rows,
             op=Op("A task's machine rows, each with every step the event log holds of it", BODIES["task_rows"]),
         ),
+        ReadRoute(
+            "/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
+        ),
+        ReadRoute("/tasks/{id}/spend", spend, op=Op("A task's spend by phase", BODIES["task_spend"])),
         WriteRoute(
             "/tasks/{id:path}/start",
             ("POST",),

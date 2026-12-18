@@ -17,7 +17,7 @@ from starpulse.contracts.api.dto.graphql import GraphqlResponse
 from starpulse.contracts.api.dto.harnesses import Harnesses, HarnessSession, HarnessSessions
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
-from starpulse.contracts.api.dto.pages import MachinePage, MachineRowPage, MachineTaskPage
+from starpulse.contracts.api.dto.pages import MachinePage, MachineRowPage, MachineTaskPage, TaskMoves, TaskSpend
 from starpulse.contracts.api.dto.policy_definition import Policy, PolicyPage, PolicyRetired
 from starpulse.contracts.api.dto.report import ContractReport, ReadyReport
 from starpulse.contracts.api.dto.results import (
@@ -107,6 +107,8 @@ BODIES: dict[str, Any] = {
     "tasks": TaskSummaryPage | TaskCount | ApiError,
     "task_detail": TaskDetail | ApiError,
     "task_rows": MachineTaskPage | ApiError,
+    "task_moves": TaskMoves | ApiError,
+    "task_spend": TaskSpend | ApiError,
     "start": Started | ApiError,
     "restart": Restarted | ApiError,
     "create": Created | ApiError,

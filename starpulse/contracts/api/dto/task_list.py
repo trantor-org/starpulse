@@ -5,7 +5,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, TaskSkill, Worked
+from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, StateTime, TaskSkill, Worked
 from starpulse.contracts.api.dto.view_model import KanbanDerived, StarStep
 from starpulse.contracts.task_rows import Checks, Mergeable, PullState
 
@@ -22,6 +22,12 @@ class PullRequestCard(_Api):
     threads: int = Field(..., description="Open review threads.")
     mergedAt: str | None = None
     mergeSha: str | None = Field(None, description="The merge commit, null until merged.")
+
+
+class SummaryDependency(Dependency):
+    """One thing a task waits on, and whether it has finished."""
+
+    done: bool = Field(False, description="Whether the task waited on is finished: done or archived.")
 
 
 class TaskSummaryRel(_Api):
@@ -55,7 +61,7 @@ class TaskFields(_Api):
     model: str | None
     effort: str | None
     labels: list[str]
-    dependencies: list[Dependency]
+    dependencies: list[SummaryDependency]
     finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
     created: AwareDatetime
     entered: AwareDatetime = Field(..., description="When the Task entered its lane.")
@@ -68,6 +74,9 @@ class TaskFields(_Api):
     startCriteria: list[JsonValue]
     pauseReason: str
     worked: Worked | None
+    stateTime: StateTime = Field(..., description="The closed stays in the lane the Task is in now.")
+    completeTime: AwareDatetime | None = Field(..., description="When the Task reached a done lane, null for none.")
+    archiveTime: AwareDatetime | None = Field(..., description="When the Task was archived, null for none.")
 
 
 class TaskSummary(TaskFields):

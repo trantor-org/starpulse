@@ -421,8 +421,10 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    record or history), in id order, and with `archived=true` newest first. The query names what every row must
                    hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,
                    case aside), `pull` (`owner/name#N`), `archived` and `doneWithinDays`, the Tasks that entered the Done lane
-                   within that many days; `limit` (50 by default, at most 250) and `cursor`, a page's `next`, walk it.
-                   `limit=0` answers only `{total}`. Any other parameter is 422. With no `archived` the list, and so its
+                   within that many days; `completeTime` and `archiveTime` (ISO 8601 with an offset), the Tasks completed or
+                   archived at or after it, however long ago the Board stopped drawing them; `limit` (50 by default, at most
+                   250) and `cursor`, a page's `next`, walk it. Each row carries `stateTime` (`{seconds, stays}`, the closed stays
+                   in its lane), `completeTime`, `archiveTime` and, on each dependency, `done`. `limit=0` answers only `{total}`. Any other parameter is 422. With no `archived` the list, and so its
                    total, holds the open Tasks and the Done ones changed in the last 24 hours, plus archived ones that
                    `ids` or `doneWithinDays` names: an older Done Task is otherwise left out. `position` is the stream position
                    the page was read at; 503 when the Board's changes are unavailable. With `Accept: text/event-stream` and
@@ -434,12 +436,17 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
 GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, `criteria`,
-                   `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `creation`,
+                   `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `stateTimes` (by lane), `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (body and refs) and `rel.sessions`, the
                    harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort}`, `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
                    a claude.ai session link, else null. No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
+GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machine `board`, a step per lane change, the first
+                   `by` the Task's creator) and on each machine, each with its whole `trail` (steps name `by`, the actor, where
+                   one was kept) and `finishedRounds`
+GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now
+GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; none on a server with no harness telemetry
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410. The page no longer opens it: it follows the `GET /api/jobs` event stream
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
