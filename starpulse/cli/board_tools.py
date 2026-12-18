@@ -126,7 +126,9 @@ def machine_trail(base: str, task: str, machine: str) -> dict[str, Any]:
             base, f"/api/machines/{urllib.parse.quote(machine, safe='')}"
         )  # a machine the server lacks is not_found
         return {"task": task, "machine": machine, "path": [], "steps": 0}
-    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in row["trail"]]
+    traced = agent_wire.read_json(base, f"/api/views/star-map/tasks/{urllib.parse.quote(found['id'], safe='')}/model")
+    trail = next((each["trail"] for each in traced["model"]["rows"] if each["machine"] == machine), [])
+    path = [{"at": step["at"], "event": step["event"], "state": step["state"]} for step in trail]
     return {"task": task, "machine": machine, "path": path, "steps": row["steps"]}
 
 

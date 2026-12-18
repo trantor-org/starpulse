@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from starpulse.board.model.rollup import checks_verdict
 
-__all__ = ["Verdict", "card", "seeded", "verdict_of"]
+__all__ = ["CONFLICTS", "Verdict", "card", "seeded", "verdict_of"]
 
 
 class Verdict(BaseModel):
@@ -33,7 +33,8 @@ class Verdict(BaseModel):
 
 
 _STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
-_CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
+#: GitHub's `mergeable` answer as the verdict's `conflict`.
+CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
 _CHECKS = {"pass": "passed", "failing": "failed"}
 
 
@@ -61,7 +62,7 @@ def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
             "settled": checks == "passed"
             or checks == "failed"
             and not any(check["result"] == "pending" for check in record["requiredChecks"]),
-            "conflict": _CONFLICTS.get(record["mergeable"], "unknown"),
+            "conflict": CONFLICTS.get(record["mergeable"], "unknown"),
             "unresolved": record["threads"],
             "merge_commit": record["mergeSha"] or "",
             "merged_at": record["mergedAt"],

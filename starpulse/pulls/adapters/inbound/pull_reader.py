@@ -444,8 +444,8 @@ class PullReader:
 
         try:
             (record,) = self._store.find(repo, number, detailed=True) or [None]
-            if record and record["state"] == "OPEN" and record["headRefOid"] == version[0] and version[1]:
-                self._heard(record | {"detail": record["detail"] or {}}, answer, version[1])
+            if record and record["state"] == "OPEN" and record["headRefOid"] == version[0]:
+                self._heard(record | {"detail": record["detail"] or {}}, answer, version[1] or "")
         except Exception:  # the record keeps the old answer, so the read is asked again as an unanswered one is
             logger.exception("task actor: cannot post whether %s#%s merges", repo, number)
             return False
