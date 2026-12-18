@@ -15,7 +15,14 @@ from pydantic_core import to_json
 from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
-from starpulse.event_log.readmodel.queries import CARD, SUMMARY, dependency_keys
+from starpulse.event_log.readmodel.queries import (
+    ARCHIVED_OWNER,
+    CARD,
+    DEPENDENCY_MARKS,
+    SUMMARY,
+    dependency_keys,
+    names_task,
+)
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
@@ -80,6 +87,8 @@ def _named(field: str) -> str:
         return f'{_skill_of(_column("skill_id"))} AS "skill"'
     if field == "dependencies":
         return f'{dependency_keys(_column("uuid"))} AS "dependencies"'
+    if field == "dependency_kinds":
+        return f'{DEPENDENCY_MARKS} AS "dependency_kinds"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -245,7 +254,7 @@ def _card_milestone(shape: Shape) -> str:
 
 def _card_dependencies(shape: Shape) -> str:
     """The dependencies as the `dependencies` resolver draws them: a marked one is an incident's, and a mark whose
-    dependency is gone is listed last."""
+    dependency an archive removed is listed last."""
     text, held, marks = "dependency.value", dependency_keys(_column("uuid")), _column("dependency_kinds")
     source = f"(SELECT json_extract(mark.value, '$.source') FROM json_each({marks}) AS mark WHERE mark.key = {text})"
     fixed = {
@@ -262,7 +271,8 @@ def _card_dependencies(shape: Shape) -> str:
     entries = (
         f'SELECT named."value" AS "value", named."key" AS "n" FROM json_each({held}) AS named UNION ALL '
         f'SELECT gone."key", 1000000 FROM json_each({marks}) AS gone '
-        f'WHERE gone."key" NOT IN (SELECT "value" FROM json_each({held}) AS still)'
+        f'WHERE gone."key" NOT IN (SELECT "value" FROM json_each({held}) AS still) '
+        f"AND {names_task('gone."key"', ARCHIVED_OWNER)}"
     )
     return (
         f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '

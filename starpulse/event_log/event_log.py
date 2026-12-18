@@ -551,6 +551,7 @@ class EventLog:
         *,
         event_id: str | None = None,
         then: Callable[[Connection, int], None] | None = None,
+        atomic: bool = False,
     ) -> int | None:
         """Append one event and return its cursor, or None when it was not appended; never raises.
         A store another writer holds locked is waited out, so the call blocks until the lock clears.
@@ -560,7 +561,8 @@ class EventLog:
         fail open like an outage. The stream's `write_in_append` writer, then `then`, write what follows from the event in
         the append's own transaction, so all of it takes the write lock once; when one raises, its writes alone are
         rolled back and the event is still appended, unless SQLite rolled back the whole transaction, which fails the
-        append. Neither runs for an event still in the outbox: its transaction holds no write lock to write under.
+        append. With `atomic`, a `then` that raises fails the append too, so its writes and the event land together or
+        neither does. Neither runs for an event still in the outbox: its transaction holds no write lock to write under.
         """
         try:
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
@@ -577,7 +579,10 @@ class EventLog:
                         if write is not None and inserted:
                             _savepoint(db, key, write, db, key, fields)
                         if then is not None and cursor is not None and inserted:
-                            _savepoint(db, key, then, db, cursor)
+                            if atomic:
+                                then(db, cursor)
+                            else:
+                                _savepoint(db, key, then, db, cursor)
                     break
                 except (OperationalError, sqlite3.OperationalError) as exc:
                     reason = getattr(exc, "orig", exc)  # without the statement and its parameters

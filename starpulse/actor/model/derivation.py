@@ -572,7 +572,7 @@ def question(agent: Agent) -> str:
 
 def no_progress_ask(agent: Agent) -> bool:
     """Whether the task's stored ask is one of the actor's own for a holder that made no progress (`NO_PROGRESS`): a wait
-    replaces it with no operator answer, as it never replaces an ask a session or the operator raised."""
+    or a no-PR close replaces it with no operator answer, as neither replaces an ask a session or the operator raised."""
     ask = agent.get("ask")
     return bool(ask) and ask["blocker"].startswith(NO_PROGRESS)
 

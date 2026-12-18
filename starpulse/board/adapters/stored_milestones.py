@@ -127,11 +127,16 @@ def reader(engine: Engines, done: str | None) -> Callable[[str], Mapping[str, An
     return read
 
 
-def creator(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
-    """A board writer that stores a new milestone under the next id past every stored one."""
+#: Appends a new milestone's opened event, running `then` in the append's transaction; its cursor, or None when not appended.
+Opened = Callable[[str, Callable[[Connection, int], None]], int | None]
+
+
+def creator(engine: Engines) -> Callable[..., Written]:
+    """A board writer that stores a new milestone under the next id past every stored one, in the transaction that
+    appends its opened event when given `opened`, so the row and the event land together or neither does."""
     lock = threading.Lock()  # two adds must not both take the same next id
 
-    def create(title: str, details: Mapping[str, Any], /) -> Written:
+    def create(title: str, details: Mapping[str, Any], opened: Opened | None = None, /) -> Written:
         if (bound := engine()) is None:
             return Written(False, "the board is not attached to its history store, so it stores no milestone")
         if not title.strip():
@@ -142,8 +147,9 @@ def creator(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
             given = {field: _value(field, value) for field, value in details.items()}
         except ValueError as refusal:
             return Written(False, str(refusal))
-        with lock, bound.begin() as db:
-            stored = max((_number(ident) for ident in db.execute(select(milestones.c.key)).scalars()), default=-1)
+        with lock:
+            with bound.connect() as db:
+                stored = max((_number(ident) for ident in db.execute(select(milestones.c.key)).scalars()), default=-1)
             milestone = f"m-{stored + 1}"
             fields = {
                 "id": milestone,
@@ -156,17 +162,22 @@ def creator(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
                 **given,
             }
             stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
-            db.execute(
-                insert(milestones).values(
-                    id=fields["uuid"],
-                    key=milestone,
-                    **stored_fields,
-                    archived=False,
-                    version=1,
-                    at=time.time(),
-                )
+            row = insert(milestones).values(
+                id=fields["uuid"], key=milestone, **stored_fields, archived=False, version=1, at=time.time()
             )
-        return Written(True, milestone)
+            if opened is None:
+                with bound.begin() as db:
+                    db.execute(row)
+            else:
+                written: list[bool] = []
+
+                def store(db: Connection, _cursor: int) -> None:
+                    db.execute(row)
+                    written.append(True)
+
+                if opened(milestone, store) is None or not written:
+                    return Written(False, f"{milestone} was not stored: its opened event could not be appended")
+        return Written(True, milestone, uuid=fields["uuid"])
 
     return create
 

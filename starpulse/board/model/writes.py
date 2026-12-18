@@ -171,6 +171,8 @@ class Written(NamedTuple):
     board that does not say), and the server then records nothing for it: the board's watch records the placement."""
     at: float | None = None
     """When the write put the task there, in epoch seconds; set with `lane`."""
+    uuid: str = ""
+    """The UUID a create minted for the item it stored; empty for any other write."""
     lint: bool = False
     transient: bool = False
     """The write found the database locked, or the task changed after it was judged: no refusal of the change, so the task stays put."""
