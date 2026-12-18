@@ -16,7 +16,7 @@ import { loadHudViews } from "./render/hudViews";
 import { loadLateFonts } from "./render/fonts";
 import { renderer } from "./render/renderer";
 import type { Renderer } from "./render/rendererTypes";
-import { NO_BOARD_MS, markDrawn } from "./shared/boardMark";
+import { NO_BOARD_MS, markDrawn, noBoard } from "./shared/boardMark";
 import { keepBootRead } from "./shared/bootRead";
 import { boardView, onPhone, renamedView, retired, shownView, viewOf, type ViewName } from "./shared/nav";
 
@@ -33,7 +33,7 @@ export interface Booted {
   /** The Board's data while there is no renderer: it hands the stream over when the renderer is built. */
   feed: BoardFeed | null;
   /** The renderer, built the first time it is asked for. */
-  star(): Renderer;
+  star(onDrawn?: () => void): Renderer;
   canvas: HTMLCanvasElement;
   tip: HTMLDivElement;
   panel: HTMLDivElement;
@@ -71,7 +71,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
   // the Jobs view was the DAGs view: an old address is rewritten to the new one in place
   const renamed = renamedView(location.search);
   if (renamed !== null) history.replaceState(null, "", `${location.pathname}${renamed}${location.hash}`);
-  const mine: Booted = { store, admin, board, theme, records, renderer: null, feed: null, star: () => build(), canvas, tip, panel };
+  const mine: Booted = { store, admin, board, theme, records, renderer: null, feed: null, star: (onDrawn) => build(onDrawn), canvas, tip, panel };
   held = mine;
   const build = (onDrawn?: () => void): Renderer => {
     if (mine.renderer) return mine.renderer;
@@ -100,6 +100,7 @@ export function boot(mount: () => void, preload?: (view: ViewName) => void): Boo
     const wanted = viewOf(location.search, retired(location.pathname, location.hash) ? "star-map" : admin.get().opensOn);
     const shown = shownView(wanted, onPhone()), star = shown === "star-map";
     if (star) return void build(drawn);
+    if (shown !== "kanban") noBoard();
     // no Star Map frame is in the way of another view, so the page, the view's chunk and the card models are asked for before the
     // feed reads: their fetches run beside it, not a round trip behind it
     open();

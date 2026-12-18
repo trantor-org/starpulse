@@ -187,6 +187,8 @@ class Config:
     """The Board states the shipped `ci` machine is attached to as a submachine (`[ci] states`); none: it is not drawn."""
     scheduler: Scheduler = field(default_factory=Scheduler)
     """The policy the scheduler runs under (`[scheduler]`); every key is optional, so no block is the defaults."""
+    faro_url: str | None = None
+    """The Faro collector the page sends its web vitals and timings to; none: it sends nothing."""
     alert_owner_prefix: str | None = None
     """The label prefix of an alert's owner task, which `/metrics` ages; none: no owner series."""
     github_token_env: str | None = None
@@ -500,6 +502,7 @@ _OUTBOUND = (
     "tls_cert",
     "tls_key",
     "session_start_url",
+    "faro_url",
     "github_token_env",
     "webhook_producer",
     "webhook_token_env",
@@ -583,6 +586,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         board=board,
         database_url=file.database_url,
         session_start_url=file.session_start_url,
+        faro_url=file.faro_url,
         producers=_producers(file.producers),
         start_sessions=file.start_sessions,
         alert_owner_prefix=file.alert_owner_prefix,

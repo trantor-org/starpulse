@@ -305,6 +305,15 @@ task, telling a running holder to stop work and end its turn. The holder's own p
 
 A resumed process has a new socket and token: it registers again by running `board_subscribe` for any subject.
 
+### Browser timings
+
+With [`faro_url`](#settings) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings
+(`board_drawn`, `view_switch`, `task_modal`, `fly_to`, in ms, as measurements of type `board`) to that collector, every page load. It captures no console
+output, errors or requests; each line it sends does carry the page's address (its `?task=` with it), the browser's user agent and, as the page id, one
+id per load. The URL is a Faro collector's, such as Grafana Alloy's `faro.receiver`: either absolute, with the page's origin allowed by
+the collector's CORS setting, or a path on the page's own origin that a proxy in front of `serve` forwards, since `serve` answers no such path itself.
+Unset, the default, the page fetches no SDK and sends nothing.
+
 ### What the page shows when the server restarts
 
 The page keeps its last Board on screen while the connection is down and says why in the navigator's header, where the dot
@@ -900,6 +909,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `tls_cert` (text): The TLS certificate, relative to this file's directory; set with `tls_key`, else both unset.
 - `tls_key` (text): The TLS private key, relative to this file's directory; set with `tls_cert`.
 - `session_start_url` (text): The session-start service a started task is sent to (`POST <url>/start/TASK-N?harness=&mode=`); unset: the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404.
+- `faro_url` (text): The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path on the page's own origin that a proxy forwards. Unset: the page sends nothing.
 - `start_sessions` (true or false, default `true`): false: this server starts and resumes no session, through `session_start_url` or the built-in starter. Set it on a copy of another server's store, whose held tasks it would otherwise resume.
 - `alert_owner_prefix` (text): The label prefix marking a task as the owner of the alert the rest of the label names, such as `alert-owner-`; `/metrics` then carries `starpulse_alert_owner_task`. Unset: no series.
 - `harness` (text, default `"claude-code"`): The harness adapter a session runs in: its session records, transcripts and inbox sockets are read through it. `claude-code` is the only one that ships.

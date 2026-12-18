@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { BOARD_DRAWN } from "./shared/boardDrawn";
+import { sendThrough } from "./shared/timings";
 import type { HudStore } from "./render/hud";
 import type { DagData } from "./features/dags/dagsModel";
 import { LIFECYCLE_ROLES } from "./tests/lifecycleRoles";
@@ -18,6 +19,8 @@ vi.mock("./render/renderer", async (original) => ({
     return new Proxy({}, { get: () => () => undefined });
   },
 }));
+// the SDK needs a browser's performance timeline; the timings it would send are read through `sendThrough`
+vi.mock("./shared/faro", () => ({ startFaro: () => undefined }));
 // the idle prefetch would still be importing views when an awaiting test's file tears down
 vi.mock("./lazyViews", async (original) => ({ ...(await original<typeof import("./lazyViews")>()), prefetchViews: () => () => {} }));
 
@@ -107,5 +110,28 @@ describe("the page's first tree", () => {
 
     expect(mounted("#nav .views")).toBe(true);
     expect(mounted("#rail .recent")).toBe(true);
+  });
+});
+
+describe("a view switch", () => {
+  it("is timed from the click to the second frame after it, and a click on the view showing is not", () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const sent: string[] = [];
+    sendThrough((name) => sent.push(name));
+    act(() => root.render(<App />));
+    act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} } }));
+    for (let i = 0; i < 12; i++) frame();
+    sent.length = 0;
+    const click = (title: string) => act(() => host.querySelector<HTMLButtonElement>(`#nav button[title="${title}"]`)!.click());
+
+    click("Admin");
+    frame();
+    expect(sent).not.toContain("view_switch");
+    frame();
+    expect(sent.filter((n) => n === "view_switch")).toHaveLength(1);
+
+    click("Admin");
+    for (let i = 0; i < 12; i++) frame();
+    expect(sent.filter((n) => n === "view_switch")).toHaveLength(1);
   });
 });

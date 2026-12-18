@@ -53,6 +53,7 @@ class ApiConfig(Protocol):
     tls: tuple[Path, Path] | None
     writers: tuple[IPv4Network | IPv6Network, ...]
     alert_owner_prefix: str | None
+    faro_url: str | None
 
     def session_harness(self) -> SessionHarness: ...
 

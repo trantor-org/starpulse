@@ -327,6 +327,7 @@ def serve_page(
         events=cloudevents,
         scheduler=scheduler,
         display=DisplaySettings(log),
+        faro_url=config.faro_url,
         contract=lambda: host.contract(read_job_names(feed), config, host.probes),
         ready=host.readiness(log, feed, config),
         pulls=pulls,

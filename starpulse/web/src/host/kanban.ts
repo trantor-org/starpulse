@@ -21,6 +21,7 @@ export {
   type KanbanTask, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
 } from "../features/kanban/kanbanModel";
 export { linkedTask, loadPrefs, savePrefs, withoutFilters } from "../features/kanban/kanbanPrefs";
+export { timeToPaint } from "../shared/timings";
 export { MilestoneOutline } from "../features/kanban/MilestoneOutline";
 export { codeParts, judgedBy, standingOf, targets, warnsOf, type MoveStore, type Refusal, type Target } from "../features/kanban/move";
 export { NewTaskAction } from "../features/kanban/NewTask";
