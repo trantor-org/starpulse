@@ -121,7 +121,7 @@ def review_after_push(
     # one synchronous scan: a watch thread would race the move's History append
     with (
         mock.patch.object(native_scan.NativeScan, "start", lambda self, scanned=None: self.scan()),
-        mock.patch.object(native.ReadModel, "machine_task", lambda _self, machine, task: {"trail": list(trail)}),
+        mock.patch.object(native.ReadModel, "task_steps", lambda _self, machine, task: list(trail)),
     ):
         board.start(Placed().draw(), "test", log)
         import_task_files(Path(board.source), log.engine)

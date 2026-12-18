@@ -22,7 +22,7 @@ class Guard:
     state_of: Callable[[str], str | None] = lambda _: None
     #: The verdict record of the pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.
     pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
-    #: The steps of a task's row on a machine (`rules.Record.trail_of`), none when the board holds no row.
+    #: Every step a machine recorded for a task (`rules.Record.trail_of`), none when it recorded none.
     trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The names a task's `type` may take; empty accepts any.
     types: tuple[str, ...] = ()

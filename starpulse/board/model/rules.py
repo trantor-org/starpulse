@@ -53,8 +53,8 @@ class Record:
     #: The verdict record of the pull request `(repository, number)` as `{number, state, draft, checks, settled, conflict,
     #: threads}`, or None when the store holds none; the `pulls_*` primitives read it.
     pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
-    #: The steps of the task's row on a machine, `{state, event}` oldest first (the machine and the task's key are the
-    #: arguments), none when the machine holds no row of it; the `lens_verdict` primitive reads the qa machine's.
+    #: Every step a machine recorded for the task, `{state, event}` oldest first (the machine and the task's key are the
+    #: arguments), none when it recorded none; the `lens_verdict` primitive reads the qa machine's.
     trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
     #: The ids of the open tasks whose front matter field (first argument) holds a value (second), none for a board with no tasks.
     holders: Callable[[str, str], list[str]] = lambda _field, _value: []
