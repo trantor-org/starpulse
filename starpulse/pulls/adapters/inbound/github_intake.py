@@ -100,7 +100,8 @@ class GitHubAdapter:
     """GitHub's webhook deliveries at `/ingest/github`, cut to the paths `KEEPS` declares. `settings` and `secret` are the listener's: the allowlists and
     the App's webhook secret. The consumers' collaborators are the inbox consumers': `ingest` and `links` for the machine
     events (`checks` for a head's rollup), `pulls` for the pull request records (`merged` and `checked` tell the task actor
-    of a merge and a finished main checks run, `kept` names a base's required checks), and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
+    of a merge and a finished main checks run, `kept` names a base's required checks), `arrived` is called as each signed
+    delivery arrives and must not block, and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
     CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer."""
 
     name = "github"
@@ -122,11 +123,13 @@ class GitHubAdapter:
         merged: Callable[[float], None] | None = None,
         checked: Callable[[], None] | None = None,
         kept: Kept = unkept,
+        arrived: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._settings, self._secret = settings, secret
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
+        self._arrived = arrived
         self._conflicts, self._threads = Conflicts(ingest, links), Threads(ingest, links, pulls)
         self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
         self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
@@ -135,6 +138,8 @@ class GitHubAdapter:
         outcome = github.admit(self._settings, self._secret, header, body)
         if isinstance(outcome, github.Refusal):
             return Refusal(outcome.status, outcome.verdict)
+        if self._arrived:
+            self._arrived()
         return Delivery(outcome.delivery_id, outcome.event, outcome.repository)
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:

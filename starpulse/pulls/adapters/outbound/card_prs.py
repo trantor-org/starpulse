@@ -22,17 +22,18 @@ def restater(
     cited: Callable[[str], list[str]],
     moved: Callable[[str], None] = lambda _: None,
 ) -> Callable[[Iterable[str]], None]:
-    """The call that sets the pull requests of each task id it is given from the store as it stands, then calls `moved`
-    with each task whose row that changed."""
+    """The call that sets, from the store as it stands, the pull requests of each given task whose row holds others,
+    then calls `moved` with each of those."""
 
     def restate(ids: Iterable[str]) -> None:
         wanted = list(dict.fromkeys(ids))
         if wanted:
             rows = {task: card_prs(pulls, cited(task)) for task in wanted}
             held = model.stored_prs(wanted)
-            model.store_prs(rows)
-            for task in wanted:
-                if held.get(task, []) != rows[task]:
+            changed = {task: found for task, found in rows.items() if held.get(task, []) != found}
+            if changed:
+                model.store_prs(changed)
+                for task in changed:
                     moved(task)
 
     return restate
