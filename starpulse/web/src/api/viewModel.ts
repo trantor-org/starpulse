@@ -1,12 +1,12 @@
-// A View model (`GET /api/views/{key}/model`: the Kanban's or the Star Map's) as the page holds it, and one `TaskChange` of the Tasks
-// stream applied to it.
+// The Star Map's View model (`GET /api/views/star-map/model`) as the page holds it, and one `TaskChange` of the Tasks
+// stream applied to what a page holds.
 
-import type { Card, Counts, KanbanDerived, StarStep, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
+import type { Card, Counts, StarStep, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
 import { keep } from "./same";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
 
-/** Where each page view reads its View model: the Star Map draws the built-in `star-map` View. */
-export const VIEW_MODEL_URL = { kanban: "/api/views/kanban/model", "star-map": "/api/views/star-map/model" } as const;
+/** Where each page view that draws a View model reads it: the Star Map draws the built-in `star-map` View. */
+export const VIEW_MODEL_URL = { "star-map": "/api/views/star-map/model" } as const;
 
 /** Where the Star Map reads its In Progress level, when the level opens. */
 export const PROGRESS_URL = "/api/views/in-progress/model";
@@ -17,8 +17,8 @@ export const levelRowsUrl = (machine: string) => `/api/views/star-map/machines/$
 /** Where the Star Map reads one task's rows with their whole trails, when the task is hovered or clicked. */
 export const traceUrl = (task: string) => `/api/views/star-map/tasks/${encodeURIComponent(task)}/model`;
 
-/** The newest steps a row's trail keeps, as the View model sends it. */
-const TRAIL = 5;
+/** The newest steps a row's trail keeps. */
+export const TRAIL = 5;
 
 /** What a field a Card leaves out holds. */
 const BLANK = {
@@ -28,34 +28,21 @@ const BLANK = {
 } satisfies Partial<TaskSummary>;
 
 /** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */
-const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, finishedDependencies: undefined, profile: undefined, kind: undefined };
+const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, finishedDependencies: undefined, profile: undefined, kind: undefined, size: undefined, follows: undefined, criteria: undefined };
 
-/** A Card, or a change's whole Summary, as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
-function taskOfCard(card: Card): GqlTask {
+/** A Card, or a whole Summary, as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
+export function taskOfCard(card: Card): GqlTask {
   const { milestone, rel, ...t } = { ...BLANK, ...card, ...UNDRAWN };
   return { ...t, milestone: milestone ? { key: milestone } : null, prs: rel.pull_requests } as unknown as GqlTask;
 }
 
-/** The Kanban's derived values of its View model. */
-const derivedOf = ({ stacks, holds, holders, outline, options, cross }: KanbanDerived): KanbanDerived => ({ stacks, holds, holders, outline, options, cross });
-
-/** `held` with the derived values a change sent, each whole and a value that did not differ keeping its reference; whether anything differs. */
-function adopt(held: Held, derived: KanbanDerived): boolean {
-  const next = keep(held.derived, derivedOf(derived));
-  const changed = next !== held.derived;
-  held.derived = next;
-  return changed;
-}
-
 export function readOfModel({ position, model }: ViewModel): Read {
-  const cards = ("stars" in model ? model.stars : [...model.columns.flatMap((c) => c.stacks.flatMap((s) => s.cards)), ...model.off]) as Card[];
+  const star = model as Extract<ViewModel["model"], { stars: unknown }>;
   return {
-    tasks: { position, items: cards.map(taskOfCard), settled: model.settled, milestoneDone: model.milestoneDone, archivedToday: model.archivedToday, machineTasks: "rows" in model ? model.rows : [] },
-    board: { taskPrefix: model.taskPrefix, roles: model.roles, machines: model.machines, layout: "layout" in model ? model.layout : [], review: "review" in model ? model.review : null },
-    columns: "columns" in model ? model.columns : [],
-    derived: "columns" in model ? derivedOf(model) : undefined,
-    counts: "counts" in model ? model.counts : undefined,
-    recent: "recent" in model ? model.recent : undefined,
+    tasks: { position, items: (star.stars as Card[]).map(taskOfCard), settled: star.settled, milestoneDone: star.milestoneDone, archivedToday: star.archivedToday, machineTasks: [] },
+    board: { taskPrefix: star.taskPrefix, roles: star.roles, machines: star.machines, layout: star.layout, review: star.review },
+    counts: star.counts,
+    recent: star.recent,
   } as Read;
 }
 
@@ -64,6 +51,8 @@ function moveRow(held: Held, id: string, { machine, event, to, at, id: step }: T
   if (machine === "board") return false; // a lane move reaches the page as the Task's card
   const rows = held.others.get(machine) ?? new Map();
   const before = rows.get(id);
+  // a change replayed over rows read after it was made: the row already holds its step
+  if (before && (at < before.active || (at === before.active && before.state === to))) return false;
   held.others.set(machine, rows);
   // a trail the page read whole for a hover keeps every step; any other keeps the newest the View model sends
   const whole = (before?.trail?.length ?? 0) > TRAIL;
@@ -92,8 +81,8 @@ function leave(held: Held, id: string): boolean {
 }
 
 /** `held` with one change of the Tasks stream applied; whether anything differs. */
-export function foldTaskChange(held: Held, { id, event, card, derived, counts, step }: TaskChange): boolean {
-  const refreshed = (derived ? adopt(held, derived) : false) || (counts ? recounted(held, counts) : false);
+export function foldTaskChange(held: Held, { id, event, card, counts, step }: TaskChange): boolean {
+  const refreshed = counts ? recounted(held, counts) : false;
   if (event) return [moveRow(held, id, event), stepped(held, id, step)].some(Boolean) || refreshed;
   if (!card) return leave(held, id) || refreshed;
   const reopened = held.settled[id];

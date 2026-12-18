@@ -54,7 +54,7 @@ def record(request: Request) -> Encoded:
     inputs = record_inputs(services.machines)
     held = api.machine_records.get(name)
     if held is None or held[0] != inputs:
-        found = machine_record(name, services.machines, api.feed)
+        found = machine_record(name, services.machines, api.feed, services.documents)
         held = api.machine_records[name] = (inputs, Encoded.of(encode("machine", found)))
     return held[1]
 

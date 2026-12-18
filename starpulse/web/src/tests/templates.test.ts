@@ -46,16 +46,16 @@ describe("built-in templates", () => {
   });
 });
 
-// The host data hook narrows what the server derived to the operator's Interaction state; the stacking, hold, outline and option-count rules it
-// once ran on the cards it held belong to the server (ADR: StarPulse Reads Are REST Resources and the Page Draws Server-Built View Models, decision 1).
+// The host data hook narrows the derived values to the operator's Interaction state; the stacking, hold, outline and option-count rules are
+// `features/kanban/kanbanDerived`'s, run once a snapshot and never by a template or its host.
 const hostSources = import.meta.glob<string>("/src/host/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
-const SERVER_DERIVATIONS = ["assigneeOptions", "crossOf", "holdCounts", "holders", "labelSuggestions", "milestoneOptions", "milestoneOutline", "stacksOf"];
-/** A function or constant the host defines by one of those names; the server's own fields of the same name (`derived.holders`) are no definition. */
-const SERVER_DERIVATION = new RegExp(`\\b(?:function|const|let)\\s+(${SERVER_DERIVATIONS.join("|")})\\b`, "g");
-const holding = (files: Record<string, string>) => Object.entries(files).flatMap(([path, text]) => [...text.matchAll(SERVER_DERIVATION)].map(([, name]) => `${path} holds ${name}`));
+const BOARD_DERIVATIONS = ["assigneeOptions", "crossOf", "holdCounts", "holders", "labelSuggestions", "milestoneOptions", "milestoneOutline", "stacksOf"];
+/** A function or constant the host defines by one of those names; the derived fields of the same name (`derived.holders`) are no definition. */
+const BOARD_DERIVATION = new RegExp(`\\b(?:function|const|let)\\s+(${BOARD_DERIVATIONS.join("|")})\\b`, "g");
+const holding = (files: Record<string, string>) => Object.entries(files).flatMap(([path, text]) => [...text.matchAll(BOARD_DERIVATION)].map(([, name]) => `${path} holds ${name}`));
 
 describe("the host data hook", () => {
-  it("holds no stacking, hold, outline or option-count function: the server derives them", () => {
+  it("holds no stacking, hold, outline or option-count function: `kanbanDerived` derives them", () => {
     expect(Object.keys(hostSources)).toContain("/src/host/derive.ts");
     expect(holding(hostSources)).toEqual([]);
   });

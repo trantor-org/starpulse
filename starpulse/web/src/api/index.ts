@@ -1,6 +1,6 @@
 // The wire types are generated (types.gen.ts); this file only names what the page derives from them.
 import type { BoardLevel, Column as WireColumn, ProgressModel, ReviewLevel, DagBody, JobsModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, TaskSummary, Worked } from "./types.gen";
-import type { KanbanDerived, StarMove, StarStep } from "./types.gen";
+import type { OutlineRow, StarMove, StarStep } from "./types.gen";
 
 export * from "./types.gen";
 
@@ -34,4 +34,4 @@ export type Counts = Record<string, Record<string, Record<string, number>>>;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
-export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; review?: ReviewLevel | null; progress?: ProgressModel | null; columns?: Column[]; derived?: KanbanDerived | null; counts?: Counts | null; recent?: StarMove[] };
+export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; review?: ReviewLevel | null; progress?: ProgressModel | null; milestones?: OutlineRow[] | null; counts?: Counts | null; recent?: StarMove[] };

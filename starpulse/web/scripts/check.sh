@@ -7,7 +7,8 @@
 #                                  whole suite when the change reaches config, lockfile, scripts or the page shell,
 #                                  the palette sheet design/elements/index.html runs only styleTokens.test.ts, a view
 #                                  query under schemas/views the tests importing it, and no test for any other path
-#                                  outside starpulse/web; no build (the `build` job has it)
+#                                  outside starpulse/web; every run adds src/tests/templateReads.test.ts; no build
+#                                  (the `build` job has it)
 #   check.sh --plan ...            print the test and build choice and exit
 mode=full
 if [ "$1" = --plan ]; then plan=1; shift; fi
@@ -29,10 +30,12 @@ if [ "$mode" = changed ]; then
   done
 fi
 
+# Every gate run holds the Templates' reads to the OpenAPI document, which a server change alone can break.
+reads=src/tests/templateReads.test.ts
 case $tests in
   all) test_cmd="scripts/in-tests-slice.sh pnpm exec vitest run" ;;
-  related) test_cmd="scripts/in-tests-slice.sh pnpm exec vitest related --run$related" ;;
-  none) test_cmd=true ;;
+  related) test_cmd="scripts/in-tests-slice.sh pnpm exec vitest related --run$related $reads" ;;
+  none) test_cmd="scripts/in-tests-slice.sh pnpm exec vitest run $reads" ;;
 esac
 
 if [ -n "$plan" ]; then

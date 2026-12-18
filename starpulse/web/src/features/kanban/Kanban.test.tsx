@@ -313,12 +313,12 @@ describe("a Waiting stack", () => {
 
   it("takes a dragged task out of its stack at once and leaves the rest grouped until the stream regroups them", () => {
     const draw = (tasks: KanbanTask[]) => renderToStaticMarkup(
-      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS, [], grouped).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={cardOf} enabled />)}</>,
+      <>{layout(tasks, { waiting: "Waiting" }, LIFECYCLE_ROLES, NO_PREFS, grouped).columns.find((c) => c.id === "waiting")!.buckets.map((b) => <Stacks key={b.milestone} stacks={b.stacks} card={cardOf} enabled />)}</>,
     );
     const moved = place(chain, { pending: { "T-2": { from: "waiting", to: "ready", saving: true, at: 1 } }, refused: {}, asking: null });
 
     expect(draw(chain)).toContain('class="stack"');
-    expect(stackOf(layout(chain, {}, LIFECYCLE_ROLES, NO_PREFS, [], grouped), "T-3")?.members).toHaveLength(3);
+    expect(stackOf(layout(chain, {}, LIFECYCLE_ROLES, NO_PREFS, grouped), "T-3")?.members).toHaveLength(3);
     const after = draw(moved);
     expect(after).toContain('class="stack"');
     expect(after).not.toContain("T-2");

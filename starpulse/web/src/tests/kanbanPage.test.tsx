@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The Kanban page over its real feed and a faked server: one View model read, then the Tasks stream places the cards.
+// The Kanban page over its real feed and a faked server: the list and detail reads, then the Tasks stream places the cards.
 import { act, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,34 +10,52 @@ import { boardFeed, type BoardFeed } from "../render/boardFeed";
 import { HudStore } from "../render/hud";
 import { BoardKeepStore } from "../features/admin/boardKeep";
 import { Kanban } from "../templates/kanban/Kanban";
+import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 
 const pull = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
-/** A Task in the Summary shape the View model and the Tasks stream carry. */
-const summary = (state: string, checks: string, entered: number, id = "PROJ-1", waits: string[] = []) => ({
+const AT = Math.floor(Date.now() / 1000);
+/** A Task in the Summary shape `GET /api/tasks` and the Tasks stream carry. */
+const summary = (state: string, checks: string, entered: number, id = "PROJ-1", waits: (string | [string, number])[] = []) => ({
   id, title: "a card", state, previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: "m-1", tier: "standard", type: "task",
-  source: "", impact: "low", urgency: "low", model: null, effort: null, labels: [], dependencies: waits.map((key) => ({ kind: "TASK", task: { id: key, key }, criterion: null })), created: 100, entered, workable: true, waitingForRoom: null,
+  source: "", impact: "low", urgency: "low", model: null, effort: null, labels: [], created: 100, entered, workable: true, waitingForRoom: null,
+  dependencies: waits.map((wait) => { const [key, criterion] = typeof wait === "string" ? [wait, null] : wait; return { kind: "TASK", task: { id: key, key }, criterion }; }),
   sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, rel: { pull_requests: [{ ...pull, checks }] },
 });
-/** The same Task as a View model Card: the drawn fields, an empty one left out. */
-const stripped = (of: object) => Object.fromEntries(Object.entries(of).filter(([, value]) => value !== null && value !== "" && !(Array.isArray(value) && !value.length)));
-const state = (id: string) => ({ id, name: id, initial: id === "ready", final: false, role: null, priority: 0 });
-/** What the server derives from its Cards: none of it in a model whose test does not draw it. */
-const NO_DERIVED = { stacks: [], holds: {}, holders: [], outline: [], options: { assignees: [], milestones: [], labels: [] }, cross: {} };
-/** The View model of `cards`, each in its lane's one milestone stack, with the `derived` values the server built from them. */
-const modelOf = (cards: ReturnType<typeof summary>[], derived: object = NO_DERIVED) => ({
-  view: "kanban", template: "kanban", position: 7,
-  model: {
-    taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, machines: [{ name: "board", states: LIFECYCLE_ROLES.lanes!.map(state), transitions: [], submachines: [], launches: {}, writers: {} }],
-    columns: LIFECYCLE_ROLES.lanes!.map((id) => {
-      const here = cards.filter((c) => c.state === id);
-      return { state: id, label: id, count: here.length, stacks: here.length ? [{ milestone: "m-1", cards: here.map(stripped) }] : [] };
-    }),
-    off: [], settled: [], milestoneDone: [], archivedToday: 0, rows: [], ...derived,
-  },
-});
-const MODEL = modelOf([summary("ready", "pending", 200)]);
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
+const record = (name: string, states: string[], more: object = {}) => ({
+  name, type: "machine", states: states.map((id) => ({ id })), transitions: [], writers: [], launches: [], parents: [], children: [], ...more,
+});
+const page = (items: unknown[]) => ({ position: 7, items, next: null });
+/** What the server answers each read of a board holding `cards` with, `done` finished today, its CI row passing for PROJ-1. */
+const served = (cards: ReturnType<typeof summary>[], done: ReturnType<typeof summary>[] = []): Record<string, unknown> => ({
+  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: { kanban: { template: "kanban", machines: ["harness", "ci"], detail: "/api/tasks/{id}", list: { path: "/api/tasks", filters: { doneWithinDays: null } } } } },
+  "/api/tasks?limit=250": page(cards),
+  "/api/tasks?doneWithinDays=1&limit=250": page(done),
+  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
+  "/api/machines/harness": record("harness", ["running"]),
+  "/api/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
+  "/api/milestones?ids=m-1&limit=250": { items: [{ id: "01a2", key: "m-1", done: 3, total: cards.length + 3 }], total: 1 },
+});
+const ROWS = /^\/api\/(machines\/(harness|ci)|tasks\/PROJ-1)\/rows/;
+const ciRow = { machine: "ci", id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state: "passing", steps: 1, active: AT - 60 };
+/** The server: each read's answer, the ci machine's rows, the streams, and 404 for anything else. */
+function server(reads: Record<string, unknown>) {
+  const tasks = events(), health = events(), asked: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    asked.push(url);
+    const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+    if (url === "/api/tasks?from=7") return tasks.response;
+    if (url === "/api/health") return health.response;
+    if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
+    if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });
+    if (url === "/api/tasks/PROJ-1/rows") return answer({ position: 7, items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }] });
+    return url in reads && !ROWS.test(url) ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };
+  }));
+  return { tasks, health, asked };
+}
+/** The path of the fetch list a request is one of. */
+const listed = (url: string) => READS.some((read) => new RegExp(`^${read.replace(/\{\w+\}/g, "[^/]+")}$`).test(url.split("?")[0]));
 
 /** An event stream the test sends `next` frames on. jsdom has no streams, so its body is the reader the page takes. */
 function events() {
@@ -71,64 +89,54 @@ afterEach(() => {
 });
 
 describe("the Kanban page", () => {
-  it("moves a card and changes its checks as the Tasks stream says, with no request after its first View model read", async () => {
-    const tasks = events(), health = events(), asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      asked.push(url);
-      if (url === "/api/views/kanban/model") return { ok: true, status: 200, json: async () => MODEL };
-      if (url === "/api/tasks?from=7&view=kanban") return tasks.response;
-      if (url === "/api/health") return health.response;
-      return { ok: false, status: 404, json: async () => ({}) };
-    }));
+  const start = () => {
     const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
     const starts = new StartStore((async () => ({})) as never, moves);
-    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />;
-    const drawn = (lane: string) => host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="PROJ-1"]`);
+    root.unmount(); // it clears `host`, which the outline's slot then shares with the page
+    const outline = host.appendChild(document.createElement("section"));
+    root = createRoot(host.appendChild(document.createElement("div")));
+    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={outline} />;
     feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
     feed.start();
     root.render(<Page />);
+    return hud;
+  };
+  const card = (lane: string, id = "PROJ-1") => host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
+
+  it("draws the cards, their status lines, the header counts and the outline from list and detail reads, and reads no View", async () => {
+    const finished = summary("done", "pass", AT - 10, "PROJ-9");
+    const { tasks, health, asked } = server(served([summary("ready", "pending", 200), finished], [finished]));
+    const hud = start();
     health.send(HEALTH);
-    await vi.waitFor(() => expect(drawn("ready")?.querySelector(".pr.pending")).toBeTruthy());
-    await vi.waitFor(() => expect(asked).toContain("/api/tasks?from=7&view=kanban"));
-    const read = [...asked];
+    await vi.waitFor(() => expect(card("ready")?.querySelector(".pr.pending")).toBeTruthy());
+    await vi.waitFor(() => expect(card("ready")?.textContent).toContain("ci· running"));
+    expect(card("ready")?.querySelector(".p.mapped")?.getAttribute("title")).toContain("mapped from GitHub");
+    await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
+    await vi.waitFor(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
+    await vi.waitFor(() => expect(hud.get().feed.map((line) => line.what)).toContain("ci_passed"));
 
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
-    await vi.waitFor(() => expect(drawn("in_progress")).toBeTruthy());
-    expect(drawn("ready")).toBeNull();
+    await vi.waitFor(() => expect(card("in_progress")).toBeTruthy());
+    expect(card("ready")).toBeNull();
     tasks.send({ position: 9, id: "PROJ-1", event: null, card: summary("in_progress", "pass", 300) });
-    await vi.waitFor(() => expect(drawn("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
+    await vi.waitFor(() => expect(card("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
 
-    expect(asked).toEqual(read);
-    expect(read.filter((url) => url !== "/api/health")).toEqual(["/api/views/kanban/model", "/api/tasks?from=7&view=kanban"]);
+    expect(asked.filter((url) => url.startsWith("/api/views"))).toEqual([]);
+    expect(asked.filter((url) => !listed(url))).toEqual([]);
   });
 
-  it("redraws a stack and a hold count from the derived values a move sends, with no read after the first", async () => {
-    const tasks = events(), health = events(), asked: string[] = [];
+  it("works out Waiting stacks and what each task holds from the listed dependencies, and again as a card moves", async () => {
     const blocker = summary("in_progress", "pending", 200), two = summary("waiting", "pending", 201, "PROJ-2", ["PROJ-1"]), three = summary("waiting", "pending", 202, "PROJ-3", ["PROJ-1", "PROJ-2"]);
-    const grouped = { ...NO_DERIVED, holds: { "PROJ-1": 2, "PROJ-2": 1 }, stacks: [{ top: "PROJ-2", members: ["PROJ-2", "PROJ-3"], links: { "PROJ-3": ["PROJ-2"] } }] };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      asked.push(url);
-      if (url === "/api/views/kanban/model") return { ok: true, status: 200, json: async () => modelOf([blocker, two, three], grouped) };
-      if (url === "/api/tasks?from=7&view=kanban") return tasks.response;
-      if (url === "/api/health") return health.response;
-      return { ok: false, status: 404, json: async () => ({}) };
-    }));
-    const hud = new HudStore(), moves = new MoveStore((async () => ({ ok: true })) as never);
-    const starts = new StartStore((async () => ({})) as never, moves);
-    const Page = () => <Kanban hud={useSyncExternalStore(hud.subscribe, hud.get)} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />;
+    // a wait on one criterion of a task holds nothing
+    const four = summary("waiting", "pending", 203, "PROJ-4", [["PROJ-1", 2]]);
+    const { tasks, health } = server(served([blocker, two, three, four]));
+    start();
     const holds = () => host.querySelector('.card[data-id="PROJ-1"] .holds')?.textContent;
     const stacks = () => host.querySelectorAll('#cols .col[data-lane="waiting"] .stack').length;
-    feed = boardFeed(hud, () => ADMIN_DEFAULTS, new BoardKeepStore().keeps);
-    feed.start();
-    root.render(<Page />);
     health.send(HEALTH);
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
-    await vi.waitFor(() => expect(asked).toContain("/api/tasks?from=7&view=kanban"));
-    const read = [...asked];
 
-    tasks.send({ position: 8, id: "PROJ-3", event: null, card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]), derived: { ...NO_DERIVED, holds: { "PROJ-1": 1, "PROJ-2": 0 }, stacks: [] } });
+    tasks.send({ position: 8, id: "PROJ-3", event: null, card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]) });
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));
-
-    expect(asked).toEqual(read);
   });
 });

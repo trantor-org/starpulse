@@ -2,8 +2,8 @@
 import type { CreateRequest, DependencyMark } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import type { Incident, RowsViewModel, SpendPhase } from "../../api";
-import { traceUrl } from "../../api/viewModel";
+import type { Incident, SpendPhase } from "../../api";
+import { KANBAN_READS } from "../../api/kanbanReads";
 import type { Judged } from "./move";
 import { INCIDENT_LABEL, type KanbanTask } from "./kanbanModel";
 import type { RawTask } from "../../api/types.gen";
@@ -319,11 +319,11 @@ export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetc
   return (await fetchDetail(id, fetcher))?.record ?? null;
 }
 
-/** The task's whole trail on each machine, by machine, from the Star Map's task trace; null when it cannot be read. */
+/** The task's whole trail on each machine, by machine, from its rows read; null when it cannot be read. */
 export async function fetchTrails(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<Map<string, KanbanTask["machines"][number]["trail"]> | null> {
   try {
-    const response = await fetcher(traceUrl(id), { signal });
-    return response.ok ? new Map(((await response.json()) as RowsViewModel).model.rows.map((r) => [r.machine, r.trail])) : null;
+    const response = await fetcher(KANBAN_READS.taskRows.replace("{id}", encodeURIComponent(id)), { signal });
+    return response.ok ? new Map(((await response.json()) as { items: KanbanTask["machines"] }).items.map((r) => [r.machine, r.trail ?? []])) : null;
   } catch {
     return null;
   }

@@ -67,14 +67,22 @@ def record_inputs(store: MachineStore | None) -> object:
     return store.read(lambda db: (active_versions(db), keyed_ids(db))) if store else None
 
 
-def machine_record(name: str, store: MachineStore | None, feed: BoardFeed | None = None) -> MachineRecord:
-    """`name`'s definition in the structured shape and the `hash` of what the store runs it under; 404 for a name the
-    store holds no active machine of. Its `geometry` holds its ledger, and the Board's and the phase machine's also what
-    is worked out from the machines `feed` draws: the Board's laid out for its open lanes with its Review level, the
-    phase machine's level."""
+def machine_record(
+    name: str,
+    store: MachineStore | None,
+    feed: BoardFeed | None = None,
+    documents: Callable[[], Documents] | None = None,
+) -> MachineRecord:
+    """`name`'s definition in the structured shape and the `hash` of what the store runs it under. A machine `feed`
+    draws that the store holds none of (`ci`, the session table) is read from `documents`, with no `hash`; 404 for any
+    other name. Its `geometry` holds its ledger, and the Board's and the phase machine's also what is worked out from the
+    machines `feed` draws: the Board's laid out for its open lanes with its Review level, the phase machine's level."""
     known = _stored(store)
     if name not in known:
-        raise NotHere(noun="machine", ref=name).refused()
+        drawn_from_code = documents and feed and name in feed.machines
+        known = documents() if drawn_from_code else {}
+        if name not in known:
+            raise NotHere(noun="machine", ref=name).refused()
     digest = store.active_hash(name) if store else None
     if store and digest:
         # the version the hash names, not one a write since replaced

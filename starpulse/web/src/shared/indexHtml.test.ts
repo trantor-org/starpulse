@@ -37,8 +37,10 @@ describe("index.html's first paint", () => {
   });
 });
 
-const MODEL = "/api/views/kanban/model";
+const LISTS = ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"];
 const STAR_MODEL = "/api/views/star-map/model";
+
+type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
 describe("index.html's early reads", () => {
   const inline = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(([, body]) => body);
@@ -48,8 +50,8 @@ describe("index.html's early reads", () => {
       matchMedia: (q: string) => { matches: boolean };
       __boot?: { opensOn: string };
       __earlyRecord?: { id: string; read: unknown };
-      __earlyList?: Promise<{ ok: boolean; json: () => Promise<unknown> }>;
-      __earlyRead?: { name: string; read: Promise<{ ok: boolean; json: () => Promise<unknown> }>; jobs?: Promise<{ ok: boolean; json: () => Promise<unknown> }> };
+      __earlyList?: Early;
+      __earlyRead?: { name: string; read?: Early; jobs?: Early; urls?: Record<string, Early> };
     } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
     if (filled) win.__boot = { opensOn };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
@@ -71,21 +73,22 @@ describe("index.html's early reads", () => {
     expect(page.indexOf("<!--starpulse:boot-->")).toBeLessThan(page.indexOf("<script>"));
   });
 
-  it("asks for the Kanban's View model while the bundle loads, as its one read, and holds it for the stream", async () => {
+  it("asks for the Kanban's list reads while the bundle loads, and holds each under its URL for the stream", async () => {
     const { win, asked } = start("?view=kanban");
-    const read = await win.__earlyRead!.read;
+    const read = await win.__earlyRead!.urls!["/api/board"];
 
-    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, `read ${MODEL}`]);
-    expect(asked).toEqual([{ url: MODEL }]);
+    expect([win.__earlyRead!.name, read.ok, await read.json()]).toEqual(["kanban", true, "read /api/board"]);
+    expect(Object.keys(win.__earlyRead!.urls!)).toEqual(LISTS);
+    expect(asked).toEqual(LISTS.map((url) => ({ url })));
   });
 
   it("parses the read's body as soon as it answers, while the bundle loads, so the stream finds it parsed", async () => {
     const { win, parsed } = start("?view=kanban");
 
     expect(parsed).toEqual([]);
-    await win.__earlyRead!.read;
+    await Promise.all(Object.values(win.__earlyRead!.urls!));
 
-    expect(parsed).toEqual([MODEL]);
+    expect(parsed).toEqual(LISTS);
   });
 
   it("reads the Star Map for a bare address when the server wrote that the Admin opens on it", async () => {
@@ -120,7 +123,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== "/api/views/jobs/model").map((a) => a.url)).toEqual([view === "kanban" ? MODEL : STAR_MODEL]);
+    expect(asked.filter((a) => a.url !== "/api/views/jobs/model").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : [STAR_MODEL]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -143,7 +146,7 @@ describe("index.html's early reads", () => {
   it("asks for the Detail of the task the address names as well, and holds the answer for the boot", async () => {
     const { win, asked } = start("?view=kanban&task=TASK-9");
 
-    expect(asked.filter((a) => a.url.startsWith("/api/tasks"))).toEqual([{ url: "/api/tasks/TASK-9" }]);
+    expect(asked.filter((a) => a.url.startsWith("/api/tasks/"))).toEqual([{ url: "/api/tasks/TASK-9" }]);
     const held = (await win.__earlyRecord!.read) as { json: () => Promise<unknown> };
     expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/tasks/TASK-9"]);
   });

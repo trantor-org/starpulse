@@ -412,12 +412,12 @@ describe("a task's rows read over those the stream held", () => {
 });
 
 describe("a task's whole trails", () => {
-  it("are read by machine from GET /api/views/star-map/tasks/{id}/model, and are null when that read fails", async () => {
+  it("are read by machine from GET /api/tasks/{id}/rows, and are null when that read fails", async () => {
     const asked: string[] = [];
-    const fetcher = async (url: string) => { asked.push(url); return new Response(JSON.stringify({ model: { rows: [{ machine: "ci", trail: [{ state: "s", event: "E", at: 1 }] }] } })); };
+    const fetcher = async (url: string) => { asked.push(url); return new Response(JSON.stringify({ position: 1, items: [{ machine: "ci", trail: [{ state: "s", event: "E", at: 1 }] }] })); };
 
     expect(await fetchTrails("TASK-1", fetcher)).toEqual(new Map([["ci", [{ state: "s", event: "E", at: 1 }]]]));
-    expect(asked).toEqual(["/api/views/star-map/tasks/TASK-1/model"]);
+    expect(asked).toEqual(["/api/tasks/TASK-1/rows"]);
     expect(await fetchTrails("TASK-1", async () => new Response("no", { status: 500 }))).toBeNull();
     expect(await fetchTrails("TASK-1", async () => { throw new TypeError("offline"); })).toBeNull();
   });
