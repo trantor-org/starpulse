@@ -246,7 +246,9 @@ def _start_refusal(feed: BoardFeed, task: str, agent: dict[str, Any], live: Live
     if agent["state"] not in (feed.roles.ready, feed.roles.waiting):
         return None
     waiting = agent["state"] == feed.roles.waiting
-    open_dependencies = [dependency for dependency in agent.get("dependencies", ()) if not feed.is_done(dependency)]
+    dependencies = agent.get("dependencies", ())
+    finished = set(feed.finished(dependencies))
+    open_dependencies = [dependency for dependency in dependencies if dependency not in finished]
     if open_dependencies:
         returns_to = None if waiting else feed.roles.waiting
         return StartBlocked(task=task, state=agent["state"], open=open_dependencies, returns_to=returns_to).refused()

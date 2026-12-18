@@ -194,7 +194,7 @@ def open_tasks_exposition(cards: Collection[Mapping[str, Any]], roles: Any, dead
         "# HELP starpulse_board_waiting_depth_max The deepest run of open dependencies any Waiting task sits behind.",
         "# TYPE starpulse_board_waiting_depth_max gauge",
         f"starpulse_board_waiting_depth_max {max(depths, default=0)}",
-        "# HELP starpulse_board_stale_waiting_tasks Waiting tasks with a dependency that is Archived or missing, so never Done.",
+        "# HELP starpulse_board_stale_waiting_tasks Waiting tasks with a dependency that is missing, so never Done.",
         "# TYPE starpulse_board_stale_waiting_tasks gauge",
         f"starpulse_board_stale_waiting_tasks {stale}",
         "",

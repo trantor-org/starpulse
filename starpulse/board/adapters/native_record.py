@@ -437,6 +437,9 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         if (spelled.key_of(_text(field, value)) or "") not in spelled:
             raise ValueError(f"{value!r} is not a status of this board: {', '.join(spelled.values())}")
         frontmatter["status"] = spelled[spelled.key_of(_text(field, value)) or ""]
+    elif field == "incidentParks":  # marks the links an incident's park adds, each owner with its incident's source
+        marks = {owner: {"kind": "incident", "source": source} for owner, source in value.items()}
+        frontmatter["dependency_kinds"] = {**(frontmatter.get("dependency_kinds") or {}), **marks}
     elif field in _MARKS:
         if not isinstance(value, dict):
             raise ValueError(f"{field} must be a mapping")

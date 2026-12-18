@@ -128,7 +128,7 @@ def task_record(
         "key": task,
         "aliases": record.get("aliases", []),
         "task": task,
-        "record": record,
+        "record": {key: value for key, value in record.items() if key != "dependencyKinds"},  # on each dependency item
         "archived": archived,
         "entered": entered,
         "done": feed.roles.done,

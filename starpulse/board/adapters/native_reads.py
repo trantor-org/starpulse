@@ -67,6 +67,15 @@ def _state_from(view: TaskView) -> Callable[[str], str | None]:
     return state
 
 
+def _archived_from(view: TaskView) -> Callable[[str], bool]:
+    """A lookup of whether a task's History is archived, False for a task with none."""
+
+    def archived(task: str) -> bool:
+        return (row := view.row(task)) is not None and bool(row["archived"])
+
+    return archived
+
+
 def _reading(view: TaskView, docs: DocIndex) -> Callable[[Collection[str]], AbstractContextManager[Any]]:
     """The block in which a read of the tasks named takes their rows and their owned docs each from one read of them all."""
 

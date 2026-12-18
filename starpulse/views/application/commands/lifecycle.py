@@ -228,11 +228,12 @@ def _wait_on_events(feed: BoardFeed, task: str, current: dict[str, Any], found: 
     )
     if silent := next(filter(None, refusals), None):
         raise NeverFires(reason=str(silent)).refused()
-    if open_ := [name for name in current["dependencies"] if not feed.is_done(name)]:
+    finished = set(feed.finished(current["dependencies"]))
+    if open_ := [name for name in current["dependencies"] if name not in finished]:
         raise WaitsOnOpen(task=task, waits=open_).refused()
     return {
         "startCriteria": found,
-        **({"dependencies": []} if current["dependencies"] else {}),  # Done dependencies gate nothing
+        **({"dependencies": []} if current["dependencies"] else {}),  # finished dependencies gate nothing
     }
 
 

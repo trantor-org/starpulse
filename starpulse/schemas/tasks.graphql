@@ -141,6 +141,9 @@ scalar DateTime
 
 """One thing a task waits on."""
 type Dependency {
+  """
+  The `kind` of the dependency's link row: `INCIDENT` for an incident's park, else `TASK`.
+  """
   kind: DependencyKind!
 
   """
@@ -157,7 +160,7 @@ type Dependency {
   question: String
 
   """
-  The incident's source, such as `incident.ci.wedged`, when `kind` is `INCIDENT`.
+  The `source` of the dependency's link row: the incident's, such as `incident.ci.wedged`, when `kind` is `INCIDENT`, else null.
   """
   source: String
 }
@@ -1262,7 +1265,7 @@ type Task {
   mode: String
 
   """
-  What the task waits on, in the order its record names them; an incident's park stays, last, after its owner's archive removed the dependency.
+  What the task waits on, one per link row, in the order its record names them; archiving a task it waits on keeps the entry.
   """
   dependencies: [Dependency!]!
 

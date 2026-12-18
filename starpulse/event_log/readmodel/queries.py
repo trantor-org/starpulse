@@ -23,7 +23,7 @@ from sqlalchemy import (
     type_coerce,
 )
 
-from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
+from starpulse.event_log.readmodel.tables import PLAIN_KIND, criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.tables import milestones, task_links
 
@@ -44,25 +44,16 @@ def dependency_keys(task: str) -> str:
 DEPENDENCIES = type_coerce(literal_column(dependency_keys(f'"{tasks.name}"."id"')), JSON).label("dependencies")
 
 
-def names_task(key: str, condition: str) -> str:
-    """The SQL of whether the Task keyed `key`, as `owner`, meets `condition`: one index seek."""
-    return f'EXISTS (SELECT 1 FROM "{tasks.name}" AS owner WHERE owner."key" = {key} AND ({condition}))'
+def dependency_marks(task: str) -> str:
+    """The SQL of the `{key: {kind, source}}` of the dependencies an incident parked the Task stored under the id `task`
+    on, read from its `task_dependencies` rows."""
+    return (
+        f'(SELECT json_group_object(target."key", json_object(\'kind\', d."kind", \'source\', d."source")) '
+        f'FROM "{dependencies.name}" AS d JOIN "{tasks.name}" AS target ON target."id" = d."depends_on_task_id" '
+        f'WHERE d."task_id" = {task} AND d."kind" != \'{PLAIN_KIND}\')'
+    )
 
 
-ARCHIVED_OWNER = 'owner."archived_on" IS NOT NULL'
-#: No `dependency_keys`: its order costs a sort, which a page of the archive must not.
-_WAITED_ON = (
-    f'EXISTS (SELECT 1 FROM "{dependencies.name}" AS d WHERE d."task_id" = "{tasks.name}"."id" '
-    'AND d."depends_on_task_id" = owner."id")'
-)
-
-
-#: The SQL of a Task's dependency marks, less each naming neither a Task it waits on nor an archived one, whose unlink
-#: left the mark: any other is no park.
-DEPENDENCY_MARKS = (
-    f'(SELECT json_group_object(mark.key, json(mark.value)) FROM json_each("{tasks.name}"."dependency_kinds") AS mark '
-    f"WHERE {names_task('mark.key', f'{ARCHIVED_OWNER} OR {_WAITED_ON}')})"
-)
 #: The key of the milestone a Task names, as the Task model holds it: empty when it names none.
 MILESTONE = func.coalesce(
     select(milestones.c.key).where(milestones.c.id == tasks.c.milestone_id).scalar_subquery(), ""
@@ -146,7 +137,7 @@ SUMMARY = (
     UUID,
     tasks.c.aliases,
     tasks.c.actor_memory,
-    type_coerce(literal_column(DEPENDENCY_MARKS), JSON).label("dependency_kinds"),
+    type_coerce(literal_column(dependency_marks(f'"{tasks.name}"."id"')), JSON).label("dependency_kinds"),
     tasks.c.model,
     tasks.c.effort,
     tasks.c.impact,

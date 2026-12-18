@@ -1,16 +1,15 @@
-"""What a park on an incident owner writes: the dependency on the owner, the kind that tells it from any other, and the
+"""What a park on an incident owner writes: the dependency on the owner, the mark that tells it from any other, and the
 owner's list of the tasks it parked."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 
-def changes(dependencies: Sequence[str], kinds: Mapping[str, Any], sources: Mapping[str, str]) -> dict[str, Any]:
-    """The edit that parks a task, waiting on `dependencies` of the marked `kinds`, on each owner `sources` names with
-    its incident's source. Release reads `dependencies` alone, so a marked park is released as any other. The owner
-    replaces any event the task waited on: a task holds one release gate."""
-    marks = {owner: {"kind": "incident", "source": source} for owner, source in sources.items()}
-    return {"dependencies": [*dependencies, *sources], "dependencyKinds": {**kinds, **marks}, "startCriteria": []}
+def changes(dependencies: Sequence[str], sources: Mapping[str, str]) -> dict[str, Any]:
+    """The edit that parks a task, already waiting on `dependencies`, on each owner `sources` names with its incident's
+    source, which marks the link it adds. Release reads `dependencies` alone, so a marked park is released as any other.
+    The owner replaces any event the task waited on: a task holds one release gate."""
+    return {"dependencies": [*dependencies, *sources], "incidentParks": dict(sources), "startCriteria": []}
 
 
 def report(finder: str, tasks: Sequence[str], failure: str) -> str:

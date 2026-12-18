@@ -14,7 +14,7 @@ import { asOperator, warnsOf } from "./move";
 import { SpendRail, spendOf } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
   type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
@@ -225,18 +225,21 @@ function IncidentSection({ incident, tasks, names, roles, open }: { incident: In
   );
 }
 
-/** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, and only one with no such record is off the board. */
+/** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
-  const [read, setRead] = useState<KanbanTask | null | undefined>(undefined);
+  const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskDetail["record"] } | null | undefined>(undefined);
   useEffect(() => {
     let current = true;
-    void fetchRecord(id).then((record) => {
-      if (current) setRead(record && offBoardTask(id, record, roles));
+    void fetchDetail(id).then((detail) => {
+      if (current) setRead(detail && { card: offBoardTask(id, detail.record, roles, detail.dependencies), record: detail.record });
     });
     return () => { current = false; };
   }, [id, roles]);
-  if (read) return <DepRows rows={[{ id, title: read.title, lane: read.lane, owner: read.labels?.includes(INCIDENT_LABEL) }]} names={names} roles={roles} open={open} />;
-  return <div className="dep off"><span className="id">{id}</span><span className="tt">{read === null && "not on the board"}</span></div>;
+  const card = read?.card;
+  if (card) return <DepRows rows={[{ id, title: card.title, lane: card.lane, owner: card.labels?.includes(INCIDENT_LABEL) }]} names={names} roles={roles} open={open} />;
+  const record = read?.record;
+  if ((record?.status ?? "").toLowerCase() === "archived") return <div className="dep off"><span className="id">{id}</span><span className="tt">{record?.title}</span><LanePill lane="archived" role={roleOf(roles, "archived")} name="Archived" small /></div>;
+  return <div className="dep off"><span className="id">{id}</span><span className="tt">{read !== undefined && "not on the board"}</span></div>;
 }
 
 /** A dependency or a held task: its id, title and lane, opening that task's modal. */

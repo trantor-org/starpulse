@@ -49,6 +49,8 @@ class PinGate:
         Only a pull request the dependency has a `delivers` link to counts."""
         merges: list[dict] | None = None  # read once, and only for a task that needs the evidence
         for dependency in agent["dependencies"]:
+            if self._feed.is_archived(dependency) and not self._feed.is_done(dependency):
+                continue  # archived is finished: nothing of it is to land
             for url in self._feed.delivered(dependency):
                 found = PULL_URL.fullmatch(url)
                 if found is None:

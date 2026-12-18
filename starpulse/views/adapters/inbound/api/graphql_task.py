@@ -295,15 +295,15 @@ def _milestone(agent: strawberry.Parent[dict]) -> dict | None:
 
 @task("dependencies")
 def _dependencies(agent: strawberry.Parent[dict], info: strawberry.Info) -> list[dict]:
-    """Each entry a task, or one criterion of it as `TASK-5#2` names it, then each incident park whose dependency its
-    owner's archive removed; a Needs attention hold is no entry yet."""
-    marks, named = agent.get("dependency_kinds") or {}, agent["dependencies"]
+    """Each entry a task, or one criterion of it as `TASK-5#2` names it; a Needs attention hold is no entry yet."""
+    marks = agent.get("dependency_kinds") or {}
     out = []
-    for entry in (*named, *sorted(set(marks) - set(named))):
+    for entry in agent["dependencies"]:
         key, _, criterion = entry.partition("#")
         number = int(criterion) if criterion.isdigit() else None
-        source = marks[entry]["source"] if entry in marks else None
-        kind = "TASK" if source is None else "INCIDENT"
+        mark = marks.get(entry)
+        source = mark["source"] if mark else None
+        kind = mark["kind"].upper() if mark else "TASK"
         task_ref = _ref(agent, key.strip())
         out.append({"kind": kind, "task": task_ref, "criterion": number, "question": None, "source": source})
     return out

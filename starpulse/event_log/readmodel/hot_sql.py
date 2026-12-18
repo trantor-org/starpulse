@@ -16,12 +16,10 @@ from sqlalchemy import JSON, Boolean, ColumnElement
 
 from starpulse.contracts.tiers import DEFAULT_TIER, OVERRIDE
 from starpulse.event_log.readmodel.queries import (
-    ARCHIVED_OWNER,
     CARD,
-    DEPENDENCY_MARKS,
     SUMMARY,
     dependency_keys,
-    names_task,
+    dependency_marks,
 )
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
@@ -88,7 +86,7 @@ def _named(field: str) -> str:
     if field == "dependencies":
         return f'{dependency_keys(_column("uuid"))} AS "dependencies"'
     if field == "dependency_kinds":
-        return f'{DEPENDENCY_MARKS} AS "dependency_kinds"'
+        return f'{dependency_marks(_column("uuid"))} AS "dependency_kinds"'
     return f'{_column(field)} AS "{field}"'
 
 
@@ -128,21 +126,6 @@ def finished(ids: Collection[str], done: str) -> tuple[str, dict[str, Any]]:
     params: dict[str, Any] = done_params(done)
     settled = f"{_column('archived_on')} IS NOT NULL OR {_column('state_id')} = {_DONE}"
     return f"SELECT {_column('id')} FROM {_T} WHERE {_in_ids(ids, params)} AND ({settled})", params
-
-
-def dependents(ids: Collection[str], done: str, since: float) -> tuple[str, dict[str, Any]]:
-    """The ids of the live Tasks that list a Task `ids` name, an id of any case, as a dependency, in id order: the SQL and
-    its parameters."""
-    params: dict[str, Any] = {**done_params(done), "since": stored(since)}
-    named = {f"id{n}": name.lower() for n, name in enumerate(ids)}
-    params.update(named)
-    link = f'"{dependencies.name}"'
-    return (
-        f'SELECT DISTINCT {_column("id")} FROM {_T} JOIN {link} ON {link}."task_id" = {_column("uuid")} '
-        f'JOIN {_T} AS target ON {_column("uuid", "target")} = {link}."depends_on_task_id" '
-        f"WHERE {_LIVE} AND lower({_column('id', 'target')}) IN ({', '.join(f':{name}' for name in named)}) "
-        f"ORDER BY {_column('id')}"
-    ), params
 
 
 def stored_prs(ids: Collection[str]) -> tuple[str, dict[str, Any]]:
@@ -253,34 +236,27 @@ def _card_milestone(shape: Shape) -> str:
 
 
 def _card_dependencies(shape: Shape) -> str:
-    """The dependencies as the `dependencies` resolver draws them: a marked one is an incident's, and a mark whose
-    dependency an archive removed is listed last."""
-    text, held, marks = "dependency.value", dependency_keys(_column("uuid")), _column("dependency_kinds")
-    source = f"(SELECT json_extract(mark.value, '$.source') FROM json_each({marks}) AS mark WHERE mark.key = {text})"
+    """The dependencies as the `dependencies` resolver draws them, one per `task_dependencies` row."""
     fixed = {
-        "kind": f"CASE WHEN {source} IS NULL THEN 'TASK' ELSE 'INCIDENT' END",
+        "kind": "upper(dependency.kind)",
         "criterion": "NULL",
         "question": "NULL",
-        "source": source,
-        # one an archive removed has no row, and is done
-        "done": f'json(CASE WHEN coalesce((SELECT d."done" FROM "{dependencies.name}" AS d JOIN {_T} AS target '
-        f'ON target."id" = d."depends_on_task_id" WHERE d."task_id" = {_column("uuid")} AND target."key" = {text}), '
-        "1) THEN 'true' ELSE 'false' END)",
+        "source": "dependency.source",
+        "done": """json(CASE WHEN dependency."done" THEN 'true' ELSE 'false' END)""",
     }
 
     def part(name: str, sub: Shape | None) -> str:
-        return _card_ref(text, sub or ()) if name == "task" else fixed[name]
+        return _card_ref("dependency.value", sub or ()) if name == "task" else fixed[name]
 
     item = "json_object(" + ", ".join(f"{_q(key)}, {part(name, sub)}" for key, name, sub in shape) + ")"
-    entries = (
-        f'SELECT named."value" AS "value", named."key" AS "n" FROM json_each({held}) AS named UNION ALL '
-        f'SELECT gone."key", 1000000 FROM json_each({marks}) AS gone '
-        f'WHERE gone."key" NOT IN (SELECT "value" FROM json_each({held}) AS still) '
-        f"AND {names_task('gone."key"', ARCHIVED_OWNER)}"
+    rows = (
+        f'SELECT target."key" AS "value", d."n" AS "n", d."kind" AS "kind", d."source" AS "source", d."done" AS "done" '
+        f'FROM "{dependencies.name}" AS d JOIN {_T} AS target ON target."id" = d."depends_on_task_id" '
+        f'WHERE d."task_id" = {_column("uuid")}'
     )
     return (
         f'json((SELECT json_group_array({item} ORDER BY dependency."n", dependency."value") '
-        f"FROM ({entries}) AS dependency))"
+        f"FROM ({rows}) AS dependency))"
     )
 
 

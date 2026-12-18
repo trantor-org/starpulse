@@ -241,12 +241,10 @@ verb prints `requested` (the task actor was asked) and `published` (the verb its
 no longer holds the incident. `--failing-pull` parks the finder's task only while its open pull request's checks read
 failing. The parked task waits on the owner as on any dependency, with a comment naming the incident, and is released
 when the owner task is Done.
-Each such dependency is marked with the kind `incident` and the incident's source (`dependencyKinds` on the task's
-record, `Dependency.kind` `INCIDENT` and `source` in the API), and the owner's record lists the tasks it parked;
-`Task.incident` answers that record with the owner's fix pull requests. The card and the task view name the owner from the
-mark, which stays after the owner is archived and is dropped when an edit drops the dependency. An edit also drops a
-mark it names on a task that is no dependency, without refusing the write, and the card and the API list a mark only on
-a dependency or an archived owner.
+That dependency's link row carries the kind `incident` and the incident's source (`Dependency.kind` `INCIDENT` and
+`source` in the API); only the actor sets them, so a PATCH naming `dependencyKinds` is refused. The owner's record lists
+the tasks it parked, and `Task.incident` answers that record with the owner's fix pull requests. The card and the task
+view name the owner from the row, which archiving the owner keeps and an edit dropping the dependency removes.
 The owner, a task the owner depends on and a finder's task in Review or Needs attention never wait, except a Needs
 attention task the actor parked itself for a holder idle after its nudge: a join, or any unfinished dependency, moves it
 to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open `global` incidents, which
@@ -1318,8 +1316,8 @@ board's task editor, which records a comment on the task. It checks every 30 sec
 Ready within one poll of its last dependency settling. A board with no dependencies has nothing to release, and a config
 without the table releases nothing.
 
-A dependency settles when its task is Done: in the `done` lane, or completed. An archived dependency never settles, so its
-dependents stay Waiting. A task whose description declares Start Criteria that name event subjects is left to those events, whatever its dependencies.
+A dependency settles when its task is Done (in the `done` lane, or completed) or archived. Archiving a task keeps every
+dependent's link to it. A task whose description declares Start Criteria that name event subjects is left to those events, whatever its dependencies.
 
 `settle = "pin-bump"` is the stricter rule for a parent that applies a child repository by pin bump (`[[repos]]`; it is
 refused without one). A dependency task that cites a pull request in such a repository settles only when:

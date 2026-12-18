@@ -3,13 +3,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyTaskRecord, type KanbanTask } from "./kanbanModel";
+import { applyTaskRecord, offBoardTask, type KanbanTask } from "./kanbanModel";
 import { TaskView } from "./TaskView";
 import { detailOf, props, record, task } from "../../tests/taskViewFixtures";
 import { card } from "../../tests/cards";
+import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
 const SOURCE = "incident.ci.wedged";
-const PARK = { kind: "incident" as const, source: SOURCE };
+const LINK = { kind: "INCIDENT" as const, task: { id: "TASK-7", key: "TASK-7" }, criterion: null, question: null, source: SOURCE };
 const PARKED = "Waiting on TASK-7: incident.ci.wedged reaches this task; it is released when TASK-7 is Done.";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,22 +35,23 @@ async function mounted(over: Partial<Parameters<typeof TaskView>[0]>, reads: Rec
 const section = (host: HTMLElement, name: string) => [...host.querySelectorAll(".tvrail .sec")].find((s) => s.querySelector(".sh .t")?.textContent === name);
 
 describe("a task record's incident parks", () => {
-  it("reach the card from the record, so a task off the snapshot keeps them", () => {
-    const applied = applyTaskRecord(task, { ...record, dependencyKinds: { "TASK-7": PARK } });
+  it("reach the card from its Detail's dependencies, so a task off the snapshot keeps them", () => {
+    const stored = { ...record, status: "Done", dependencies: ["TASK-7"] };
+    const drawn = offBoardTask("TASK-9", stored, LIFECYCLE_ROLES, [LINK])!;
 
-    expect(applied.parks).toEqual([{ id: "TASK-7", source: SOURCE }]);
-    expect(applyTaskRecord(applied, record).parks).toEqual([]);
+    expect(drawn.parks).toEqual([{ id: "TASK-7", source: SOURCE }]);
+    expect(applyTaskRecord(drawn, { ...stored, dependencies: [] }).parks).toEqual([]);
   });
 });
 
 describe("a parked task's dialog after its incident's owner is Done", () => {
   const owner = card("TASK-7", "done", { title: "Unwedge CI", labels: ["incident"] });
-  const parked: KanbanTask = { ...task, dependencies: [], parks: [{ id: "TASK-7", source: SOURCE }] };
+  const parked: KanbanTask = { ...task, dependencies: ["TASK-7"], parks: [{ id: "TASK-7", source: SOURCE }] };
 
   it("names the incident and its owner apart from what it depends on, and keeps the park in its history", () => {
     const comments = [{ author: "task-actor", created: "2026-12-12 09:00", text: PARKED }];
     const host = document.createElement("div");
-    host.innerHTML = renderToStaticMarkup(<TaskView {...props({ task: parked, tasks: [owner, parked], record: { ...record, dependencies: [], comments, dependencyKinds: { "TASK-7": PARK } } })} />);
+    host.innerHTML = renderToStaticMarkup(<TaskView {...props({ task: parked, tasks: [owner, parked], record: { ...record, dependencies: ["TASK-7"], comments } })} />);
 
     const deps = section(host, "Dependencies")!;
     expect(deps.textContent).toContain(`⚡ Parked by ${SOURCE}`);

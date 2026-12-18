@@ -226,7 +226,9 @@ class Ref(_Api):
 class Dependency(_Api):
     """One thing a task waits on."""
 
-    kind: Literal["TASK", "INCIDENT", "OPERATOR"]
+    kind: Literal["TASK", "INCIDENT", "OPERATOR"] = Field(
+        ..., description="The `kind` of the dependency's link row: `INCIDENT` for an incident's park, else `TASK`."
+    )
     task: Ref | None = Field(
         None, description="The task waited on, when `kind` is `TASK` or `INCIDENT`: an incident's owner."
     )
@@ -236,7 +238,9 @@ class Dependency(_Api):
     )
     question: str | None = Field(None, description="The question asked, when `kind` is `OPERATOR`.")
     source: str | None = Field(
-        None, description="The incident's source, such as `incident.ci.wedged`, when `kind` is `INCIDENT`."
+        None,
+        description="The `source` of the dependency's link row: the incident's, such as `incident.ci.wedged`, when `kind` "
+        "is `INCIDENT`, else null.",
     )
 
 
@@ -335,8 +339,8 @@ class GraphTask(_Api):
     )
     dependencies: list[Dependency] = Field(
         ...,
-        description="What the task waits on, in the order its record names them; an incident's park stays, last, after "
-        "its owner's archive removed the dependency.",
+        description="What the task waits on, one per link row, in the order its record names them; archiving a task "
+        "it waits on keeps the entry.",
     )
     incident: Incident | None = Field(
         None, description="The incident the task owns, null for none. It reaches an archived task as `record` does."

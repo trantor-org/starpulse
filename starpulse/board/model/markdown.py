@@ -52,8 +52,6 @@ def render(record: Record) -> str:
 
 #: What an archive comment, and an agent's request to archive, opens with ahead of the reason.
 ARCHIVED_PREFIX = "Archived:"
-#: The opener of the note an archive writes on each dependent it unlinks: a note, never a request, so a request stays the newest.
-DEPENDENCY_REMOVED = "Removed dependency on"
 #: The line a close with a reason ends on: who asked, written by the server.
 REQUESTED_BY = "Requested by:"
 #: The opener of the comment a close to Done with a reason writes, its reason after it and a

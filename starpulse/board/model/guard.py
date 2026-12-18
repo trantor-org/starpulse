@@ -20,6 +20,8 @@ class Guard:
     rules: Sequence[rules.Rule] = ()
     #: The state of another task (a dependency a rule reads), or None when the board has none.
     state_of: Callable[[str], str | None] = lambda _: None
+    #: Whether another task is archived (`rules.Record.archived`).
+    archived: Callable[[str], bool] = lambda _: False
     #: The verdict record of the pull request of `(repository, number)` (`rules.Record.pull_of`), or None when the board has none.
     pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
     #: Every step a machine recorded for a task (`rules.Record.trail_of`), none when it recorded none.
@@ -137,6 +139,7 @@ class Guard:
                 judged,
                 body,
                 self.state_of,
+                archived=self.archived,
                 pull_of=self.pull_of,
                 trail_of=self.trail_of,
                 holders=self.holders,

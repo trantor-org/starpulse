@@ -291,7 +291,7 @@ def serve_page(
     )
 
     def never_done(task: str) -> bool:
-        return (found := feed.placement(task))[1] or found[2] is None
+        return feed.placement(task)[2] is None  # an archived one is finished
 
     def board_flow_text() -> str:
         cards = feed.scheduled_tasks()

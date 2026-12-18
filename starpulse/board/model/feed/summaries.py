@@ -36,7 +36,7 @@ SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind size source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
     "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime",
-    dependencies=_fields("kind task criterion question done", task=_fields("id key")),
+    dependencies=_fields("kind task criterion question source done", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
     sessionActivity=_fields("state last_turn_at"),

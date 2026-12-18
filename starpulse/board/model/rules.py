@@ -69,6 +69,8 @@ class Record:
 
     #: The key of the state a status names, or None when it names none.
     key_of: Callable[[object], str | None] = keyed
+    #: Whether another task is archived, whatever state its row still holds; the `dependencies` primitive reads it.
+    archived: Callable[[str], bool] = lambda _: False
 
     @property
     def state(self) -> str:
@@ -250,7 +252,8 @@ def _dependencies(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, {"all_in"}, where, "dependencies")
     states = _states(spec.get("all_in"), f"{where}.all_in")
     return lambda record: all(
-        record.state_of(task) in record.keys(states) for task in _values(record.front.get("dependencies"))
+        record.archived(task) or record.state_of(task) in record.keys(states)
+        for task in _values(record.front.get("dependencies"))
     )
 
 

@@ -233,15 +233,8 @@ def missing(facts: TaskFacts, agent: Agent) -> tuple[str, ...]:
 
 
 def lost(facts: TaskFacts, agent: Agent) -> dict[str, str]:
-    """The dependencies that can never finish, each with why: one the board holds in no store, or one archived
-    without leaving the task's dependencies while another open dependency or Start Criteria still gate it."""
-    gated = bool(unmet(facts, agent) or criteria.waits(agent["start_criteria"]))
-    absent = missing(facts, agent)
-    return {
-        name: f"{name} is not on the board" if name in absent else f"{name} is archived and never reaches Done"
-        for name in agent["dependencies"]
-        if name in absent or (gated and facts.is_archived(name) and not facts.is_done(name))
-    }
+    """The dependencies that can never finish, each with why: one the board holds in no store."""
+    return {name: f"{name} is not on the board" for name in missing(facts, agent)}
 
 
 def entered(agent: Agent) -> float:

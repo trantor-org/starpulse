@@ -22,7 +22,7 @@ from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import index_of
-from starpulse.board.adapters.native_reads import _reading, _served, _standing, _state_from, _statuses
+from starpulse.board.adapters.native_reads import _archived_from, _reading, _served, _standing, _state_from, _statuses
 from starpulse.board.adapters.native_record import (
     _set_front,
     _Spelled,
@@ -325,6 +325,7 @@ class NativeBoard:
         guard = Guard(
             governing,
             _state_from(view),
+            archived=_archived_from(view),
             pull_of=_pull_of(store),
             trail_of=_trail_of(store),
             linked=_linked(store),
