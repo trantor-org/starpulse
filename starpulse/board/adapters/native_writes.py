@@ -170,8 +170,10 @@ def _land(
     if before is not None:
         was = _record_in(*before)
         earlier = rules.Record(before[0] | _typed(was), before[1], key_of=guard.key_of)
-    frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front))
-    record = _record_in(_plain(frontmatter), body.replace("\r\n", "\n"))
+    text = body.replace("\r\n", "\n")
+    criteria = [item["text"] for item in _items(_CRITERIA, text)]
+    frontmatter = dict(guard.entered(frontmatter, None if earlier is None else earlier.front, criteria))
+    record = _record_in(_plain(frontmatter), text)
     with _scanned():
         judged = guard.verdict(
             earlier,

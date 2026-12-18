@@ -810,6 +810,8 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # create). Each fills a front matter field the task holds none of; the one value is `{ matrix = true }`, which
 # reads `[board.default_profiles]` by the task's `kind-*` and `size-*` labels (`model` and `effort`; a cell naming a model or effort outside its set is refused at load). It runs before the
 # lane's guards judge the write, so a Ready guard that wants a model and effort finds the ones the matrix gives.
+# A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high`; an edit adding it in
+# such a lane re-fills a task still on its plain cell.
 # [[board.entry]]
 # lane = "Ready"
 # set = { model = { matrix = true }, effort = { matrix = true } }

@@ -11,8 +11,8 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any, NamedTuple, Protocol
 
 from starpulse.board.model import criteria
+from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved
 from starpulse.board.model.acceptance import open_criteria as unresolved
-from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.markdown import attention_ask
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
@@ -38,8 +38,6 @@ FAULT = "Task actor fault:"
 FAULT_NEXT = "Fix the cause, then move the task back to In Progress; the actor does not retry it."
 #: Why an open pull request is held from Review: the task has a criterion it still owes.
 OPEN_CRITERIA_HOLD = "has open criteria"
-#: The opening of the criterion a UI task carries for the operator's render approval, which the merge checks.
-RENDER_APPROVAL = "Operator approved the render:"
 #: The pull request states that end a pull request.
 TERMINAL = ("MERGED", "CLOSED")
 #: A service level expectation counts in days; a deadline is in seconds.

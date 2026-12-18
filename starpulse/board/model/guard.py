@@ -50,10 +50,12 @@ class Guard:
         """Whether `state` is the waiting lane; a board with none has no task in it."""
         return self.waiting is not None and state == self.waiting
 
-    def entered(self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    def entered(
+        self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None, criteria: Sequence[str] | None = None
+    ) -> Mapping[str, Any]:
         """`front` once the effects of the lane it enters have run, whichever writer made the move."""
         # a board with no effects never enters `entry`, so testmon selects only the tests that declare some
-        return entry.entered(self.effects, front, earlier, self.key_of) if self.effects else front
+        return entry.entered(self.effects, front, earlier, self.key_of, criteria) if self.effects else front
 
     def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
         """The move update of the board rule that refuses moving the task to `lane`, or None when none does.
@@ -167,7 +169,7 @@ class Guard:
                 body,
                 self.ready,
                 TASK_ACTOR,
-                lambda moved: self.entered(moved, frontmatter),
+                lambda moved: self.entered(moved, judged),
                 self.key_of,
             )
             if released:  # the task actor would never release it: a Waiting task nothing can ready is a stuck one
