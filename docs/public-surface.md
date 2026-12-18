@@ -222,7 +222,7 @@ card is dragged, dropped or opened, and lists the warnings in a confirm box befo
 nothing.
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the front matter
 fields the task holds none of, with `{ matrix = true }` (`model` and `effort` from `[board.default_profiles]` by the
-task's `kind-*` and `size-*` labels), before the lane's rules judge the write. A board with no rules accepts every write it accepted
+task's `kind-*` and `size-*` labels), before the lane's rules judge the write. A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high`; an edit adding it in a lane with an entry effect re-fills a task still on its plain cell. A board with no rules accepts every write it accepted
 before, and a rule it cannot read (an unknown key or primitive, a missing `reason`, a bad pattern) is a startup error
 naming `guards[N]`.
 
@@ -256,7 +256,7 @@ the value under that key:
 | `no_implied_dependency` | `{}` | no dependency the write adds is already reached through another entry of `dependencies` (through the dependencies of the tasks it names, `TASK-N#K` counting as `TASK-N`); an edge recorded earlier is not judged |
 | `no_added_dependency` | `{labelled}` | no dependency the write adds names an open task carrying the label `labelled`, or, for a label that names a typed field (`kind-decide`), holding that value in the field (`TASK-N#K` counting as `TASK-N`); an edge recorded earlier is not judged |
 | `pull_proof` | `{ region = "comments", matches = "^Merge proof" }` | each pull request URL in `references` is named by a line of the region (`region` defaults to `comments`) that the pattern selects: by its URL, by `owner/repo#N` or `repo#N`, or by a bare `#N` when no other cited pull request has that number; a task citing none holds |
-| `matrix_profile` | `{}` | the task's `model` and `effort` are the ones the board's `default_profiles` give its `kind` and `size` fields; a task lacking either field, or a cell, holds. It is the plain cell: the lifts the CLI adds for UI and attended work are not expressed, so a row that needs them leaves those tasks to its `any_of` alternative |
+| `matrix_profile` | `{}` | the task's `model` and `effort` are the ones the board's `default_profiles` give its `kind` and `size` fields; a task lacking either field, or a cell, holds. A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high` (see `[[board.entry]]`); no other lift is expressed |
 | `before` | `{ section = { heading = "Needs attention", not_matching = "\\?" } }`, any primitive | the task as it was before the write satisfies the nested primitive; a create had no earlier task, so it holds |
 | `body` | `{ region = "description", matches = "AGENTS\\.md\\b" }` | the regular expression is found in the body, or in one region of it (`description`, `plan`, `acceptance_criteria`, `definition_of_done`, `final_summary`, each between its `<!-- ...:BEGIN -->` and `:END -->` markers); an absent region holds nothing |
 | `block` | `{ heading = "Start Criteria", key = "start_criteria" }` | the section under the `## ` heading holds a fenced `yaml` block that parses to a mapping whose `key` is a non-empty list; an absent section, fence or list fails |

@@ -3,8 +3,11 @@
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-__all__ = ["open_criteria", "resolved"]
+__all__ = ["RENDER_APPROVAL", "open_criteria", "resolved"]
 
+#: The opening of the criterion a UI task carries for the operator's render approval: it lifts a `standard` default
+#: model to `deep` at effort `high`, and the merge checks it.
+RENDER_APPROVAL = "Operator approved the render:"
 _STRIKE = "~~"
 
 

@@ -4,26 +4,38 @@
 matter fields to fill when the task holds none. `model` and `effort` are its fields, `{matrix = true}` the cell the board's
 `default_profiles` give the task's `kind` and `size` fields (nothing when it lacks either, and the lane's rules then
 judge the task as it is). A cell is a table, `{model = "standard", effort = "high"}`.
+
+A criterion opening `Operator approved the render:` lifts a `standard` cell to `deep`, `high`. An edit adding one in
+such a lane re-fills a task still on its plain cell; a task in any other lane, In Progress included, keeps its model.
 """
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from starpulse.board.model.acceptance import RENDER_APPROVAL
+
 __all__ = ["Cells", "Effect", "default_cell", "entered", "load"]
 
 _ENTRY_KEYS = {"lane", "set"}
 #: The fields a matrix value fills, each by the part of the cell that fills it.
 _FILLED = ("model", "effort")
+_RENDER_CELL = {"model": "deep", "effort": "high"}
 
 Cells = Mapping[str, Mapping[str, Mapping[str, str]]]
 
 
 def default_cell(task: Mapping[str, Any], defaults: Cells) -> Mapping[str, str]:
-    """The board's default `model` and `effort` for the task's `kind` and `size` fields, empty when the task or the
-    defaults lack them."""
+    """The board's default `model` and `effort` for the task's `kind` and `size` fields, lifted by a render approval among
+    its `acceptance_criteria`, empty when the task or the defaults lack them."""
     kind, size = task.get("kind"), task.get("size")
-    return defaults.get(str(kind), {}).get(str(size), {}) if kind and size else {}
+    cell = defaults.get(str(kind), {}).get(str(size), {}) if kind and size else {}
+    return _RENDER_CELL if cell.get("model") == "standard" and _approves_render(task) else cell
+
+
+def _approves_render(task: Mapping[str, Any]) -> bool:
+    marker = RENDER_APPROVAL.casefold()
+    return any(str(text).strip().casefold().startswith(marker) for text in task.get("acceptance_criteria") or ())
 
 
 @dataclass(frozen=True)
@@ -72,16 +84,28 @@ def entered(
     front: Mapping[str, Any],
     earlier: Mapping[str, Any] | None,
     key_of: Callable[[object], str | None] = keyed,
+    criteria: Sequence[str] | None = None,
 ) -> Mapping[str, Any]:
     """`front` with the fields the effects of the lane it now holds fill, when the write moved the task into it from
-    `earlier` (None for a create); `front` itself when it fills none. `key_of` reads the key a status or an effect's lane names."""
-    lane = key_of(front.get("status")) or keyed(front.get("status"))
-    if earlier is not None and (key_of(earlier.get("status")) or keyed(earlier.get("status"))) == lane:
-        return front
+    `earlier` (None for a create) or added a render approval in it; `front` itself when it fills none. `key_of` reads the
+    key a status or an effect's lane names, and `criteria` are the written task's when `front` does not hold them."""
+
+    def key(status: object) -> str:
+        return key_of(status) or keyed(status)
+
+    def of(lane: str) -> list[Effect]:
+        return [effect for effect in effects if key(effect.lane) == lane]
+
+    seen = front if criteria is None else {**front, "acceptance_criteria": criteria}
+    lane = key(front.get("status"))
+    was = None if earlier is None else key(earlier.get("status"))
     filled = dict(front)
-    for effect in effects:
-        if (key_of(effect.lane) or keyed(effect.lane)) == lane and not filled.get(effect.field):
-            value = effect.fill(filled)
-            if value is not None:
+    if earlier is not None and of(str(was)) and _approves_render(seen) and not _approves_render(earlier):
+        plain = {**front, "acceptance_criteria": ()}
+        if all(front.get(effect.field) == earlier.get(effect.field) == effect.fill(plain) for effect in of(lane)):
+            filled |= {effect.field: effect.fill(seen) for effect in of(lane)}
+    if was != lane:
+        for effect in of(lane):
+            if not filled.get(effect.field) and (value := effect.fill(seen)) is not None:
                 filled[effect.field] = value
     return front if filled == front else filled
