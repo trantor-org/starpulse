@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 lazy import psutil
 
@@ -42,6 +43,9 @@ class ClaudeCodeSessions:
 
     def identity(self) -> ClaudeCodeIdentity:
         return self._identity
+
+    def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
+        return str(uuid4())  # `claude --session-id` takes the id the caller mints
 
     def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
         return self._launch(task, verb, agent, session)

@@ -5,11 +5,13 @@ no entrypoint distinction and no bridge id of its own. Every method here that wo
 ``None`` or empty rather than reading a process's ``/proc/<pid>/environ`` to guess at it.
 """
 
+import subprocess
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from starpulse.contracts.adapters import StartFailedError
 from starpulse.event_log import cursor_sessions
 from starpulse.sessions.adapters.outbound import cursor_agent_notify
 from starpulse.sessions.adapters.outbound.cursor_agent_identity import CursorAgentIdentity
@@ -26,16 +28,31 @@ class CursorAgentSessions:
     def __init__(self, environ: Mapping[str, str] | None = None, transcripts: str | None = None) -> None:
         self.transcripts = Path(transcripts or cursor_sessions.DEFAULT_TRANSCRIPTS).expanduser()
         self._written = cursor_sessions.transcript_written(self.transcripts)
+        self._created: dict[str, float] = {}  # when this process made each chat: running before its first transcript
 
     def identity(self) -> CursorAgentIdentity:
         return CursorAgentIdentity(self.transcripts)
 
+    def new_session(self, run: Callable[..., Any], cwd: Path) -> str:
+        # cursor-agent takes no id for a new chat but mints one, which `--resume` then opens.
+        try:
+            done = run(
+                ["cursor-agent", "create-chat"], cwd=cwd, capture_output=True, text=True, check=False, timeout=60
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise StartFailedError(f"cursor-agent could not create a chat: {exc}") from exc
+        chat = done.stdout.strip()
+        if done.returncode != 0 or not chat:
+            cause = done.stderr.strip() or f"exit {done.returncode}"
+            raise StartFailedError(f"cursor-agent could not create a chat: {cause}")
+        self._created[chat] = time.time()
+        return chat
+
     def launch(self, task: str, verb: str, agent: tuple[str, str | None] | None, session: str) -> list[str]:
-        # cursor-agent takes no id for a new chat, so `session` goes unused.
         # --force skips the interactive allowlist stall in a non-interactive terminal. Cursor's model ids carry their
         # effort, so only the model of `agent` is passed.
         model = ["--model", agent[0]] if agent else []
-        return ["cursor-agent", *model, "--force", f"{verb} {task}"]
+        return ["cursor-agent", "--resume", session, *model, "--force", f"{verb} {task}"]
 
     def activity(self, assignee: str, now: float) -> dict[str, Any]:
         session = self.local_id(assignee)
@@ -52,7 +69,9 @@ class CursorAgentSessions:
         return "cli" if self.identity().live(session) else ""
 
     def local_id(self, session: str) -> str:
-        return session if self.identity().live(session) else ""
+        made = self._created.get(session, -cursor_sessions.LIVE_WINDOW_S)
+        unwritten = time.time() - made < cursor_sessions.LIVE_WINDOW_S and self._written(session) is None
+        return session if unwritten or self.identity().live(session) else ""
 
     def consumer_id(self, name: str) -> str:
         return ""  # Cursor conversations carry no holder URL a consumer could name.
