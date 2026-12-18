@@ -285,11 +285,11 @@ def session_activity(root: Path, session: str, *, now: float, tail: int = TAIL_B
 
 
 def background_active_at(root: Path, session: str, *, since: float) -> float | None:
-    """When a command `session` runs in the background last wrote its output file, its launch when the file is gone; None
-    when it runs none. A command runs when `session` moved it to the background since `since`, when its running process
-    started, and it has not exited: its transcript holds the launch and no completion notice or stop of it after. A
-    launch of an earlier process died with that process. A subagent's launch is recorded in the subagent's own
-    transcript, and one more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running."""
+    """When a command or subagent `session` runs in the background last wrote its output file, its launch when the file
+    is gone; None when it runs none. One runs when `session` put it in the background since `since`, when its running
+    process started, and it has not ended: its transcript holds the launch and no completion notice or stop of it after.
+    A launch of an earlier process died with that process. A command a subagent launches is recorded in the subagent's
+    own transcript, and a launch more than `BACKGROUND_TAIL_BYTES` back is past the read: both read as none running."""
     times = []
     for launched, output in _backgrounds(root, session, since=since).values():
         try:
@@ -300,11 +300,17 @@ def background_active_at(root: Path, session: str, *, since: float) -> float | N
 
 
 def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[float, str]]:
-    """Each background command `session` launched since `since` that has not exited, by id: its launch and output path."""
+    """Each background command or subagent `session` launched since `since` that has not ended, by id: its launch and
+    output path."""
     path = transcript_path(root, session)
     running: dict[str, tuple[float, str]] = {}
+    # a launch made by a script is recorded when the script returns, which can follow its notice
+    ended: set[str] = set()
     for line in tail(path, BACKGROUND_TAIL_BYTES) if path is not None else []:
-        if not any(mark in line for mark in ('"backgroundTaskId"', "<task-id>", '"task_id"')):
+        if not any(
+            mark in line
+            for mark in ('"backgroundTaskId"', '"async_launched"', '"resumedAgentId"', "<task-id>", '"task_id"')
+        ):
             continue
         try:
             entry = json.loads(line)
@@ -312,14 +318,19 @@ def _backgrounds(root: Path, session: str, *, since: float) -> dict[str, tuple[f
             continue
         result = entry.get("toolUseResult")
         if isinstance(result, dict):
-            if "backgroundTaskId" in result and (launched := _seconds(entry["timestamp"])) >= since:
-                running[result["backgroundTaskId"]] = (launched, str(result.get("backgroundOutputPath") or ""))
+            resumed = result.get("resumedAgentId")  # a message to an ended subagent runs it again
+            ended.discard(resumed)
+            agent = result.get("agentId") if result.get("status") == "async_launched" else None
+            started = result.get("backgroundTaskId") or agent or resumed
+            if started and started not in ended and (launched := _seconds(entry["timestamp"])) >= since:
+                running[started] = (launched, str(result.get("backgroundOutputPath") or result.get("outputFile") or ""))
             running.pop(result.get("task_id"), None)  # a TaskStop
         # the notice is queued, then handed to the turn as a user entry or an attachment
         notice = entry.get("content") or (entry.get("attachment") or {}).get("prompt") or _text(entry)
         if isinstance(notice, str) and notice.startswith("<task-notification>"):
-            for ended in TASK_ID.findall(notice):
-                running.pop(ended, None)
+            for done in TASK_ID.findall(notice):
+                ended.add(done)
+                running.pop(done, None)
     return running
 
 
