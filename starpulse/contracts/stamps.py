@@ -35,6 +35,7 @@ TIME_FIELDS = frozenset(
     {
         "active",
         "at",
+        "boundAt",
         "created",
         "entered",
         "enteredAt",

@@ -3,11 +3,11 @@
 import uuid
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, StringConstraints, TypeAdapter
 
 from starpulse.contracts.store_values import Harness
 
-__all__ = ["Harness", "SessionId", "checked_session_ref", "session_ref"]
+__all__ = ["Harness", "HolderId", "SessionId", "checked_session_ref", "holder_id", "session_ref"]
 
 
 def _canonical_uuid(value: str) -> str:
@@ -16,6 +16,19 @@ def _canonical_uuid(value: str) -> str:
 
 #: A harness session's id: a UUID, kept as its lowercase hyphenated text; anything else is refused.
 SessionId = Annotated[str, AfterValidator(_canonical_uuid)]
+#: A claude.ai session link, which the session-start service has named holders by.
+_ClaudeLink = Annotated[str, StringConstraints(pattern=r"^https://claude\.ai/code/(session|cse)_\w+$")]
+#: The id a session held a task under: its UUID, or another form as one becomes an option, added to this union.
+HolderId = SessionId | _ClaudeLink
+_HOLDER: TypeAdapter[str] = TypeAdapter(HolderId)
+
+
+def holder_id(name: str | None) -> str | None:
+    """`name` as a `HolderId`, else None: no holder, or a name that is no session's id, as a `tmux:` terminal's."""
+    try:
+        return _HOLDER.validate_python(name)
+    except ValueError:
+        return None
 
 
 def session_ref(harness: str, session: str) -> str:

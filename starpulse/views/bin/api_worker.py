@@ -311,7 +311,9 @@ def serve_page(
         harness_settings=kept_harnesses,
         harness=config.harness,
         ask_start=partial(start_requests.ask, state) if config.start_sessions and config.task_actor else None,
-        dispatch=dispatcher(log, config.session_harness().local_id),
+        dispatch=dispatcher(
+            log, config.session_harness().local_id, partial(identity.harness_of, default=config.harness)
+        ),
         tell_holder=teller(log, feed),
         open_incident=partial(incident_requests.request, state) if config.task_actor else None,
         incident_requires=config.bridge.incident_requires,

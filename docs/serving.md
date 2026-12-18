@@ -421,7 +421,9 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
 GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, `criteria`,
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
-                   (the scope of the incident it owns, else null) and `rel.pull_requests` in full (body and refs). No Event history or machine path; 404 for a task the board does not
+                   (the scope of the incident it owns, else null), `rel.pull_requests` in full (body and refs) and `rel.sessions`, the
+                   harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces}`, `replaces` being a UUID or
+                   a claude.ai session link, else null. No Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410. The page no longer opens it: it follows the `GET /api/jobs` event stream
