@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 from starpulse.contracts.adapters import Pool, Rerun, RunStatus
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
-from starpulse.contracts.api.dto.dag import DagBody, Domain
+from starpulse.contracts.api.dto.dag import Domain, JobBody, JobPhase, JobRun
 from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task_graph import (
     BoardLevel,
@@ -271,18 +271,6 @@ class JobFacts(_Api):
     rerun: Rerun | None
 
 
-class JobRun(_Api):
-    """One run in a job's Runs list. A live run has no `endedAt`: it has run since `startedAt`."""
-
-    key: str
-    status: RunStatus
-    line: str
-    url: str
-    live: bool
-    startedAt: float | None
-    endedAt: float | None
-
-
 class JobRow(_Api):
     """One job as the Jobs view draws it. `phase` is `running` for a job with a run in flight, `queued`, `failed`,
     `idle` before any run and `ok`; `note` the line its row carries in place of its schedule; `steps` each step's
@@ -292,7 +280,7 @@ class JobRow(_Api):
     name: str
     domain: str
     process: str | None
-    phase: Literal["running", "queued", "failed", "idle", "ok"]
+    phase: JobPhase
     group: str
     note: str
     steps: dict[str, RunStatus]
@@ -301,7 +289,7 @@ class JobRow(_Api):
     step: str
     facts: JobFacts
     runs: list[JobRun]
-    job: DagBody
+    job: JobBody
 
 
 class JobPanes(_Api):

@@ -30,7 +30,7 @@ from dataclasses import asdict
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal, signal_of
-from starpulse.metrics.model.steps import NO_SKILL, owned_of, session_totals
+from starpulse.metrics.model.steps import NO_SKILL, owned_of, profile_totals, session_totals
 from starpulse.metrics.model.traces import cases_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
@@ -66,7 +66,7 @@ def _carry() -> dict[str, Any]:
 
 
 def _nothing() -> dict[str, Any]:
-    return {"calls": None, "cost": [], "case": None}
+    return {"calls": None, "cost": [], "profiles": {}, "case": None}
 
 
 def _repeats(calls: Iterable[Signal], before: str | None) -> tuple[set[str], str | None]:
@@ -185,6 +185,7 @@ def _done_with(held: dict[str, Any], rows: list[dict[str, Any]], case: dict[str,
     return {
         "calls": session_totals(steps_of(rows), held["calls"]),
         "cost": cost_of(rows, held["cost"]),
+        "profiles": profile_totals(steps_of(rows), held.get("profiles")),
         "case": case,
     }
 

@@ -21,8 +21,9 @@ from collections import Counter
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal
+from starpulse.metrics.model.spend import wte
 
-__all__ = ["NO_SKILL", "Owned", "owned_of", "session_increase", "session_totals"]
+__all__ = ["NO_SKILL", "Owned", "owned_of", "profile_of_most", "profile_totals", "session_increase", "session_totals"]
 
 #: The skill of a step taken before the session loaded any.
 NO_SKILL = "none"
@@ -103,6 +104,26 @@ def session_totals(steps: list[dict[str, Any]], before: dict[str, Any] | None = 
     calls.update(name for step in main for name in step["activities"])
     prompts = (prompt for step in main if (prompt := sum(step["tokens"][n] for n in _PROMPT)))
     return {"calls": dict(calls), "prompt": next(prompts, None) if held["prompt"] is None else held["prompt"]}
+
+
+def profile_totals(steps: list[dict[str, Any]], before: dict[str, float] | None = None) -> dict[str, float]:
+    """The `wte` of one session's main-thread step rows per `<model> <effort>` pair, those naming no model left out.
+    `before` is the totals of the rows ahead of `steps`, which these are added to."""
+    held = dict(before or {})
+    for step in steps:
+        if step["origin"] == "main" and step["model"]:
+            pair = f"{step['model']} {step['effort']}"
+            held[pair] = held.get(pair, 0.0) + wte(step["tokens"])
+    return held
+
+
+def profile_of_most(totals: dict[str, float]) -> tuple[str, str | None] | None:
+    """The `(model, effort)` that did most of the work `totals` holds, None when it holds none; an unrecorded effort
+    reads as None."""
+    if not totals:
+        return None
+    model, _, effort = max(totals, key=totals.__getitem__).partition(" ")
+    return model, effort or None
 
 
 def session_increase(before: dict[str, Any] | None, after: dict[str, Any]) -> tuple[dict[str, int], int | None]:

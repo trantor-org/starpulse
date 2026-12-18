@@ -38,7 +38,9 @@ type Board {
   """
   machines(only: String = null): [Machine!]!
 
-  """Every runs workflow, as `GET /api/jobs` lists it."""
+  """
+  Every runs workflow, as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`.
+  """
   dags: [Job!]!
 
   """The error a runs instance reported, null when none."""
@@ -348,7 +350,7 @@ type JobActiveRun {
 }
 
 """
-The jobs after one change: every job now, each as `GET /api/jobs` lists it, and the error a runs instance reported.
+The jobs after one change: every job now, each as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`, and the error a runs instance reported.
 """
 type JobChange {
   jobs: [Job!]!

@@ -1,5 +1,7 @@
 """The DAGs and domains the page draws."""
 
+from typing import Literal
+
 from pydantic import Field
 
 from starpulse.contracts.adapters import ActiveRun, Pool, RecentRun, Rerun, RunStatus, Step
@@ -36,6 +38,35 @@ class DagBody(_Api):
     pool: str | None = Field(default=None, description="The name of the pool the workflow runs on; empty when none.")
 
 
+class JobRun(_Api):
+    """One run in a job's Runs list. A live run has no `endedAt`: it has run since `startedAt`."""
+
+    key: str
+    status: RunStatus
+    line: str
+    url: str
+    live: bool
+    startedAt: float | None
+    endedAt: float | None
+
+
+JobPhase = Literal["running", "queued", "failed", "idle", "ok"]
+
+
+class JobBody(DagBody):
+    """A job: a runs workflow with what its runs say of it now. `phase` is `running` for a job with a run in flight,
+    `queued`, `failed`, `idle` before any run and `ok`."""
+
+    phase: JobPhase
+    note: str = Field(
+        description="The line of the run the job is in, else of its newest failed run; empty when it has neither to tell."
+    )
+    stepStatus: dict[str, RunStatus] = Field(
+        description="Each step's status in the first run in flight, else as the job's latest run left it."
+    )
+    runs: list[JobRun] = Field(description="The runs in flight first, then the closed ones, newest first.")
+
+
 class DomainDag(_Api):
     name: str
 
@@ -61,7 +92,7 @@ class Jobs(_Api):
     `jobs` subscription from it carries every change after."""
 
     position: int
-    items: list[DagBody]
+    items: list[JobBody]
     total: int
     error: str | None
     domains: list[Domain] = Field(description="The DAG domains the config declares.")

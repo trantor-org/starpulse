@@ -11,7 +11,7 @@ from pydantic.json_schema import GenerateJsonSchema, models_json_schema
 
 from starpulse.contracts.api.dto.adapters import AdapterConfig, AdapterConfigs
 from starpulse.contracts.api.dto.admin import Admin
-from starpulse.contracts.api.dto.dag import DagBody, Jobs
+from starpulse.contracts.api.dto.dag import JobBody, Jobs
 from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
 from starpulse.contracts.api.dto.graphql import GraphqlResponse
 from starpulse.contracts.api.dto.harnesses import Harnesses, HarnessSession, HarnessSessions
@@ -103,7 +103,7 @@ BODIES: dict[str, Any] = {
     "scheduler_change": SchedulerChange,
     "health_change": Health,
     "jobs": Jobs | ApiError,
-    "job": DagBody | ApiError,
+    "job": JobBody | ApiError,
     "tasks": TaskSummaryPage | TaskCount | ApiError,
     "task_detail": TaskDetail | ApiError,
     "task_rows": MachineTaskPage | ApiError,

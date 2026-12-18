@@ -7,6 +7,9 @@ source that sends its end event, and one scheduled event at that source's bound:
 delivery, within `CI_BOUND_S`, and a base push's mergeability with the answer `pull_deliveries` reads, within
 `JUDGE_BOUND_S`. The end event cancels the bound. A bound that falls reads once, logs the miss as a defect counted in
 `misses`, and derives the tasks citing the pull request as the end event would have.
+
+An answer the record holds while its verdict still reads unknown is bounded the same way (`unheard`): the event that moves
+the verdict is due within `JUDGE_BOUND_S`, and past it the answer is told to the task actor, which stops waiting on it.
 """
 
 import logging
@@ -21,6 +24,7 @@ from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.required import rollup_state
+from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.ports.forge import ForgeReads
 
 __all__ = ["AWAITS", "CHECKS_AWAIT", "CI_BOUND_S", "JUDGED", "JUDGE_AWAIT", "JUDGE_BOUND_S", "PullReader"]
@@ -43,7 +47,8 @@ JUDGE_BOUND_S = 300.0
 CHECKS_AWAIT = "checks:"
 #: The deadline key prefix of a base push's mergeability await, then the pull request's URL.
 JUDGE_AWAIT = "judged:"
-AWAITS = (CHECKS_AWAIT, JUDGE_AWAIT)
+VERDICT_AWAIT = "verdict:"
+AWAITS = (CHECKS_AWAIT, JUDGE_AWAIT, VERDICT_AWAIT)
 #: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
 JUDGED = ("MERGEABLE", "CONFLICTING")
 
@@ -100,6 +105,8 @@ class PullReader:
         self._settled: dict[str, tuple[Version, str | None, float]] = {}
         #: Per pull request, what its mergeability await's bound reads when it falls.
         self._judging: dict[str, tuple[Version, str, int]] = {}
+        #: Per pull request, the version whose stored answer was first seen unheard, and when that wait's bound falls.
+        self._unheard: dict[str, tuple[Version, float]] = {}
         #: The mergeability reads of each version that gave no answer.
         self._unanswered: Counter[tuple[str, Version]] = Counter()
         #: The versions whose conflict was confirmed against GitHub's head.
@@ -130,9 +137,40 @@ class PullReader:
 
     def lapsed(self, key: str) -> None:
         """The bound of an await fell: read once, as its end event would have changed the record, and derive."""
-        url = key.split(":", 1)[1]
-        lapse = self._checks_lapsed if key.startswith(CHECKS_AWAIT) else self._judge_lapsed
-        self._hand_in(url, "bound", lambda: lapse(url))
+        kind, colon, url = key.partition(":")
+        lapses = {
+            CHECKS_AWAIT: self._checks_lapsed,
+            JUDGE_AWAIT: self._judge_lapsed,
+            VERDICT_AWAIT: self._verdict_lapsed,
+        }
+        self._hand_in(url, "bound", lambda: lapses[kind + colon](url))
+
+    def unheard(self, url: str) -> str:
+        """For a pull request whose verdict reads unknown whether it merges: GitHub's answer once it has stood for
+        `JUDGE_BOUND_S`, as the event that moves the verdict never came, else "". The first call arms that bound."""
+        record = self.record(url)
+        if not record or record["mergeable"] not in JUDGED:
+            return ""
+        version = self._stored_version(url)
+        held = self._unheard.get(url)
+        if held is None or held[0] != version:  # a push or a new base tip starts a bound of its own
+            self._unheard[url] = held = (version, self._wall() + JUDGE_BOUND_S)
+            self._arm(VERDICT_AWAIT + url, held[1])
+        return record["mergeable"] if self._wall() >= held[1] else ""
+
+    def _stored_version(self, url: str) -> Version:
+        record = pull_record(self._store, url, detailed=True) or {}
+        detail = record.get("detail") or {}
+        return record.get("headRefOid", ""), detail.get("mergeBase") or detail.get("baseOid")
+
+    def _verdict_lapsed(self, url: str) -> bool:
+        record = pull_record(self._store, url)
+        if not (record and record["state"] == "OPEN" and verdict_of(record)["conflict"] == "unknown"):
+            return False  # it ended, or the event arrived
+        if (held := self._unheard.get(url)) is None or held[0] != self._stored_version(url):
+            return False  # its answer for the new version arms its own bound
+        self._missed("verdict", f"whether {url} merges")
+        return True
 
     def record(self, url: str) -> dict[str, Any] | None:
         """The pull request's stored record, its mergeability GitHub's answer for the head and base it is on."""
@@ -195,7 +233,7 @@ class PullReader:
         self._read_failed(kind)
 
     def _missed(self, kind: str, what: str) -> None:
-        logger.error("task actor: defect: %s sent no end event within its bound; reading it once", what)
+        logger.error("task actor: defect: %s sent no end event within its bound", what)
         with self._counting:
             self.misses[kind] += 1
         self._await_missed(kind)

@@ -507,7 +507,7 @@ class TaskChange(_Api):
 
 
 class JobChange(_Api):
-    """The jobs after one change: every job now, each as `GET /api/jobs` lists it, and the error a runs instance reported."""
+    """The jobs after one change: every job now, each as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`, and the error a runs instance reported."""
 
     jobs: list[DagBody]
     error: str | None = None
@@ -608,7 +608,10 @@ class GraphBoard(_Api):
     machines: list[GraphMachine] = Field(
         ..., description="Every machine the page draws, the board's first; `only` keeps the one of that name."
     )
-    dags: list[DagBody] = Field(..., description="Every runs workflow, as `GET /api/jobs` lists it.")
+    dags: list[DagBody] = Field(
+        ...,
+        description="Every runs workflow, as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`.",
+    )
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
     layout: list[BoardLevel] = Field(
         ..., description="The Board laid out for each line count; empty until the server computes it."

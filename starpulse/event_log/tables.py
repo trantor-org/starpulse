@@ -572,7 +572,8 @@ task_spend = Table(
 #: the harness' enum name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the
 #: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
-#: when; null for a session no dispatch bound.
+#: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
+#: session ledger folds its telemetry; null before any.
 session_tasks = Table(
     "session_tasks",
     metadata,
@@ -585,6 +586,8 @@ session_tasks = Table(
     Column("replaces", String),
     Column("rebind", Boolean),
     Column("dispatched_at", UtcDateTime),
+    Column("model", String),
+    Column("effort", String),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     UniqueConstraint("harness", "session"),
     Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),

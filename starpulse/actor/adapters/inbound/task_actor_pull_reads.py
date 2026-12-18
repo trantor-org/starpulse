@@ -226,12 +226,12 @@ class PullReadsMixin:
         name = agent["id"]
         own = self._own_prs(agent)
         for url in own:
-            state, _, draft, _, conflict, checks, _, _, settled = self._pull_state(url)
-            unjudged = state == "OPEN" and not draft and checks == "passed" and conflict == "unknown"
+            state, _, _, _, conflict, _, _, _, settled = self._pull_state(url)
+            unjudged = self._unjudged(url) and not self.reads.unheard(url)  # an answer no event delivered ends no wait
             # a pending head, or a failure while a required check still runs, is a wait: its verdict is not settled
             if not state or state == "OPEN" and not settled and conflict != "conflicted" or unjudged:
                 # no state: the pulls consumer lags the delivery; a conflicting head runs no checks; green checks with
-                # mergeability still computing hold Review, whose read lands as the event
+                # mergeability still computing hold Review, whose read lands as the event, until the event is past its bound
                 found = PULL_URL.fullmatch(url)
                 event = "pull request record" if not state else "mergeable" if unjudged else "checks"
                 return {"event": event, **({"pr": int(found[2])} if found else {})}
@@ -262,6 +262,21 @@ class PullReadsMixin:
             ):
                 return {"event": f"{machine} machine"}
         return None
+
+    def _unjudged(self: TaskActor, url: str) -> bool:
+        """Whether the pull request is ready and green with no verdict yet on whether it merges."""
+        state, _, draft, _, conflict, checks, *_ = self._pull_state(url)
+        return state == "OPEN" and not draft and checks == "passed" and conflict == "unknown"
+
+    def _dead_wait(self: TaskActor, agent: dict[str, Any]) -> str:
+        """What the holder is told of an own pull request whose mergeability no event will deliver, "" with none."""
+        for url in self._own_prs(agent):
+            if self._unjudged(url) and (answer := self.reads.unheard(url)):
+                return (
+                    f"GitHub answered {answer} for {url} but the board's verdict still reads unknown, so no event "
+                    "ends that wait; if the board is at fault, open or join its incident with board_incident"
+                )
+        return ""
 
     def _judged_on(self: TaskActor, name: str) -> str:
         """Each own pull request of `name`, with the head and checks verdict the store holds."""

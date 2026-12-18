@@ -8,14 +8,14 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, select, update
 from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.harness import Harness, SessionId, holder_id
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import session_tasks
 
-__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "started"]
+__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "ran", "started"]
 
 _SESSION = TypeAdapter(SessionId)
 
@@ -74,6 +74,15 @@ def bound(db: Connection, harness: str, session: str) -> tuple[str | None, float
     return (None, None) if row is None else (row.task, row.at and row.at.timestamp())
 
 
+def ran(db: Connection, harness: str, session: str, model: str, effort: str | None) -> None:
+    """Keep `model` and `effort`, the pair that did most of the main-thread work of `session` of `harness`, on its
+    binding."""
+    c = session_tasks.c
+    db.execute(
+        update(session_tasks).where(c.harness == harness, c.session == session).values(model=model, effort=effort)
+    )
+
+
 def _of(task: str) -> Any:
     return session_tasks.c.task_id == task_uuid.of(task)
 
@@ -86,13 +95,20 @@ def started(engine: Engine, task: str) -> bool:
 
 
 def links(engine: Engine, task: str) -> list[dict[str, Any]]:
-    """`{session, harness, boundAt, replaces}` of each session bound to `task`, oldest binding first; `replaces` is None
-    for a holder with no session id."""
+    """`{session, harness, boundAt, replaces, model, effort}` of each session bound to `task`, oldest binding first;
+    `replaces` is None for a holder with no session id, `model` and `effort` for a session whose telemetry gave none."""
     c = session_tasks.c
-    found = select(c.session, c.harness, c.at, c.replaces).where(_of(task)).order_by(c.at, c.id)
+    found = select(c.session, c.harness, c.at, c.replaces, c.model, c.effort).where(_of(task)).order_by(c.at, c.id)
     with engine.connect() as db:
         return [
-            {"session": row.session, "harness": row.harness, "boundAt": row.at, "replaces": holder_id(row.replaces)}
+            {
+                "session": row.session,
+                "harness": row.harness,
+                "boundAt": row.at,
+                "replaces": holder_id(row.replaces),
+                "model": row.model,
+                "effort": row.effort,
+            }
             for row in db.execute(found)
         ]
 
