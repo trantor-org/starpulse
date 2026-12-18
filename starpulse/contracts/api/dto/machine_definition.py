@@ -3,7 +3,18 @@ field, and the policy tables' columns."""
 
 from typing import Annotated, Literal, TypedDict
 
-from pydantic import AfterValidator, Field, JsonValue, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    model_validator,
+    with_config,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from starpulse.contracts.api._base import _Api, _Request
@@ -198,6 +209,8 @@ MachineType = Literal["machine", "phase machine", "sub-machine"]
 class LedgerPlace(_Api):
     """Where one state sits on the Star Map's machine screen, before the page scales it to its canvas."""
 
+    model_config = ConfigDict(extra="forbid")
+
     column: int = Field(..., description="Its breadth-first depth from the initial state, from 0.")
     row: int = Field(..., description="0 on the main line, below zero above it, above zero below it.")
     inColumn: int = Field(..., description="How many states share its column, itself included.")
@@ -206,6 +219,7 @@ class LedgerPlace(_Api):
     )
 
 
+@with_config(ConfigDict(extra="forbid"))
 class MachineGeometry(TypedDict, total=False):
     """A machine's computed layout: every machine's `ledger` by state id, the Board's and the phase machine's `levels`,
     and the Board's `review`."""
