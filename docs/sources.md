@@ -214,7 +214,7 @@ A consumer that is down delays its work only: the stream holds its messages.
    `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
 5. The reads' cursors and ETags live in the `github-reads` NATS key-value bucket, one JSON value `{"cursor", "etag"}` per name.
 
-### Redeliver failed deliveries when the receiver starts
+### Redeliver failed deliveries
 
 GitHub never retries a delivery the receiver refused or missed, so the `pulls` child asks for it at its start: at each start it
 reads the App's deliveries, newest first, back to one hour before the start of the last finished pass (never past
@@ -230,6 +230,14 @@ accepts only the App's own JWT on `/app/...`, so each request is signed with a n
 `GH_APP_ID` and the key file at `GH_APP_PRIVATE_KEY_PATH`. With either unset, or when GitHub answers an error, the start
 logs `github start: redelivery failed` with the cause; a redelivery GitHub refuses logs its path. Each start that read the
 list logs one line, `github start: requested N redeliveries`, and `N` is 0 when nothing was lost.
+
+A delivery that fails while the receiver runs, such as one GitHub timed out, does not wait for the next start. Each signed
+delivery that arrives starts a check, at most one a minute and on a thread of its own: it reads only the deliveries GitHub
+lists as failed (`status=failure`) since the last check, and asks for each again. No timer runs it, so in a quiet spell a
+lost delivery waits for the next one to arrive. A check asks only for a first attempt, so a delivery the receiver always
+refuses is not sent round again and again; a redelivery that fails waits for the next start. A check that asked for any logs
+`github arrival: requested N redeliveries`, and one GitHub does not answer logs `github arrival: redelivery failed` and is
+made again by a later arrival. It needs `reconcile_token_env` too.
 
 A fact GitHub never sent, and an outage longer than 3 days, are not recovered.
 
@@ -526,8 +534,8 @@ What does not map cleanly:
 
 Pull request events reach the event log through the App webhook: point the App's webhook at the receiver described in
 [Take GitHub webhook deliveries](#take-github-webhook-deliveries). The webhook is the only delivery path; a
-failed delivery is redelivered when the receiver starts ([Redeliver failed deliveries when the receiver
-starts](#redeliver-failed-deliveries-when-the-receiver-starts)).
+failed delivery is redelivered when a later one arrives, and when the receiver starts ([Redeliver failed
+deliveries](#redeliver-failed-deliveries)).
 
 - **`pull-request` machine.** `PR_OPENED` and `PUSHED`, then `CHECKS_PENDING` until the required checks of the head
   finish, `CHECKS_PASSED` or `CHECKS_FAILED` (with `settled`), `MERGEABLE` or `CONFLICTED` for the head, then
