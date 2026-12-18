@@ -16,15 +16,12 @@ vi.mock("./render/renderer", () => ({ renderer: () => ({ start: vi.fn(), stop: v
 const page = readFileSync(new NodeURL("../index.html", import.meta.url), "utf8");
 const frames = page.slice(page.indexOf("<body>") + 6, page.indexOf('<script type="module"'));
 const STATUS = { enabled: true, harness: "claude-code", sampledAt: null, dimensions: [{ name: "cpu", use: 41, limit: 80 }] };
-const state = (id: string) => ({ id, name: id, initial: id === "ready", final: false, role: null, priority: 0 });
-/** The Kanban's View model of an empty board, which the feed reads whatever view the page shows. */
-const MODEL = {
-  view: "kanban", template: "kanban", position: 7,
-  model: {
-    taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, machines: [{ name: "board", states: LIFECYCLE_ROLES.lanes!.map(state), transitions: [], submachines: [], launches: {}, writers: {} }],
-    columns: LIFECYCLE_ROLES.lanes!.map((id) => ({ state: id, label: id, count: 0, stacks: [] })),
-    off: [], settled: [], milestoneDone: [], archivedToday: 0, rows: [], stacks: [], holds: {}, holders: [], outline: [], options: { assignees: [], milestones: [], labels: [] }, cross: {},
-  },
+/** The Kanban's list and detail reads of an empty board, which the feed reads whatever view the page shows. */
+const EMPTY: Record<string, unknown> = {
+  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
+  "/api/tasks?limit=250": { position: 7, items: [], next: null },
+  "/api/tasks?doneWithinDays=1&limit=250": { position: 7, items: [], next: null },
+  "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
 
@@ -65,8 +62,8 @@ describe("the Admin page's scheduler and health", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       asked.push(String(url));
       if (url === "/api/health") return health.response;
-      if (url === "/api/views/kanban/model") return Response.json(MODEL);
-      if (url === "/api/tasks?from=7&view=kanban") return tasks.response;
+      if (url in EMPTY) return Response.json(EMPTY[url]);
+      if (url === "/api/tasks?from=7") return tasks.response;
       if (url === "/api/scheduler?from=1") return scheduler.response;
       if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
       return new Response("{}", { status: 503 });

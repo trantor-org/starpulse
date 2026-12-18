@@ -106,7 +106,7 @@ describe("a Kanban opened on a direct task link", () => {
     expect(host.querySelector("[role=dialog]")?.getAttribute("aria-busy")).toBe("false");
     expect(host.querySelector(".mh")?.textContent).toContain("the Detail's description");
     // the milestone's own document is its own resource; the task is read once, over REST
-    expect(asked.filter((url) => url.startsWith("/api/tasks") || url === "/graphql")).toEqual(["/api/tasks/TASK-9"]);
+    expect(asked.filter((url) => url.startsWith("/api/tasks") || url === "/graphql")).toEqual(["/api/tasks/TASK-9", "/api/tasks/TASK-9/rows"]);
   });
 
   it("opens nothing for an id the board has no record of", async () => {

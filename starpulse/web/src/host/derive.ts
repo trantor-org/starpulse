@@ -1,12 +1,13 @@
-// What the Kanban draws from the held cards, outside its template: the Cards placed on the server's columns and narrowed by the
-// Interaction state, and the hovered card's dependency chain. The groups, counts and options come from the server (`KanbanDerived`).
-import type { Column as ViewColumn, KanbanDerived, Roles } from "../api";
+// What the Kanban draws from the held cards, outside its template: the Cards placed in their columns and narrowed by the
+// Interaction state, and the hovered card's dependency chain. The groups, counts and options are `kanbanDerived`'s.
+import type { KanbanDerived, Roles } from "../api";
+import { edges, milestoneNumber, reach } from "../features/kanban/kanbanDerived";
 import { LABEL, byId, filtered, roleOf, unheld, type Bucket, type Column, type KanbanTask, type Layout, type Prefs, type Stack } from "../features/kanban/kanbanModel";
 
-/** The server's derived values before it has sent any. */
+/** The derived values before the Kanban's reads have answered. */
 export const NO_DERIVED: KanbanDerived = { stacks: [], holds: {}, holders: [], outline: [], options: { assignees: [], milestones: [], labels: [] }, cross: {} };
 
-/** The server's label counts that contain the word being typed (the last word of the bar, after a `label:` prefix), in the server's order. */
+/** The label counts that contain the word being typed (the last word of the bar, after a `label:` prefix), in their order. */
 export function matchingLabels(labels: KanbanDerived["options"]["labels"], query: string): KanbanDerived["options"]["labels"] {
   const word = /\S+$/.exec(query)?.[0].toLowerCase().replace(LABEL, "") ?? "";
   return word ? labels.filter(({ label }) => label.toLowerCase().includes(word)) : [];
@@ -20,9 +21,6 @@ export const boardCount = (tasks: KanbanTask[], roles: Roles): number => {
   const lanes = columnsOf(roles);
   return tasks.filter((t) => lanes.includes(t.lane)).length;
 };
-
-/** The number in a key like `m-76`; a task with no milestone sorts below every one. */
-const milestoneNumber = (milestone: string) => (milestone ? Number(/^m-(\d+)/.exec(milestone)?.[1] ?? 0) : -1);
 
 /** The working lane's unheld tasks that the bar, assignee and milestone filters and the hidden folds leave on the board. */
 export const unheldShown = (tasks: KanbanTask[], roles: Roles, prefs: Prefs) =>
@@ -53,32 +51,17 @@ function place(stacks: Placed, t: KanbanTask) {
   stack.tasks.splice(at < 0 ? stack.tasks.length : at, 0, t);
 }
 
-/**
- * The lanes' Cards where the server's columns put them. The server grouped and ordered the first read; a Card since moved, added or gone
- * is placed or dropped here, and every other keeps the server's place.
- */
-function arranged(server: ViewColumn[], tasks: KanbanTask[], lanes: string[]): Map<string, Placed> {
-  const held = new Map(tasks.map((t) => [t.id, t])), kept = new Set<string>();
-  const placed = new Map(lanes.map((lane): [string, Placed] => {
-    const stacks = (server.find((c) => c.state === lane)?.stacks ?? []).map(({ milestone, cards }) => ({
-      milestone: milestone ?? "",
-      tasks: cards.flatMap((card) => {
-        const t = held.get(card.id);
-        if (!t || t.lane !== lane || t.milestone !== (milestone ?? "") || t.entered !== (card.entered ?? 0)) return [];
-        kept.add(t.id);
-        return [t];
-      }),
-    }));
-    return [lane, stacks];
-  }));
-  for (const t of tasks) if (!kept.has(t.id) && placed.has(t.lane)) place(placed.get(t.lane)!, t);
+/** The lanes' Cards, grouped by milestone and ordered. */
+function arranged(tasks: KanbanTask[], lanes: string[]): Map<string, Placed> {
+  const placed = new Map(lanes.map((lane): [string, Placed] => [lane, []]));
+  for (const t of tasks) if (placed.has(t.lane)) place(placed.get(t.lane)!, t);
   return placed;
 }
 
 /**
- * A bucket's Waiting stacks as the server grouped them, narrowed to the cards that pass the filters: a stack keeps the members that pass
+ * A bucket's Waiting stacks as `kanbanDerived` grouped them, narrowed to the cards that pass the filters: a stack keeps the members that pass
  * and stays one stack, whatever the filters hid of it. When its top is hidden the first member to pass draws as the top and `hiddenTop` names
- * the blocker the filters hid. A card the server grouped with none is a stack of its own. The stacks keep the bucket's order of their tops.
+ * the blocker the filters hid. A card grouped with none is a stack of its own. The stacks keep the bucket's order of their tops.
  */
 function narrowed(inBucket: KanbanTask[], grouped: Map<string, KanbanDerived["stacks"][number]>): Stack[] {
   const here = new Map(inBucket.map((t) => [t.id, t])), placed = new Set<string>(), at = new Map(inBucket.map((t, i) => [t.id, i]));
@@ -93,7 +76,7 @@ function narrowed(inBucket: KanbanTask[], grouped: Map<string, KanbanDerived["st
   return stacks.sort((a, b) => at.get(a.top.id)! - at.get(b.top.id)!);
 }
 
-/** Each visible Waiting task's Waiting blockers in other milestones that are visible too, from the server's unfiltered ones. */
+/** Each visible Waiting task's Waiting blockers in other milestones that are visible too, from the unfiltered ones. */
 function crossLinks(visible: KanbanTask[], cross: KanbanDerived["cross"]): Map<string, KanbanTask[]> {
   const here = new Map(visible.map((t) => [t.id, t]));
   const links = new Map<string, KanbanTask[]>();
@@ -104,12 +87,12 @@ function crossLinks(visible: KanbanTask[], cross: KanbanDerived["cross"]): Map<s
   return links;
 }
 
-/** The drawn columns: the server's, the changes since placed on them, narrowed to what the filters and the hidden folds leave. */
-export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs, server: ViewColumn[] = [], derived: KanbanDerived = NO_DERIVED): Layout {
+/** The drawn columns, narrowed to what the filters and the hidden folds leave. */
+export function layout(tasks: KanbanTask[], names: Record<string, string>, roles: Roles, prefs: Prefs, derived: KanbanDerived = NO_DERIVED): Layout {
   const lanes = columnsOf(roles);
   const drawn = tasks.filter((t) => lanes.includes(t.lane));
   const visible = drawn.filter((t) => !prefs.hiddenTasks.has(t.id) && !prefs.hiddenMilestones.has(t.milestone) && filtered(t, prefs));
-  const shown = new Set(visible), placed = arranged(server, drawn, lanes);
+  const shown = new Set(visible), placed = arranged(drawn, lanes);
   const grouped = new Map(derived.stacks.flatMap((s) => s.members.map((id): [string, KanbanDerived["stacks"][number]] => [id, s])));
   const columns = lanes.map((id): Column => {
     const buckets = placed.get(id)!.flatMap(({ milestone, tasks }): Bucket[] => {
@@ -133,32 +116,6 @@ export function whyHidden(tasks: KanbanTask[], roles: Roles, prefs: Prefs, id: s
   if (prefs.hiddenMilestones.has(t.milestone)) return "its milestone is hidden";
   if (!filtered(t, prefs)) return "filtered out";
   return prefs.folded.has(t.milestone) ? "in a folded milestone" : null;
-}
-
-/** The dependency edges between open tasks: each task's open dependencies, and each task's Waiting dependents. */
-function edges(tasks: KanbanTask[], roles: Roles) {
-  const open = new Set(tasks.filter((t) => t.lane !== roles.done).map((t) => t.id));
-  const waitsOn = new Map<string, string[]>(), heldBy = new Map<string, string[]>();
-  for (const t of tasks) {
-    const deps = t.dependencies.filter((d) => open.has(d));
-    if (t.lane === roles.done || !deps.length) continue;
-    waitsOn.set(t.id, deps);
-    if (t.lane === roles.waiting) for (const d of deps) heldBy.set(d, [...(heldBy.get(d) ?? []), t.id]);
-  }
-  return { waitsOn, heldBy };
-}
-
-/** Every task reachable from `id` along `next`, `id` itself left out, each once. */
-function reach(id: string, next: Map<string, string[]>): Set<string> {
-  const seen = new Set<string>(), todo = [id];
-  for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
-    for (const n of next.get(at) ?? []) {
-      if (n === id || seen.has(n)) continue;
-      seen.add(n);
-      todo.push(n);
-    }
-  }
-  return seen;
 }
 
 /** A task's chain: the Waiting tasks it holds and the open tasks it waits on, both transitively. */

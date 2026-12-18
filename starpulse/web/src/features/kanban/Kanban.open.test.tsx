@@ -43,9 +43,9 @@ const detailOf = (over: object = {}) => ({
   ...over,
 });
 
-const TRACE = /^\/api\/views\/star-map\/tasks\/[^/]+\/model$/;
-/** The task's trace as GET /api/views/star-map/tasks/{id}/model answers it: each machine's whole trail. */
-const traceOf = (rows: object[] = [{ machine: "build", trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ model: { rows } }) });
+const TRACE = /^\/api\/tasks\/[^/]+\/rows$/;
+/** The task's rows as GET /api/tasks/{id}/rows answers them: each machine's whole trail. */
+const traceOf = (rows: object[] = [{ machine: "build", trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ position: 1, items: rows }) });
 
 /** What a request asks for: `record TASK-N` for a task's Detail, else its URL. */
 const asked = (url: string): string => {
@@ -85,7 +85,7 @@ describe("opening a task's modal", () => {
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/views/star-map/tasks/TASK-3/model"]);
+    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("revised 2×");
     expect(dialog()?.textContent).toContain("RED_PROVEN");

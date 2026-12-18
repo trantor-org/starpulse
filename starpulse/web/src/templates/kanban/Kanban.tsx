@@ -1051,7 +1051,7 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
 }
 
 /** The `hud` fields the view draws. The rest of the HUD (the clock, the DAGs, the feed) changes on most stream events and none of it is on the Kanban. */
-const SHOWN = ["cards", "columns", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
+const SHOWN = ["cards", "derived", "names", "roles", "types", "milestoneDone", "doneCount"] as const;
 
 /** `KanbanView`, drawn again only when a field it shows or another prop changes, so an event that moves no card draws none. */
 export const Kanban = memo(KanbanView, ({ hud: before, ...a }, { hud: after, ...b }) =>

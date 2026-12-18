@@ -3,7 +3,7 @@
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import { BOARD, type Path, type Tree } from "./levels";
 import type { DagData } from "../features/dags/dagsModel";
-import type { Column, KanbanDerived, Pool, Roles } from "../api";
+import type { KanbanDerived, Pool, Roles } from "../api";
 
 /** One line of the activity feed: a move, a DAG run ending, or a run starting, queueing, changing step or ending. */
 export interface FeedLine {
@@ -50,11 +50,9 @@ export interface HudState {
   feed: FeedLine[];
   /** The Board's tasks as the Kanban view draws them, and the Board states' names. */
   cards: KanbanTask[];
-  /** The Kanban's columns as the server grouped and ordered them; none while the page reads the Star Map's view. */
-  columns?: Column[];
-  /** The Kanban's derived values the server built and sends with every change; none while the page reads the Star Map's view. */
+  /** The Kanban's derived values of its cards; none while the page reads the Star Map's view. */
   derived?: KanbanDerived | null;
-  /** How many tasks each milestone has completed, which the Kanban's milestone outline still counts. */
+  /** How many tasks each milestone has completed off the Board. */
   milestoneDone: Record<string, number>;
   /** How many tasks reached Done in the window the Star Map's Done count uses, which the Kanban header shows in place of a Done lane. */
   doneCount: number;
@@ -68,7 +66,7 @@ export interface HudState {
 export class HudStore {
   private state: HudState = {
     stats: "reading machine events…", live: "", path: BOARD, tree: null, states: [], counts: {}, hostCounts: {}, dags: [], dagData: null, jobsRead: false,
-    moving: [], pools: [], feed: [], cards: [], columns: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
+    moving: [], pools: [], feed: [], cards: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
   };
   private listeners = new Set<() => void>();
 

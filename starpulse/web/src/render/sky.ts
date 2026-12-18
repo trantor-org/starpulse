@@ -4,7 +4,7 @@
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Column, Counts, Cue, Dag, FlowSnapshot, JobsModel, KanbanDerived, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
+import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -32,10 +32,8 @@ export interface Sky {
   dags: Dag[];
   /** The Jobs View model as the server built it; null while the page has not read the jobs. */
   jobs: JobsModel | null;
-  /** The Kanban's columns as the server grouped and ordered them; empty while the page reads the Star Map's view. */
-  columns: Column[];
-  /** The Kanban's derived values as the server last sent them; null while the page reads the Star Map's view. */
-  derived: KanbanDerived | null;
+  /** The milestone counts the Kanban read; null while the page reads the Star Map's view. */
+  milestones?: OutlineRow[] | null;
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
@@ -223,8 +221,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     layout: snap.layout ?? [],
     review: snap.review ?? null,
     progress: snap.progress ?? null,
-    columns: snap.columns ?? [],
-    derived: snap.derived ?? null,
+    milestones: snap.milestones,
     tree: t,
     subs: t.subs,
     child,

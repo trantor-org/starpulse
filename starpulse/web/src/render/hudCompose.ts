@@ -7,7 +7,7 @@ import { pageBuild } from "../api/pageBuild";
 import { UPDATING, linkHud } from "./connection";
 import { feedOf, heldTasks } from "./feed";
 import type { FeedLine, HudState, HudStore } from "./hud";
-import { dagData, kanbanTasks } from "./hudViews";
+import { dagData, kanbanDerived, kanbanTasks } from "./hudViews";
 import { TRAVEL, countOn, stateCount, type Move, type Sky } from "./sky";
 
 /** What the stream said it is doing and when it last drew data: the note beside the dot is worded from them. */
@@ -43,6 +43,7 @@ export function linkHandlers(hud: HudStore, linked: Linked, stopped: () => boole
 /** The HUD fields a sky fills, less the level the page shows, which only the Star Map's renderer holds. */
 export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating }: Linked): Partial<HudState> {
   const board = sky.board;
+  const cards = kanbanTasks?.(sky);
   return {
     tree: sky.tree,
     stats: `live · ${stamp(sky.now, clock)} MST`,
@@ -51,10 +52,9 @@ export function composeHud(sky: Sky, clock: ClockMode, { link, lastAt, updating 
     hostCounts: Object.fromEntries(Object.entries(sky.tree.subs).flatMap(([state, flows]) => flows.map((f) => [`${state}/${f}`, countOn(sky, f, state)]))),
     dags: sky.dags.map((d) => d.name),
     // the jobs sit in the sky once the page has asked for them; the data the Jobs view draws is that sky's, and null until then
-    ...(dagData && kanbanTasks ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards: kanbanTasks(sky) } : {}),
+    ...(dagData && cards ? { dagData: dagData(sky), jobsRead: sky.jobsRead, cards } : {}),
     pools: sky.pools,
-    columns: sky.columns,
-    derived: sky.derived,
+    derived: cards && sky.milestones !== undefined ? kanbanDerived!(cards, sky.roles, sky.milestones) : null,
     milestoneDone: sky.milestoneDone,
     doneCount: sky.roles.done ? stateCount(sky, sky.roles.done) : 0,
     names: Object.fromEntries(board.machine.states.map((s) => [s.id, s.name])),

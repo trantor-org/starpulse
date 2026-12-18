@@ -25,6 +25,7 @@ export { MilestoneOutline } from "../features/kanban/MilestoneOutline";
 export { codeParts, judgedBy, standingOf, targets, warnsOf, type MoveStore, type Refusal, type Target } from "../features/kanban/move";
 export { NewTaskAction } from "../features/kanban/NewTask";
 export { sessionNickname } from "../features/kanban/nickname";
+export { KANBAN_READS } from "../api/kanbanReads";
 export { canDrag, dropAsks, modelsOf, runsOn, startLane, startable, type Asking, type Claiming, type Failed, type Harnesses, type Pick, type StartStore } from "../features/kanban/start";
 export { TaskView } from "../features/kanban/TaskView";
 export { READ_AHEAD_MS, DetailCache, fetchDetail, fetchRecord, fetchTrails, machineRows, mergeRows, type TaskDetail, type TaskRecord } from "../features/kanban/taskViewModel";
@@ -68,9 +69,9 @@ export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unhel
   const unheldCount = unheldShown(cards, roles, prefs).length;
   const only = unheldOnly && unheldCount > 0;
   const lane = useMemo(() => (only ? cards.filter((t) => t.lane !== roles.working || unheld(t, roles)) : cards), [cards, roles, only]);
-  // the server's derived values, as of the last change it sent; the board-only narrowing waits for the board's own render: a direct link's modal draws without it
+  // the derived values of the cards as the server last sent them, so an optimistic move leaves them; the board-only narrowing waits for the board's own render: a direct link's modal draws without it
   const derived = hud.derived ?? NO_DERIVED;
-  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs, hud.columns, derived) : NO_BOARD), [drawBoard, lane, hud.names, roles, prefs, hud.columns, derived]);
+  const view = useMemo(() => (drawBoard ? layout(lane, hud.names, roles, prefs, derived) : NO_BOARD), [drawBoard, lane, hud.names, roles, prefs, derived]);
   const holds = useMemo(() => new Map(Object.entries(derived.holds)), [derived]);
   const blockers = useMemo(() => {
     const open = new Map(cards.map((t) => [t.id, t]));

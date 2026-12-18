@@ -13,9 +13,8 @@ const summary = {
 
 describe("a View model Card", () => {
   it("holds the same Task as the Summary a change carries, so a change to nothing it draws redraws nothing", () => {
-    const held = hold(readOfModel({ view: "kanban", template: "kanban", position: 1, model: {
-      taskPrefix: "PROJ", roles, machines: [], columns: [{ state: "ready", label: "Ready", count: 1, stacks: [{ milestone: null, cards: [row] }] }],
-      off: [], settled: [], milestoneDone: [], archivedToday: 0, rows: [],
+    const held = hold(readOfModel({ view: "star-map", template: "star-map", position: 1, model: {
+      taskPrefix: "PROJ", roles, machines: [], layout: [], stars: [row], settled: [], milestoneDone: [], archivedToday: 0, counts: {}, recent: [],
     } } as never), null);
 
     expect(foldTaskChange(held, { position: 2, id: "PROJ-1", event: null, card: summary } as never)).toBe(false);

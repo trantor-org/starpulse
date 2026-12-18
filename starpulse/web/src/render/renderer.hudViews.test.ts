@@ -64,8 +64,9 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
     vi.stubGlobal("innerWidth", 1400);
     vi.stubGlobal("innerHeight", 900);
   });
-  afterEach(() => {
+  afterEach(async () => {
     vi.useRealTimers();
+    await vi.dynamicImportSettled(); // a view's code still loading outlives the file's module runner
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     document.body.innerHTML = "";

@@ -8,11 +8,11 @@
 <!--starpulse:boot-->
 <script>
 (function () {
-  // The Board's first read, asked for now so it runs while the bundle loads: the View model of the Kanban or of the Star Map. The server writes the Admin's
+  // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's list reads or the Star Map's View model. The server writes the Admin's
   // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
-  // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answer over instead of asking again, and reads
-  // the change cursor from it. A page no server filled, as the development server's, asks for nothing here.
+  // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answers over instead of asking again, and reads
+  // the change cursor from them. A page no server filled, as the development server's, asks for nothing here.
   var headers = { "X-StarPulse-Client": "web", "content-type": "application/json" };
   var boot = window.__boot;
   if (boot) {
@@ -27,11 +27,21 @@
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    var read = fetch("/api/views/" + (name === "star-map" ? "star-map" : "kanban") + "/model", { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
-    read.catch(function () {});
-    window.__earlyRead = { name: name, read: read };
-    // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
-    if (name === "star-map") {
+    var ask = function (url) {
+      var answer = fetch(url, { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
+      answer.catch(function () {});
+      return answer;
+    };
+    window.__earlyRead = { name: name };
+    if (name === "kanban") {
+      // the reads that name no task or milestone (src/api/kanbanReads.ts), by the URL each is asked under
+      window.__earlyRead.urls = {};
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(function (url) {
+        window.__earlyRead.urls[url] = ask(url);
+      });
+    } else {
+      window.__earlyRead.read = ask("/api/views/star-map/model");
+      // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), so one that never answers fails and is asked again
       window.__earlyRead.jobs = fetch("/api/views/jobs/model", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
       window.__earlyRead.jobs.catch(function () {});

@@ -328,8 +328,9 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads: a load reads the Board over `POST /graphql` (`tasks`, `board`) and, for a view that draws jobs, the Jobs View model at
-`GET /api/views/jobs/model`, then follows it with the `tasks` subscription and the `GET /api/jobs` event stream from the positions those reads answered and one `health` subscription ({components, build, restarting, at}) that drives the link dot, the
+The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `doneWithinDays=1` part and `GET /api/machines/<name>`,
+then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for a row that moved in the last hour, `GET /api/tasks/<id>/rows`; the Star Map reads `GET /api/views/star-map/model`.
+A view that draws jobs also reads the Jobs View model at `GET /api/views/jobs/model`. The page then follows the `GET /api/tasks` and `GET /api/jobs` event streams from the positions those reads answered, and one `health` stream ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -377,7 +378,8 @@ an operator ask outside its shape is the same 422; any other refusal a command m
 
 GET /              the page, built by `pnpm --filter @starpulse/web build` into static/: one view
                    that drills Board → Board state → machine, or Board → workflow. After its first
-                   reads it asks for nothing but its `/graphql` subscriptions and, on the Kanban, the `GET /api/tasks` event stream
+                   reads it follows streams; the Kanban, on a change of the `GET /api/tasks` stream, reads only a
+                   machine it has not read (`GET /api/machines/<name>`) and the counts a moved card changes (`GET /api/milestones?ids=`)
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
 POST /graphql      the reads of `starpulse doctor` and of every client: they ask its
@@ -397,7 +399,7 @@ GET /api/views/jobs/model
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
 GET /api/views/kanban/model
-                   The Kanban's first load: `{view, template, position, model}`. `model` holds the columns in lane order, each
+                   A built-in View's model (the page draws the Kanban from the list and detail reads instead): `{view, template, position, model}`. `model` holds the columns in lane order, each
                    with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
                    `GET /api/tasks` event stream from `position`. 404 for a key that names no built-in view
 GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on

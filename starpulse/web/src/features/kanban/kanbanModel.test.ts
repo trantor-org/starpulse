@@ -524,7 +524,7 @@ describe("Waiting stacks", () => {
   const wait = (id: string, milestone: string, ...dependencies: string[]): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies, openDeps: dependencies.length });
   const stack = (top: string, members: string[], links: Record<string, string[]> = {}) => ({ top, members, links });
   const drawn = (tasks: KanbanTask[], stacks: KanbanDerived["stacks"], prefs = NO_PREFS) =>
-    layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, [], { ...NO_DERIVED, stacks }).columns.find((c) => c.id === "waiting")!.buckets;
+    layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, { ...NO_DERIVED, stacks }).columns.find((c) => c.id === "waiting")!.buckets;
   const members = (tasks: KanbanTask[], stacks: KanbanDerived["stacks"], prefs = NO_PREFS) => drawn(tasks, stacks, prefs).flatMap((b) => b.stacks.map((s) => s.members.map((t) => t.id))).sort((a, b) => a[0].localeCompare(b[0]));
   const chain = [wait("T-1", "m-1"), wait("T-2", "m-1", "T-1"), wait("T-3", "m-1", "T-2")];
   const server = [stack("T-1", ["T-1", "T-2", "T-3"], { "T-2": ["T-1"], "T-3": ["T-2"] })];
@@ -540,7 +540,7 @@ describe("Waiting stacks", () => {
     const tasks = [...chain, wait("T-4", "m-1"), { ...task("R-1", "ready", "m-1") }];
 
     expect(members(tasks, server)).toEqual([["T-1", "T-2", "T-3"], ["T-4"]]);
-    expect(column(layout(tasks, NAMES, LIFECYCLE_ROLES, NO_PREFS, [], { ...NO_DERIVED, stacks: server }), "ready").buckets[0].stacks).toEqual([]);
+    expect(column(layout(tasks, NAMES, LIFECYCLE_ROLES, NO_PREFS, { ...NO_DERIVED, stacks: server }), "ready").buckets[0].stacks).toEqual([]);
   });
 
   it("keep a stack whole when a filter hides some of it, whichever members pass", () => {
@@ -569,7 +569,7 @@ describe("Waiting stacks", () => {
   });
 
   it("find the stack a task sits in, only when it has company", () => {
-    const l = layout([...chain, wait("T-4", "m-1")], NAMES, LIFECYCLE_ROLES, NO_PREFS, [], { ...NO_DERIVED, stacks: server });
+    const l = layout([...chain, wait("T-4", "m-1")], NAMES, LIFECYCLE_ROLES, NO_PREFS, { ...NO_DERIVED, stacks: server });
 
     expect(stackOf(l, "T-2")?.members.map((t) => t.id)).toEqual(["T-1", "T-2", "T-3"]);
     expect(stackOf(l, "T-4")).toBeUndefined();
@@ -580,7 +580,7 @@ describe("Waiting cards linked to a blocker in another milestone", () => {
   const wait = (id: string, milestone: string): KanbanTask => ({ ...task(id, "waiting", milestone), dependencies: [], openDeps: 0 });
   const tasks = [wait("T-1", "m-1"), wait("T-2", "m-2"), wait("T-3", "m-3")];
   const cross = { "T-2": ["T-1"], "T-3": ["T-1", "T-2"] };
-  const linked = (prefs = NO_PREFS) => [...layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, [], { ...NO_DERIVED, cross }).cross].map(([id, held]) => [id, held.map((t) => t.id)]);
+  const linked = (prefs = NO_PREFS) => [...layout(tasks, NAMES, LIFECYCLE_ROLES, prefs, { ...NO_DERIVED, cross }).cross].map(([id, held]) => [id, held.map((t) => t.id)]);
 
   it("link each Waiting task to the blockers the server named in other milestones", () => {
     expect(linked()).toEqual([["T-2", ["T-1"]], ["T-3", ["T-1", "T-2"]]]);
