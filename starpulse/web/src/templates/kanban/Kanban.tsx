@@ -7,7 +7,7 @@ import {
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
   codeParts, dropAsks, fetchDetail, fetchTrails, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
   linkedTask, loadPrefs, machineRows, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, runsOn, savePrefs, sessionChip, sessionNickname, show,
-  showAll, stackStep, standingOf, startLane, startable, targets, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
+  showAll, stackStep, standingOf, startLane, startable, targets, timeToPaint, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
   withRecordPulls, withoutFilters, workedTotal,
   type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
   type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskDetail, type TaskRecord,
@@ -362,9 +362,9 @@ const reloadOnto = (id: string) => {
   location.reload();
 };
 
-function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, starMap, move, start, dismiss, dismissStart, saved }: {
+function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, marks, now, milestones, close, open, hide, archive, freeze, starMap, move, start, dismiss, dismissStart, saved }: {
   task: KanbanTask; tasks: KanbanTask[]; records: DetailCache; stack?: ReactNode; names: Record<string, string>; roles: Roles; marks: Marks; now: number; milestones: string[];
-  close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; starMap: () => void;
+  drawn: (id: string, whole: boolean) => void; close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; starMap: () => void;
   move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
 }) {
   // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: one read of the task's Detail
@@ -402,6 +402,8 @@ function Modal({ task: streamed, tasks, records, stack, names, roles, marks, now
     });
     return () => { current = false; };
   }, [held, streamed.id, streamed.lane, attempt, saves]);
+  const whole = record !== null;
+  useEffect(() => { if (whole || failed) drawn(streamed.id, whole); }, [whole, failed, drawn, streamed.id]);
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts the Detail read
   const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.detail)) : streamed;
   const detail = read?.detail ?? null;
@@ -560,12 +562,21 @@ interface Press {
 /** The task whose modal is open. The Kanban only writes it and the modal host alone reads it, so opening or closing a task leaves the board undrawn. */
 class OpenTask {
   private fns = new Set<() => void>();
+  /** When the open whose modal is not yet whole was asked for; a direct link's is its page load, and is not one. */
+  private since: number | null = null;
   constructor(private id: string | null) {}
   get = () => this.id;
   set = (id: string | null) => {
     if (id === this.id) return;
     this.id = id;
+    this.since = id === null ? null : performance.now();
     this.fns.forEach((fn) => fn());
+  };
+  /** The modal of `id` holds its full record, or could not read it: times its open once, a failed one never. */
+  drawn = (id: string, whole: boolean) => {
+    if (id !== this.id || this.since === null) return;
+    if (whole) timeToPaint("task_modal", this.since);
+    this.since = null;
   };
   subscribe = (fn: () => void) => {
     this.fns.add(fn);
@@ -599,6 +610,8 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
   const held = (!settled || (!settled.task && settled.active)) && shown?.id === missing ? shown : undefined;
   const task = card ?? settled?.task ?? held;
   if (task !== shown) setShown(task);
+  // an open that drew no modal is timed no longer: its card may arrive long after
+  useEffect(() => { if (settled && !task) store.drawn(settled.id, false); }, [settled, task, store]);
   const modal = useMemo(() => task && draw(task), [task, draw]);
   return task ? <div className="mh">{modal}</div> : null;
 }
@@ -895,14 +908,14 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   // the same function until something the modal draws changes: a board render that changes nothing the modal shows must not draw it
   const drawModal = useCallback((task: KanbanTask) => {
     const taskStack = stackWith(task.id);
-    return <Modal key={task.id} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
+    return <Modal key={task.id} drawn={openTask.drawn} task={task} tasks={cards} records={records} open={setOpen} stack={taskStack && <StackList stack={taskStack} id={task.id} open={setOpen} />} names={hud.names} roles={roles} marks={marksOf(task.id)} now={now}
     milestones={milestones.map((o) => o.value).filter(Boolean)} close={() => setOpen(null)}
     hide={() => { setPrefs((p) => hideTask(p, task.id)); setOpen(null); }} archive={() => setArchiving(task)} freeze={(reason) => void postFreeze(task.id, reason).then((r) => setToast(r.ok ? { text: `${task.id} ${reason === null ? "unfreeze" : "freeze"} requested`, sub: "the task actor applies it" } : { text: `${task.id} not changed`, sub: r.reason }))} starMap={() => starMap(task.lane)}
     move={(to) => { if (!dropAsks(task, to, roles)) return void moves.drop(task, to); starts.ask(task, "modal", roles); setOpen(null); }}
     start={() => { starts.ask(task, "modal", roles); setOpen(null); }}
     dismiss={() => moves.dismiss(task.id)} dismissStart={() => starts.dismiss(task.id)}
     saved={(record) => { records.forget(task.id); setEdited((all) => ({ ...all, [task.id]: { record, source: hud.cards } })); }} />;
-  }, [stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, starMap, setPrefs, setArchiving, setToast, setEdited]);
+  }, [openTask, stackWith, moves, starts, records, setOpen, hud.cards, hud.names, cards, roles, marksOf, now, milestones, starMap, setPrefs, setArchiving, setToast, setEdited]);
   return (
     <main id={modalOnly ? "kbm-host" : "kb"} className={compact ? "compact" : undefined}>
       {!modalOnly && (<>

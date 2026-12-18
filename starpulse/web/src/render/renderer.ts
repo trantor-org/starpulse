@@ -43,6 +43,7 @@ import type { Rail } from "./machineLedgerDraw";
 import { staged } from "./staged";
 import { whenShown } from "./shown";
 import { fitLevel, refitView, toScreen, wheelFactor, zoomAbout, zoomedIn, type View } from "./zoom";
+import { timeToPaint } from "../shared/timings";
 import { loadFonts } from "./fonts";
 import { finished, rowName } from "./feed";
 import { beatHud, composeHud, linkHandlers, writeHud, type Linked } from "./hudCompose";
@@ -234,6 +235,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** Fly to the level's fit, read each frame: a layout during the flight, or before a hidden canvas draws it, moves the fit. */
   function flyToFit() {
     const from = { ...view }, t0 = performance.now();
+    if (!away) timeToPaint("fly_to"); // asked for behind another view, the switch is what the reader sees
     loop.wake();
     anim = (now) => {
       const e = ease(Math.min(1, (now - t0) / 450));

@@ -2,7 +2,7 @@
 // the right rail (recent moves, or the Clusters view's open incidents), and the
 // tooltip and panel the renderer fills. The canvas is the renderer's; this reads
 // what it publishes and asks it to move.
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NO_STARMAP_FILTERS, STARMAP_PREFS_KEY, useFilters } from "./shared/viewPrefs";
 import { AdminStore } from "./features/admin/adminPrefs";
 import { applyTheme } from "./features/admin/theme/apply";
@@ -18,6 +18,7 @@ import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
 import { useBoardDrawn } from "./shared/boardDrawn";
+import { timeToPaint } from "./shared/timings";
 import { boardCount } from "./host/derive";
 import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
@@ -79,10 +80,14 @@ export function App() {
   // the Jobs page draws the jobs the board's stream holds once the page has asked for them
   const jobsData = hud.jobsRead ? hud.dagData : null;
   // the Star Map's renderer is built the first time it is wanted: a page that opened on another view holds none, and a page without a boot builds it on mounting
+  // a first switch to the Star Map builds its renderer frames later, so it is timed from that renderer's first drawn frame
+  const unbuilt = useRef<number | null>(null);
   const star = useCallback((): Renderer => {
     let r = renderer.current;
     if (!r) {
-      r = renderer.current = held ? held.star() : makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, undefined, board.keeps);
+      // picking another view before that frame drops the timing
+      const since = unbuilt.current, drew = since === null ? undefined : () => { if (unbuilt.current === since) timeToPaint("view_switch", since); };
+      r = renderer.current = held ? held.star(drew) : makeRenderer(canvas.current!, store, { tip: tip.current!, panel: panel.current! }, admin.get, drew, board.keeps);
       if (!held) r.start();
     }
     return r;
@@ -131,6 +136,18 @@ export function App() {
     commitView(v, url);
   }, [admin, commitView, reveal]);
   useEffect(() => () => cancelAnimationFrame(pendingView.current), []);
+  // a switch the reader asks for is timed from its input; following the server's "Opens on" is not one
+  const showing = useRef(view);
+  useLayoutEffect(() => void (showing.current = view), [view]);
+  const pickView = useCallback((target: ViewName) => {
+    const next = shownView(target, onPhone());
+    if (next !== showing.current) {
+      showing.current = next;
+      unbuilt.current = next === "star-map" && !renderer.current ? performance.now() : null;
+      if (unbuilt.current === null) timeToPaint("view_switch");
+    }
+    choose(target);
+  }, [choose]);
   // the server's "Opens on" arrives after the first frame: a bare address follows it unless a view was chosen meanwhile
   useEffect(() => {
     const first = chosen;
@@ -141,7 +158,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, against the view the page opened on
   }, []);
   // stable, so a stream event that changes nothing the Kanban shows does not draw it again
-  const flyToLane = useCallback((lane: string) => { choose("star-map"); star().go([...BOARD, { kind: "state", id: lane }]); }, [choose, star]);
+  const flyToLane = useCallback((lane: string) => { pickView("star-map"); star().go([...BOARD, { kind: "state", id: lane }]); }, [pickView, star]);
 
   useEffect(() => {
     // a booted renderer outlives the page's tree: it was started before this mounted and is never stopped by it
@@ -177,7 +194,7 @@ export function App() {
 
   // a level from the navigator's search, the breadcrumb or the Star Map view opens on the Star Map, refitted when it is already the one shown
   const open = (p: Path) => {
-    choose("star-map");
+    pickView("star-map");
     if (pathKey(p) === pathKey(hud.path)) star().fitView();
     else star().go(p);
   };
@@ -185,7 +202,7 @@ export function App() {
   return (
     <>
       {!held && <canvas ref={canvas} id="c" />}
-      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} blockersSlot={setBlockersSlot} choose={choose} open={open}
+      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} blockersSlot={setBlockersSlot} choose={pickView} open={open}
         spot={(t) => renderer.current?.spot(t)} selectTask={(id) => renderer.current?.selectTask(id)} />
       <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}

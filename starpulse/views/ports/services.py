@@ -70,6 +70,8 @@ class Services:
     scheduler: Runtime | Remote | None = None
     display: DisplaySettings | None = None
     """The display and theme choices Admin keeps for every device."""
+    faro_url: str | None = None
+    """The collector the served page is told to send its web vitals and timings to; None tells it none."""
     contract: Callable[[], dict[str, Any]] | None = None
     ready: Callable[[], dict[str, Any]] | None = None
     pulls: PullStore | None = None

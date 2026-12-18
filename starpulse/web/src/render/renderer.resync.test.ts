@@ -218,6 +218,22 @@ describe("the Star Map seen again", () => {
     r.stop();
   });
 
+  it("times a fly-to it shows, and none asked for behind another view", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const sent: string[] = [];
+    (await import("../shared/timings")).sendThrough((name) => sent.push(name));
+    const r = await open();
+    sent.length = 0;
+    r.fitView();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent).toEqual(["fly_to"]);
+    r.show(false);
+    r.fitView();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent).toEqual(["fly_to"]);
+    r.stop();
+  });
+
   it("places what changed behind another view as it stands when the Star Map is shown again", async () => {
     const r = await open();
     r.show(false);

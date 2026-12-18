@@ -207,6 +207,9 @@ importers:
       '@fontsource/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
+      '@grafana/faro-web-sdk':
+        specifier: ^2.18.0
+        version: 2.18.0
       dompurify:
         specifier: 3.5.0
         version: 3.5.0
@@ -249,7 +252,7 @@ importers:
         version: 8.3.8
       vitest:
         specifier: ^5.0.2
-        version: 5.1.2(jsdom@31.0.1)(vite@8.3.8)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(jsdom@31.0.1)(vite@8.3.8)
 packages:
   '@emnapi/core@2.0.0-beta.2':
     resolution:
@@ -276,6 +279,12 @@ packages:
   '@fontsource/jetbrains-mono@5.3.0':
     resolution:
       integrity: sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A==
+  '@grafana/faro-core@2.18.0':
+    resolution:
+      integrity: sha512-SKoAS+CknZ7fdRLjtG+VMoa9IBZt0cLKNgwvaoIZGoRhCfnmgD4GoQWY0miAmz4GmFUoqOEXL6q8ozA24axuuw==
+  '@grafana/faro-web-sdk@2.18.0':
+    resolution:
+      integrity: sha512-2quGlviGiq+rdzjqQpkNpVDV0YGj+ghXyNUPfkOHRQri6CAGIhPs/KAVrK1XFuEH9dddze0IDGQOpqtm7JVaEA==
   '@jridgewell/resolve-uri@3.1.3':
     resolution:
       integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==
@@ -295,6 +304,63 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
+  '@opentelemetry/api-logs@0.223.3':
+    resolution:
+      integrity: sha512-QrilPPkh8Vd+NqLYGFDbMwH9s8ZrwtaW/6K26Q5f3ReqOxT3N8ikfs1EokgpRlab6mDP1Ppz5DOHlQ3tvXr1sg==
+    engines:
+      node: '>=8.0.0'
+  '@opentelemetry/api@1.10.0':
+    resolution:
+      integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==
+    engines:
+      node: '>=8.0.0'
+  '@opentelemetry/core@2.12.2':
+    resolution:
+      integrity: sha512-4co/p65IsiwdAQznSrZ/V3/ABPp7ymix48IHhTX4ay9fPfb6wXjf5kITJ8yWYGEfclTbEkNIrS1RKR3Bk6CxQg==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': '>=1.0.0 <1.10.0'
+  '@opentelemetry/otlp-transformer@0.223.3':
+    resolution:
+      integrity: sha512-KYOKOCevsAklzgS8EMpWSS3CajO1K/EaAtivDKrhoE1AgqxbDx5gJ/T8UPMmVdpOHhvr73KIJHyiCHBBRGJSAQ==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': ^1.3.0
+  '@opentelemetry/resources@2.12.2':
+    resolution:
+      integrity: sha512-O9KHazb57JbkBl/Nj3KHxEo2yOe6FcUW/P4s8TR3GKVA4H021IeBW8OGqFlUJk8+x1+x72cJG9+R/aRh1WzAuA==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': '>=1.3.0 <1.10.0'
+  '@opentelemetry/sdk-logs@0.223.3':
+    resolution:
+      integrity: sha512-aFfia2VyQY2RHVkp3tGbhUdjwiVkuihRFrYA5x+8KHhKwyfSVj/BVOfQro2LFC+KNX1PG4t9PPHW06fYlX0QBw==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': '>=1.4.0 <1.10.0'
+  '@opentelemetry/sdk-metrics@2.12.2':
+    resolution:
+      integrity: sha512-zIf1ZanHBHvrygN/1gzvT/cXlVfSHy5KNaMG2BTJQSCDZz2rW5EsOHu/NyLgzTsa7M8weyG/63mIllWmvMxj6Q==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': '>=1.9.0 <1.10.0'
+  '@opentelemetry/sdk-trace@2.12.2':
+    resolution:
+      integrity: sha512-ed/nVbQUNWvrcH9SqlZq+KXI/T2K9R8X12oU6KlDfTZNA5JfmnrOjOO4Ak+Ls3KR/hNYrq0IG5sG0TcUgYKZ7A==
+    engines:
+      node: ^18.19.0 || >=20.6.0
+    peerDependencies:
+      '@opentelemetry/api': '>=1.3.0 <1.10.0'
+  '@opentelemetry/semantic-conventions@1.45.0':
+    resolution:
+      integrity: sha512-aOP45mbcOKbQVvFWfQmgoOPT8R2iwbbbgl83k4CujGV9BrJhFr3qG55MFpwFs4YLabpuW3HhzUY9eQxPlDqaZw==
+    engines:
+      node: '>=14'
   '@oxc-project/types@0.156.0':
     resolution:
       integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==
@@ -1226,6 +1292,10 @@ packages:
     engines:
       node: '>=16.20.0'
     hasBin: true
+  ua-parser-js@1.0.42:
+    resolution:
+      integrity: sha512-aJEnHmvqbgJ9BB5LNNApWxdALWqKVLqCJI5hYeDTO63gGhcHbS9dPcn77WoaFE6vkXTX/5P21yuM/G39p3r4Pg==
+    hasBin: true
   undici@8.13.1:
     resolution:
       integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==
@@ -1327,6 +1397,9 @@ packages:
       integrity: sha512-4Nsy8K5Tr6SPDH9jhKJOHf7ChDrc1zufZTVSF7x72hwuEXBqxqk9G6cK+K2NRUtB3iELRJqjXb4JPDMBjMTl2Q==
     engines:
       node: ^22.22.2 || ^24.15.0 || >=26.0.0
+  web-vitals@6.2.3:
+    resolution:
+      integrity: sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A==
   webidl-conversions@8.0.1:
     resolution:
       integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==
@@ -1373,6 +1446,15 @@ snapshots:
   '@exodus/bytes@1.16.0': {}
   '@fontsource/inter@5.3.0': {}
   '@fontsource/jetbrains-mono@5.3.0': {}
+  '@grafana/faro-core@2.18.0':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/otlp-transformer': 0.223.3(@opentelemetry/api@1.10.0)
+  '@grafana/faro-web-sdk@2.18.0':
+    dependencies:
+      '@grafana/faro-core': 2.18.0
+      ua-parser-js: 1.0.42
+      web-vitals: 6.2.3
   '@jridgewell/resolve-uri@3.1.3': {}
   '@jridgewell/sourcemap-codec@1.6.0': {}
   '@jridgewell/trace-mapping@0.3.31':
@@ -1385,6 +1467,47 @@ snapshots:
       '@emnapi/runtime': 2.0.0-beta.2
       '@tybys/wasm-util': 0.10.5
     optional: true
+  '@opentelemetry/api-logs@0.223.3':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+  '@opentelemetry/api@1.10.0': {}
+  '@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/semantic-conventions': 1.45.0
+  '@opentelemetry/otlp-transformer@0.223.3(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/api-logs': 0.223.3
+      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-logs': 0.223.3(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-metrics': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace': 2.12.2(@opentelemetry/api@1.10.0)
+  '@opentelemetry/resources@2.12.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+  '@opentelemetry/sdk-logs@0.223.3(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/api-logs': 0.223.3
+      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+  '@opentelemetry/sdk-metrics@2.12.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 2.12.2(@opentelemetry/api@1.10.0)
+  '@opentelemetry/sdk-trace@2.12.2(@opentelemetry/api@1.10.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources': 2.12.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+  '@opentelemetry/semantic-conventions@1.45.0': {}
   '@oxc-project/types@0.156.0': {}
   '@oxlint/binding-android-arm-eabi@1.95.0':
     optional: true
@@ -1749,6 +1872,7 @@ snapshots:
       '@typescript/typescript-sunos-x64': 7.0.2
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
+  ua-parser-js@1.0.42: {}
   undici@8.13.1: {}
   unique-names-generator@4.7.1: {}
   vite@8.3.8:
@@ -1760,7 +1884,7 @@ snapshots:
       tinyglobby: 0.2.17
     optionalDependencies:
       fsevents: 2.3.3
-  vitest@5.1.2(jsdom@31.0.1)(vite@8.3.8):
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(jsdom@31.0.1)(vite@8.3.8):
     dependencies:
       '@types/chai': 5.2.3
       '@vitest/mocker': 5.1.2(vite@8.3.8)
@@ -1777,12 +1901,14 @@ snapshots:
       vite: 8.3.8
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       jsdom: 31.0.1
     transitivePeerDependencies:
     - msw
   w3c-xmlserializer@6.0.0:
     dependencies:
       xml-name-validator: 5.0.0
+  web-vitals@6.2.3: {}
   webidl-conversions@8.0.1: {}
   whatwg-mimetype@5.0.0: {}
   whatwg-url@17.3.0:

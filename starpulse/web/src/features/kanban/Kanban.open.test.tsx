@@ -11,6 +11,7 @@ import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
 import { DetailCache, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
+import { sendThrough } from "../../shared/timings";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -310,5 +311,53 @@ describe("opening a task's modal", () => {
       expect(dialog()).toBe(first);
       expect(remounted(removed, first)).toEqual([]);
     });
+  });
+});
+
+describe("a task modal's timing", () => {
+  it("is not reported for an open that drew no modal, however late its card arrives", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const sent: string[] = [];
+    sendThrough((name) => sent.push(name));
+    const moves = new MoveStore(async () => ({ ok: true }) as never), starts = new StartStore((async () => ({})) as never, moves);
+    const opening = { id: "TASK-9" };
+    const draw = (cards: HudState["cards"]) => act(() => root.render(<Kanban hud={{ ...hud, cards }} opening={opening} moves={moves} starts={starts} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+
+    draw(hud.cards);
+    await settle();
+    expect(dialog()).toBeNull();
+    draw([...hud.cards, card("TASK-9")]);
+    await settle();
+    await act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+    expect(dialog()).not.toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("is not reported for an open whose read failed, since the retry also counts the reader's wait", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const sent: string[] = [];
+    sendThrough((name) => sent.push(name));
+    vi.mocked(fetch).mockImplementationOnce(async () => { throw new TypeError("network"); });
+
+    act(() => cardOf("TASK-3").click());
+    await settle();
+    act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+    await settle();
+    await act(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
+    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
+    expect(sent).toEqual([]);
+  });
+
+  it("is reported once per open, after the modal holds its full record", async () => {
+    vi.stubGlobal("__boot", { faroUrl: "/faro" });
+    const sent: { name: string; busy: string | null | undefined }[] = [];
+    sendThrough((name) => sent.push({ name, busy: dialog()?.getAttribute("aria-busy") }));
+
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    await vi.waitFor(() => expect(sent).toEqual([{ name: "task_modal", busy: "false" }]));
   });
 });

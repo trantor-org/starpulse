@@ -495,6 +495,13 @@ class ConfigFile(_Table):
             "the task actor and the scheduler use the built-in tmux starter, and the Start route answers 404."
         ),
     )
+    faro_url: Text | None = Field(
+        default=None,
+        description=(
+            "The Grafana Faro collector the page sends its web vitals and its own timings to: an absolute URL, or a path "
+            "on the page's own origin that a proxy forwards. Unset: the page sends nothing."
+        ),
+    )
     start_sessions: bool = Field(
         default=True,
         description=(
