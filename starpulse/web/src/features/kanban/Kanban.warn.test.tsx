@@ -105,7 +105,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
   it("offers the Move to warning and asks on the verdicts read when the task opened", async () => {
     const unjudged: KanbanTask = { ...task, moves: { review: { allowed: true, reason: "", skill: "" } } };
     const judged = Object.entries(task.moves).map(([to, move]) => ({ to, writers: [], warnings: [], ...move, actors: Object.entries(move.actors ?? {}).map(([actor, verdict]) => ({ actor, ...verdict })) }));
-    const read = vi.fn(async (_url: string) => ({ ok: true, json: async () => detailOf(record, { moves: judged }) }));
+    const read = vi.fn(async (url: string) => ({ ok: true, json: async () => (url.endsWith("/moves") ? { items: judged } : detailOf(record)) }));
     vi.stubGlobal("fetch", read);
     const standing = vi.fn(async () => task.moves);
     const moves = new MoveStore(post, undefined, standing);
@@ -115,7 +115,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
     act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());
     await settle();
 
-    // the menu offers the verdicts the modal's Detail read; the move itself is judged again by the store, as a drag is
+    // the menu offers the verdicts the modal's moves read answered; the move itself is judged again by the store, as a drag is
     expect(read.mock.calls[0][0]).toBe("/api/tasks/TASK-1");
     expect(standing).toHaveBeenCalledWith("TASK-1");
     expect(box()?.querySelectorAll(".rules .warn")).toHaveLength(2);

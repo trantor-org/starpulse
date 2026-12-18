@@ -468,7 +468,10 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    read. A Task an edit takes out of a filter is sent nothing, so a filtered reader keeps its old card until it
                    reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
-GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, `criteria`,
+GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, the fields the
+                   Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
+                   `documentation`, `criteria` and `definitionOfDone` numbered, `mode`), `model` and `effort` as the Task itself names
+                   them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `stateTimes` (by lane), `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (each Summary card plus `headSha`, `headBranch`, `mergeCommit` and `mergedAt`) and `rel.sessions`, the
@@ -482,7 +485,7 @@ GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machi
                    `by` the Task's creator) and on each machine, each with its whole `trail` (steps name `by`, the actor, where
                    one was kept) and `finishedRounds`
 GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now
-GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; none on a server with no harness telemetry
+GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
 POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
 POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410. The page no longer opens it: it follows the `GET /api/jobs` event stream
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event

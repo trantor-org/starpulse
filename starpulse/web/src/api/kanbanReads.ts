@@ -6,7 +6,7 @@ import { TRAIL, taskOfCard } from "./viewModel";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
-  board: "/api/board", health: "/api/health", tasks: "/api/tasks", task: "/api/tasks/{id}", taskRows: "/api/tasks/{id}/rows",
+  board: "/api/board", health: "/api/health", tasks: "/api/tasks", task: "/api/tasks/{id}", taskRows: "/api/tasks/{id}/rows", taskMoves: "/api/tasks/{id}/moves", taskSpend: "/api/tasks/{id}/spend",
   milestones: "/api/milestones", machines: "/api/machines", machine: "/api/machines/{name}", rows: "/api/machines/{name}/rows",
 } as const;
 

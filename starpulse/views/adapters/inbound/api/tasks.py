@@ -29,6 +29,7 @@ from starpulse.contracts.api.dto.errors import (
     Gone,
     NotHere,
     Refusal,
+    Unimplemented,
     relayed,
     reraised,
 )
@@ -64,7 +65,7 @@ from starpulse.views.application.commands.tasks import (
 )
 from starpulse.views.application.queries.machine_rows import rows_of_task
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
-from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows
+from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows, owned_fields
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
 from starpulse.views.application.queries.view_model import star_map_change
 
@@ -183,7 +184,9 @@ def moves(request: Request) -> TaskMoves:
 @answers("task_spend")
 def spend(request: Request) -> TaskSpend:
     api, key = _held(request)
-    return TaskSpend.model_validate({"items": _spend(api, key) or []})
+    if (phases := _spend(api, key)) is None:
+        raise Unimplemented(error="this server collects no harness telemetry").refused()
+    return TaskSpend.model_validate({"items": phases})
 
 
 @answers("task_detail")
@@ -200,7 +203,7 @@ def detail(request: Request) -> TaskDetail:
             from_json(feed.summaries(Selection(ids=[key]), 1, history.worked)[0])[0]
             | {
                 "record": record,
-                "criteria": record.get("acceptanceCriteria") or [],
+                **owned_fields(record),
                 "moves": move_rows(feed.moves_of(key)),
                 "spend": _spend(api, key),
                 "lanePath": history.lane_paths([past])[past],
@@ -305,7 +308,15 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/tasks/{id}/moves", moves, op=Op("The verdict on each column a task may move to", BODIES["task_moves"])
         ),
-        ReadRoute("/tasks/{id}/spend", spend, op=Op("A task's spend by phase", BODIES["task_spend"])),
+        ReadRoute(
+            "/tasks/{id}/spend",
+            spend,
+            op=Op(
+                "A task's spend by phase",
+                BODIES["task_spend"],
+                extra=(("501", "application/json", "This server collects no harness telemetry", Unimplemented),),
+            ),
+        ),
         WriteRoute(
             "/tasks/{id:path}/start",
             ("POST",),

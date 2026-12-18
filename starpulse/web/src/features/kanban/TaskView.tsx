@@ -11,11 +11,11 @@ import { DocReader, DocRows, useDocs } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
-import { SpendRail, spendOf } from "./spend";
+import { SpendRail } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
-  type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  type fetchSpend, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
 export interface TaskViewProps {
@@ -31,8 +31,10 @@ export interface TaskViewProps {
   startNote: ReactNode;
   /** Why the full record is missing, once its read failed: the modal is no longer busy waiting for it. */
   readNote?: ReactNode;
-  /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity), spend and incident. */
+  /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity) and incident. */
   detail?: TaskDetail | null;
+  /** The task's spend by phase: undefined until its read lands, null once it failed. */
+  spend?: Awaited<ReturnType<typeof fetchSpend>>;
   /** The Waiting stack the task sits in, listed in its own row. */
   stack?: ReactNode;
   names?: Record<string, string>;
@@ -227,11 +229,12 @@ function IncidentSection({ incident, tasks, names, roles, open }: { incident: In
 
 /** A dependency the snapshot leaves out: a Done one reads as any other once its record is read, an archived one shows its title and opens nothing, and only one with neither is off the board. */
 function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<string, string>; roles: Roles; open: (id: string) => void }) {
-  const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskDetail["record"] } | null | undefined>(undefined);
+  const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskRecord } | null | undefined>(undefined);
   useEffect(() => {
     let current = true;
     void fetchDetail(id).then((detail) => {
-      if (current) setRead(detail && { card: offBoardTask(id, detail.record, roles, detail.dependencies), record: detail.record });
+      const record = detail && recordOf(detail, roles);
+      if (current) setRead(record && { card: offBoardTask(id, record, roles, detail.dependencies), record });
     });
     return () => { current = false; };
   }, [id, roles]);
@@ -408,7 +411,7 @@ export function TaskView(p: TaskViewProps) {
     setWriting(false);
     if (result.ok) {
       // an added row has no number until the board gives it one, so a later save would send it as new again
-      const saved = result.changed.length && unnumbered(result.record) ? await fetchRecord(p.task.id) ?? result.record : result.record;
+      const saved = result.changed.length && unnumbered(result.record) ? await fetchRecord(p.task.id, undefined, roles) ?? result.record : result.record;
       clear();
       setBase(saved);
       setDraft(saved);
@@ -424,7 +427,7 @@ export function TaskView(p: TaskViewProps) {
       if (section === "details" && result.fields.includes("labels")) setLabelRefusal(result.reason);
       else setWriteRefusal({ reason: result.reason, skill: result.skill });
     }
-  }, [base, clear, p, planReason, writing]);
+  }, [base, clear, p, planReason, roles, writing]);
   const typed = pending.trim();
   const typedError = typed ? labelRuleError(typed) || (draft.labels.includes(typed) ? `"${typed}" is already on this task.` : "") : "";
   const addLabel = () => {
@@ -447,7 +450,7 @@ export function TaskView(p: TaskViewProps) {
     setPosting(false);
     if (!ok) return setToast("Comment not posted");
     setComment("");
-    const fresh = await fetchRecord(p.task.id);
+    const fresh = await fetchRecord(p.task.id, undefined, roles);
     if (fresh) p.onSaved?.(fresh, []);
     setToast("✓ Comment posted");
   };
@@ -590,7 +593,7 @@ export function TaskView(p: TaskViewProps) {
       <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
-      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={spendOf(p.detail, !!p.readNote)} /></RailSection>
+      <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={p.spend} /></RailSection>
       {p.task.labels.includes(INCIDENT_LABEL) && p.detail?.incident && <IncidentSection incident={p.detail.incident} tasks={p.tasks} names={names} roles={roles} open={p.open} />}
       {listed > 0 && <RailSection name="Dependencies" count={listed + deps.more}>
         <div className="deps">

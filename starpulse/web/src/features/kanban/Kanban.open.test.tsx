@@ -12,6 +12,7 @@ import { TaskView } from "./TaskView";
 import { DetailCache, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
+import { detailOf as flatDetail } from "../../tests/taskViewFixtures";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -37,16 +38,15 @@ const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
 
-/** A Task's Detail as GET /api/tasks/{id} answers it, less the Summary fields no section of the modal reads. */
-const detailOf = (over: object = {}) => ({
-  record, planRevisions: 2, moves: [], spend: [], incident: null,
-  machineTasks: [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50 }],
-  ...over,
-});
+/** A Task's Detail as GET /api/tasks/{id} answers it. */
+const detailOf = (over: object = {}) => flatDetail(record, { planRevisions: 2, ...over });
 
 const TRACE = /^\/api\/tasks\/[^/]+\/rows$/;
-/** The task's rows as GET /api/tasks/{id}/rows answers them: each machine's whole trail. */
-const traceOf = (rows: object[] = [{ machine: "build", trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ position: 1, items: rows }) });
+/** The task's moves and spend reads, each answering no item. */
+const OWN = /^\/api\/tasks\/[^/]+\/(moves|spend)$/;
+const nothing = { ok: true, status: 200, json: async () => ({ items: [] }) };
+/** The task's rows as GET /api/tasks/{id}/rows answers them: each machine's row with its whole trail. */
+const traceOf = (rows: object[] = [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ position: 1, items: rows }) });
 
 /** What a request asks for: `record TASK-N` for a task's Detail, else its URL. */
 const asked = (url: string): string => {
@@ -62,6 +62,7 @@ beforeEach(() => {
   fetched = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (TRACE.test(url)) return traceOf();
+    if (OWN.test(url)) return nothing;
     fetched.push(asked(url));
     return recordReply;
   }));
@@ -77,19 +78,60 @@ afterEach(() => {
 });
 
 describe("opening a task's modal", () => {
+  it("draws the record from the Detail's own fields, and moves and spend from their own reads, never from record, moves, spend or lanePath of the Detail body", async () => {
+    const move = (allowed: boolean) => ({ to: "review", allowed, reason: allowed ? "" : "refused", skill: "", writers: [], warnings: [], actors: [] });
+    const spend = (wte: number) => ({ task: "TASK-3", phase: "implement", steps: 1, compactions: 0, models: [], background_models: [], wte, task_wte: wte, norm_wte: null, above_norm: false, overcounted: false, no_norm_reason: "no kind or size" });
+    const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/moves")) return reply({ items: [move(true)] });
+      if (url.endsWith("/spend")) return reply({ items: [spend(900)] });
+      return TRACE.test(url) ? traceOf() : reply(detailOf({
+        record: { ...record, description: "the old record's description", notes: "the old record's notes" },
+        moves: [move(false)], spend: [spend(777_000)], lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
+      }));
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(dialog()?.textContent).toContain("the full record's description");
+    expect(dialog()?.textContent).not.toContain("the old record's");
+    expect(dialog()?.textContent).toContain("900 WTE");
+    expect(dialog()?.textContent).not.toContain("777K");
+    expect(dialog()?.querySelector(".mvmenu [role=menuitem]")?.className).toBe("ok");
+    expect(dialog()?.textContent).not.toContain("elsewhere");
+  });
+
   it("reads the task's Detail once, over GET /api/tasks/{id}, and draws every section from it with no /graphql request", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
+      if (OWN.test(url)) return nothing;
       return TRACE.test(url) ? traceOf() : { ok: true, status: 200, json: async () => detailOf() };
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows"]);
+    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
     expect(dialog()?.textContent).toContain("revised 2×");
     expect(dialog()?.textContent).toContain("RED_PROVEN");
+  });
+
+  it("sends the rows, moves and spend reads only once the Detail has answered, so none of them holds back the record", async () => {
+    const urls: string[] = [];
+    let answer: (reply: object) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      if (OWN.test(url)) return nothing;
+      return TRACE.test(url) ? traceOf() : new Promise((r) => { answer = r; });
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+    expect(urls).toEqual(["/api/tasks/TASK-3"]);
+
+    answer(recordReply);
+    await settle();
+    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend"]);
   });
 
   it("sends no read for a hover, a focus or a press, and one for the click", async () => {
@@ -118,7 +160,7 @@ describe("opening a task's modal", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
       if (TRACE.test(url)) return traceOf(read);
-      return { ok: true, status: 200, json: async () => detailOf({ machineTasks: read.map(({ trail: _whole, ...rest }) => rest) }) };
+      return OWN.test(url) ? nothing : recordReply;
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
@@ -219,6 +261,49 @@ describe("opening a task's modal", () => {
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.textContent).toContain("the full record's notes");
     expect(fetched).toEqual(["record TASK-2", "record TASK-2"]);
+  });
+
+  it("shows a failed rows read with the same retry, which draws the rows, rather than an activity list that reads as empty", async () => {
+    let down = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (OWN.test(url)) return nothing;
+      if (!TRACE.test(url)) return recordReply;
+      if (down) throw new TypeError("network");
+      return traceOf();
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
+
+    down = false;
+    act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+    await settle();
+    expect(dialog()?.querySelector("[role=alert]")).toBeNull();
+    expect(dialog()?.textContent).toContain("RED_PROVEN");
+  });
+
+  it("shows a failed moves read with the same retry, which judges the menu, rather than offering unjudged columns in silence", async () => {
+    let down = true;
+    const judged = { to: "review", allowed: true, reason: "", skill: "", writers: [], warnings: [], actors: [] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/moves")) {
+        if (down) throw new TypeError("network");
+        return { ok: true, status: 200, json: async () => ({ items: [judged] }) };
+      }
+      if (OWN.test(url)) return nothing;
+      return TRACE.test(url) ? traceOf() : recordReply;
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
+
+    down = false;
+    act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+    await settle();
+    expect(dialog()?.querySelector("[role=alert]")).toBeNull();
+    expect(dialog()?.querySelector(".mvmenu [role=menuitem]")?.className).toBe("ok");
   });
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
