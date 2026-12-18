@@ -691,46 +691,36 @@ type Move {
   warnings: [RuleBreak!]!
 }
 
-"""A pull request the PR store holds, as of `fetchedAt`."""
+"""
+A pull request's card fields: the verdicts its forge adapter last reported (Summary and stream).
+"""
 type PullRequest {
+  """The repository on its forge, `owner/name`."""
   repo: String!
   number: Int!
-
-  """`OPEN`, `MERGED` or `CLOSED`."""
   state: String!
   isDraft: Boolean!
-  mergeable: String!
-  baseRefName: String!
 
-  """Null for a record saved before the branch was kept."""
-  headRefName: String
-  headRefOid: String!
-  body: String!
+  """
+  Whether the checks the forge requires on the head passed, failed, or are still pending.
+  """
+  checksVerdict: String!
 
-  """`pass`, `failing`, `pending` or `none`."""
-  checks: String!
-  requiredChecks: [RequiredCheck!]!
+  """
+  False while a failed verdict still has a required check running; true otherwise.
+  """
+  checksSettled: Boolean!
 
-  """Open review threads."""
+  """
+  Whether the head merges cleanly into its base; unknown until the forge has answered for the current head and base.
+  """
+  conflictVerdict: String!
+
+  """The number of unresolved review conversations."""
   threads: Int!
 
-  """
-  Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept.
-  """
-  unresolvedThreads: [UnresolvedThread!]
-  mergedAt: String
-
-  """The merge commit, null until merged."""
-  mergeSha: String
-
-  """GitHub's last update of it, an ISO time."""
-  updatedAt: String
-
-  """When the store last read it."""
-  fetchedAt: DateTime!
-
-  """The paths it changes, null for a record saved before they were kept."""
-  files: [String!]
+  """The pull request's page on its forge."""
+  url: String!
 }
 
 type Query {
@@ -782,13 +772,6 @@ type Ref {
   """The item's UUID, its key for an item never stamped with one."""
   id: ID!
   key: String!
-}
-
-type RequiredCheck {
-  name: String!
-
-  """`pass`, `failing`, `pending` or `missing`."""
-  result: String!
 }
 
 """
@@ -1628,13 +1611,6 @@ type Transition {
   The skill sentence that authorizes the transition; absent when its YAML cites none.
   """
   cite: Cite
-}
-
-type UnresolvedThread {
-  id: String!
-
-  """Null for a deleted account."""
-  author: String
 }
 
 """

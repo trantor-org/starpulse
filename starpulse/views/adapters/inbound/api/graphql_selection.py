@@ -25,9 +25,6 @@ from strawberry.schema.schema_converter import GraphQLCoreConverter
 
 from starpulse.event_log.readmodel.hot_sql import Shape
 
-#: The nested fields with a resolver that `ViewMethods.cards` writes all the same.
-_WRITTEN = frozenset({("PullRequest", "files")})
-
 
 class _Spliced(list):
     """A `tasks` items list the feed wrote as JSON: its one token, which `_run` replaces in the encoded body by the array."""
@@ -70,7 +67,10 @@ def _spread(
 
 
 def _plain(
-    kind: Any, selections: Iterable[SelectionNode], names: frozenset[str] | None = None, written: frozenset = _WRITTEN
+    kind: Any,
+    selections: Iterable[SelectionNode],
+    names: frozenset[str] | None = None,
+    written: frozenset = frozenset(),
 ) -> Shape | None:
     """`selections` on `kind` as a shape: each field's response key, name and subselection; None when one is not a
     plain field of `names` (a nested one: of no resolver, `written` aside), or two share a key."""

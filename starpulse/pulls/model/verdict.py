@@ -5,13 +5,14 @@ reaches a reader through it. Each field is the fact a machine event of the `pull
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from starpulse.board.model.rollup import checks_verdict, held_verdict
 
-__all__ = ["CONFLICTS", "Verdict", "card", "seeded", "verdict_of"]
+__all__ = ["CONFLICTS", "Verdict", "card", "full", "seeded", "verdict_of"]
 
 
 class Verdict(BaseModel):
@@ -78,22 +79,29 @@ def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
     ).model_dump()
 
 
-_CARD_CHECKS = {"passed": "pass", "failed": "failing", "pending": "pending"}
-_CARD_CONFLICTS = {"mergeable": "MERGEABLE", "conflicted": "CONFLICTING", "unknown": "UNKNOWN"}
-
-
-def card(record: Mapping[str, Any]) -> dict[str, Any]:
+def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:
     """The fields a pull request's card draws, from the verdict record of `record` (the one `seeded` gives a record no
-    event has judged), in the names and values the API serves until it serves the verdicts."""
+    event has judged); `url` is its page on its forge."""
     verdict = Verdict.model_validate(verdict_of(record))
     return {
         "repo": record["repo"],
         "number": record["number"],
         "state": verdict.state.upper(),
         "isDraft": verdict.draft,
-        "mergeable": _CARD_CONFLICTS[verdict.conflict],
-        "checks": _CARD_CHECKS[verdict.checks],
+        "checksVerdict": verdict.checks,
+        "checksSettled": verdict.checks != "failed" or verdict.settled,
+        "conflictVerdict": verdict.conflict,
         "threads": verdict.unresolved,
-        "mergedAt": verdict.merged_at,
-        "mergeSha": verdict.merge_commit or None,
+        "url": url,
+    }
+
+
+def full(record: Mapping[str, Any], url: str) -> dict[str, Any]:
+    """A pull request in full: its `card` plus the head and the merge."""
+    verdict = Verdict.model_validate(verdict_of(record))
+    return card(record, url) | {
+        "headSha": verdict.head,
+        "headBranch": verdict.branch,
+        "mergeCommit": verdict.merge_commit or None,
+        "mergedAt": datetime.fromisoformat(verdict.merged_at).timestamp() if verdict.merged_at else None,
     }

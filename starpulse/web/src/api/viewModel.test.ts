@@ -3,7 +3,7 @@ import { hold } from "./stream";
 import { foldTaskChange, readOfModel } from "./viewModel";
 
 const roles = { initial: null, final: null, done: "done", working: "in_progress", ready: "ready", waiting: null, review: null, verifying: null, attention: null, startable: [], lanes: ["ready"] };
-const rel = { pull_requests: [{ repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pass", threads: 0, mergedAt: null, mergeSha: null }] };
+const rel = { pull_requests: [{ repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "passed", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" }] };
 const row = { id: "PROJ-1", title: "a card", state: "ready", created: 100, entered: 200, workable: true, rel };
 const summary = {
   ...row, uuid: "u", key: "PROJ-1", updatedAt: 300, finishedDependencies: [], profile: "p", kind: "execute", previousLane: null, phase: null, substate: null, skill: null,

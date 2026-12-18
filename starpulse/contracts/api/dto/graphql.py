@@ -8,7 +8,7 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task_graph import (
     GraphBoard,
     GraphTask,
-    PullRequest,
+    PullRequestCard,
     SchedulerRead,
     TaskPage,
 )
@@ -30,7 +30,7 @@ class GraphqlData(_Api):
 
     tasks: TaskPage | None = None
     task: GraphTask | None = None
-    pull: PullRequest | None = None
+    pull: PullRequestCard | None = None
     finished: list[str] | None = None
     doneWithSource: list[str] | None = None
     board: GraphBoard | None = None

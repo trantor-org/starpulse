@@ -62,7 +62,7 @@ from starpulse.contracts.api.dto.task_graph import (
     GraphTask,
     Health,
     JobChange,
-    PullRequest,
+    PullRequestCard,
     SchedulerChange,
     SchedulerRead,
     TaskChange,
@@ -132,7 +132,7 @@ _Query = _types.object(
             "archived ones too.",
         ),
         "pull": (
-            PullRequest | None,
+            PullRequestCard | None,
             "One pull request the PR store holds, whatever task cites it, or null when it holds none.",
         ),
         "finished": (

@@ -71,7 +71,8 @@ def from_stored(text: str | None) -> datetime | None:
 
 def micros_sql(column: str) -> str:
     """SQL for the whole microseconds since the epoch of the stored time `column` names: times compare and add exactly."""
-    return f"(unixepoch({column}) * 1000000 + CAST(substr({column}, 21) AS INTEGER))"
+    # whole seconds only: an SQLite before 3.53 rounds a fraction of .9995 or more up to the next second
+    return f"(unixepoch(substr({column}, 1, 19)) * 1000000 + CAST(substr({column}, 21) AS INTEGER))"
 
 
 def epoch_sql(column: str) -> str:
@@ -101,7 +102,7 @@ def iso_epoch_sql(seconds: str) -> str:
 
 def epoch(column: Any) -> Any:
     """`epoch_sql` of a `UtcDateTime` column, as a statement part."""
-    return (func.unixepoch(column) * 1000000 + cast(func.substr(column, 21), Integer)) / 1000000.0
+    return (func.unixepoch(func.substr(column, 1, 19)) * 1000000 + cast(func.substr(column, 21), Integer)) / 1000000.0
 
 
 #: The earliest and latest times the stored text spells with four digits of year, so it sorts as the time does.

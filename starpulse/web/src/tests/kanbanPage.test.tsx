@@ -13,14 +13,15 @@ import { Kanban } from "../templates/kanban/Kanban";
 import { READS } from "../templates/kanban/reads";
 import { LIFECYCLE_ROLES } from "./lifecycleRoles";
 
-const pull = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
+const pull = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+const VERDICTS: Record<string, string> = { pass: "passed", failing: "failed", pending: "pending" };
 const AT = Math.floor(Date.now() / 1000);
 /** A Task in the Summary shape `GET /api/tasks` and the Tasks stream carry. */
 const summary = (state: string, checks: string, entered: number, id = "PROJ-1", waits: (string | [string, number])[] = []) => ({
   id, title: "a card", state, previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: "m-1", tier: "standard", type: "task",
   source: "", impact: "low", urgency: "low", model: null, effort: null, labels: [], created: 100, entered, workable: true, waitingForRoom: null,
   dependencies: waits.map((wait) => { const [key, criterion] = typeof wait === "string" ? [wait, null] : wait; return { kind: "TASK", task: { id: key, key }, criterion }; }),
-  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, rel: { pull_requests: [{ ...pull, checks }] },
+  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, rel: { pull_requests: [{ ...pull, checksVerdict: VERDICTS[checks] }] },
 });
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
 const record = (name: string, states: string[], more: object = {}) => ({
@@ -123,6 +124,40 @@ describe("the Kanban page", () => {
 
     expect(asked.filter((url) => url.startsWith("/api/views"))).toEqual([]);
     expect(asked.filter((url) => !listed(url))).toEqual([]);
+  });
+
+  it("draws each pull request's checks, conflict, threads and merged or closed on the card and in the drawer, with no empty check list", async () => {
+    const at = (number: number, over: object) => ({ ...pull, number, url: `https://github.com/o/r/pull/${number}`, ...over });
+    const pulls = [
+      at(5, { checksVerdict: "passed" }),
+      at(6, { checksVerdict: "failed", conflictVerdict: "conflicted", threads: 2 }),
+      at(7, { state: "MERGED" }),
+      at(8, { state: "CLOSED" }),
+    ];
+    const reads = served([{ ...summary("ready", "pass", 200), rel: { pull_requests: pulls } }]);
+    // with no CI machine a drawer row draws the pull request's own state, not a CI trail's
+    (reads["/api/board"] as { views: { kanban: { machines: string[] } } }).views.kanban.machines = ["harness"];
+    const { health } = server(reads);
+    start();
+    health.send(HEALTH);
+    await vi.waitFor(() => expect(card("ready")?.querySelectorAll(".pr")).toHaveLength(4));
+    expect([...card("ready")!.querySelectorAll(".pr")].map((chip) => [chip.className, chip.getAttribute("title")])).toEqual([
+      ["pr pass", "#5 checks pass"],
+      ["pr fail conflict", "#6 checks failing, merge conflict, 2 open review threads"],
+      ["pr merged", "#7 merged"],
+      ["pr more closed", "#8 closed"],
+    ]);
+
+    act(() => (card("ready") as HTMLElement).click());
+    await vi.waitFor(() => expect(document.querySelectorAll("#kbm .pull")).toHaveLength(4));
+    expect([...document.querySelectorAll("#kbm .pull")].map((row) => row.textContent)).toEqual([
+      "o/r#5 ↗checks pass",
+      "o/r#6 ↗checks failing2 unread reviews",
+      "o/r#7 ↗merged",
+      "o/r#8 ↗closed",
+    ]);
+    // a row is its link, its state and its unread count: nothing that would hold a list of checks
+    expect(document.querySelectorAll("#kbm .pull > :not(a, .chk, .rd)")).toHaveLength(0);
   });
 
   it("works out Waiting stacks and what each task holds from the listed dependencies, and again as a card moves", async () => {

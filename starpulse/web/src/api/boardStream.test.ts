@@ -364,13 +364,13 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
     const requests = s.seen.length;
-    const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
+    const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
     const board = () => skies.at(-1)!.flows.find((f) => f.name === "board")!.agents[0];
 
     s.push("tasks", changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [pr] }));
     await vi.advanceTimersByTimeAsync(0);
     expect(board()).toMatchObject({ state: "done", milestone: "m-1", pause_reason: "Task actor fault: x" });
-    s.push("tasks", changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [{ ...pr, checks: "pass" }] }));
+    s.push("tasks", changed("TASK-1", { state: "done", pauseReason: "Task actor fault: x", milestone: { key: "m-1" }, prs: [{ ...pr, checksVerdict: "passed" }] }));
     await vi.advanceTimersByTimeAsync(0);
     expect(skies.at(-1)!.pulls!["TASK-1"].map((p) => [p.url, p.checks])).toEqual([["https://github.com/o/r/pull/5", "pass"]]);
 
@@ -936,7 +936,7 @@ describe("openStream", () => {
 
     it("reads a task's pull requests off the task, and drops them with it", async () => {
       const { s, last, stream } = await shown();
-      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pass", threads: 0, mergedAt: null, mergeSha: null };
+      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "passed", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
 
       s.push("tasks", changed("TASK-1", { prs: [pr] }));
       await settle();
@@ -950,13 +950,13 @@ describe("openStream", () => {
 
     it("hands over a pull request whose checks change while its task's card stays as it was", async () => {
       const { s, last, skies, stream } = await shown();
-      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", checks: "pending", threads: 0, mergedAt: null, mergeSha: null };
-      const change = (checks: string) => changed("TASK-1", { prs: [{ ...pr, checks }] });
+      const pr = { repo: "o/r", number: 5, state: "OPEN", isDraft: false, checksVerdict: "pending", checksSettled: true, conflictVerdict: "mergeable", threads: 0, url: "https://github.com/o/r/pull/5" };
+      const change = (checksVerdict: string) => changed("TASK-1", { prs: [{ ...pr, checksVerdict }] });
       s.push("tasks", change("pending"));
       await settle();
       const before = skies.length;
 
-      s.push("tasks", change("pass"));
+      s.push("tasks", change("passed"));
       await settle();
 
       expect([skies.length, last().pulls?.["TASK-1"]?.[0].checks]).toEqual([before + 1, "pass"]);

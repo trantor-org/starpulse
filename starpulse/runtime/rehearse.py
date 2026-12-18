@@ -3,7 +3,8 @@
 It migrates the store `--database-url` names through the config (`starpulse migrate`), starts `serve` from the same
 config on a free loopback port below the kernel's ephemeral range, with TLS, telemetry, adapters, producers and every outbound call off,
 and its own NATS server on a scratch port and store (`config.rehearsal`), polls `GET /api/health` until it answers 200 or
-`--budget` seconds pass, and kills the server. It exits 0 only when the server got ready, and otherwise 1 naming
+`--budget` seconds pass, and kills the server; one still not ready near the end of the budget first logs where its
+threads are. It exits 0 only when the server got ready, and otherwise 1 naming
 what did not. The store must be a copy: the rehearsal migrates it and `serve` writes to it.
 """
 
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import psutil
 
-from starpulse.runtime.hold import REHEARSE_ENV
+from starpulse.runtime.hold import REHEARSE_ENV, STACKS_ENV
 
 # importing the config module costs most of a second, which the parent pays while `migrate` already runs
 lazy from starpulse.runtime.config import load
@@ -35,6 +36,9 @@ BUDGET_S = 120.0
 #: Seconds between two reads of `/api/health`, and how long a read may take.
 POLL_S = 0.1
 READ_S = 2.0
+
+#: The share of the budget still left when a server not yet ready logs where its threads are.
+STACKS_LEAD = 1 / 6
 
 Command = Callable[[Path, int], list[str]]
 
@@ -138,8 +142,13 @@ def rehearse(
             if migrating.returncode:
                 return f"migrate exited {migrating.returncode}\n{tail(log)}"
             port = free_port(nats_port)
+            stacks_after = max(0.0, deadline - time.monotonic() - budget * STACKS_LEAD)
             server = subprocess.Popen(
-                serve(config, port), env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+                serve(config, port),
+                env={**env, STACKS_ENV: str(stacks_after)},
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         try:
             last: tuple[int | None, dict | None] = (None, None)

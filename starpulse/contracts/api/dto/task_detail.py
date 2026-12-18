@@ -1,23 +1,56 @@
 """The body of `GET /api/tasks/{id}`: a Task's Detail, its Summary and everything it owns. It holds no Event history and
 no machine path: a list that grows with every Event is a resource of its own."""
 
-from pydantic import AwareDatetime, Field, JsonValue
+from typing import Annotated
+
+from pydantic import AwareDatetime, Field, GetJsonSchemaHandler, JsonValue, WithJsonSchema
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Creation, GraphMove, Incident, LaneStep, MachineRow, StateTime
-from starpulse.contracts.api.dto.task_list import PullRequestCard, TaskFields
+from starpulse.contracts.api.dto.task_graph import (
+    Creation,
+    GraphMove,
+    Incident,
+    LaneStep,
+    MachineRow,
+    PullRequestCard,
+    StateTime,
+)
+from starpulse.contracts.api.dto.task_list import TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 
-class PullRequestFull(PullRequestCard):
-    """A pull request in full: its card fields, its body and its refs."""
+class PullRequest(PullRequestCard):
+    """A pull request in full (Detail rel): its card plus the head and the merge."""
 
-    body: str
-    baseRefName: str
-    headRefName: str | None = None
-    headRefOid: str = Field(..., description="The head commit.")
+    headSha: str = Field(..., description="The head commit.")
+    headBranch: str
+    mergeCommit: Annotated[str | None, WithJsonSchema({"type": ["string", "null"]})] = None
+    mergedAt: Annotated[float | None, WithJsonSchema({"type": ["number", "null"]})] = Field(
+        None, description="Epoch seconds."
+    )
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+        """The card's schema by reference, with the head and merge fields beside it."""
+        schema = handler(core_schema)
+        whole = handler.resolve_ref_schema(schema)
+        head = {
+            name: {key: value for key, value in each.items() if key != "default"}
+            for name, each in whole.pop("properties").items()
+            if name not in PullRequestCard.model_fields
+        }
+        required = [name for name in whole.pop("required") if name in head]
+        del whole["type"]
+        whole["allOf"] = [
+            # The handler protocol leaves out the generator, whose ref follows the template the caller asked for.
+            handler.generate_json_schema.generate_inner(PullRequestCard.__pydantic_core_schema__),  # ty: ignore[missing-attribute]
+            {"type": "object", "required": required, "properties": head},
+        ]
+        return schema
 
 
 class SessionLink(_Api):
@@ -49,7 +82,7 @@ class SessionLink(_Api):
 class TaskDetailRel(_Api):
     """What a Task in the Detail shape links to, keyed by relation."""
 
-    pull_requests: list[PullRequestFull]
+    pull_requests: list[PullRequest]
     sessions: list[SessionLink] = Field(
         ..., description="The harness sessions bound to the task, oldest binding first."
     )
