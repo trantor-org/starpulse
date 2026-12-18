@@ -239,7 +239,7 @@ def serve_page(
         target=warm, args=(feed.machines, feed.roles.wire(), feed.phase_machine), name="progress-layout", daemon=True
     ).start()
     stop = StopEvent()
-    bound_wal(log.engine, stop)  # the one process that checkpoints: a checkin in any worker runs none
+    bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
     board.attach(log, drawn=feed.machines)
     ready_lane = config.scheduler.eligible_lane(Table(feed.machines["board"]).initial)
     feed.ready.set()
