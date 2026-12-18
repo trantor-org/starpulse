@@ -43,7 +43,8 @@ def changes(request: Request) -> Response:
 
 @answers("job")
 def job(request: Request) -> DagBody:
-    return job_record(partial(read_jobs, seams(request).feed), request.path_params["name"])
+    name = request.path_params["name"]
+    return job_record(partial(read_jobs, seams(request).feed, names=(name,)), name)
 
 
 routes: list[ApiRoute] = [
