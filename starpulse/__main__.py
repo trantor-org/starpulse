@@ -12,10 +12,12 @@ prints JSON (`starpulse.cli.agent_cli`); `starpulse help --agent` lists them, an
 """
 
 import importlib
+import os
 import sys
 from collections.abc import Callable
 
 lazy from starpulse.cli import agent_cli
+lazy from starpulse.runtime import hold
 
 
 def _lazy(module: str) -> Callable[[list[str]], int | None]:
@@ -51,9 +53,9 @@ def main(argv: list[str] | None = None) -> int | None:
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] in COMMANDS:
         if argv[0] == "worker":
-            from starpulse.runtime.hold import watch_supervisor
-
-            watch_supervisor()
+            hold.watch_supervisor()
+        elif argv[0] == "serve" and hold.STACKS_ENV in os.environ:
+            hold.log_stacks_after(float(os.environ.pop(hold.STACKS_ENV)))
         return COMMANDS[argv[0]](argv[1:])
 
     return agent_cli.main(argv)

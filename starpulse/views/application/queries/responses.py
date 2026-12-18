@@ -4,8 +4,9 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.github.model.pulls import pull_at
+from starpulse.github.model.pulls import pull_at, pull_url
 from starpulse.metrics.model.spend import task_spend
+from starpulse.pulls.model.verdict import full
 from starpulse.views.model.encoding import encode
 
 logger = logging.getLogger(__name__)
@@ -30,11 +31,15 @@ def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict
     return {task: [stored[key] for key in keys if key in stored] for task, keys in named.items()}
 
 
-def task_pulls(pulls: PullStore | None, links: list[str], detailed: bool = True) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, whole: each with its body and, `detailed`, the paths it changes in `detail`."""
+def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
+    """The stored pull requests `links` name, each in full as a Task's Detail serves it."""
     if not pulls:
         return []
-    return [r for repo, number in _cited(links) for r in pulls.find(repo, number, detailed=detailed, bodies=True)]
+    return [
+        full(record, pull_url(repo, number))
+        for repo, number in _cited(links)
+        for record in pulls.find(repo, number, bodies=False)
+    ]
 
 
 #: How far back a task's peers entered a board state, in hours, for its spend to be weighed against theirs.

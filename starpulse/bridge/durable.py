@@ -22,7 +22,7 @@ from nats.errors import MaxPayloadError
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, Header, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
 
-from starpulse.bridge.publisher import Publisher, Unavailable, delete_consumers
+from starpulse.bridge.publisher import Publisher, delete_consumers
 from starpulse.event_log.incident_scope import token
 from starpulse.event_log.readers import DURABLE, RETIRED
 from starpulse.event_log.stream import SUBJECT_PREFIX, Inbox, Lag, Received, Rejected, subject_of
@@ -105,6 +105,9 @@ _COMPLETED = "Batch Completed"
 _NEXT = "$JS.API.CONSUMER.MSG.NEXT"
 #: How long a live reader's consumer survives with no fetch, in seconds, when its reader died without deleting it.
 _LIVE_IDLE_S = 120.0
+#: How long closing a live reader waits for its consumer's delete. A process closes its readers one after another, and a
+#: killed `serve` takes the server with it, so a longer wait on each keeps the worker alive as an orphan.
+_DELETE_WAIT_S = 1.0
 
 
 class _Inbox:
@@ -211,9 +214,9 @@ class JetStreamStream:
             if pump:
                 pump.cancel()
             if live:
-                try:
-                    self._link.run(delete)
-                except Unavailable:
+                try:  # not `run`: its deadline is longer, and giving up there drops the shared connection
+                    self._link.spawn(self._link.within(delete)).result(_DELETE_WAIT_S)
+                except NatsError, OSError, TimeoutError:
                     logger.warning("consumer %s: not deleted, the server drops it when idle", name)
 
         inbox = _Inbox(release)

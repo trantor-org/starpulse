@@ -37,11 +37,11 @@ export interface GqlPull {
   number: number;
   state: string;
   isDraft: boolean;
-  mergeable: string;
-  checks: Pull["checks"];
+  checksVerdict: "passed" | "failed" | "pending";
+  checksSettled: boolean;
+  conflictVerdict: "mergeable" | "conflicted" | "unknown";
   threads: number;
-  mergedAt: string | null;
-  mergeSha: string | null;
+  url: string;
 }
 export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "assignee" | "labels" | "frozen"> & Partial<Pick<RawTask, "impact" | "urgency" | "tier" | "source" | "type" | "workable" | "description" | "skill" | "awaiting" | "worked">> & {
   /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
@@ -71,11 +71,12 @@ export interface Read {
   recent?: StarMove[];
 }
 
-const prUrl = (p: Pick<GqlPull, "repo" | "number">) => `https://github.com/${p.repo}/pull/${p.number}`;
+/** The page's label for each checks verdict. */
+const CHECKS = { passed: "pass", failed: "failing", pending: "pending" } as const;
 const pullOf = (p: GqlPull): Pull => ({
-  repo: p.repo, number: p.number, url: prUrl(p), checks: p.checks, threads: p.threads,
-  merged: p.state === "MERGED", closed: p.state === "CLOSED", draft: p.isDraft, conflicting: p.mergeable === "CONFLICTING",
-  merge_sha: p.mergeSha, merged_at: p.mergedAt, stale: false,
+  repo: p.repo, number: p.number, url: p.url, checks: CHECKS[p.checksVerdict], threads: p.threads,
+  merged: p.state === "MERGED", closed: p.state === "CLOSED", draft: p.isDraft, conflicting: p.conflictVerdict === "conflicted",
+  merge_sha: null, merged_at: null, stale: false,
 });
 
 /** One dependency as a read answers it. */
@@ -93,7 +94,7 @@ export const parksOf = (dependencies: Waited[]) => {
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
 const taskOf = ({ model, effort, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
   ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, pause_reason: pauseReason, prs: prs.map(prUrl), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
+  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
 });
 export const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
 

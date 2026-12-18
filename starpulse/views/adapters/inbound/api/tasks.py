@@ -209,7 +209,7 @@ def detail(request: Request) -> TaskDetail:
                 "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
                 "incident": incident_row(record, feed.delivered(key)),
                 "rel": {
-                    "pull_requests": task_pulls(api.services.pulls, feed.cited(key), detailed=False),
+                    "pull_requests": task_pulls(api.services.pulls, feed.cited(key)),
                     "sessions": session_tasks.links(history.engine, past),
                 },
             }

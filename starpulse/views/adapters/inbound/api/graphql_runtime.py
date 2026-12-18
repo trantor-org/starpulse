@@ -9,17 +9,10 @@ from typing import Any
 import strawberry
 from anyio import to_thread
 
-from starpulse.contracts.api.dto.task_graph import (
-    GraphBoard,
-    GraphTask,
-    PullRequest,
-    TaskPage,
-)
+from starpulse.contracts.api.dto.task_graph import GraphBoard, GraphTask, TaskPage
 
 #: The resolver of each field a type answers, by the type's model: `Types` attaches them to the Strawberry fields.
-_RESOLVERS: dict[type, dict[str, Callable[..., Any]]] = {
-    model: {} for model in (GraphTask, TaskPage, PullRequest, GraphBoard)
-}
+_RESOLVERS: dict[type, dict[str, Callable[..., Any]]] = {model: {} for model in (GraphTask, TaskPage, GraphBoard)}
 _QUERY: dict[str, Callable[..., Any]] = {}
 
 
@@ -37,7 +30,6 @@ def _on(resolvers: dict[str, Callable[..., Any]]) -> Callable[[str], Callable[[A
 query = _on(_QUERY)
 task = _on(_RESOLVERS[GraphTask])
 task_list = _on(_RESOLVERS[TaskPage])
-pull_request = _on(_RESOLVERS[PullRequest])
 board = _on(_RESOLVERS[GraphBoard])
 
 

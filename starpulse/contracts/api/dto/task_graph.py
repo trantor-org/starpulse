@@ -5,7 +5,7 @@ A type an API response also draws is its DTO's; the rest are declared below, in 
 
 from typing import Any, Literal, NewType
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, ConfigDict, Field
 
 from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, Step
 from starpulse.contracts.api._base import _Api
@@ -29,48 +29,33 @@ from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion, TaskRun
 from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, SessionId
-from starpulse.contracts.task_rows import Checks, LinkRole, Mergeable, PullState
+from starpulse.contracts.task_rows import LinkRole, PullState
 
 #: A GraphQL `ID`: a string the schema prints as `ID`, not `String`.
 ID = NewType("ID", str)
 
 
-class RequiredCheck(_Api):
-    name: str
-    result: str = Field(..., description="`pass`, `failing`, `pending` or `missing`.")
+class PullRequestCard(_Api):
+    """A pull request's card fields: the verdicts its forge adapter last reported (Summary and stream)."""
 
+    model_config = ConfigDict(json_schema_extra=lambda schema, _: schema.pop("title"))
 
-class UnresolvedThread(_Api):
-    id: str
-    author: str | None = Field(None, description="Null for a deleted account.")
-
-
-class PullRequest(_Api):
-    """A pull request the PR store holds, as of `fetchedAt`."""
-
-    repo: str
+    repo: str = Field(..., description="The repository on its forge, `owner/name`.")
     number: int
-    state: PullState = Field(..., description="`OPEN`, `MERGED` or `CLOSED`.")
+    state: PullState
     isDraft: bool
-    mergeable: Mergeable
-    baseRefName: str
-    headRefName: str | None = Field(None, description="Null for a record saved before the branch was kept.")
-    headRefOid: str
-    body: str
-    checks: Checks = Field(..., description="`pass`, `failing`, `pending` or `none`.")
-    requiredChecks: list[RequiredCheck]
-    threads: int = Field(..., description="Open review threads.")
-    unresolvedThreads: list[UnresolvedThread] | None = Field(
-        None,
-        description="Each open thread's id and its first comment's author, among the first 100 threads; null for a record saved before they were kept.",
+    checksVerdict: Literal["passed", "failed", "pending"] = Field(
+        ..., description="Whether the checks the forge requires on the head passed, failed, or are still pending."
     )
-    mergedAt: str | None = None
-    mergeSha: str | None = Field(None, description="The merge commit, null until merged.")
-    updatedAt: str | None = Field(None, description="GitHub's last update of it, an ISO time.")
-    fetchedAt: AwareDatetime = Field(..., description="When the store last read it.")
-    files: list[str] | None = Field(
-        None, description="The paths it changes, null for a record saved before they were kept."
+    checksSettled: bool = Field(
+        ..., description="False while a failed verdict still has a required check running; true otherwise."
     )
+    conflictVerdict: Literal["mergeable", "conflicted", "unknown"] = Field(
+        ...,
+        description="Whether the head merges cleanly into its base; unknown until the forge has answered for the current head and base.",
+    )
+    threads: int = Field(..., ge=0, description="The number of unresolved review conversations.")
+    url: str = Field(..., description="The pull request's page on its forge.", json_schema_extra={"format": "uri"})
 
 
 class GraphSessionActivity(_Api):
@@ -349,7 +334,7 @@ class GraphTask(_Api):
     created: AwareDatetime = Field(..., description="When the task was made.")
     entered: AwareDatetime = Field(..., description="When the task entered its state: an archived task's last one.")
     description: str
-    prs: list[PullRequest] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
+    prs: list[PullRequestCard] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
     links: list[TaskLink] = Field(
         ..., description="Each link the task holds, whatever its role, oldest first, as the link table stores it."
     )
@@ -659,6 +644,7 @@ TYPE_NAMES: dict[type[_Api], str] = {
     GraphSchedulerHarnessSessions: "SchedulerHarnessSessions",
     GraphSessionActivity: "SessionActivity",
     GraphTask: "Task",
+    PullRequestCard: "PullRequest",
     Pool: "JobPool",
     QuietHours: "SchedulerQuietHours",
     RecentRun: "JobRecentRun",

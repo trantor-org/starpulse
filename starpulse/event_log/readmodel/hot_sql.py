@@ -24,7 +24,7 @@ from starpulse.event_log.readmodel.queries import (
 from starpulse.event_log.readmodel.rows import ARCHIVED_SQL
 from starpulse.event_log.readmodel.tables import criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
-from starpulse.event_log.tables import UtcDateTime, epoch_sql, iso_epoch_sql, iso_sql, pull_requests, stored, task_links
+from starpulse.event_log.tables import UtcDateTime, epoch_sql, iso_epoch_sql, iso_sql, stored, task_links
 
 #: A card's selection: each field's response key, name and, for an object or a list of them, its own selection.
 Shape = tuple[tuple[str, str, "Shape | None"], ...]
@@ -197,18 +197,8 @@ def _card_criteria(shape: Shape) -> str:
     return f"(SELECT json_group_array({item}) FROM ({rows}) AS anon_1)"
 
 
-def _pull_files() -> str:
-    """The paths the pull store's record says `pull`, one pull request a row holds, changes; the row does not hold them."""
-    table = f'"{pull_requests.name}"'
-    return (
-        f"json((SELECT {table}.\"detail\" -> '$.files' FROM {table} "
-        f'WHERE {table}."repo" = {_at("pull.value", "$.repo", text=True)} '
-        f'AND {table}."number" = {_at("pull.value", "$.number", text=True)}))'
-    )
-
-
 def _card_prs(shape: Shape) -> str:
-    item = _keyed(shape, lambda name: _pull_files() if name == "files" else _at("pull.value", f"$.{name}"))
+    item = _keyed(shape, lambda name: _at("pull.value", f"$.{name}"))
     return (
         f'json((SELECT json_group_array({item} ORDER BY pull."key") '
         f"FROM json_each(coalesce({_T}.\"prs\", '[]')) AS pull))"

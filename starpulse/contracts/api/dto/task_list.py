@@ -5,23 +5,15 @@ from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
-from starpulse.contracts.api.dto.task_graph import Dependency, GraphSessionActivity, StateTime, TaskSkill, Worked
+from starpulse.contracts.api.dto.task_graph import (
+    Dependency,
+    GraphSessionActivity,
+    PullRequestCard,
+    StateTime,
+    TaskSkill,
+    Worked,
+)
 from starpulse.contracts.api.dto.view_model import KanbanDerived, StarStep
-from starpulse.contracts.task_rows import Checks, Mergeable, PullState
-
-
-class PullRequestCard(_Api):
-    """A pull request's card fields, as the Task's row holds them."""
-
-    repo: str
-    number: int
-    state: PullState = Field(..., description="`OPEN`, `MERGED` or `CLOSED`.")
-    isDraft: bool
-    mergeable: Mergeable
-    checks: Checks = Field(..., description="`pass`, `failing`, `pending` or `none`.")
-    threads: int = Field(..., description="Open review threads.")
-    mergedAt: str | None = None
-    mergeSha: str | None = Field(None, description="The merge commit, null until merged.")
 
 
 class SummaryDependency(Dependency):

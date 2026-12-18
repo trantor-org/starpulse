@@ -471,7 +471,7 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
 GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, `criteria`,
                    `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `stateTimes` (by lane), `creation`,
                    `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
-                   (the scope of the incident it owns, else null), `rel.pull_requests` in full (body and refs) and `rel.sessions`, the
+                   (the scope of the incident it owns, else null), `rel.pull_requests` in full (each Summary card plus `headSha`, `headBranch`, `mergeCommit` and `mergedAt`) and `rel.sessions`, the
                    harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort, reason}`, `reason` being why
                    it started (`claim` for a dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
                    `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`, `restart`,
