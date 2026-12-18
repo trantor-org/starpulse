@@ -32,7 +32,7 @@ def listed(request: Request) -> HarnessSessions:
     api = seams(request)
     asked = checked_query(SessionListRequest, query(request))
     position = api.snapshots.position()  # before the rows, so no change made after the read is older than it
-    return HarnessSessions.model_validate({"position": position, "items": _rows(api, asked.task)})
+    return HarnessSessions.model_validate({"position": position, "items": rows(api, asked.task)})
 
 
 def changes(request: Request) -> Response:
@@ -45,23 +45,25 @@ def changes(request: Request) -> Response:
             return None
         return encode("session_change", row).decode()
 
-    return api.streams.session_changes(request, lambda: _rows(api, asked.task), render)
+    return api.streams.session_changes(request, lambda: rows(api, asked.task), render)
 
 
 async def sessions(request: Request) -> Response:
-    if request.method == "GET" and _streams(request.query_params.get("stream", "")):
+    if request.method == "GET" and streams_asked(request.query_params.get("stream", "")):
         return await on_worker(request, lambda: changes(request))
     return await listed(request)
 
 
-def _streams(value: str) -> bool:
+def streams_asked(value: str) -> bool:
+    """Whether the `stream` query value asks for the event stream."""
     try:
         return _BOOL.validate_python(value)
     except ValidationError:
         return False  # the list's query check refuses it
 
 
-def _rows(api: Api, task: str | None) -> list[dict[str, Any]]:
+def rows(api: Api, task: str | None) -> list[dict[str, Any]]:
+    """The sessions bound to `task` (by key or UUID), or to any open one, as the service holds them."""
     if api.services.sessions is None:
         return []
     return api.services.sessions(task and history_key(task, api.feed))

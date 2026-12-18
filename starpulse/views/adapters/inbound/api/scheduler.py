@@ -41,9 +41,9 @@ def status(request: Request) -> SchedulerRead:
     return SchedulerRead.model_validate(status_at(api, scheduler))
 
 
-def changes(request: Request) -> Response:
+def changes(request: Request, kind: str = "scheduler_change") -> Response:
     asked = checked_query(SchedulerStreamRequest, query(request))
-    render = lambda change: encode("scheduler_change", change).decode()  # noqa: E731
+    render = lambda change: encode(kind, change).decode()  # noqa: E731
     return seams(request).streams.scheduler_changes(request, asked.from_, render)
 
 

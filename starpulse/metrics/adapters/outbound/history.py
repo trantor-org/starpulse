@@ -43,12 +43,22 @@ from starpulse.event_log.readmodel import rows, task_uuid
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.machine_registry import TASK_MACHINE
 from starpulse.event_log.store.state_rows import state_index
-from starpulse.event_log.tables import BOARD_MACHINE, RUN_TRAIL_MACHINES, STATE_ONLY_MACHINES, epoch, pull_requests
+from starpulse.event_log.tables import (
+    BOARD_MACHINE,
+    RUN_TRAIL_MACHINES,
+    STATE_ONLY_MACHINES,
+    epoch,
+    pull_requests,
+)
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.machine_engine.model.transitions import Table as Transitions
 from starpulse.metrics.adapters.outbound import machine_moves, trajectory_rows
+from starpulse.metrics.adapters.outbound.stays import (
+    keep_state_times,
+    stay_of,
+    totals_in,
+)
 from starpulse.metrics.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.metrics.adapters.outbound.stays import stay_of, totals_in
 from starpulse.metrics.adapters.outbound.stays import stored as stored_stays
 from starpulse.metrics.model.spend import time_in_phases
 
@@ -489,11 +499,13 @@ class HistoryStore:
 
         A change is written as the board's own event id names it, so one the store holds is not written again, and a
         move the store holds under another id (task, lane, time) or a change into the lane its task was already in
-        adds nothing. Each is a `board` machine event, and the lane a task left is read from the row before it.
+        adds nothing. Each is a `board` machine event, and the lane a task left is read from the row before it. A task
+        that gained one has its `state_times` totalled again from its events.
         """
         ordered = sorted(changes, key=lambda change: change.at)
         ids = [change.event_id for change in ordered]
         last: dict[tuple[str, str], str] = {}
+        gained: set[str] = set()
         with self.engine.begin() as db:
             states = state_index(db, TASK_MACHINE)
             held = _held_ids(db, ids)
@@ -511,7 +523,10 @@ class HistoryStore:
                 if (lane := _lane_row(db, event_id, status, at, None)) is None:
                     continue
                 row = lane | {"task_id": _TASK_UUID}
-                db.execute(self._insert(_machine_events).values(row).on_conflict_do_nothing(), {"task_key": task})
+                insert = self._insert(_machine_events).values(row).on_conflict_do_nothing()
+                if db.execute(insert, {"task_key": task}).rowcount:
+                    gained.add(task)
+            keep_state_times(db, gained, BOARD_MACHINE)
         with self.engine.connect() as db:
             return len(_held_ids(db, ids) - held)
 

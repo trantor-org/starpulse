@@ -370,6 +370,27 @@ puts the task in the address (`?task=`), so the new build opens it again.
 Every HTTP endpoint `starpulse serve` answers, with its payload and refusals. The OpenAPI 3.1 document of every JSON route, which FastAPI generates from the routes it serves and which holds their schemas, is not tracked: the server builds it on the first read and keeps it, serves it at
 `GET /api/openapi` and draws it at `GET /swagger` (Swagger UI from a pinned jsDelivr release, so the page needs internet); the implementation of a pull request row is `PullRequests._row`.
 
+### Version 1
+
+`/api/v1` is served beside the unversioned routes and listed in the same document. It holds `GET /api/v1/board`, `/doctor`, `/health`,
+`/harnesses`, `/sessions` and `/scheduler`, and `PATCH /api/v1/harnesses`; the other resources are under `/api` only. It follows
+[Google's AIPs](https://google.aip.dev/), with named exceptions. Where it differs from the unversioned route:
+
+- `board` answers `{taskPrefix, roles}`, with no `views`.
+- `harnesses` names `runEfforts`, carries an `etag` over its tiers and harnesses, and is changed by `PATCH`.
+- `sessions` answers `{sessions, nextPageToken, totalSize, position}`, each session `{session, harness, taskId, state, lastTurnOn}`.
+  It takes `pageSize` (default 50, at most 250), `pageToken` and `filter`, and no `task`. A `filter` compares `session`, `harness`,
+  `state` or `lastTurnOn` with `=`, `!=`, `<`, `>`, `<=`, `>=` or `:` (contains), and `taskId` (a task's UUID or key) with `=`,
+  `!=` or `:` (the same as `=`), joined by `AND` and `OR`, `OR` binding tighter. Sessions of an archived task are read only when the
+  filter names it. `stream=true` takes the same filter, and also sends the change that takes a session it sent out of the filter.
+- `scheduler` names `sampledOn`.
+- A server that is not ready refuses `health` with reason `NOT_READY`, its `components` in the `metadata`.
+
+A refusal under `/api/v1`, the router's 404 and 405 included, is AIP-193's:
+`{error: {code, status, message, details: [{reason, metadata}]}}`. `code` is the HTTP status, `status` its `google.rpc.Code` name,
+`reason` the cause (the unversioned `code` in upper case) and `metadata` the cause's other fields, camelCase. The document's
+`ErrorDetail.reason` lists every reason. A route under `/api` alone keeps the flat `{code, error}` body.
+
 ```text
 Every write (POST /api/..., PUT /api/admin, PATCH /api/tasks/{id}) must be `Content-Type: application/json` (else 415) and carry
 no `Origin` or this server's own (else 403), so a web page on another site cannot write through the operator's browser.
@@ -578,7 +599,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
   actor has yet to settle, with its version and time) and `seed` (the `SeedReopened` that reopened the task, with the
   `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
-  when the task leaves the state; `completed_at` is when it reached a done state, kept once archived from there and null
+  when the task leaves the state (`import-history` totals it again from the machine events); `completed_at` is when it reached a done state, kept once archived from there and null
   again once reopened; `task_dependencies.done` is whether the task waited on is archived or done, restated by a save of
   either end.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the

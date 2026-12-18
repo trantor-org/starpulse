@@ -4,7 +4,6 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.api.dto.errors import Unavailable
 from starpulse.github.model.pulls import pull_at
 from starpulse.metrics.model.spend import task_spend
 from starpulse.views.model.encoding import encode
@@ -14,10 +13,6 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.views.ports.signal_folds import SignalFoldReader
-
-
-def _unavailable(message: str) -> bytes:
-    return encode("error", Unavailable(error=message))
 
 
 def _cited(links: list[str]) -> list[tuple[str, int]]:

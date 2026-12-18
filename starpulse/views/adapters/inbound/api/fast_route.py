@@ -26,6 +26,8 @@ from starpulse.contracts.api.declared import (
     tag,
 )
 from starpulse.contracts.api.dto.errors import ApiError
+from starpulse.contracts.api.dto.v1 import ErrorResponse
+from starpulse.views.adapters.inbound.api.answering import versioned
 from starpulse.views.adapters.inbound.api.table import Endpoint
 from starpulse.views.adapters.inbound.compression import Encoded
 
@@ -56,7 +58,10 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
             declared["model"] = model[0] if model else answer
         else:
             declared.setdefault("content", {})[media] = {"schema": {"type": "string"}}
-    if method != "GET":  # one model of each status, so no schema stands under two
+    if versioned(path):
+        for group, meaning in (("4XX", "A refusal"), ("5XX", "The server cannot answer")):
+            responses[group] = {"description": meaning, "model": ErrorResponse}
+    elif method != "GET":  # one model of each status, so no schema stands under two
         for status, causes in CAUSES.items():
             responses.setdefault(status, {"description": "A refusal"}).setdefault("model", causes)
     elif failed:

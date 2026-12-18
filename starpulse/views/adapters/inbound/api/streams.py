@@ -12,11 +12,11 @@ from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 
 from starpulse.contracts.api.dto.errors import Gone, Refusal
+from starpulse.contracts.api.dto.errors import Unavailable as Busy
 from starpulse.event_log.stream import Unavailable
-from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker
+from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker, refusal_body
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
 from starpulse.views.application.queries.jobs_read import read_jobs
-from starpulse.views.application.queries.responses import _unavailable
 
 if TYPE_CHECKING:  # annotation only: `snapshots` and the feed are built by the caller
     from starpulse.board.model.board_feed import BoardFeed
@@ -65,6 +65,12 @@ def or_events(read: Endpoint, events: Callable[[Request], Response]) -> Endpoint
         return await read(request)
 
     return endpoint
+
+
+def _busy(request: Request, message: str) -> Response:
+    """The 503 for a stream this server cannot open now."""
+    body = refusal_body(request.url.path, 503, Busy(error=message))
+    return answer(request, body, 503, retry_after=_STREAM_RETRY_S)
 
 
 class Events(StreamingResponse):
@@ -230,16 +236,12 @@ class Streams:
 
     def _admitted(self, request: Request, open_stream: Callable[[], Stream]) -> Response:
         if not request.scope[PLACE].take():
-            return answer(
-                request, _unavailable("too many open streams; retry shortly"), 503, retry_after=_STREAM_RETRY_S
-            )
+            return _busy(request, "too many open streams; retry shortly")
         try:
             stream = open_stream()
         except Unattachable, Unavailable:
             request.scope[PLACE].give()
-            return answer(
-                request, _unavailable("the Board is still settling; retry shortly"), 503, retry_after=_STREAM_RETRY_S
-            )
+            return _busy(request, "the Board is still settling; retry shortly")
         return Events(request, stream)
 
     def _deltas(

@@ -21,7 +21,7 @@ from starpulse.event_log.tables import epoch_sql, machine_events, machine_states
 from starpulse.event_log.tables import stored as stored_time
 from starpulse.metrics.model.spend import CLASSES, wte
 
-__all__ = ["of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
+__all__ = ["keep_state_times", "of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", "background", *CLASSES, "compactions", "wte")
@@ -145,20 +145,37 @@ _POINTS = (
 )
 
 
-#: Each task's closed Stays in one state of a machine, totalled in one statement. A row that repeats the state the task
-#: holds opens no Stay, so an open Stay is never counted in part.
-_IN_STATE = (
+#: `moved`: each state each task asked for entered on a machine, and when it left. A row that repeats the state the task
+#: holds opens no Stay, so an open Stay (no `left_at`) is never counted in part.
+_MOVED = (
     "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state_id AS state, event.occurred_at AS at, event.seq, "
     "lag(event.state_id) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_at, event.seq) AS held "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     f"WHERE event.state_id IS NOT NULL AND event.machine_id = {_MACHINE}), "
-    "moved AS (SELECT asked, state, at, lead(at) OVER (PARTITION BY asked, task_id ORDER BY at, seq) AS left_at "
+    "moved AS (SELECT asked, task_id, state, at, lead(at) OVER (PARTITION BY asked, task_id ORDER BY at, seq) AS left_at "
     "FROM seen WHERE state IS NOT held) "
+)
+#: Each task's closed Stays in one state of a machine, totalled in one statement.
+_IN_STATE = _MOVED + (
     f"SELECT asked, total({micros_sql('left_at')} - {micros_sql('at')}) / 1000000.0, count(left_at) "
     f"FROM moved WHERE state = (SELECT id FROM {machine_states.name} WHERE machine_id = {_MACHINE} AND key = :state) "
     "GROUP BY asked"
 )
+#: Writes each task's closed Stays, totalled by state, to its row's `state_times`, which the fold extends at each move.
+_KEEP_STATE_TIMES = _MOVED + (
+    "UPDATE tasks SET state_times = found.times FROM ("
+    "SELECT task_id, json_group_object(key, json_object('seconds', seconds, 'stays', stays)) AS times FROM ("
+    f"SELECT task_id, state, total({micros_sql('left_at')} - {micros_sql('at')}) / 1000000.0 AS seconds, "
+    "count(*) AS stays FROM moved WHERE left_at IS NOT NULL GROUP BY task_id, state) AS totalled "
+    f"JOIN {machine_states.name} AS held_state ON held_state.id = totalled.state GROUP BY task_id"
+    ") AS found WHERE tasks.id = found.task_id"
+)
+
+
+def keep_state_times(db: Connection, tasks: Iterable[str], machine: str) -> None:
+    """Total the closed `stays` each of `tasks` made on `machine` into its row, for history the fold never saw."""
+    db.exec_driver_sql(_KEEP_STATE_TIMES, {"tasks": json.dumps(list(tasks)), "machine": machine})
 
 
 def totals_in(engine: Engine, tasks: Iterable[str], machine: str, state: str | None) -> dict[str, dict[str, Any]]:
