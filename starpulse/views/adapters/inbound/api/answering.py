@@ -14,6 +14,8 @@ from starlette.responses import Response
 from starlette.routing import compile_path
 
 from starpulse.contracts import forwarded
+from starpulse.contracts.api.dto.v1 import Internal, error_response
+from starpulse.contracts.refusals import ApiError
 from starpulse.views.adapters.inbound.compression import Encoded, accepts_gzip
 from starpulse.views.model.encoding import encode
 
@@ -37,6 +39,18 @@ def operation_key(method: str, template: str) -> str:
 
 def _nothing() -> None:
     pass
+
+
+def versioned(path: str) -> bool:
+    """Whether `path` is under `/api/v1`."""
+    return f"{path}/".startswith("/api/v1/")
+
+
+def refusal_body(path: str, status: int, refusal: ApiError) -> bytes:
+    """`refusal` as the request for `path` under `status` is sent it: AIP-193's shape under `/api/v1`, else the flat one."""
+    if versioned(path):
+        return error_response(status, refusal).model_dump_json(exclude_none=True).encode()
+    return refusal.__pydantic_serializer__.to_json(refusal, by_alias=True, exclude_unset=True)
 
 
 def seams(request: Request) -> Api:
@@ -95,6 +109,8 @@ def _built[T](request: Request, work: Callable[[], T]) -> T | Response:
         return work()
     except ValidationError:
         logger.exception("StarPulse: %s %s built a body its model refuses", request.method, request.url.path)
+        if versioned(request.url.path):
+            return answer(request, refusal_body(request.url.path, 500, Internal()), 500)
         return answer(request, encode("error", {"error": "the server built a body its contract refuses"}), 500)
 
 

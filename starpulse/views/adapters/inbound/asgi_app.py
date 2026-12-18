@@ -37,11 +37,22 @@ from starlette.staticfiles import StaticFiles
 
 from starpulse.contracts import forwarded
 from starpulse.contracts.api.declared import TAGS
-from starpulse.contracts.api.dto.errors import Refusal
+from starpulse.contracts.api.dto.errors import NotFound, Refusal, Unavailable
+from starpulse.contracts.api.dto.v1 import MethodNotAllowed
 from starpulse.contracts.stopping import STOPPING
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
-from starpulse.views.adapters.inbound.api.answering import PLACE, RAN, ROUTE, WORKERS, client, operation_key
+from starpulse.views.adapters.inbound.api.answering import (
+    PLACE,
+    RAN,
+    ROUTE,
+    WORKERS,
+    answer,
+    client,
+    operation_key,
+    refusal_body,
+    versioned,
+)
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
@@ -52,7 +63,6 @@ from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
 from starpulse.views.application.commands.guard import write_refusal
 from starpulse.views.application.commands.settings import opens_on
-from starpulse.views.application.queries.responses import _unavailable
 from starpulse.views.ports.services import Services
 
 if TYPE_CHECKING:
@@ -187,8 +197,8 @@ def _is_stream(message: MutableMapping[str, Any]) -> bool:
 
 
 def _kind(scope: Scope) -> str:
-    """The method and the first two path segments, so a count by kind holds no id and a hostile path forges no log line."""
-    segments = "/".join(scope["path"].split("/")[1:3])
+    """The method and the first two path segments (three under `/api/v1`), so a count by kind holds no id and a hostile path forges no log line."""
+    segments = "/".join(scope["path"].split("/")[1 : 4 if versioned(scope["path"]) else 3])
     return f"{scope['method']} /{ascii(segments)[1:-1]}"
 
 
@@ -296,7 +306,7 @@ class _Admitted:
             pool = self._reserve
         if not pool.available_tokens:
             self._inflight.refused(scope)
-            busy = _unavailable("too many requests in flight; retry shortly")
+            busy = refusal_body(scope["path"], 503, Unavailable(error="too many requests in flight; retry shortly"))
             headers = {"content-type": "application/json", "cache-control": "no-store"}
             await Reply(busy, 503, {**headers, "retry-after": str(_BUSY_RETRY_S)})(scope, receive, send)
             return
@@ -685,10 +695,16 @@ def _named(scope: MutableMapping[str, Any]) -> str:
     return " ".join([scope["method"], *(ascii(part)[1:-1] for part in sent)])
 
 
-async def _plain_refusal(_: Incoming, refusal: Exception) -> Reply:
+async def _plain_refusal(request: Incoming, refusal: Exception) -> Reply:
     assert isinstance(refusal, HTTPException)
     if refusal.status_code in (204, 304):
         return Reply(status_code=refusal.status_code, headers=refusal.headers)
+    path = request.url.path
+    if versioned(path) and refusal.status_code in (404, 405):  # the router's own two
+        cause = MethodNotAllowed() if refusal.status_code == 405 else NotFound(error="Not Found")
+        reply = answer(request, refusal_body(path, refusal.status_code, cause), refusal.status_code)
+        reply.headers.update(refusal.headers or {})
+        return reply
     return PlainTextResponse(refusal.detail, refusal.status_code, refusal.headers)
 
 

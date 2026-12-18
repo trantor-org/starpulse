@@ -32,6 +32,8 @@ store holds: each row is written unchained, then the store's lane history is rep
 start does, so each task's path chains in time order. Stop `serve` first: a row it records while the summaries rebuild
 is missing from them.
 
+A task that gains a change has the closed time it spent in each state, which its card reads, totalled again from its events.
+
 It prints one JSON line: `source`, `store` (the database URL, password hidden), `read` (the change lines in the file),
 and `imported` (the changes the store holds afterwards that it did not before, so a second run reports 0). A line that is not a change exits 1 and
 names the file and line; a flag the command does not allow, a file or config that cannot be read, or a board the config

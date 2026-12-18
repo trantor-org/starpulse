@@ -22,7 +22,14 @@ from starpulse.contracts.api.dto.errors import (
     StoreMigrating,
     relayed,
 )
-from starpulse.views.adapters.inbound.api.answering import ROUTE, answer, client, on_worker, operation_key
+from starpulse.views.adapters.inbound.api.answering import (
+    ROUTE,
+    answer,
+    client,
+    on_worker,
+    operation_key,
+    refusal_body,
+)
 from starpulse.views.adapters.outbound import write_durations
 from starpulse.views.application.commands.guard import (
     RETRY_AFTER_S,
@@ -180,7 +187,7 @@ async def refuse(request: Request, refusal: Refusal) -> Response:
     """The one handler of every refusal a write raises: its status, its model's body, and when the board cannot take
     the write now, the `Retry-After` that asks the client to send it again. Its code goes on the request's span."""
     trace.get_current_span().set_attribute("starpulse.refusal", refusal.model.code)
-    body = refusal.model.__pydantic_serializer__.to_json(refusal.model, by_alias=True, exclude_unset=True)
+    body = refusal_body(request.url.path, refusal.status, refusal.model)
     response = answer(
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
     )

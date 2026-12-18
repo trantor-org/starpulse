@@ -1,0 +1,234 @@
+# A subclass narrows a field to its v1 model or renames it on the wire.
+# ty: ignore[incompatible-attribute-override, incompatible-mutable-override]
+"""The bodies `/api/v1` sends and takes where they differ from the unversioned routes': camelCase names, times ending in
+`On`, a reference as `<table>Id`, a page named after its resource, and AIP-193's refusal. A body that does not differ is
+the shared model."""
+
+from typing import Any, ClassVar, Literal, get_args
+from uuid import UUID
+
+from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from starpulse.contracts.api._base import _Api, _Request
+from starpulse.contracts.api.dto.errors import REFUSED, BadRequest, Gone, Unavailable
+from starpulse.contracts.api.dto.harnesses import (
+    HarnessBody,
+    HarnessBodyRequest,
+    Harnesses,
+    HarnessTier,
+    HarnessTierRequest,
+)
+from starpulse.contracts.api.dto.report import ReadyComponent
+from starpulse.contracts.api.dto.requests import HarnessesRequest
+from starpulse.contracts.api.dto.snapshot import Roles
+from starpulse.contracts.api.dto.task_graph import SchedulerChange
+from starpulse.contracts.refusals import ApiError
+
+
+class MethodNotAllowed(ApiError):
+    """A 405: a method the path does not take."""
+
+    status: ClassVar[int] = 405
+    code: Literal["method_not_allowed"] = "method_not_allowed"
+
+    def _message(self) -> str:
+        return "Method Not Allowed"
+
+
+class NotReady(Unavailable):
+    """A 503: the server cannot serve the board; `components` says which part and why."""
+
+    code: Literal["not_ready"] = "not_ready"
+    components: dict[str, ReadyComponent]
+    migration: str | None = None
+
+    def _message(self) -> str:
+        down = ", ".join(name for name, part in self.components.items() if not part.ready)
+        return f"the server is not ready: {down}"
+
+
+class Internal(ApiError):
+    """A 500: the server built a body its contract refuses."""
+
+    status: ClassVar[int] = 500
+    code: Literal["internal"] = "internal"
+
+    def _message(self) -> str:
+        return "the server built a body its contract refuses"
+
+
+class InvalidFilter(BadRequest):
+    """A `filter` string the list cannot read, and why."""
+
+    code: Literal["invalid_filter"] = "invalid_filter"
+    filter: str
+    fault: str
+
+    def _message(self) -> str:
+        return f"invalid filter {self.filter!r}: {self.fault}"
+
+
+class InvalidPageToken(BadRequest):
+    """A `pageToken` this list did not answer for the same `filter`."""
+
+    code: Literal["invalid_page_token"] = "invalid_page_token"
+
+    def _message(self) -> str:
+        return "pageToken is not a nextPageToken of this list and filter: read the first page again"
+
+
+_CAUSES = (
+    *(cause for causes in REFUSED.values() for cause in causes),
+    Gone,
+    MethodNotAllowed,
+    NotReady,
+    Internal,
+    InvalidFilter,
+    InvalidPageToken,
+)
+#: Every `reason` a refusal can carry.
+REASONS = sorted({code.upper() for cause in _CAUSES for code in get_args(cause.model_fields["code"].annotation)})
+
+#: The google.rpc.Code name of each refused HTTP status.
+_STATUS_NAMES = {
+    400: "INVALID_ARGUMENT",
+    401: "UNAUTHENTICATED",
+    403: "PERMISSION_DENIED",
+    404: "NOT_FOUND",
+    405: "UNIMPLEMENTED",
+    409: "ABORTED",
+    410: "FAILED_PRECONDITION",
+    413: "INVALID_ARGUMENT",
+    415: "INVALID_ARGUMENT",
+    422: "INVALID_ARGUMENT",
+    500: "INTERNAL",
+    501: "UNIMPLEMENTED",
+    502: "UNAVAILABLE",
+    503: "UNAVAILABLE",
+}
+
+
+class ErrorDetail(_Api):
+    """The StarPulse cause of a refusal, with the fields that cause carries."""
+
+    reason: str = Field(description="The StarPulse cause.", json_schema_extra={"enum": REASONS})
+    metadata: dict[str, Any] | None = None
+
+
+class ErrorStatus(_Api):
+    """What was refused: the HTTP status, its google.rpc.Code name, the message and the cause."""
+
+    code: int = Field(description="The HTTP status.")
+    status: str
+    message: str
+    details: list[ErrorDetail]
+
+
+class ErrorResponse(_Api):
+    """AIP-193."""
+
+    error: ErrorStatus
+
+
+def error_response(status: int, refusal: ApiError) -> ErrorResponse:
+    """`refusal` under `status` as AIP-193 words it: its cause the `reason`, its other fields the `metadata`, camelCase."""
+    fields = refusal.__pydantic_serializer__.to_python(refusal, mode="json", by_alias=True, exclude_unset=True)
+    reason, message = fields.pop("code").upper(), fields.pop("error")
+    metadata = {to_camel(name): value for name, value in fields.items() if value is not None}
+    detail = ErrorDetail(reason=reason, metadata=metadata or None)
+    return ErrorResponse(
+        error=ErrorStatus(code=status, status=_STATUS_NAMES[status], message=message, details=[detail])
+    )
+
+
+class BoardReadV1(_Api):
+    """The prefix of the board's task keys and which State plays which part."""
+
+    taskPrefix: str = Field(
+        description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
+    )
+    roles: Roles
+
+
+class HarnessTierV1(HarnessTier):
+    """A tier's model and efforts."""
+
+    run_efforts: dict[str, str] | None = Field(None, alias="runEfforts")
+    """The effort a session for each board effort runs at; omitted when every session runs at its board effort."""
+
+
+class HarnessBodyV1(HarnessBody):
+    """A harness and its tiers."""
+
+    tiers: dict[str, HarnessTierV1]
+
+
+class HarnessesV1(Harnesses):
+    """The tiers in order and each harness with its models and efforts."""
+
+    harnesses: list[HarnessBodyV1]
+    etag: str = Field("", description="Covers the fields a caller can edit.", json_schema_extra={"readOnly": True})
+
+
+class HarnessTierRequestV1(HarnessTierRequest):
+    """A tier as a PATCH takes it: an unknown key, `run_efforts` among them, is refused."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=False)
+    run_efforts: dict[str, str] | None = Field(None, alias="runEfforts")
+
+
+class HarnessBodyRequestV1(HarnessBodyRequest):
+    """A harness as a PATCH takes it, whole, as GET answers it."""
+
+    tiers: dict[str, HarnessTierRequestV1]
+
+
+class HarnessesRequestV1(HarnessesRequest):
+    """The tier names in order, the selected harness and/or each harness that changes, whole, by name; a harness left out
+    keeps its config."""
+
+    harnesses: list[HarnessBodyRequestV1] | None = None
+
+
+class SessionV1(_Api):
+    """A harness session and the task it works."""
+
+    session: str
+    harness: str
+    taskId: UUID | None = None
+    state: str
+    lastTurnOn: AwareDatetime | None = None
+
+
+class SessionsV1(_Api):
+    """One page of every harness's sessions and the stream position it was read at."""
+
+    sessions: list[SessionV1]
+    nextPageToken: str = Field(description="Empty on the last page.")
+    totalSize: int
+    position: int
+
+
+class SessionListRequestV1(_Request):
+    """The query of `GET /api/v1/sessions`; `stream` asks for the event stream, which takes `filter` and no page."""
+
+    pageSize: int | None = Field(None, ge=1)
+    pageToken: str = ""
+    filter: str = ""
+    stream: bool = False
+
+
+class SchedulerChangeV1(SchedulerChange):
+    """The scheduler's status: whether it admits tasks and the capacity strip's readings."""
+
+    sampledAt: AwareDatetime | None = Field(
+        None, alias="sampledOn", description="When the loop last sampled, null before the first."
+    )
+
+
+class SchedulerReadV1(_Api):
+    """The scheduler's status and the stream position it was read at."""
+
+    position: int
+    status: SchedulerChangeV1

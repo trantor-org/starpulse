@@ -1,6 +1,6 @@
 """What every `/api` module is handed, and the modules in the order their routes match.
 
-`api_routes` is the routes under `/api`; `metrics.routes` and `intake.routes` are the ones that are not.
+`api_routes` is the routes under `/api`, those of `/api/v1` among them; `metrics.routes` and `intake.routes` are the ones that are not.
 """
 
 import time
@@ -22,6 +22,7 @@ from starpulse.views.adapters.inbound.api import (
     scheduler,
     sessions,
     tasks,
+    v1,
     view_queries,
 )
 from starpulse.views.adapters.inbound.api.streams import Streams
@@ -95,4 +96,5 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *sessions.routes(api),
         *view_queries.routes,
         *openapi.routes,
+        *v1.routes(api),
     ]

@@ -50,6 +50,15 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.api.dto.task_list import TaskCount, TaskSummaryPage
 from starpulse.contracts.api.dto.transitions import Spend
+from starpulse.contracts.api.dto.v1 import (
+    BoardReadV1,
+    ErrorResponse,
+    HarnessesV1,
+    SchedulerChangeV1,
+    SchedulerReadV1,
+    SessionsV1,
+    SessionV1,
+)
 from starpulse.contracts.api.dto.view_model import (
     ClustersViewModel,
     JobsViewModel,
@@ -99,6 +108,12 @@ BODIES: dict[str, Any] = {
     "doctor": ContractReport,
     "ready": ReadyReport,
     "board_read": BoardRead,
+    "v1_board": BoardReadV1,
+    "v1_harnesses": HarnessesV1,
+    "v1_sessions": SessionsV1,
+    "v1_session_change": SessionV1,
+    "v1_scheduler": SchedulerReadV1,
+    "v1_scheduler_change": SchedulerChangeV1,
     "scheduler": SchedulerRead | ApiError,
     "scheduler_change": SchedulerChange,
     "health_change": Health,
@@ -183,7 +198,7 @@ def models_of(annotation: Any) -> list[type[BaseModel]]:
     return []
 
 
-#: The REST resources, each its own tag: a route's first path segment after `/api`, and what the tag groups.
+#: The REST resources, each its own tag: a route's first path segment after `/api` or `/api/v1`, and what the tag groups.
 TAGS = {
     "tasks": "One task and every write that moves or edits tasks",
     "incidents": "Incident tasks, opened through the task actor",
@@ -206,7 +221,7 @@ TAGS = {
 
 
 def tag(path: str) -> str:
-    return path.removeprefix("/api").split("/")[1]
+    return path.removeprefix("/api").removeprefix("/v1").split("/")[1]
 
 
 _TASK_PARAM = "The task's key, an alias it carries or its UUID."
@@ -255,7 +270,7 @@ def components(operations: Iterable[Op]) -> dict[str, Any]:
     """The component schemas of a document of `operations`, and of the stream
     bodies: a model a request takes as validation reads it, one only answered as it serializes."""
     requests: set[type[BaseModel]] = set()
-    answered: set[type[BaseModel]] = {*_STREAMED, *CAUSES.values(), READ_CAUSES}
+    answered: set[type[BaseModel]] = {*_STREAMED, *CAUSES.values(), READ_CAUSES, ErrorResponse}
     for op in operations:
         requests.update(() if isinstance(op.request, str) else models_of(op.request))
         answered.update(models_of(op.body), (m for e in op.extra for m in e[3:]))

@@ -163,14 +163,18 @@ def admin(
 
 
 def put_harnesses(
-    source: str, raw: bytes, store: HarnessSettings | None, runtime: Runtime | Remote | None
+    source: str,
+    raw: bytes,
+    store: HarnessSettings | None,
+    runtime: Runtime | Remote | None,
+    model: type[HarnessesRequest] = HarnessesRequest,
 ) -> Harnesses:
     """Set the tiers and/or each named harness over the kept config, and the scheduler's harness for `selected`, and
     answer the whole config it keeps; raises its `Refusal`, as of a body that would leave a harness the harness rules
     refuse or the selected harness unable to start sessions, which changes nothing."""
     if store is None:
         raise NoHarnessConfig().refused()
-    request = _taken(HarnessesRequest, "The harness config", source, raw)
+    request = _taken(model, "The harness config", source, raw)
     if request.tiers is None and request.selected is None and request.harnesses is None:
         raise HarnessesUsage().refused()
     if request.selected is not None and runtime is None:
