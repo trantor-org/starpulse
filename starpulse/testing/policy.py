@@ -11,7 +11,7 @@ from contextlib import ExitStack
 from typing import Any, cast
 from unittest import mock
 
-from starpulse.board.adapters import native
+from starpulse.board.adapters import native, native_record
 from starpulse.board.model import entry, rules
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
 from starpulse.board.model.guard import Guard
@@ -195,7 +195,8 @@ def standing_without_markdown(
 
     guard = Guard(rules=rules.load(guards_of(policy_of(bindings))))
     with ExitStack() as stack:
-        for name in ("_file_of", "_set_text", "_marked", "_appended_comments"):
-            stack.enter_context(mock.patch.object(native, name, raises))
+        stack.enter_context(mock.patch.object(native, "_file_of", raises))  # its caller
+        for name in ("_set_text", "_marked", "_appended_comments"):
+            stack.enter_context(mock.patch.object(native_record, name, raises))
         for lane in lanes:
             guard.standing(front, cast(Any, None), lane)  # a body read would fail on None

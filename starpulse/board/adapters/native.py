@@ -13,11 +13,10 @@ import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
-from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, get_args
@@ -28,18 +27,41 @@ from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import item_uuid, native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import DocIndex, index_of
+from starpulse.board.adapters.native_record import (
+    _FRONT_KEYS,
+    _PLAN,
+    _apply,
+    _comment,
+    _comments,
+    _dump,
+    _file_of,
+    _front_of,
+    _items,
+    _live_criteria,
+    _plain,
+    _pushbacks,
+    _record_from,
+    _record_in,
+    _record_of,
+    _recorded,
+    _section,
+    _set_front,
+    _Spelled,
+    _split_record,
+    _stamped,
+    _storing,
+    _text,
+    _texts,
+    _tier,
+    _typed,
+    _unasked,
+)
 from starpulse.board.adapters.native_scan import (
     _CRITERIA,
-    _HEADED_DESCRIPTION,
-    _ITEM,
-    _NOTES,
     DEFAULT_PREFIX,
     DEFAULT_STATUSES,
     BacklogConfig,
-    _description,
-    _split,
     _strings,
-    assigned_fields,
     project_board,
     read_config,
 )
@@ -47,7 +69,6 @@ from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, 
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, entry, rules, write_steps
 from starpulse.board.model.bindings import Policy, Watches, guards_of, waits_of
-from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import DEPENDENCY_REMOVED
 from starpulse.board.model.writes import (
@@ -60,10 +81,9 @@ from starpulse.board.model.writes import (
     Written,
     lane_request,
 )
-from starpulse.contracts.classification import ALLOWED, TaskType
-from starpulse.contracts.doc_links import doc_id, upcast
+from starpulse.contracts.classification import TaskType
+from starpulse.contracts.doc_links import doc_id
 from starpulse.contracts.task_keys import TaskKeys, native_keys
-from starpulse.contracts.tiers import OVERRIDE, derived_tier
 from starpulse.event_log import events as machine_events
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.queries import CARD_COLUMNS
@@ -78,7 +98,6 @@ lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
 if TYPE_CHECKING:
     from starpulse.board.model.board_feed import BoardFeed
-    from starpulse.contracts.operator_ask import OperatorAsk
     from starpulse.event_log.event_log import EventLog
     from starpulse.machine_engine.model.workflow_names import Qualify
 
@@ -125,21 +144,6 @@ _HOOK_KEYS = frozenset(
     | {"released", "alive", "owned", "returned", "enqueued", "parked", "entered", "validate", "milestone_closed"}
     | {"entered_labels", "python_path"}
 )
-#: The stamps' format, read as UTC.
-_STAMP = "%Y-%m-%d %H:%M"
-_NOTES_END = re.compile(r"\s*<!-- SECTION:NOTES:END -->")
-_PLAN = re.compile(r"<!-- SECTION:PLAN:BEGIN -->(.*?)<!-- SECTION:PLAN:END -->", re.DOTALL)
-_DONE = re.compile(r"<!-- DOD:BEGIN -->(.*?)<!-- DOD:END -->", re.DOTALL)
-_FINAL_SUMMARY = re.compile(r"<!-- SECTION:FINAL_SUMMARY:BEGIN -->(.*?)<!-- SECTION:FINAL_SUMMARY:END -->", re.DOTALL)
-_NEEDS_ATTENTION = re.compile(
-    r"<!-- SECTION:NEEDS_ATTENTION:BEGIN -->(.*?)<!-- SECTION:NEEDS_ATTENTION:END -->", re.DOTALL
-)
-_COMMENTS_BEGIN = "<!-- COMMENTS:BEGIN -->"
-_COMMENTS_END = "<!-- COMMENTS:END -->"
-_COMMENTS_SECTION = re.compile(f"{_COMMENTS_BEGIN}(.*?){_COMMENTS_END}", re.DOTALL)
-_COMMENT_HEAD = re.compile(r"created: (\S+ \S+)\n(?:author: ([^\n]+)\n)?---\n")
-_SESSION_LINK = re.compile(r"\*\*Session Link:\*\* (?:local \w+ session `([^`]+)`|(\S+))")
-_NOTES_SECTION = "\n## Implementation Notes\n\n<!-- SECTION:NOTES:BEGIN -->\n{}\n<!-- SECTION:NOTES:END -->\n"
 
 
 def _create(root: Path, project: str) -> None:
@@ -280,39 +284,6 @@ def _warn_actors(settings: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(name.strip() for name in declared)
 
 
-class _Spelled(dict[str, str]):
-    """Each State key of a board by the status its files spell it as, and the key a status names.
-
-    `swept` is the retired name of the done State that a status of the board also spells, where a completed task enters."""
-
-    def __init__(self, roles: StateRoles, statuses: Iterable[str]) -> None:
-        listed = list(statuses)
-        super().__init__({key: status for status in listed if (key := roles.named_key(status))})
-        self.key_of = roles.key_of
-        self.swept = next(
-            (
-                alias
-                for alias, key in roles.aliases.items()
-                if roles.done is not None
-                and key == roles.done
-                and any(status.casefold() == alias.casefold() for status in listed)
-            ),
-            None,
-        )
-
-    @classmethod
-    def verbatim(cls, status: str) -> _Spelled:
-        """The spelling of one status as it is."""
-        spelled = cls(StateRoles({}, {}), ())
-        spelled[status] = status
-
-        def verbatim(label: object) -> str | None:
-            return str(label or "").strip() or None
-
-        spelled.key_of = verbatim  # ty: ignore[invalid-assignment]
-        return spelled
-
-
 class _Shelf(NamedTuple):
     """Where a board holds its tasks: their Histories, as `view` replays them. A task's file text is drawn from its row when
     a write is judged and is written nowhere."""
@@ -376,39 +347,6 @@ class _Shelf(NamedTuple):
             for task, _ in self.view.open_values(self.done, "id")
             if (row := self.view.row(task)) is not None
         ]
-
-
-def _stamped(shelf: _Shelf, frontmatter: dict, *, created: bool = False) -> dict:
-    """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the model or status."""
-    now = f"{datetime.now(timezone.utc):{_STAMP}}"
-    stamps = {key: now for key in ("created_date", "updated_date") if created or key == "updated_date"}
-    anchor = next((key for key in ("effort", "assignee") if key in frontmatter), "status")
-    stamped: dict[str, Any] = {}
-    for key, value in frontmatter.items():
-        stamped[key] = stamps.get(key, value)
-        if key == anchor:
-            stamped |= {stamp: now for stamp in stamps if stamp not in frontmatter}
-    return stamped
-
-
-def _aliases(frontmatter: Mapping[str, Any]) -> list[str]:
-    """The ids a task answers to besides its own `id`, as its `aliases` front matter lists them."""
-    aliases = frontmatter.get("aliases")
-    return [str(alias).strip() for alias in aliases] if isinstance(aliases, list) else []
-
-
-def _plain(value: Any) -> Any:
-    """`value` as a YAML dump and parse hands it back: a tuple is a list; each other value is its own."""
-    if isinstance(value, dict):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(item) for item in value]
-    return value
-
-
-def _split_record(text: str) -> tuple[dict, str]:
-    frontmatter, body = _split(text)
-    return (frontmatter if isinstance(frontmatter, dict) else {}), body
 
 
 #: Returned by `_land` when the task's History moved after the write was made over it.
@@ -526,7 +464,7 @@ def _update(
         frontmatter = _plain(was[0])
         body = edit(frontmatter, was[1])
         landed = _land(
-            shelf, str(row["id"]), was, row["version"], _stamped(shelf, frontmatter), body, guard, actor, audit=audit
+            shelf, str(row["id"]), was, row["version"], _stamped(frontmatter), body, guard, actor, audit=audit
         )
         if not audit:  # an audit wrote nothing, so the row it read still stands
             shelf.view.release()  # written or found moved: the next read is the History's
@@ -535,519 +473,6 @@ def _update(
         if landed is not _STALE:
             return landed
     return _STALE
-
-
-def _section(pattern: re.Pattern[str], body: str) -> str:
-    """The text between a section's markers, trimmed; empty when the section is absent."""
-    found = pattern.search(body)
-    return found.group(1).strip() if found else ""
-
-
-def _items(pattern: re.Pattern[str], body: str) -> list[dict[str, Any]]:
-    """The checklist between a section's markers as `{n, text, checked}`, in file order."""
-    found = pattern.search(body)
-    return [
-        {"n": int(number), "text": text, "checked": mark != " "}
-        for mark, number, text in _ITEM.findall(found.group(1) if found else "")
-    ]
-
-
-# `^` under `re.M` and a lazy `.*?` each cost tens of milliseconds over a megabyte of comments; a literal-prefixed pattern
-# filtered to line starts is linear and fast.
-def _line_starts(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
-    return (m for m in pattern.finditer(text) if m.start() == 0 or text[m.start() - 1] == "\n")
-
-
-def _comments(body: str) -> list[dict[str, str]]:
-    """The task's comments as `{created, text}`, oldest first, as `_comment` and the Backlog this workspace runs write them."""
-    begin = body.find(_COMMENTS_BEGIN)
-    end = body.find(_COMMENTS_END, begin + len(_COMMENTS_BEGIN)) if begin >= 0 else -1
-    region = body[begin + len(_COMMENTS_BEGIN) : end] if end >= 0 else ""
-    heads = list(_line_starts(_COMMENT_HEAD, region))
-    ends = [*(head.start() for head in heads[1:]), len(region)]
-    return [
-        {
-            "created": head[1],
-            "text": region[head.end() : end].rstrip().removesuffix("---").strip(),
-            **({"author": head[2]} if head[2] else {}),
-        }
-        for head, end in zip(heads, ends, strict=False)
-    ]
-
-
-def _recorded(text: str, comments: list[dict[str, str]]) -> bool:
-    """Whether the task already records `text`: merge evidence anywhere, a hold or flag only as its latest of its kind."""
-    texts = [c["text"] for c in comments]
-    if text.startswith(MERGE_EVIDENCE):
-        return text.strip() in texts
-    prefix = next((each for each in (HELD, FLAGGED) if text.startswith(each)), None)
-    latest = [t for t in texts if prefix and t.startswith(prefix)]
-    return bool(latest) and latest[-1] == text.strip()
-
-
-def _session(notes: str, comments: list[dict[str, str]]) -> str:
-    """The link of the latest `**Session Link:**` line: the newest comment that has one, else the notes', else empty.
-
-    A local-session line names its session UUID, not the word `local` that opens it.
-    """
-    texts = [notes, *(comment["text"] for comment in comments)]
-    links = [m[1] or m[2] for text in texts for m in _line_starts(_SESSION_LINK, text)]
-    return links[-1] if links else ""
-
-
-def _live_criteria(record: dict[str, Any], lane: str, done: str | None, waiting: str | None) -> list[dict[str, Any]]:
-    """The record's Start Criteria still in force in `lane`: none once Done, and no wait outside Waiting."""
-    if lane == done:
-        return []
-    if waiting is None or lane == waiting:
-        return record["start_criteria"]
-    return [each for each in record["start_criteria"] if each["kind"] not in criteria.WAITS]
-
-
-def _record_of(text: str) -> dict[str, Any]:
-    """The record of the task file `text`, keyed by the fields the task view draws and edits."""
-    return _record_in(*_split(text))
-
-
-def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
-    description = _description(body)
-    notes, comments = _section(_NOTES, body), _comments(body)
-    assigned = assigned_fields(frontmatter)
-    return {
-        "id": str(frontmatter.get("id") or ""),
-        "uuid": str(frontmatter.get("uuid") or ""),
-        "title": str(frontmatter.get("title") or ""),
-        "type": str(frontmatter.get("type") or ""),
-        "status": str(frontmatter.get("status") or ""),
-        "priority": str(frontmatter.get("priority") or ""),
-        "impact": str(frontmatter.get("impact") or ""),
-        "urgency": str(frontmatter.get("urgency") or ""),
-        "tier": derived_tier(frontmatter.get("tier"), str(frontmatter.get("type") or ""), frontmatter.get("kind")),
-        **{field: frontmatter.get(field) for field in ALLOWED},
-        **assigned,
-        "labels": list(_strings(frontmatter.get("labels"))),
-        "milestone": str(frontmatter.get("milestone") or ""),
-        "source": str(frontmatter.get("source") or ""),
-        "follows": str(frontmatter.get("follows") or ""),
-        "causedBy": str(frontmatter.get("caused_by") or ""),
-        "adrNeeded": str(frontmatter.get("adr_needed") or ""),
-        "duplicateSearch": str(frontmatter.get("duplicate_search") or ""),
-        "duplicateResolution": str(frontmatter.get("duplicate_resolution") or ""),
-        "dependencies": list(_strings(frontmatter.get("dependencies"))),
-        "dependencyNeeds": list(_strings(frontmatter.get("dependency_needs"))),
-        "dependencyKinds": dict(frontmatter.get("dependency_kinds") or {}),
-        "actorMemory": dict(frontmatter.get("actor_memory") or {}),
-        "frozen": dict(frontmatter.get("frozen") or {}),
-        "references": list(_strings(frontmatter.get("references"))),
-        "documentation": list(_strings(frontmatter.get("documentation"))),
-        "modifiedFiles": list(_strings(frontmatter.get("modified_files"))),
-        "description": description,
-        "startCriteria": list(frontmatter.get("start_criteria") or []),
-        "start_criteria": criteria.authored(frontmatter.get("start_criteria") or []),
-        "plan": _section(_PLAN, body),
-        "notes": notes,
-        "finalSummary": _section(_FINAL_SUMMARY, body),
-        "needsAttention": _section(_NEEDS_ATTENTION, body),
-        "ask": frontmatter.get("ask") or None,
-        "comments": comments,
-        "assignee": assignee_of(frontmatter),
-        "session": assignee_of(frontmatter) or _session(notes, comments),
-        "createdBy": str(frontmatter.get("created_by") or ""),
-        "aliases": _aliases(frontmatter),
-        "acceptanceCriteria": _items(_CRITERIA, body),
-        "definitionOfDone": _items(_DONE, body),
-    }
-
-
-#: The sections an edit rewrites as text: the field's name, the markers' name and the heading a new section gets.
-_TEXT_SECTIONS = {
-    "description": ("DESCRIPTION", "Description"),
-    "plan": ("PLAN", "Implementation Plan"),
-    "notes": ("NOTES", "Implementation Notes"),
-    "finalSummary": ("FINAL_SUMMARY", "Final Summary"),
-    "needsAttention": ("NEEDS_ATTENTION", "Needs attention"),
-}
-#: The checklists an edit rewrites: the field's name, the markers' name, the heading a new section gets and its pattern.
-_CHECKLISTS = {
-    "acceptanceCriteria": ("AC", "Acceptance Criteria", _CRITERIA),
-    "definitionOfDone": ("DOD", "Definition of Done", _DONE),
-}
-#: The creation bookkeeping a detail names in camelCase and the task file keeps under a snake_case front matter key.
-_FRONT_KEYS = {
-    "adrNeeded": "adr_needed",
-    "duplicateSearch": "duplicate_search",
-    "duplicateResolution": "duplicate_resolution",
-    "follows": "follows",
-    "causedBy": "caused_by",
-}
-_SCALARS = {
-    "title": "title",
-    "assignee": "assignee",
-    "type": "type",
-    "priority": "priority",
-    "impact": "impact",
-    "urgency": "urgency",
-    "tier": "tier",
-    "milestone": "milestone",
-    "source": "source",
-    **_FRONT_KEYS,
-}
-_LISTS = {
-    "labels": "labels",
-    "dependencies": "dependencies",
-    "dependencyNeeds": "dependency_needs",
-    "references": "references",
-    "documentation": "documentation",
-    "modifiedFiles": "modified_files",
-}
-#: The lists whose key a task file leaves out while it holds nothing.
-_OPTIONAL_LISTS = {"references", "documentation", "modified_files", "dependency_needs"}
-#: The front matter mappings, by the field a writer writes each under.
-_MARKS = {"actorMemory": "actor_memory", "dependencyKinds": "dependency_kinds"}
-
-
-def _text(field: str, value: Any) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f"{field} must be text")
-    return value.strip()
-
-
-def _texts(field: str, value: Any) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValueError(f"{field} must be a list of text")
-    return value
-
-
-def _marked(body: str, marker: str, heading: str, inner: str, *, after: str = "") -> str:
-    """`body` with the section between `marker`'s comments holding `inner`, which a body without the section gets appended."""
-    section = re.compile(rf"(<!-- {marker}:BEGIN -->).*?(<!-- {marker}:END -->)", re.DOTALL)
-    if section.search(body):
-        return section.sub(lambda found: f"{found[1]}{inner}{found[2]}", body, count=1)
-    return body.rstrip("\n") + f"\n\n## {heading}\n{after}<!-- {marker}:BEGIN -->{inner}<!-- {marker}:END -->\n"
-
-
-def _set_text(body: str, field: str, value: Any) -> str:
-    name, heading = _TEXT_SECTIONS[field]
-    text = _text(field, value)
-    if field == "needsAttention" and not text:  # a heading over empty markers still reads as a section
-        return (
-            re.sub(
-                rf"\n*^## {heading}[ \t]*\n\s*<!-- SECTION:{name}:BEGIN -->.*?<!-- SECTION:{name}:END -->[ \t]*\n?",
-                "\n",
-                body,
-                flags=re.MULTILINE | re.DOTALL,
-            ).rstrip("\n")
-            + "\n"
-        )
-    if field == "description" and not re.search(r"<!-- SECTION:DESCRIPTION:BEGIN -->", body):
-        if headed := _HEADED_DESCRIPTION.search(body):  # a description under its heading, with no markers
-            marked = f"\n<!-- SECTION:DESCRIPTION:BEGIN -->\n{text}\n<!-- SECTION:DESCRIPTION:END -->\n\n"
-            return body[: headed.start(1)] + marked + body[headed.end(1) :]
-    return _marked(body, f"SECTION:{name}", heading, f"\n{text}\n", after="\n")
-
-
-def _set_items(task: str, body: str, field: str, value: Any) -> str:
-    """`body` with the checklist `field` set to `value`: an item with a number keeps it and one without takes the next
-    after the highest number given, so a list given without numbers is numbered from 1."""
-    marker, heading, pattern = _CHECKLISTS[field]
-    if not isinstance(value, list) or not all(
-        isinstance(item, dict)
-        and isinstance(item.get("text"), str)
-        and item["text"].strip()
-        and isinstance(item.get("checked"), bool)
-        for item in value
-    ):
-        raise ValueError(f"{field} must be a list of items, each with text and checked")
-    known = {item["n"] for item in _items(pattern, body)}
-    if unknown := [item["n"] for item in value if "n" in item and item["n"] not in known]:
-        raise ValueError(f"{task} has no {heading} item #{unknown[0]}")
-    following = max((item["n"] for item in value if "n" in item), default=0)
-    lines = []
-    for item in value:
-        if "n" not in item:
-            following += 1
-        lines.append(f"- [{'x' if item['checked'] else ' '}] #{item.get('n', following)} {item['text'].strip()}\n")
-    return _marked(body, marker, heading, "\n" + "".join(lines), after="")
-
-
-def _comment(body: str, text: str, actor: str = OPERATOR) -> str:
-    """`body` with `text` appended to its comments by `actor`, as the Backlog this workspace runs writes one."""
-    return _appended_comments(body, [(text, actor, "")])
-
-
-def _appended_comments(body: str, written: Sequence[tuple[str, str, str]]) -> str:
-    """`body` with each `(text, actor, created)` appended to its comments in order, the body searched once for all of
-    them; a comment with no `created` stamp gets now."""
-    now = f"{datetime.now():%Y-%m-%d %H:%M}"
-    entry = "".join(
-        f"created: {created or now}\nauthor: {actor}\n---\n{text.strip()}\n---\n\n" for text, actor, created in written
-    )
-    if (end := body.find(_COMMENTS_END)) >= 0:  # a regex with a blank prefix scans a long body position by position
-        start = len(body[:end].rstrip(" \t"))
-        return body[:start] + entry + body[start:]
-    return body.rstrip("\n") + f"\n\n## Comments\n\n<!-- COMMENTS:BEGIN -->\n{entry}<!-- COMMENTS:END -->\n"
-
-
-def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapping[str, Any]:
-    """`changes` with what they store beside their own fields: an `ask`'s paragraph as the `## Needs attention` section,
-    and the Start Criteria, their own and the ask's `operator_answer` one."""
-    if "ask" in changes:
-        changes = dict[str, Any](changes, needsAttention=_asked(_checked_ask(changes["ask"])))
-    ask: OperatorAsk | None = changes.get("ask") or None
-    if not ask and "startCriteria" not in changes:
-        return changes
-    held = frontmatter.get("start_criteria") or []
-    return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), ask)}
-
-
-def _append_notes(body: str, text: str) -> str:
-    """`body` with `text` on a new line at the end of its notes, which a body without notes gets as its first."""
-    if _NOTES_END.search(body):
-        return _NOTES_END.sub(lambda end: f"\n{text}{end.group()}", body, count=1)
-    return body.rstrip("\n") + "\n" + _NOTES_SECTION.format(text)
-
-
-def _tier(text: str) -> str:
-    """`text` as the override a task stores (blank stays blank, which clears it), or raise."""
-    tier = text.strip().lower()
-    if tier not in ("", OVERRIDE):
-        raise ValueError(f"tier must be {OVERRIDE} or blank, not {text!r}")
-    return tier
-
-
-def _dump(frontmatter: Mapping[str, Any]) -> str:
-    """`frontmatter` as the YAML a task file holds, in its keys' order, by libyaml when it is built: a third of the time."""
-    return yaml.dump(
-        frontmatter, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper), sort_keys=False, allow_unicode=True
-    )
-
-
-def _pushbacks(frontmatter: Mapping[str, Any]) -> int:
-    return sum(each["kind"] == criteria.PUSHBACK for each in frontmatter.get("start_criteria") or [])
-
-
-@cache
-def _start_criteria() -> Any:
-    """The validator of a task's start criteria, built once: building it costs milliseconds a write cannot spare."""
-    from pydantic import TypeAdapter  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-    from starpulse.contracts.task_events import StartCriteria  # noqa: PLC0415
-
-    return TypeAdapter(StartCriteria)
-
-
-def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, str]) -> bool:
-    """Set `field` in `frontmatter` and say so, or say it is no front matter field, leaving `frontmatter` as it was."""
-    if field in _SCALARS:
-        key = _SCALARS[field]
-        text = _text(field, value)
-        if not text and field == "title":
-            raise ValueError("title cannot be empty")
-        if field == "tier":
-            text = _tier(text)
-        frontmatter[key] = text
-        if not text:
-            del frontmatter[key]
-    elif field in ALLOWED:
-        if value in (None, ""):
-            frontmatter.pop(field, None)
-        elif value in ALLOWED[field]:
-            frontmatter[field] = value
-        else:
-            raise ValueError(f"{field} must be one of {', '.join(map(str, ALLOWED[field]))}, not {value!r}")
-    elif field == "status":
-        if (spelled.key_of(_text(field, value)) or "") not in spelled:
-            raise ValueError(f"{value!r} is not a status of this board: {', '.join(spelled.values())}")
-        frontmatter["status"] = spelled[spelled.key_of(_text(field, value)) or ""]
-    elif field in _MARKS:
-        if not isinstance(value, dict):
-            raise ValueError(f"{field} must be a mapping")
-        frontmatter[_MARKS[field]] = value
-        if not value:
-            del frontmatter[_MARKS[field]]
-    elif field == "ask":
-        if value:
-            frontmatter["ask"] = _checked_ask(value)
-        else:
-            frontmatter.pop("ask", None)
-    elif field == "startCriteria":
-        frontmatter["start_criteria"] = _start_criteria().validate_python(value)
-        if not value:
-            del frontmatter["start_criteria"]
-    elif field == "frozen":
-        if not isinstance(value, dict):
-            raise ValueError(f"{field} must be a mapping")
-        frozen = {key: str(value.get(key) or "") for key in ("by", "at", "reason")} if value else {}
-        frontmatter["frozen"] = frozen
-        if not frozen:
-            del frontmatter["frozen"]
-    elif field in _LISTS:
-        _texts(field, value)
-        key = _LISTS[field]
-        items = [item.strip() for item in value if item.strip()]
-        frontmatter[key] = list(dict.fromkeys(items)) if key == "references" else items  # a task cites a reference once
-        if not frontmatter[key] and key in _OPTIONAL_LISTS:
-            del frontmatter[key]
-    else:
-        return False
-    return True
-
-
-def _set_body(task: str, body: str, field: str, value: Any) -> str:
-    """`body` with the section or checklist `field` set to `value`; `appendNotes` adds to the notes instead."""
-    if field == "appendNotes":
-        if not _text(field, value):
-            raise ValueError("appendNotes cannot be empty")
-        return _append_notes(body, value.strip())
-    if field in _TEXT_SECTIONS:
-        return _set_text(body, field, value)
-    if field in _CHECKLISTS:
-        return _set_items(task, body, field, value)
-    raise ValueError(f"{field} is not an editable field")
-
-
-def _apply(task: str, frontmatter: dict, body: str, changes: Mapping[str, Any], spelled: Mapping[str, str]) -> str:
-    """Set each field of `changes` in `frontmatter` or `body`, returning the body; a field it cannot set raises ValueError."""
-    for field, value in changes.items():
-        if not _set_front(frontmatter, field, value, spelled):
-            body = _set_body(task, body, field, value)
-    return body
-
-
-def _checked_ask(value: Any) -> Any:
-    """`value` as an `OperatorAsk` when it is one, else a ValueError the edit refuses; a falsy one means no ask and stays."""
-    from starpulse.contracts.operator_ask import ASK  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-    return ASK.validate_python(value) if value else value
-
-
-def _asked(ask: Any) -> str:
-    """The paragraph `ask` renders as, empty for none."""
-    from starpulse.contracts.operator_ask import render  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-    return render(ask) if ask else ""
-
-
-def _unasked(reason: str) -> Mapping[str, Any]:
-    from starpulse.contracts.operator_ask import unasked  # noqa: PLC0415 -- loading a native board loads no pydantic
-
-    return unasked(reason)
-
-
-def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
-    """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
-    board spells it, and a comment as the Backlog this workspace runs stamps it."""
-    comments = [
-        {
-            "created": item.get("created")
-            or (f"{item['at'].astimezone():%Y-%m-%d %H:%M}" if item["at"].timestamp() else ""),
-            "text": item["text"],
-            **({"author": item["actor"]} if item.get("actor") else {}),
-        }
-        for item in row["comments"]
-    ]
-    items = {
-        kind: [{key: item[key] for key in ("n", "text", "checked")} for item in row["criteria"] if item["kind"] == kind]
-        for kind in ("ac", "dod")
-    }
-    return {
-        "id": row["id"],
-        "title": row["title"],
-        "type": row["type"],
-        "status": spelled.get(row["state_key"] or "", row["state"]),
-        "priority": row["priority"] or "",
-        "impact": row["impact"] or "",
-        "urgency": row["urgency"] or "",
-        "tier": derived_tier(row["tier"], row["type"], row.get("kind")),
-        **{field: row.get(field) for field in ALLOWED},
-        "labels": list(row["labels"]),
-        "milestone": row["milestone"],
-        "source": row["source"] or "",
-        "follows": row["follows"] or "",
-        "causedBy": row["caused_by"] or "",
-        "adrNeeded": row["adr_needed"],
-        "duplicateSearch": row["duplicate_search"],
-        "duplicateResolution": row["duplicate_resolution"],
-        "dependencies": list(row["dependencies"]),
-        "dependencyNeeds": list(row["dependency_needs"]),
-        "dependencyKinds": dict(row["dependency_kinds"]),
-        "actorMemory": dict(row["actor_memory"]),
-        "seed": row.get("seed"),
-        "frozen": dict(row["frozen"] or {}),
-        "references": list(row["references"]),
-        "documentation": upcast(row["documentation"]),
-        "modifiedFiles": list(row["modified_files"]),
-        "description": row["description"],
-        "startCriteria": [dict(each) for each in row["start_criteria"]],
-        "start_criteria": criteria.authored(row["start_criteria"]),
-        "plan": row["plan"],
-        "notes": row["notes"],
-        "finalSummary": row["final_summary"],
-        "needsAttention": _asked(row["ask"]),
-        "ask": row["ask"],
-        "comments": comments,
-        "assignee": row["assignee"],
-        "session": row["assignee"] or _session(row["notes"], comments),
-        "createdBy": row["created_by"] or "",
-        "aliases": list(row["aliases"]),
-        "uuid": row["uuid"],
-        "acceptanceCriteria": items["ac"],
-        "definitionOfDone": items["dod"],
-    }
-
-
-def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields of `record` the lane rules judge beyond its front matter: its description, plan, notes, ask text, criteria (all,
-    checked and unchecked) and comments as the record holds them, never as a file renders them."""
-    items = record.get("acceptanceCriteria") or []
-    return {
-        "description": record.get("description") or "",
-        "plan": record.get("plan") or "",
-        "notes": record.get("notes") or "",
-        "needs_attention": record.get("needsAttention") or "",
-        "acceptance_criteria": [item["text"] for item in items],
-        "checked_criteria": [item["text"] for item in items if item["checked"]],
-        "unchecked_criteria": [item["text"] for item in items if not item["checked"]],
-        "comments": [item["text"] for item in record.get("comments") or []],
-    }
-
-
-def _front_of(record: Mapping[str, Any]) -> dict:
-    """The front matter a task file would hold for `record`."""
-    frontmatter: dict[str, Any] = {"id": record["id"]}
-    if record.get("uuid"):
-        frontmatter["uuid"] = record["uuid"]
-    spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", *_LISTS):
-        if record.get(field) and (
-            field != "tier" or record[field] == OVERRIDE
-        ):  # any other tier is derived, not stored
-            _set_front(frontmatter, field, record[field], spelled)
-    frontmatter |= {
-        key: record[field] for key, field in (("created_by", "createdBy"), ("aliases", "aliases")) if record.get(field)
-    }
-    return frontmatter
-
-
-def _file_of(record: Mapping[str, Any]) -> tuple[dict, str]:
-    """The front matter and body a task file would hold for `record`, as the board rules read a file."""
-    frontmatter = _front_of(record)
-    body = ""
-    for field in _TEXT_SECTIONS:
-        if record.get(field):
-            body = _set_text(body, field, record[field])
-    for field, (marker, heading, _) in _CHECKLISTS.items():
-        if record.get(field):
-            lines = "".join(
-                f"- [{'x' if item['checked'] else ' '}] #{item['n']} {item['text']}\n" for item in record[field]
-            )
-            body = _marked(body, marker, heading, "\n" + lines)
-    if record["comments"]:
-        body = _appended_comments(
-            body,
-            [(item["text"], item.get("author") or OPERATOR, item.get("created") or "") for item in record["comments"]],
-        )
-    return frontmatter, body
 
 
 _Linker = Callable[[Mapping[str, Any]], Mapping[str, Any]]
@@ -1334,7 +759,7 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Cal
             appended(key, _record_of(text) | {"status": lane}, OPERATOR, rehydrates=True, head=head)
             return Written(True, "")
         was = _split_record(text)
-        return _land(shelf, key, was, head, _stamped(shelf, was[0] | {"status": lane}), was[1], guard, OPERATOR)
+        return _land(shelf, key, was, head, _stamped(was[0] | {"status": lane}), was[1], guard, OPERATOR)
 
     def restore(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None:
@@ -1524,7 +949,7 @@ def _creator(
             frontmatter, body = _new_task(task, title, config.statuses[0], details)
             body = _apply(task, frontmatter, body, link(rest), spelled)
             write_steps.step("apply")
-            stamped = _stamped(shelf, frontmatter, created=True)
+            stamped = _stamped(frontmatter, created=True)
             landed = _land(shelf, task, None, 0, stamped, body, guard, actor)
             if not landed.ok:
                 return landed

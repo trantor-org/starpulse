@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 from sqlalchemy.dialects.sqlite import insert
 
 from starpulse.board.adapters.board_import import dependencies_first
-from starpulse.board.adapters.native import _record_of
+from starpulse.board.adapters.native_record import _record_of
 from starpulse.board.adapters.native_scan import _FOLDERS
 from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.event_log.tables import milestones
