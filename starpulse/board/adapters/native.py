@@ -198,14 +198,13 @@ def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
 
 
 def _trail_of(store: _Store) -> Callable[[str, str], list[dict[str, Any]]]:
-    """A lookup of the steps (`state` and `event`, oldest first) of the row a machine holds for the task of a key, none when
-    it holds no row or the board has not started."""
+    """A lookup of every step (`state` and `event`, oldest first) a machine recorded for the task of a key, none when
+    the board has not started."""
 
     def read(machine: str, task: str) -> list[dict[str, Any]]:
         if store.engine is None or not task:
             return []
-        row = ReadModel(store.engine).machine_task(machine, task)
-        return row["trail"] if row else []
+        return ReadModel(store.engine).task_steps(machine, task)
 
     return read
 

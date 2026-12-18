@@ -459,6 +459,21 @@ class ReadModel:
             row = db.execute(_AGENT, {"machine": machine, "task": task}).first()
         return None if row is None else agent_of(row.machine, row.task, row)
 
+    def task_steps(self, machine: str, task: str) -> list[dict[str, str]]:
+        """Every step `machine` recorded for the task of a key, oldest first, as `{state, event}`: the whole history, where
+        a row's trail keeps only the latest steps. A step recorded before states were kept has state `""`."""
+        state = func.coalesce(machine_refs.key_of(machine_events.c.state_id), "").label("state")
+        statement = (
+            select(state, machine_events.c.event)
+            .where(
+                machine_events.c.task_id == task_uuid.of(task),
+                machine_events.c.machine_id == machine_refs.id_of(machine),
+            )
+            .order_by(machine_events.c.occurred_at, machine_events.c.seq)
+        )
+        with self._reading() as db:
+            return [{"state": row.state, "event": row.event} for row in db.execute(statement)]
+
     def newest_activity(self, machine: str, before: float) -> float | None:
         """When `machine` last placed a task or run, before `before`: its newest agent's activity, None when it has none."""
         if machine in latest.MACHINES:
