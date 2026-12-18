@@ -10,6 +10,7 @@ from starpulse.contracts.api.dto.policy_definition import PolicyDocument
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry
+from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.runtime import machine_files
 from starpulse.runtime.assembly import documents
 from starpulse.runtime.config import Config, load
@@ -37,6 +38,6 @@ def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]]) -> in
     for policy in policies:
         request = PolicyDocument.model_validate(dict(policy))
         files = partial(documents, config, host)
-        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine))
+        put_policy(request, request.name, files, MachineStore(engine), PolicyRegistry(engine), GITHUB_MACHINES)
         count += 1
     return count

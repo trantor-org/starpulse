@@ -100,6 +100,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.context == "api":
         gc.disable()  # what a boot allocates lives on, so collecting while it does only costs 0.5 s of a reload
         from starpulse.cli import doctor
+        from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
         from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.config import discover
@@ -131,6 +132,7 @@ def main(argv: list[str] | None = None) -> None:
             intake_metrics=intake_metrics,
             probes=doctor.LIVE,
             static=wiring.STATIC,
+            forge_machines=GITHUB_MACHINES,
             discover=discover,
             listen_fd_env=LISTEN_FD_ENV,
             predecessor_gone=go_event,
@@ -232,6 +234,7 @@ def main(argv: list[str] | None = None) -> None:
             followers=followers, hold=hold, relay=event_relay.start,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
+    from starpulse.pulls.adapters.outbound.pin_reader import GitHub
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime import buckets
     from starpulse.runtime.delivery_wiring import start_delivery
@@ -253,6 +256,7 @@ def main(argv: list[str] | None = None) -> None:
         history_store=history_store,
         start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
         intake_receiver=partial(intake_receiver, listening=handed_socket(GITHUB_FD_ENV)),
+        pins_of=GitHub,
         buckets=buckets.both,
         relay=event_relay.start,
         hold=hold,

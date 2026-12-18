@@ -97,7 +97,6 @@ lazy from starpulse.event_log.machine_store import MachineStore
 lazy from starpulse.event_log.migrate import StoreNotMigrated
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.event_log.readmodel.read_model import ReadModel
-lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 lazy from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
 
@@ -129,6 +128,7 @@ class Host:
     static: Path
     listen_fd_env: str
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
+    forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
     relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
@@ -284,7 +284,7 @@ def serve_page(
             {p.name: p for p in config.producers},
             producer_tokens,
             log,
-            {**feed.machines, **GITHUB_MACHINES},
+            {**feed.machines, **host.forge_machines},
         )
         if producer_tokens
         else None
@@ -308,6 +308,7 @@ def serve_page(
     scheduler.follow(stop)  # `GET /api/admin` and the scheduler reads answer from the status this keeps
     services = Services(
         machines=MachineStore(log.engine),
+        forge_machines=host.forge_machines,
         policy_registry=PolicyRegistry(log.engine),
         adapters=Adapters(log.engine, CATALOG),
         harnesses=config.harnesses,

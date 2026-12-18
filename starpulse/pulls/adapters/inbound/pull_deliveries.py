@@ -27,7 +27,7 @@ from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
 from starpulse.pulls.adapters.inbound.pull_facts import FACTS, Kept, forced_push, pushed_branch, unkept
-from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, opened, reopened, unjudged
+from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail, new_head, opened, reopened
 from starpulse.pulls.adapters.outbound.pull_reads import (
     Judged,
     PullReads,
@@ -106,12 +106,7 @@ def head_moved(record: Record, pull: Mapping[str, Any], at: float) -> Record:
         return {}  # a snapshot taken before the last push names the head that push replaced
     if sha == record["headRefOid"]:
         return {"headRefOid": sha}  # a resent head keeps its stamp, so it hides no later push
-    # `headAt` is when a delivery named a new head: a push's `PUSHED` from before it, projected after it, leaves it alone
-    named = {"headRefOid": sha, "detail": _detail(record, at) | {"headAt": at}}
-    forgotten = [
-        {"name": check["name"], "result": "pending"} for check in record["requiredChecks"]
-    ]  # the old head's verdicts
-    return named | {"requiredChecks": forgotten} | unjudged(record)
+    return new_head(record, sha, at)
 
 
 def _merge(record: Record, pull: Mapping[str, Any], at: float) -> Record:

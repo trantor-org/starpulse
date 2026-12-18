@@ -4,7 +4,7 @@ import logging
 from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
-from starpulse.github.model.pulls import pull_at, pull_url
+from starpulse.contracts.pull_urls import pull_at, pull_url
 from starpulse.metrics.model.spend import task_spend
 from starpulse.pulls.model.verdict import full
 from starpulse.views.model.encoding import encode

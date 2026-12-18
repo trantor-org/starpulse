@@ -11,9 +11,9 @@ from starpulse.board.model.feed.summaries import Phase, Worked
 from starpulse.contracts.api.dto.errors import BadCursor, BadPull
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
+from starpulse.contracts.pull_urls import cited_pull
 from starpulse.contracts.stamps import iso
 from starpulse.event_log.readmodel.hot_sql import Selection
-from starpulse.github.model.pulls import cited_pull
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.sessions.identity import assignees_naming
 

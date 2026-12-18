@@ -10,8 +10,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from starpulse.contracts.adapters import ChangeRef
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.stamps import epoch_of
-from starpulse.github.model.pulls import pull_url
 from starpulse.machine_engine.adapters.machine_loader import load_machine
 from starpulse.machine_engine.model.snapshot import describe
 

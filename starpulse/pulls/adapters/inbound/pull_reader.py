@@ -23,11 +23,9 @@ from collections.abc import Callable
 from typing import Any
 
 from starpulse.board.model.rollup import checks_verdict
-from starpulse.pulls.adapters.inbound.pull_deliveries import head_moved
-from starpulse.pulls.adapters.outbound.pull_events import as_read, opened, undelivered
+from starpulse.pulls.adapters.outbound.pull_events import as_read, new_head, opened, undelivered
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.required import rollup_state
 from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.model.verdicts import Verdicts
 from starpulse.pulls.ports.forge import ForgeReads, PullMissing
@@ -106,7 +104,7 @@ class PullReader:
         #: The head each pull request's checks await has a bound armed for.
         self._awaiting: dict[str, str] = {}
         #: Per pull request, the version GitHub's answer was read for, the answer (None: GitHub still computing, or an
-        #: answer awaited from `pull_deliveries`) and the time it is read again.
+        #: answer a base push's read still owes) and the time it is read again.
         self._settled: dict[str, tuple[Version, str | None, float]] = {}
         #: Per pull request, what its mergeability await's bound reads when it falls.
         self._judging: dict[str, tuple[Version, str, int]] = {}
@@ -279,7 +277,7 @@ class PullReader:
         return (
             record["state"] == "OPEN"
             and record["isDraft"]
-            and (passed == "pass" or bool(listed) and rollup_state(listed) == "passed")
+            and (passed == "pass" or bool(listed) and all(check["result"] == "pass" for check in listed))
         )
 
     def _await_checks(self, url: str, record: dict[str, Any] | None) -> None:
@@ -477,7 +475,7 @@ class PullReader:
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
             if current is None or current["state"] != "OPEN" or current["headRefOid"] != head:
                 return None
-            return current | head_moved(current, {"head": {"sha": live}}, self._clock())
+            return current | new_head(current, live, self._clock())
 
         try:
             self._store.amend(repo, number, change)

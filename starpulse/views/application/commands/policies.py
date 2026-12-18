@@ -38,20 +38,20 @@ from starpulse.event_log.machine_store import MachineStore
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, StateRef
 from starpulse.event_log.store.state_rows import rows_of
 from starpulse.intake.catalog import CATALOG
-from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import known_machines
 from starpulse.views.model.machine_shape import Documents
 
-#: The machines StarPulse ships beside the board's (the GitHub bridge's and the milestone's), in the shape of a declared
-#: document.
-_SHIPPED: Documents = {
-    name: {
-        "events": {move["event"]: None for move in drawn["transitions"]},
-        "states": {state["id"]: None for state in drawn["states"]},
+
+def _declared(machines: Mapping[str, Mapping[str, Any]]) -> Documents:
+    """Described machines in the shape of declared documents."""
+    return {
+        name: {
+            "events": {move["event"]: None for move in drawn["transitions"]},
+            "states": {state["id"]: None for state in drawn["states"]},
+        }
+        for name, drawn in machines.items()
     }
-    for name, drawn in {**GITHUB_MACHINES, **MILESTONE_MACHINES}.items()
-}
 
 
 def _held(registry: PolicyRegistry | None) -> PolicyRegistry:
@@ -156,10 +156,12 @@ def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
 def bound(
     request: PolicyDocument,
     known: Documents,
+    forge_machines: Mapping[str, Mapping[str, Any]],
     machines: MachineStore | None = None,
     stored: Mapping[str, Any] | None = None,
 ) -> list[StateRef]:
-    """The state ids the bindings of `request` name among the machines `known` draws beside those StarPulse ships; 422
+    """The state ids the bindings of `request` name among the machines `known` draws beside those StarPulse ships
+    (the milestone's and the `forge_machines`); 422
     for a binding listed twice, naming a machine, event or state key they lack, holding a write rule the board cannot
     load, or needing a task on a machine whose moves name none. What `put_policy` checks before it stores, so a caller holding the declared machine files can check a policy
     with no server. `stored` is the document `request` dumps to, which a caller that holds it has already made."""
@@ -169,7 +171,8 @@ def bound(
         raise BindingTwice(binding=twice).refused()
     _loaded(request.bindings, stored["bindings"])
     _taskless(request.bindings)
-    return _resolved(request.bindings, {**_SHIPPED, **known}, machines)
+    shipped = _declared({**forge_machines, **MILESTONE_MACHINES})
+    return _resolved(request.bindings, {**shipped, **known}, machines)
 
 
 def put_policy(
@@ -178,6 +181,7 @@ def put_policy(
     documents: Callable[[], Documents] | None,
     machines: MachineStore | None,
     registry: PolicyRegistry | None,
+    forge_machines: Mapping[str, Mapping[str, Any]],
 ) -> Policy:
     """Make the policy `request` holds the version of `name` that governs, creating the policy where there is none; 422,
     storing nothing, for a body naming another policy or one binding twice, a binding naming a machine, event or state
@@ -189,7 +193,7 @@ def put_policy(
         raise PolicyUnknownAdapter(adapter=unknown).refused()
     stored = _stored(request)
     named = {machine for binding in request.bindings for machine, _, _ in _named(binding)}
-    states = bound(request, known_machines(documents, machines, named), machines, stored)
+    states = bound(request, known_machines(documents, machines, named), forge_machines, machines, stored)
     found = registry.put(stored, states)
     # the body was validated as a PolicyDocument, so the answer is built from it, not validated again from the dump
     fields = {

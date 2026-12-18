@@ -17,12 +17,12 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.pulls.adapters.outbound.pin_reader import GitHub
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
-from starpulse.pulls.model.pins import LiveBuild, Pins, Repo, link
+from starpulse.pulls.model.pins import LiveBuild, Pins, Repo, UnreadPins, link
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.pulls.adapters.outbound.pulls import PullStore
+
 
 class PinGate:
     """Whether a dependency's merge has not reached live state: the parent's pin under `[release]` pin-bump, or the
@@ -42,7 +42,7 @@ class PinGate:
         self._live = live
         self._pinned = {repo.name: repo.path for repo in repos} if pin_rule == "pin-bump" else {}
         self._repos = repos
-        self._pins = pins or GitHub(lambda: feed.pull_answers().get("pins", {}))
+        self._pins = pins or UnreadPins()
 
     def waiting_on(self, agent: dict[str, Any]) -> str | None:
         """Why a dependency's merged change is not in the parent's pin, or the running build, yet; None when it is.

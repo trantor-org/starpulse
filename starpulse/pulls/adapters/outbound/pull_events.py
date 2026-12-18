@@ -75,6 +75,16 @@ def bare_detail(at: float) -> Record:
     }
 
 
+def new_head(record: Record, sha: str, at: float) -> Record:
+    """What a head `record` does not hold changes in it: the head, when it was named, and verdicts read anew."""
+    # `headAt` is when the new head was named: a push's `PUSHED` from before it, projected after it, leaves it alone
+    named = {"headRefOid": sha, "detail": (record["detail"] or bare_detail(at)) | {"headAt": at}}
+    forgotten = [
+        {"name": check["name"], "result": "pending"} for check in record["requiredChecks"]
+    ]  # the old head's verdicts
+    return named | {"requiredChecks": forgotten} | unjudged(record)
+
+
 def opened(repo: str, number: int, body: str, at: float) -> Record:
     """A record for a pull request the events open: draft, no checks, only what the task says of its body."""
     return {

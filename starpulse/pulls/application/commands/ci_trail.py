@@ -191,6 +191,9 @@ def _targets(step: Step) -> tuple[tuple[str, str], ...]:
 class CiTrail:
     """Publishes each task's pull request steps to `machine:events`, once each, for each process's append writer to place."""
 
+    #: The reader of one pull request's stored CI detail into what `record` takes.
+    parse = staticmethod(parse)
+
     def __init__(self, log: EventLog, clock: Callable[[], float] = time.time) -> None:
         self._log = log
         self._clock = clock

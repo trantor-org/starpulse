@@ -73,6 +73,8 @@ class Services:
     documents: Callable[[], dict[str, Mapping[str, Any]]] | None = None
     #: The machines the store holds, which the machine write routes change; None refuses them.
     machines: MachineStore | None = None
+    #: The forge adapter's described machines, which a policy may bind beside the declared ones.
+    forge_machines: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     #: The named policies the policy routes read and write; None refuses them.
     policy_registry: PolicyRegistry | None = None
     #: The adapters the Admin API configures; None refuses the adapter routes.

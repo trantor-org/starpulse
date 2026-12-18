@@ -10,7 +10,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from starpulse.github.model.github_config import GitHub
+from starpulse.contracts.github_config import GitHub
 
 __all__ = ["EVENTS", "UNVERIFIED", "Delivery", "Refusal", "admit", "declared_length"]
 
