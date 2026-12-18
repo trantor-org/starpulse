@@ -9,7 +9,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
@@ -48,7 +48,7 @@ from starpulse.board.adapters.native_scan import (
     BacklogConfig,
     _strings,
 )
-from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, revises_plan
+from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, Refused, TaskHistory, appended, revises_plan
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, rules, write_steps
 from starpulse.board.model.guard import Guard
@@ -78,7 +78,9 @@ class _Shelf(NamedTuple):
     view: TaskView
     spelled: _Spelled
     done: str | None
-    final: str | None = None
+    final: str | None
+    #: A block whose writes of several tasks land together, or not at all when it raises.
+    together: Callable[[], AbstractContextManager[Any]]
 
     def row(self, task: str) -> Row | None:
         """The row of `task` a verb may write: a task on the board or archived Done; an archived task not Done is off it
@@ -452,44 +454,48 @@ def _archiver(shelf: _Shelf, guard: Guard = Guard()) -> Callable[..., Written]:
     """A board writer that archives a task's History, from any lane, after recording a non-blank reason as a comment.
 
     An archived task never reaches Done, so each open task that depends on it has that dependency removed first, with
-    a comment saying why; the task actor releases a Waiting one left with no dependency."""
+    a comment saying why; the task actor releases a Waiting one left with no dependency. All of it lands together: a
+    refused or failed step leaves every task as it was."""
 
     def archive(task: str, reason: str, /, actor: str = OPERATOR) -> Written:
-        if (row := shelf.row(task)) is None:
-            return shelf.absent(task)
-        if row["archived"]:
-            return Written(False, f"{task} is already archived")
-        front = shelf.front(row)
-        if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": shelf.final}, actor):
-            return Written(False, refusal)
-        noted = Written(True, "")
-        if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
-            comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
-            leaving = replace(
-                guard, rules=tuple(rule for rule in guard.rules if not rule.staying)
-            )  # it leaves its lane
-            noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), leaving, actor, audit=True)
-        if not noted.ok:
-            return noted
-        names = shelf.names(task)
-        dependents = shelf.dependents(names)
-        # The dependent's lane gate may judge it ungated once this archive unlinks it; the task actor releases it.
-        ungated = replace(guard, rules=())
-        for dependent in dependents:
-            if not (unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)).ok:
-                return unlinked
-        shelf.view.release()  # the head the append is judged against is the History's now, after the comment's audit
-        held = shelf.view.row(task)
-        appended(
-            str(row["id"]),
-            None,
-            actor,
-            note=reason.strip(),
-            head=None if held is None else held["version"],
-            lane=shelf.final or "",
-        )
-        unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
-        return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
+        with shelf.together():
+            if (row := shelf.row(task)) is None:
+                return shelf.absent(task)
+            if row["archived"]:
+                return Written(False, f"{task} is already archived")
+            front = shelf.front(row)
+            if refusal := guard.frozen_refusal(rules.Record(front, ""), front | {"status": shelf.final}, actor):
+                return Written(False, refusal)
+            noted = Written(True, "")
+            if reason.strip() or actor != TASK_ACTOR:  # judged as its comment would be; the task actor meets no rule
+                comment = f"{ARCHIVED_PREFIX} {reason.strip()}"
+                leaving = replace(
+                    guard, rules=tuple(rule for rule in guard.rules if not rule.staying)
+                )  # it leaves its lane
+                noted = _update(shelf, task, lambda _, body: _comment(body, comment, actor), leaving, actor, audit=True)
+            if not noted.ok:
+                return noted
+            names = shelf.names(task)
+            dependents = shelf.dependents(names)
+            # The dependent's lane gate may judge it ungated once this archive unlinks it; the task actor releases it.
+            ungated = replace(guard, rules=())
+            for dependent in dependents:
+                if not (
+                    unlinked := _update(shelf, dependent, _unlinker(task, names, reason, actor), ungated, actor)
+                ).ok:
+                    raise Refused(unlinked.output)
+            shelf.view.release()  # the head the append is judged against is the History's now, after the comment's audit
+            held = shelf.view.row(task)
+            appended(
+                str(row["id"]),
+                None,
+                actor,
+                note=reason.strip(),
+                head=None if held is None else held["version"],
+                lane=shelf.final or "",
+            )
+            unlinked = f"; removed it from the dependencies of {', '.join(dependents)}" if dependents else ""
+            return _moved(Written(True, f"Archived task {task}{unlinked}"), shelf.final or "")
 
     return archive
 
