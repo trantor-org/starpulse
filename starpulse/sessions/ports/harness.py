@@ -50,6 +50,10 @@ class SessionHarness(Protocol):
         """When the background command the session holding a task runs last wrote its output; None when it runs none."""
         ...
 
+    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
+        """The `state` and `last_turn_at` the session's transcript says, whether or not it runs; None when it says none."""
+        ...
+
     def transcript_written(self, session: str) -> float | None:
         """When the session's transcript was last written; None for no session or no transcript."""
         ...

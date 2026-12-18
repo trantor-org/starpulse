@@ -153,7 +153,7 @@ describe("the DAGs view's rows", () => {
     expect(names().sort()).toEqual(["deploy", "never", "pr-watch", "triage"]);
     const row = rowOf("pr-watch");
     expect(row.querySelector("i.orb.o-ok")).not.toBeNull();
-    // each step as the Star Map's DAG bodies draw it (renderer drawStars): a dark disc ringed in its status colour round a core dot
+    // each step as a ringed step: a dark disc ringed in its status colour round a core dot
     const steps = [...row.querySelectorAll("svg.dstrip g.step")];
     expect(steps).toHaveLength(2);
     for (const g of steps) {
@@ -161,7 +161,7 @@ describe("the DAGs view's rows", () => {
       expect(Number(core.getAttribute("r"))).toBeCloseTo(Number(ring.getAttribute("r")) * 0.34);
       expect(["0.85", "0.45"]).toContain(ring.getAttribute("stroke-opacity"));
     }
-    // and joined, as there, by a dashed curve shaded from one step's colour to the next
+    // and joined by a dashed curve shaded from one step's colour to the next
     const link = row.querySelector("svg.dstrip path.link")!;
     expect(link.getAttribute("d")).toMatch(/^M[\d.]+ [\d.]+C/);
     expect(link.getAttribute("stroke-dasharray")).toBe("1.8 4.2");

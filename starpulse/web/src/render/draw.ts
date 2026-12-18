@@ -7,7 +7,7 @@ import type { Pivot, Orbiter } from "./dagTies";
 import { ACT, EXT, LABEL, MACHINE, MUTED, token } from "./palette";
 import {
   SUN_FIT, TAU, bez, terminal, textW,
-  type BEdge, type Body, type Galaxy, type Hop, type MachineTask, type MEdge, type Moon, type MState, type Planet, type Pt, type RowView, type Star, type SubState, type Sun, type SunLine,
+  type BEdge, type Body, type Galaxy, type Hop, type MachineTask, type MEdge, type Moon, type MState, type Planet, type Pt, type RowView, type SubState, type Sun, type SunLine,
 } from "./scene";
 
 export { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, OFF, PHASE, PHASE_TEXT, REVIEW, SUBM, SUBM_TEXT, TRACE, tierColor } from "./palette";
@@ -28,7 +28,6 @@ export type Hover =
   | { kind: "mtask"; o: MachineTask }
   | { kind: "ltask"; o: LTask }
   | { kind: "task"; o: Body }
-  | { kind: "dag"; o: Star }
   | { kind: "state"; o: MState }
   | { kind: "planet"; o: Planet }
   | { kind: "sun"; o: Sun }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { build, SUN_R, counted, tally, curveDist, glyph, nearestWithin, paged, rings, stateR, terminal, textW, turnPage, type Curve, type MState, type Pt, type Scene } from "./scene";
+import { build, SUN_R, counted, tally, curveDist, nearestWithin, paged, rings, stateR, terminal, textW, turnPage, type Curve, type MState, type Pt, type Scene } from "./scene";
+import { boardTies, nameOf } from "./dagTies";
+import { pivotTip } from "./dagTieTips";
+import { fitLevel } from "./zoom";
 import type { Level } from "./levels";
 import { merge, Moves } from "./sky";
 import { emptyNote } from "../features/level/machineRows";
@@ -57,19 +60,6 @@ describe("a machine's final state", () => {
       expect(at(0, final, mini)).toBeLessThan(at(25, final, mini));
       expect(at(10_000, final, mini)).toBe(at(1_000_000, final, mini));
     }
-  });
-});
-
-describe("a DAG's glyph", () => {
-  it("lays its steps out by dependency depth", () => {
-    const g = glyph(dag("d", [["a", []], ["b", ["a"]], ["c", ["a"]]]));
-
-    expect(g.nodes.map((n) => [n.name, n.x, n.y])).toEqual([["a", -14, 0], ["b", 14, -9], ["c", 14, 9]]);
-    expect([g.w, g.h, g.links.length]).toEqual([28, 18, 2]);
-  });
-
-  it("draws steps that wait on each other in a cycle instead of hanging the page", () => {
-    expect(glyph(dag("d", [["a", ["b"]], ["b", ["a"]]])).nodes).toHaveLength(2);
   });
 });
 
@@ -305,10 +295,14 @@ describe("a Board with DAGs in its snapshot", () => {
     return sky;
   };
 
-  it("draws no DAG body, fold, tether or group, whatever the DAGs write, are cued by or launch", () => {
-    const scene = build(loaded(), { kind: "board" });
+  it("ties an orbiter and a named hangar to the Board for each DAG that writes or is cued, and none for one that only launches or has no tie", () => {
+    const sky = loaded(), scene = build(sky, { kind: "board" }), { pivots } = boardTies(scene, sky.S, 1 / fitLevel(scene, sky.W, sky.H).k);
 
-    expect([Object.keys(scene.stars), scene.groups]).toEqual([[], []]);
+    expect(pivots.flatMap((h) => h.orbs.map((o) => o.dag)).sort()).toEqual(["alpha", "beta", "healthcheck"]);
+    for (const h of pivots) expect(nameOf(h.orbs)).toBe(h.orbs.length > 1 ? `${h.orbs.length} DAGs` : h.orbs[0].dag);
+    // the hover card of each hangar lists its DAGs with their status
+    const cards = pivots.map((h) => pivotTip(h, { sky: sky.S, stateName: (id) => id })).join();
+    for (const d of ["alpha", "beta", "healthcheck"]) expect(cards).toContain(`${d} <span class="k">`);
   });
 
   it("lays the Board out as it does with no DAG at all", () => {
@@ -686,13 +680,12 @@ describe("the state level's lifecycle moons", () => {
   });
 
   // the view fits the level's frame on every snapshot, so a frame that changed with the page would move the primary on screen
-  it("keeps the primary, related DAGs and the level's frame fixed while its stressed machine page changes", () => {
+  it("keeps the primary and the level's frame fixed while its stressed machine page changes", () => {
     const fixture = moonSky(20, 1920, 1080, { writes: { claimer: ["CLAIM"], reviewer: ["REVIEW"] } });
     const page = (at: number) => build({ ...fixture, pages: { in_progress: at } }, { kind: "state", id: "in_progress" });
     const first = page(0), second = page(1), at = (scene: Scene) => ({
       box: scene.box,
       pivot: [scene.pivot!.x, scene.pivot!.y],
-      dags: Object.fromEntries(Object.entries(scene.stars).map(([id, s]) => [id, [s.x, s.y]])),
     });
 
     expect(second.planets.filter((p) => p.moon).map((p) => p.name)).not.toEqual(first.planets.filter((p) => p.moon).map((p) => p.name));
@@ -777,25 +770,13 @@ describe("the state level's tasks", () => {
   });
 });
 
-describe("a fold's level", () => {
-  it("lays a hangar's DAGs in a row", () => {
-    const scene = build(boardSky({ free: { Other: ["loose"] } }), { kind: "fold", dags: ["alpha", "beta", "delta"], crit: [] });
-    const stars = Object.values(scene.stars);
-
-    expect(Object.keys(scene.stars)).toEqual(["alpha", "beta", "delta"]);
-    expect(new Set(stars.map((s) => s.y)).size).toBe(1);
-    expect([stars[0].x < stars[1].x, stars[1].x < stars[2].x]).toEqual([true, true]);
-  });
-});
-
 describe("a Board drawn again", () => {
   const geom = (s: Scene) => ({
     edges: s.bEdges.map((e) => [e.event, e.p0, e.c, e.p1]),
-    stars: Object.values(s.stars).map((q) => [q.name, q.x, q.y]),
   });
   const routedSky = () => savedBoardSky(1920, 1080), dagSky = () => boardSky({ writes: { alpha: ["CLAIM"], beta: ["CLAIM"], solo: ["MERGED"], chain: ["REVIEW"] } });
 
-  it.each([["routed paths", routedSky, dagSky], ["settled DAG bodies", dagSky, routedSky]])(
+  it.each([["routed paths", routedSky, dagSky], ["DAG-written paths", dagSky, routedSky]])(
     "lays out its %s exactly as it would afresh, whatever was drawn between and however the last scene was changed",
     (_, sky, other) => {
       const fresh = geom(build(sky(), { kind: "board" }));
@@ -803,7 +784,6 @@ describe("a Board drawn again", () => {
       const again = build(sky(), { kind: "board" });
       expect(geom(again)).toEqual(fresh);
       for (const e of again.bEdges) if (e.c) e.c.x += 500;
-      for (const q of Object.values(again.stars)) q.x += 500;
       expect(geom(build(sky(), { kind: "board" }))).toEqual(fresh);
     },
   );

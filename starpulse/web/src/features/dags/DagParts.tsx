@@ -1,5 +1,5 @@
 // What the DAGs catalog and a DAG's modal both draw: the state dot, the step star map (small in a row, large in the modal),
-// the last-run line, the pool text and a Board tie's chip. Steps and links are drawn as the Star Map draws a DAG body's (boardDraw drawStars), in DAG_COLOR.
+// the last-run line, the pool text and a Board tie's chip. Steps and links are drawn in DAG_COLOR.
 import type { CSSProperties, ReactNode } from "react";
 import type { DagStep, Rerun } from "../../api";
 import { ago, bigPlace, chartHeight, place, stepLabels, stepNote, took, type Phase, type Row, type Tie } from "./dagsModel";
@@ -10,7 +10,7 @@ import { useId } from "react";
 /** A step's ink: its status colour, and the slate for a step with no run behind it, which the Star Map's near-black track colour leaves unreadable in a row. */
 const ink = (status: string) => (status === "not_started" ? "var(--slate)" : DAG_COLOR[status] ?? DAG_COLOR.aborted);
 
-/** A step as the Star Map draws a DAG body's steps (renderer drawStars): a ring in its status colour round a core dot, the row showing through, a little dimmer before it runs. */
+/** A step: a ring in its status colour round a core dot, the row showing through, a little dimmer before it runs. */
 export function StepStar({ x, y, r, status }: { x: number; y: number; r: number; status: string }) {
   const c = ink(status), idle = status === "not_started";
   return (
@@ -21,7 +21,7 @@ export function StepStar({ x, y, r, status }: { x: number; y: number; r: number;
   );
 }
 
-/** A dependency as the Star Map draws one inside a DAG body: a dashed curve shaded from one step's colour to the next, streaming toward the step that waits
+/** A dependency: a dashed curve shaded from one step's colour to the next, streaming toward the step that waits
  *  in the row the pointer, keyboard or a Recent line rests on and in the open DAG's chart (style.css); brighter and heavier while either end runs. A link
  *  into a wrapped band of the modal's chart drops beside its step to that band's `bus` line, runs along it and curves into the step from the left. */
 function Link({ id, a, b, r, from, to, bus }: { id: string; a: { x: number; y: number }; b: { x: number; y: number }; r: number; from: string; to: string; bus?: number }) {

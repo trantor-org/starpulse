@@ -98,9 +98,10 @@ def start(
     exposition: Callable[[], str] = str,
 ) -> Running:
     """Serve `adapters` at `/ingest/<name>` on `listening` (a socket `serve` holds) or `host:port`, publishing to the NATS server at `url` while `store` reads,
-    and run each adapter's consumers against `store`. `routes` are
-    served beside them from the start, so whoever reads what they publish is enabled before this call, and `exposition` is
-    theirs at `GET /metrics`. Raises `Unavailable` when the server does not answer."""
+    and run each adapter's consumers against `store`. Nothing is accepted until every adapter's route is open: a request
+    that waited on the socket through a worker replacement would otherwise get a 404, which its sender (GitHub) does not
+    retry. A `ValueError` for refused consumers opens what was already enabled. `routes` are served beside them, so whoever reads what they publish is enabled before this call, and
+    `exposition` is theirs at `GET /metrics`. Raises `Unavailable` when the server does not answer."""
     intake, metrics = Intake(url), Metrics()
     enabled: dict[str, Adapter] = {}
     receiver = bind(
@@ -114,6 +115,7 @@ def start(
         listening=listening,
         routes=routes,
         exposition=exposition,
+        serving=False,
     )
     running = Running(url, store, receiver, intake, enabled)
     try:
@@ -122,4 +124,8 @@ def start(
     except Unavailable:
         running.stop()
         raise
+    except ValueError:
+        receiver.serve()  # `routes` and the adapters enabled before the refused one still answer
+        raise
+    receiver.serve()
     return running

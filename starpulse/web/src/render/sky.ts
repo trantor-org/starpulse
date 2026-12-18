@@ -2,7 +2,6 @@
 // moves the page plays. The approved mockup replayed a saved hour; the page
 // plays each move once, when the stream first delivers it.
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
-import { stepRings, type StepRing } from "../features/fanout/fanoutModel";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
 import type { BoardLevel, Column, Counts, Cue, Dag, FlowSnapshot, JobsModel, KanbanDerived, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
@@ -14,8 +13,6 @@ export const FLARE = 4;
 /** Pixels a second every gliding dot covers, at constant velocity from start to stop: a long path takes longer, never runs faster. */
 export const SPEED = 98;
 export const glideTime = (len: number, k = 1) => Math.max(1e-3, len / (SPEED * k));
-/** Seconds a step's ring takes to fade. */
-export const RING = 1.1;
 /** Moves older than this are forgotten. */
 export const HOUR = 3600;
 
@@ -23,12 +20,6 @@ export interface Launch {
   dag: string;
   skill: string;
   machine: string | null;
-}
-export interface Group {
-  name: string;
-  dags: string[];
-  /** The domain's process packages, when it has any. */
-  processes?: { name: string; dags: string[] }[];
 }
 export interface ChildLink {
   machine: string;
@@ -53,8 +44,6 @@ export interface Sky {
   writers: Record<string, Writer[]>;
   launches: Launch[];
   cues: Cue[];
-  groups: Group[];
-  dagGroup: Record<string, string>;
   /** Which of the Board's States plays which part, as its machine declares them; empty before the snapshot carries any. */
   roles: Roles;
   /** The Board laid out once for each line count by the server; empty until it has. */
@@ -193,7 +182,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   const snap = mocked(raw);
   const boardTasks = new Map((snap.flows.find((f) => f.name === "board")?.agents ?? []).map((a) => [a.id, a]));
   const flows = Object.fromEntries(snap.flows.map((f) => [f.name, f.name === "board" ? f : { ...f, agents: f.agents.map((a) => joined(a, boardTasks)) }]));
-  const board = flows.board ?? EMPTY, t = tree(snap), groups = (snap.domains ?? []).map((d): Group => ({ name: d.name, dags: d.dags.map((x) => x.name), ...(d.processes && { processes: d.processes.map((p) => ({ name: p.name, dags: p.dags.map((x) => x.name) })) }) }));
+  const board = flows.board ?? EMPTY, t = tree(snap);
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
   const child: Sky["child"] = {}, latest: Sky["latest"] = {}, steps: Sky["steps"] = {}, active: Record<string, number> = {};
@@ -230,8 +219,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),
     launches: Object.entries(board.machine.launches ?? {}).map(([dag, l]) => ({ dag, skill: l.skill, machine: l.machine })),
     cues: snap.cues ?? [],
-    groups,
-    dagGroup: Object.fromEntries(groups.flatMap((g) => g.dags.map((d) => [d, g.name]))),
     roles: snap.roles ?? {},
     layout: snap.layout ?? [],
     review: snap.review ?? null,
@@ -289,12 +276,6 @@ export interface Move {
 
 const finished = (d: Dag) => (d.finishedAt ? Date.parse(d.finishedAt) / 1000 : NaN);
 
-/** A run's entry into a step, or its end in one, as the ring it draws. */
-export interface StepMove extends StepRing {
-  dag: string;
-  at: number;
-}
-
 /**
  * The moves the page plays, on the page's clock: only a step taken while the page is open, played when the stream delivers it, and a
  * burst of steps between two snapshots one travel apart, so each still draws. A page load or a resync draws each task where it is now
@@ -304,8 +285,6 @@ export class Moves {
   events: Move[] = [];
   /** When each DAG's latest run ended, on the page's clock. */
   flare: Record<string, number> = {};
-  /** The rings the steps of DAG glyphs are showing, on the page's clock: a run entering a step, or ending in it. */
-  rings: StepMove[] = [];
   /** The last hour's steps from before a page load or resync, in time order: the Recent rail lists them, and nothing draws or plays them. */
   past: Move[] = [];
   /** Where the last page load or resync found each task: the machine it last moved in and its state there. Not a move: nothing plays from it. */
@@ -394,8 +373,6 @@ export class Moves {
       if (!prev) this.flare[d.name] = f + off;
       else if (!before || finished(before) !== f) this.flare[d.name] = t;
     }
-    this.rings = this.rings.filter((r) => t - r.at < RING);
-    if (prev) for (const d of S.dags) for (const r of stepRings(prev.dagBy[d.name], d)) this.rings.push({ dag: d.name, ...r, at: t });
     this.events = this.events.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
     this.past = this.past.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
     this.prev = S;

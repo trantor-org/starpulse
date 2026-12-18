@@ -77,6 +77,8 @@ def _blank(event: StoredEvent) -> Row:
     row["uuid"] = event.subject_id if UUID.fullmatch(event.subject_id) else ""
     return row | {
         "plan_revisions": 0,
+        "state_times": {},
+        "completed_at": None,
         "pins": [],
         "lane_request": None,
         "seed": None,
@@ -292,17 +294,23 @@ def _archive_state(row: Row, event: StoredEvent, states: StateIndex) -> bool:
     `previous`, and a `Rehydrated` Task there returns to that lane. A Done Task that was archived keeps its state."""
     role = states.role_of(states.resolve(None, row["state"]))
     if event.type == "Rehydrated" and role == "final" and row["previous"]:
-        row.update(state=row["previous"], previous=row["state"], entered_at=event.at)
+        row.update(state=row["previous"], previous=row["state"], entered_at=utc(event.at))
     elif (
         event.type != "Rehydrated"
         and row["archived_at"] is not None
         and role not in ("done", "final")
         and (final := states.final_label())
     ):
-        row.update(previous=row["state"], state=final, entered_at=event.at)
+        row.update(previous=row["state"], state=final, entered_at=utc(event.at))
     else:
         return False
     return True
+
+
+def _close_stay(row: Row, state: str, seconds: float) -> None:
+    held = row["state_times"].get(state, {"seconds": 0.0, "stays": 0})
+    total = {"seconds": round(held["seconds"] + seconds, 6), "stays": held["stays"] + 1}
+    row["state_times"] = row["state_times"] | {state: total}
 
 
 def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: StateIndex | None = None) -> Row:
@@ -320,17 +328,22 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
     if rule is None:
         raise UnknownEvent(f"{event.subject_id}: no fold rule for {event.type}")
     row = _blank(event) if row is None else row
-    lane, held, was = row["state"], row["state_id"], row["previous"]
+    lane, held, was, entered = row["state"], row["state_id"], row["previous"], row["entered_at"]
     rule(row, _known(event, strict=strict))
     shifted = states is not None and _archive_state(row, event, states)
     if states is not None and row["state"] != lane:
         key = None if shifted else event.payload.get("state_key")
         row["state_id"] = states.resolve(key if isinstance(key, str) else None, row["state"])
         row["state_key"] = states.key_of_id(row["state_id"])
-        if (
-            states.role_of(row["state_id"]) == "done"
-        ):  # lane-rule: a role name; the reopen is over, so a later one is no seed's
+        left = states.key_of_id(held)
+        if left and row["state_id"] != held and event.type != "Remapped":  # a remap renames a lane, so none is left
+            _close_stay(row, left, (utc(event.at) - entered).total_seconds())
+        role = states.role_of(row["state_id"])
+        if role == "done":  # lane-rule: a role name; the reopen is over, so a later one is no seed's
             row["seed"] = None
+            row["completed_at"] = row["completed_at"] or utc(event.at)
+        elif role != "final":  # lane-rule: an archive from done stays complete
+            row["completed_at"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
             if (

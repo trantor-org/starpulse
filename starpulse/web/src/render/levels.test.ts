@@ -79,15 +79,10 @@ describe("old URLs", () => {
     expect(startPath("/", "", dags, T)).toEqual(BOARD);
   });
 
-  it("reopen a fold one step below the Board", () => {
-    const fold: Level = { kind: "fold", dags: ["a", "b"], crit: ["a: writes X"] };
+  it("open the Board from a saved fold address, a level the Star Map no longer has", () => {
+    const fold = [...BOARD, { kind: "fold", dags: ["a", "b"], crit: ["a: writes X"] }] as unknown as Path;
 
-    expect(startPath("/", "", [...BOARD, fold], T)).toEqual([...BOARD, fold]);
-    expect(startPath("/", "", [...BOARD, { ...fold, dags: [] }], T)).toEqual(BOARD);
-  });
-
-  it("key a fold by the DAGs it holds", () => {
-    expect(pathKey([...BOARD, { kind: "fold", dags: ["a", "b"], crit: [] }])).toBe("board/a+b");
+    expect(startPath("/", "", fold, T)).toEqual(BOARD);
   });
 });
 

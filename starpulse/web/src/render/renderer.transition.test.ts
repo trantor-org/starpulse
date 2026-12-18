@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
-// A Board transition arrow is a line, not a link: hovering names its events and clicking it stays on the Board with no panel.
+// A Board transition arrow and a tied DAG's hangar name are not links: hovering names them and clicking stays on the Board with no panel.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dag, Machine, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
+import type { Ties } from "./dagTies";
 import { HudStore } from "./hud";
 import type { Probe } from "./rendererTypes";
 
-const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void) }));
+const push = vi.hoisted(() => ({ snapshot: null as null | ((s: Snapshot) => void), ties: null as null | Ties }));
+
+vi.mock("./dagTies", async (original) => {
+  const real = await original<typeof import("./dagTies")>();
+  return { ...real, boardTies: (...args: Parameters<typeof real.boardTies>) => (push.ties = real.boardTies(...args)) };
+});
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
@@ -55,7 +61,7 @@ function stubContext(cv: HTMLCanvasElement) {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(cx);
 }
 
-describe("a Board transition arrow", () => {
+describe("a click on what the Board only names", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW * 1000);
@@ -74,7 +80,8 @@ describe("a Board transition arrow", () => {
     document.body.innerHTML = "";
   });
 
-  it("names its events on hover and opens nothing on a click, even with a DAG writing one of them", async () => {
+  /** The Board drawn from `snap`, with a way to read it, hover a screen point and click one. */
+  async function drawn() {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement, tip = document.getElementById("tip")!, panel = document.getElementById("panel")!;
     stubContext(cv);
@@ -84,16 +91,44 @@ describe("a Board transition arrow", () => {
     push.snapshot!(snap);
     await vi.advanceTimersByTimeAsync(2000);
     const probe = () => (window as unknown as { flowProbe: () => Probe }).flowProbe();
-    const at = probe().edges!.find((e) => e.s === "review" && e.t === "done")!.pts[10];
-    const pointer = { clientX: at.x + cv.getBoundingClientRect().left, clientY: at.y, button: 0, bubbles: true };
+    const pointer = (at: { x: number; y: number }) => ({ clientX: at.x + cv.getBoundingClientRect().left, clientY: at.y, button: 0, bubbles: true });
+    const hover = async (at: { x: number; y: number }) => {
+      cv.dispatchEvent(new MouseEvent("mousemove", pointer(at)));
+      await vi.advanceTimersByTimeAsync(500);
+      return tip.textContent;
+    };
+    const click = async (at: { x: number; y: number }) => {
+      cv.dispatchEvent(new MouseEvent("mousedown", pointer(at)));
+      cv.dispatchEvent(new MouseEvent("mouseup", pointer(at)));
+      await vi.advanceTimersByTimeAsync(2000);
+    };
+    return { r, panel, probe, hover, click };
+  }
 
-    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
-    await vi.advanceTimersByTimeAsync(500);
-    expect(tip.textContent).toContain("MERGED");
-    expect(tip.textContent).not.toContain("Ledger");
-    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
-    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
-    await vi.advanceTimersByTimeAsync(2000);
+  it("names a path's events on hover and opens nothing on a click, even with a DAG writing one of them", async () => {
+    const { r, panel, probe, hover, click } = await drawn();
+    const at = probe().edges!.find((e) => e.s === "review" && e.t === "done")!.pts[10];
+
+    const card = await hover(at);
+    expect(card).toContain("MERGED");
+    expect(card).not.toContain("Ledger");
+    await click(at);
+
+    expect(probe().path).toBe("board");
+    expect(panel.classList.contains("open")).toBe(false);
+    r.stop();
+  });
+
+  it("names a hangar's DAGs and their status on hover, offers no click and stays on the Board when clicked", async () => {
+    const { r, panel, probe, hover, click } = await drawn();
+    const [hangar] = push.ties!.pivots, state = probe().states.find((s) => s.id === hangar.state)!, k = probe().fit;
+    const name = { x: state.x + ((hangar.box[0] + hangar.box[2]) / 2 - hangar.c.x) * k, y: state.y + ((hangar.box[1] + hangar.box[3]) / 2 - hangar.c.y) * k };
+
+    const card = await hover(name);
+    expect(card).toContain("DAGs that act on");
+    expect(card).toContain("apply writes MERGED · succeeded");
+    expect(card).not.toContain("click");
+    await click(name);
 
     expect(probe().path).toBe("board");
     expect(panel.classList.contains("open")).toBe(false);

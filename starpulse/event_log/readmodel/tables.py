@@ -16,6 +16,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
     text,
 )
 
@@ -90,6 +91,11 @@ tasks = Table(
     Column("aliases", JSON, nullable=False, server_default="[]"),
     #: How many times a plan was rewritten after work began: each `PlanRevised` takes the next number.
     Column("plan_revisions", Integer, nullable=False, server_default="0"),
+    #: The closed time the Task spent in each state, by state key: `{seconds, stays}`, a stay's length added when the Task
+    #: leaves the state; the stay it holds is not one yet.
+    Column("state_times", JSON, nullable=False, server_default="{}"),
+    #: When the Task reached a done state, kept once it is archived from there; null while it is in none.
+    Column("completed_at", UtcDateTime, nullable=True),
     #: The session each claim pinned to the Task, once, at its first pin, oldest first: `[{session, pinned_at}]`.
     Column("pins", JSON, nullable=False, server_default="[]"),
     #: The lane request the task actor has yet to answer (`{kind, by, reason, lane, version, at}`, `version` the row version
@@ -251,6 +257,8 @@ dependencies = Table(
         nullable=False,
     ),
     Column("n", Integer, nullable=False),
+    #: Whether the Task waited on is finished, archived or in a done state: each save of either end restates it.
+    Column("done", Boolean, nullable=False, server_default=false()),
     UniqueConstraint("task_id", "depends_on_task_id"),
     Index("ix_task_dependencies_depends_on", "depends_on_task_id"),
 )

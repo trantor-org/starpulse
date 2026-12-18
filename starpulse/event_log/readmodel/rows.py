@@ -97,6 +97,13 @@ _DROP_OLD_CRITERIA = delete(criteria).where(criteria.c.task_id.in_(_OLD))
 _DROP_OLD_DEPENDENCIES = delete(dependencies).where(dependencies.c.task_id.in_(_OLD))
 _KEEP_OLD_COMMENTS = update(comments).values(task_id=bindparam("uuid")).where(comments.c.task_id.in_(_OLD))
 _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
+#: Restates `done` on every dependency row with an end among the bound `tasks`: whether the Task it waits on is archived
+#: or in a done state. Only a row that differs is written.
+_MARK_DONE = (
+    f'UPDATE "{dependencies.name}" SET "done" = NOT "done" WHERE ("task_id" IN (SELECT value FROM json_each(:tasks))'
+    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "done" IS NOT (SELECT "archived_at" IS NOT NULL'
+    f' OR {_HOLDS.format("done")} FROM "{tasks.name}" WHERE "{tasks.name}"."id" = "{dependencies.name}"."depends_on_task_id")'
+)
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
 _HELD = f'SELECT "id" FROM "{tasks.name}" WHERE "id" {_LISTED}'
 _DROP_OLD_ROW = delete(tasks).where(tasks.c.id == bindparam("key"), tasks.c.uuid != bindparam("uuid"))
@@ -157,6 +164,11 @@ _DROP_OTHER_DEPENDENCIES = (
 )
 #: Columns a row is never saved from: the derived ones, and the comment list, frozen since its comments moved to their table.
 _UNSAVED = ("seq", *STORED)
+
+
+def mark_done(db: Connection, uuids: list[str]) -> None:
+    """Restate `done` on the dependency rows of the Tasks `uuids` and on those of the Tasks waiting on them."""
+    db.exec_driver_sql(_MARK_DONE, {"tasks": json.dumps(uuids)})
 
 
 def load(db: Connection, task_id: str) -> Row | None:
@@ -361,6 +373,7 @@ def save_all(
     changing = [(row, uuid) for row, _, uuid in items if moved or row["id"] not in unchanged]
     _save_criteria(db, [(uuid, row["criteria"]) for row, uuid in changing], stored_before)
     _save_dependencies(db, [(uuid, row["dependencies"]) for row, uuid in changing], stored_before)
+    mark_done(db, [uuid for _, _, uuid in items])
     if dropping := replacing.intersection(stored_before):
         db.execute(_DROP_COMMENTS, [{"task": uuid} for uuid in dropping])
     _add_comments(db, [(uuid, row["comments"]) for row, _, uuid in items if row["comments"]])

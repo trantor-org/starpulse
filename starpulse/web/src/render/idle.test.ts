@@ -145,9 +145,9 @@ describe("animating", () => {
     expect(animating({ ...rest, moves: [{ at: rest.now + 5 }] })).toBe(true);
   });
 
-  it("is true while a DAG runs and while its finish flares", () => {
+  it("is true while a DAG runs and false once it has just finished", () => {
     expect(animating({ ...rest, dags: [{ status: "running", finishedAt: "" }] })).toBe(true);
-    expect(animating({ ...rest, dags: [{ status: "succeeded", finishedAt: ago(FLARE - 0.5) }] })).toBe(true);
+    expect(animating({ ...rest, dags: [{ status: "succeeded", finishedAt: ago(0.5) }] })).toBe(false);
   });
 
   it("is true while any of a DAG's runs is running, whatever its latest run did", () => {
@@ -177,9 +177,8 @@ describe("runsOnly", () => {
     expect(runsOnly(rest)).toBe(false);
   });
 
-  it("is false while a move, a finish flare, a fly-to or a transition also moves", () => {
+  it("is false while a move, a fly-to or a transition also moves", () => {
     expect(runsOnly({ ...rest, dags: [running], moves: [{ at: rest.now - TRAVEL + 0.1 }] })).toBe(false);
-    expect(runsOnly({ ...rest, dags: [running, { status: "succeeded", finishedAt: ago(FLARE - 0.5) }] })).toBe(false);
     expect(runsOnly({ ...rest, dags: [running], flying: true })).toBe(false);
     expect(runsOnly({ ...rest, dags: [running], transitioning: true })).toBe(false);
   });

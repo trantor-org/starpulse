@@ -281,7 +281,7 @@ class ViewMethods:
         """The archived Tasks as cards, newest first: those `ids` names, changed at or after `since`, of `milestone` and
         carrying `label`, when given, and only the `limit` of them after the newest `offset`. A card's description is empty unless `described`."""
         return [
-            summary_agent(summary, defaults=self._default_profiles)
+            self._active(summary_agent(summary, defaults=self._default_profiles))
             for summary in self._read_model.archived(None, limit, milestone, ids, since, offset, label, described)
         ]
 

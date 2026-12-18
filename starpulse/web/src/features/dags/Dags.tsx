@@ -1,6 +1,6 @@
 // The DAGs view: a view of its own beside the Kanban, in the Kanban's frame. One stage with two panes that are a DAG's activity state:
 // Processing on the left, the DAGs with a run in flight, and Idle on the right, every other DAG, with the latest to finish on top.
-// A row is its status indicator, its name over its schedule and pool, its steps as the Star Map's DAG body (StarPulse's glyphs and flow lines),
+// A row is its status indicator, its name over its schedule and pool, its steps as a step graph of rings and flow lines,
 // the pane's columns (a run's progress, or its last run and statistics) and, on a DAG whose runner has a start page, a `Run in <runner> ↗` edge link to it. A row has no hover; a click anywhere on it opens its modal. The rows are the stage's
 // children, placed by transform, so a DAG whose state changes glides to its other pane rather than being drawn there afresh.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";

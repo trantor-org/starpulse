@@ -276,6 +276,12 @@ class Config:
         names, else the board's."""
         return configured(self.harness, os.environ, transcripts or self.board.get("transcripts"))
 
+    def session_harnesses(self) -> dict[str, SessionHarness]:
+        """Each shipped adapter by name: the configured one as `session_harness`, the others over their own transcripts."""
+        return {
+            name: self.session_harness() if name == self.harness else configured(name, os.environ) for name in ADAPTERS
+        }
+
     def qualified_processes(self) -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
         """Every instance's processes with workflows as `<instance>/<workflow>`, per domain name, in first-seen order."""
         merged: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {}

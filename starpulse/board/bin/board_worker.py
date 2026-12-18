@@ -43,11 +43,12 @@ class WriterStore(LaneRecorder, Protocol):
 class Followers(NamedTuple):
     """What the producers above the Board announce to the feed, each a start `(feed, log, stop)` that `runtime` passes in as
     no context imports the others: the pull request projection, the runs projection with each opt-in worker's liveness,
-    and the scheduler's status."""
+    the scheduler's status, and each harness session's state."""
 
     pulls: Callable[[BoardFeed, EventLog, StopEvent], object]
     runs: Callable[[BoardFeed, EventLog, StopEvent], object]
     scheduler: Callable[[BoardFeed, EventLog, StopEvent], object]
+    sessions: Callable[[BoardFeed, EventLog, StopEvent], object]
 
 
 def reload(path: Path, config: BoardConfig, load: Callable[[Path | None], BoardConfig]) -> None:
@@ -115,6 +116,7 @@ def start(
     followers.pulls(feed, log, stop)  # the pull requests, which the cards draw
     followers.runs(feed, log, stop)  # the runs and each opt-in worker's liveness
     followers.scheduler(feed, log, stop)  # the scheduler status
+    followers.sessions(feed, log, stop)  # each session state a harness event changed
     if ready is not None:
         ready(board, feed)
     return lambda: reload(path, config, load)
