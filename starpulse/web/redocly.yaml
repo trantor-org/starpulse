@@ -1,6 +1,9 @@
 # `redocly lint` of the generated document below, run by ci/static_checks.sh. The recommended rules, less the three that
 # do not fit this API: it answers one operator on a private network with no auth, its event unions share field names
 # by design (a `oneOf` of DTOs is how the page's types are generated), and a read of a view has no client error.
+# The `v1/` rules are ours (ci/openapi_rules.mjs) and read `/api/v1` paths only.
+plugins:
+  - ../../ci/openapi_rules.mjs
 apis:
   starpulse:
     root: ../schemas/openapi.json
@@ -11,3 +14,20 @@ rules:
   info-license: off
   operation-4xx-response: off
   no-illogical-composition-keywords: off
+  v1/camel-case: error
+  # `kept`: the times the approved `/api/v1` design names without `On`.
+  v1/time-ends-on:
+    severity: error
+    kept: [active, at, started, until]
+  v1/actor-ends-by: error
+  # `unpaged`: reads that answer an array and are no paged list in that design.
+  v1/paged-list:
+    severity: error
+    unpaged:
+      - /api/v1/doctor
+      - /api/v1/harnesses
+      - /api/v1/admin/adapters
+      - /api/v1/tasks/{id}/moves
+      - /api/v1/tasks/{id}/spend
+  v1/no-put: error
+  v1/refusal-shape: error
