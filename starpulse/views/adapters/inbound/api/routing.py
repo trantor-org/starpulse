@@ -20,6 +20,7 @@ from starpulse.views.adapters.inbound.api import (
     openapi,
     policies,
     scheduler,
+    sessions,
     tasks,
     view_queries,
 )
@@ -91,6 +92,7 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *jobs.routes,
         *admin.routes(api),
         *incidents.routes(api),
+        *sessions.routes(api),
         *view_queries.routes,
         *openapi.routes,
     ]

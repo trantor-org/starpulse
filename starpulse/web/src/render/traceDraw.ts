@@ -142,7 +142,7 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
   // under a dark veil from the click itself. A state level lights the bodies (primary, moons, sub-states) the task's session moved through.
   function drawTrace() {
     const { S, scene: sc, mouse, spotted } = io, { K, ZS } = dc;
-    const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null).trace;
+    const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null);
     // a qa task on the In Progress level lights its lenses instead: no path, veil or ring is drawn for it
     if (!t || !S || !sc || !io.pinnable(t.subject) || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates)) return;
     const body = bodyOf(t.subject), mode = io.level().kind as Mode, board = mode === "board", run = io.runFor(t.subject);

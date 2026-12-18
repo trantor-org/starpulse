@@ -13,10 +13,10 @@ interface Ctx {
 /** A tied DAG's status as the tooltip names it: its last run's, a failed one standing until the next green run clears it. */
 export const tieStatus = (d: Dag | undefined) => (d?.status === "failed" ? "failed · unresolved" : (d?.status ?? ""));
 
-/** A hangar's tooltip: the DAGs it holds with their status, and what a click and a right-click do. */
+/** A hangar's tooltip: the DAGs it holds with their status. */
 export function pivotTip(h: Pick<Pivot, "state" | "orbs">, { sky, stateName }: Ctx): string {
   const rows = h.orbs.map((o) => `${esc(o.label)} <span class="k">${o.primary?.kind === "cue" ? "cued by" : "writes"} ${esc(o.primary?.event ?? "")} · ${esc(tieStatus(sky.dagBy[o.dag]))}</span>`);
-  return `<div class="k">DAGs that act on ${esc(stateName(h.state))} · click opens them · right-click comes back</div><div class="n">DAGs · ${esc(stateName(h.state))}</div>${rows.join("<br>")}`;
+  return `<div class="k">DAGs that act on ${esc(stateName(h.state))}</div><div class="n">DAGs · ${esc(stateName(h.state))}</div>${rows.join("<br>")}`;
 }
 
 /** An orbiter's tooltip: its DAG's status and each tie. `last` words the DAG's last run. */

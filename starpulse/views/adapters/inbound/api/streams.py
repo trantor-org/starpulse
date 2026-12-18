@@ -5,7 +5,7 @@ import functools
 import logging
 import queue
 import time
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
 from starlette.requests import Request
@@ -195,6 +195,27 @@ class Streams:
             request, position, "the scheduler", lambda name, data: self._scheduler_change(render, name, data)
         )
 
+    def session_changes(
+        self, request: Request, current: Callable[[], list[dict]], render: Callable[[dict], str | None]
+    ) -> Response:
+        """A `next` event of `render`'s text for each session `current` answers, then for each `session` change. It
+        attaches before `current` reads, so no change between the two is lost."""
+
+        def frames(name: str, data: dict) -> Iterator[bytes]:
+            if name == "session" and (body := render(data)) is not None:
+                yield _frame("next", body)
+
+        def open_stream() -> Stream:
+            missed, changes = _attach(lambda: self._snapshots.watch_from(self._snapshots.position()))
+
+            def held() -> Iterator[tuple[str, dict]]:
+                yield from (("session", row) for row in current())
+                yield from missed
+
+            return Stream(self._deltas(held(), changes, frames), lambda: self._snapshots.unsubscribe(changes))
+
+        return self._admitted(request, open_stream)
+
     def _changes(
         self, request: Request, position: int, what: str, frames: Callable[[str, dict], Iterator[bytes]]
     ) -> Response:
@@ -222,7 +243,7 @@ class Streams:
         return Events(request, stream)
 
     def _deltas(
-        self, missed: Sequence, changes: queue.Queue, frames: Callable[[str, dict], Iterator[bytes]]
+        self, missed: Iterable, changes: queue.Queue, frames: Callable[[str, dict], Iterator[bytes]]
     ) -> Generator[bytes]:
         """The frames of each delta in `missed`, a ping that marks them replayed, then of each that arrives on `changes`,
         pinging once `_PING_S` pass with no byte sent, however many changes this stream draws nothing for; ends when the

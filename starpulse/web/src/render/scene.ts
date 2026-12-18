@@ -1,9 +1,8 @@
 // Where everything on a level sits, ported from the approved round-13 mockup:
-// the Board's states as galaxies with the
-// DAGs as step-graph glyphs beside them, a state's lifecycle system as planets
-// round its machine, one machine's states, the DAGs level, and a fold of DAGs over the Board path they write.
+// the Board's states as galaxies, a state's
+// lifecycle system as planets round its machine, and one machine's states.
 import type { HPlace } from "./transit";
-import { topOf, type Fold, type Level } from "./levels";
+import { topOf, type Level } from "./levels";
 import { ledgerTop, sizes as ledgerSizes, type LedgerTop } from "../features/level/machineLedger";
 import { nestsOf } from "../features/level/machineChain";
 import { laneRows, type LaneNode, type LaneRow } from "../features/level/machineLanes";
@@ -13,7 +12,7 @@ import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, countOn, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
-import type { BoardLevel, BoardPlace, Dag, DagStep, RawTask, ReviewLevel, Transition, Writer } from "../api";
+import type { BoardLevel, BoardPlace, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
 export { BOARD_COLOR, RAMP } from "./palette";
@@ -37,26 +36,6 @@ export interface Curve {
   p0: Pt;
   c: Pt;
   p1: Pt;
-}
-export interface GNode extends Pt {
-  name: string;
-  status: string;
-}
-export interface Glyph {
-  nodes: GNode[];
-  links: [GNode, GNode][];
-  w: number;
-  h: number;
-  br: number;
-}
-export interface Star extends Dag, Pt {
-  /** The name drawn under it: a DAG's bare name when no other instance runs one by that name, else `<instance>/<name>`. */
-  label: string;
-  glyph: Glyph;
-  br: number;
-  group: string;
-  /** A fold DAG's criteria, which its hover lists. */
-  crit?: string[];
 }
 /** Anything tasks orbit: a Board state, a state level's sun, or a lifecycle machine. */
 export interface Host extends Pt {
@@ -259,13 +238,6 @@ export interface MachineTask extends RawTask {
   _y?: number;
   _state?: string;
 }
-export interface StarGroup {
-  name: string;
-  head?: boolean;
-  lx: number;
-  ly: number;
-  stars: Star[];
-}
 /** A box on the Board's sky that a name prints in, which no path crosses: a tied DAG's hangar name and orbiters. */
 export interface NameBox {
   /** The hangar's id: `hangar:` and its state or DAG. */
@@ -295,8 +267,6 @@ export interface Scene {
   planets: Planet[];
   moons: Moon[];
   subStates: SubState[];
-  stars: Record<string, Star>;
-  groups: StarGroup[];
   sun: Sun | null;
   machine: string | null;
   pivot: Host | null;
@@ -456,39 +426,6 @@ const bentPath = (ease: (key: string, to: number) => number, key: string, a: Gal
   return { p0: rimOf(a)(c), c, p1: rimOf(b)(c) };
 };
 
-/** Steps layered by dependency depth; a step caught in a dependency cycle counts from where the cycle was entered. */
-function depths(steps: DagStep[]): Record<string, number> {
-  const by = Object.fromEntries(steps.map((s) => [s.name, s])), depth: Record<string, number> = {};
-  const dep = (n: string): number => {
-    if (depth[n] === undefined) {
-      depth[n] = 0;
-      depth[n] = 1 + Math.max(-1, ...by[n].depends.filter((x) => by[x] && x !== n).map(dep));
-    }
-    return depth[n];
-  };
-  steps.forEach((s) => dep(s.name));
-  return depth;
-}
-function columns(steps: DagStep[]) {
-  const depth = depths(steps), cols: Record<number, DagStep[]> = {};
-  steps.forEach((s) => (cols[depth[s.name]] ||= []).push(s));
-  return { cols, L: Math.max(0, ...Object.keys(cols).map(Number)) + 1 };
-}
-
-/** A DAG drawn as its own step graph: steps layered by dependency depth, one link per dependency. */
-export function glyph(d: Pick<Dag, "name" | "status" | "steps">): Glyph {
-  const steps = d.steps || [], { cols, L } = columns(steps), SX = 28, SY = 18, pos: Record<string, GNode> = {}, nodes: GNode[] = [];
-  for (const [l, list] of Object.entries(cols))
-    list.forEach((s, i) => {
-      const n = { name: s.name, status: s.status, x: (Number(l) - (L - 1) / 2) * SX, y: (i - (list.length - 1) / 2) * SY };
-      pos[s.name] = n;
-      nodes.push(n);
-    });
-  const links = steps.flatMap((s) => s.depends.filter((x) => pos[x]).map((x): [GNode, GNode] => [pos[x], pos[s.name]]));
-  const w = (L - 1) * SX, h = (Math.max(1, ...Object.values(cols).map((c) => c.length)) - 1) * SY;
-  return { nodes: nodes.length ? nodes : [{ name: d.name, status: d.status, x: 0, y: 0 }], links, w, h, br: Math.hypot(w, h) / 2 + 8 };
-}
-
 /** Orbit rings round a host: ring 0 at r0, each further ring ringGap out, bodies about `gap` apart; a ring is added when the last one fills. */
 export function rings(n: number, r0: number, gap: number, ringGap: number) {
   const slots: { R: number; a0: number; w: number }[] = [], radii: number[] = [];
@@ -571,8 +508,6 @@ export const turnPage = (pager: Pager) => (pager.page + pager.d + pager.pages) %
 /** How far either side of the ring's bottom its two pager nodes sit: clear of each other's orbit, and of the lowest machine rows. */
 const pagerDx = (ring: number, orbit: number) => Math.max(0.3 * ring, orbit + 3);
 
-const stub = (name: string): Dag => ({ name, status: "not_started", runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] });
-
 /** Lay a level out for a W x H canvas. */
 export function build(ctx: Ctx, l: Level): Scene {
   const scene = layoutLevel(ctx, l), pager = l.kind === "state" ? scene.planets.find((p) => p.pager)?.pager : undefined;
@@ -585,28 +520,9 @@ export function build(ctx: Ctx, l: Level): Scene {
 }
 
 function layoutLevel(ctx: Ctx, l: Level): Scene {
-  const { S, moves, W, H, T } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), EVENTS = moves.events, board = S.board, SUBS = S.subs, dagBy = S.dagBy;
+  const { S, moves, W, H, T } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), EVENTS = moves.events, board = S.board, SUBS = S.subs;
   const stateName = (id: string) => board.machine.states.find((s) => s.id === id)?.name || id;
-  const scene: Scene = { w: 2460, h: 1340, galaxies: {}, bEdges: [], tasks: [], machineTasks: [], mStates: {}, mEdges: [], planets: [], moons: [], subStates: [], stars: {}, groups: [], sun: null, machine: null, pivot: null, hops: [], entries: [], exits: [] };
-  // a DAG's instance prefix is drawn only where another instance runs a DAG by the same bare name
-  const bare = (name: string) => name.slice(name.indexOf("/") + 1), bareCount = new Map<string, number>();
-  for (const n of Object.keys(dagBy)) bareCount.set(bare(n), (bareCount.get(bare(n)) ?? 0) + 1);
-  const labelOf = (name: string) => (bareCount.get(bare(name)) === 1 ? bare(name) : name);
-  const star = (name: string, x: number, y: number): Star => {
-    const d = dagBy[name] || stub(name), g = glyph(d);
-    return { ...d, label: labelOf(name), x, y, glyph: g, br: g.br, group: S.dagGroup[name] || "" };
-  };
-  // lay DAG glyphs side by side, centred on cx, so wide step graphs never overlap their neighbours
-  const row = (names: string[], cx: number, y: number, gap = 26) => {
-    const gl = names.map((n) => glyph(dagBy[n] || stub(n))), total = gl.reduce((a, g) => a + g.w, 0) + gap * (names.length - 1);
-    let x = cx - total / 2;
-    return names.map((n, i) => {
-      const s = star(n, x + gl[i].w / 2, y);
-      x += gl[i].w + gap;
-      scene.stars[n] = s;
-      return s;
-    });
-  };
+  const scene: Scene = { w: 2460, h: 1340, galaxies: {}, bEdges: [], tasks: [], machineTasks: [], mStates: {}, mEdges: [], planets: [], moons: [], subStates: [], sun: null, machine: null, pivot: null, hops: [], entries: [], exits: [] };
   const attach = (list: RawTask[], host: Host, r0: number, gap: number, ringGap: number, big: boolean, speed = 1) => {
     const o = rings(list.length, r0, gap, ringGap);
     list.forEach((a, i) => scene.tasks.push({ ...a, host, ...o.slots[i], w: o.slots[i].w * speed, big, x: host.x, y: host.y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [] }));
@@ -1018,23 +934,12 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     agents.forEach((a) => scene.machineTasks.push({ ...a, machine: name }));
   }
 
-  // Fold level: the DAGs a hangar holds, in a row.
-  function buildFold(l: Fold) {
-    const w = 1800, h = Math.round(w / (W / H));
-    const crit = (n: string) => l.crit.filter((t) => t.startsWith(`${n}: `)).map((t) => t.slice(n.length + 2));
-    const stars = row(l.dags, w / 2, h / 2, 170);
-    for (const st of stars) st.crit = crit(st.name);
-    scene.groups.push({ name: "", head: false, lx: 0, ly: 0, stars });
-    Object.assign(scene, { w, h, box: [Math.min(...stars.map((q) => q.x)) - 140, h / 2 - 160, Math.max(...stars.map((q) => q.x)) + 140, h / 2 + 160] });
-  }
-
   if (l.kind === "board") buildBoard();
   else if (l.kind === "state") {
     buildState(l.id);
     const top = topOf(SUBS, l);
     if (top && !scene.progress) buildTop(top);
-  } else if (l.kind === "fold") buildFold(l);
-  else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
+  } else buildTop(l.flow, topOf(SUBS, { kind: "state", id: ctx.host ?? "" }) ?? Object.values(SUBS)[0]?.[0]);
   return scene;
 }
 

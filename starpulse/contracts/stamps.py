@@ -40,6 +40,7 @@ TIME_FIELDS = frozenset(
         "entered",
         "enteredAt",
         "fetchedAt",
+        "lastTurnAt",
         "last_renewal",
         "openedAt",
         "pinned_at",

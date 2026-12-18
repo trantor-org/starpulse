@@ -226,8 +226,6 @@ export interface Traced {
   veil: boolean;
 }
 type Hovered = { kind: string; o: unknown } | null;
-type DagOf<H> = H extends { kind: "dag"; o: infer O } ? O : never;
-
 /** The task a hover rests on, when it rests on one. */
 export function subjectOf(h: Hovered): Subject | null {
   const o = h?.o as { id: string; flow: string } | undefined;
@@ -236,14 +234,13 @@ export function subjectOf(h: Hovered): Subject | null {
 const same = (a: Subject, b: Subject | null) => !!b && a.kind === b.kind && a.id === b.id && (a.kind === "task" || a.flow === (b as typeof a).flow);
 
 /**
- * What a hover and a pin draw. A task is traced and never tethered to its DAGs; a DAG is tethered and never traces. Only a pinned subject veils
- * the level, so a hover alone highlights, and the veil holds from the click while the pointer still rests on the dot.
+ * What a hover and a pin trace. Only a pinned subject veils the level, so a hover alone highlights, and the veil holds from the click while the
+ * pointer still rests on the dot.
  */
-export function draws<H extends Hovered>(hover: H, pin: Subject | null, spot: Subject | null = null): { trace: Traced | null; dag: DagOf<H> | null } {
-  if (hover?.kind === "dag") return { trace: null, dag: hover.o as DagOf<H> };
+export function draws(hover: Hovered, pin: Subject | null, spot: Subject | null = null): Traced | null {
   // a task the Recent rail spots is traced too, even where the level lights its state body because it draws no dot for it
   const subject = subjectOf(hover) ?? spot ?? pin;
-  return { trace: subject && { subject, veil: same(subject, pin) }, dag: null };
+  return subject && { subject, veil: same(subject, pin) };
 }
 
 /** What the hover card says about the run it traces. */

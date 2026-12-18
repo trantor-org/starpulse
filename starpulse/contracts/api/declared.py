@@ -14,7 +14,7 @@ from starpulse.contracts.api.dto.admin import Admin
 from starpulse.contracts.api.dto.dag import DagBody, Jobs
 from starpulse.contracts.api.dto.errors import REFUSED, ApiError, StaleEdit
 from starpulse.contracts.api.dto.graphql import GraphqlResponse
-from starpulse.contracts.api.dto.harnesses import Harnesses
+from starpulse.contracts.api.dto.harnesses import Harnesses, HarnessSession, HarnessSessions
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.milestones import DocRecord, Docs, MilestoneRecord, Milestones
 from starpulse.contracts.api.dto.pages import MachinePage, MachineRowPage, MachineTaskPage
@@ -91,6 +91,8 @@ BODIES: dict[str, Any] = {
     "policy_retire": PolicyRetired | ApiError,
     "spend": Spend | ApiError,
     "harnesses": Harnesses | ApiError,
+    "sessions": HarnessSessions | ApiError,
+    "session_change": HarnessSession,
     "admin": Admin | ApiError,
     "adapters": AdapterConfigs | ApiError,
     "adapter": AdapterConfig | ApiError,
@@ -187,6 +189,7 @@ TAGS = {
     "board": "The board's task prefix and state roles",
     "scheduler": "The scheduler's status",
     "harnesses": "The harnesses and their windows",
+    "sessions": "Each harness's sessions and their states",
     "policies": "Policies, each a named, versioned list of bindings",
     "milestones": "Milestones",
     "docs": "Docs",

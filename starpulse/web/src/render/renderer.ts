@@ -9,12 +9,12 @@
 // pans only while zoomed in. The path and each level's zoom are kept per browser.
 import type { HudState, HudStore } from "./hud";
 import { MACHINE, MUTED, token } from "./palette";
-import { DAG_COLOR, drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
+import { drawing, ease, easeO, rgba, type DrawCtx, type Hover, type LTask } from "./draw";
 import { animating, frameLoop, framePace, runsOnly, STALL_MS, type Motion } from "./idle";
 import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, machineKicker, topFlow, type Level, type Path } from "./levels";
 import { spotIn, type Target } from "../features/level/search";
 import {
-  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type Hop, type Planet, type Pt, type Scene, type Pager, type Star, type MachineTask,
+  RAMP, TAU, bez, build, counted, curveDist, curveOf, edgePaths, nearestWithin, orbitAngle, stateR, turnPage, type BEdge, type Body, type Curve, type Hop, type Planet, type Pt, type Scene, type Pager, type MachineTask,
 } from "./scene";
 import { SIM_PERIOD } from "./mockSky";
 import { Moves, PULSE, TRAVEL, countOn, merge, type Move, type Sky } from "./sky";
@@ -23,13 +23,11 @@ import { branchLines, drawBranches, offLine, placeBranches, resyncBranches } fro
 import { openStream, type BoardView } from "../api/stream";
 import { sizes } from "./grow";
 import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type Run, type Subject } from "../features/level/trace";
-import { boardTies, hangarLevel, type Ties } from "./dagTies";
+import { boardTies, type Ties } from "./dagTies";
 import { pivotTip, tieTip } from "./dagTieTips";
-import type { Dag, Machine, RawTask, Snapshot, Writer } from "../api";
-import { fanTip, stepStatus } from "../features/fanout/fanoutModel";
-import { esc, fanList, machinesLine, queueCell, runner, taskLink, taskPanel } from "./panels";
+import type { Machine, RawTask, Snapshot, Writer } from "../api";
+import { esc, machinesLine, taskPanel } from "./panels";
 import { fetchDetail } from "../features/kanban/taskViewModel";
-import { emptyFan, fanRows, queueRow, stepRuns, track, type Fan } from "../features/fanout/fan";
 import { ADMIN_DEFAULTS, type AdminPrefs } from "../features/admin/adminPrefs";
 import { KEEPS_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
 import { clockHm } from "../shared/clock";
@@ -70,8 +68,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let S: Sky | null = null, snap: Snapshot | null = null, scene: Scene | null = null, kept: BoardKeeps = KEEPS_DEFAULT;
   /** The latest read's sky, which the HUD writes. `S` is the one the map draws: it keeps the Star Map's last read while the stream reads another view. */
   let latest: Sky | null = null;
-  /** Each DAG's runs as the panel last saw them, so a run that ends keeps its row for a moment. */
-  const fans: Record<string, Fan> = {};
   const moves = new Moves();
   /** The feed's lines for the runs of every DAG that start, queue, change step or end. */
   // the page builds this renderer when the Star Map is selected, often with a level to open before the first snapshot has come: that level is the first one
@@ -119,7 +115,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   /** The server's clock less the page's, from its health: null until it has said. */
   let skew: number | null = null;
   let T = Date.now() / 1000, clock = 0, liveTasks = new Set<string>(), hotEdge = new Set<string>(), ZS = 1, K = 1;
-  let away = false, fanTimer = 0, stopped = false, saveT = 0, tick = 0;
+  let away = false, stopped = false, saveT = 0, tick = 0;
   /** The snapshot after a resync is still to come; then the next Board frame places the phase branches and dots as they stand, not from where they last drew. */
   let resynced = false, replace = false;
   // a snapshot or delta behind another view skips the Star Map layout nothing draws, and lays it out when the map is shown or asked for
@@ -163,8 +159,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const stateName = (id: string) => S?.board.machine.states.find((s) => s.id === id)?.name || id;
   const EVENTS = () => moves.events;
   const moving = (flow: string) => EVENTS().filter((e) => e.machine === flow && e.from && e.at <= T && T - e.at < TRAVEL);
-  const cueLine = (n: string) => (S?.cues ?? []).filter((c) => c.dag === n).map((c) => `runs on ${esc(c.on)}, beside ${esc(c.event)}`).join("; ");
-  const writes = (n: string) => Object.entries(S!.writers).filter(([, ws]) => ws.some((w) => w.actor === n)).map(([ev]) => ev);
 
   // ---- view: scroll zooms about the cursor (scale only, never changes level), drag pans; kept per screen size and level ----
   const railW = () => document.getElementById("rail")?.offsetWidth ?? 0;
@@ -427,7 +421,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     T = Date.now() / 1000;
     kept = keeps();
     latest = { ...merge(next), keeps: kept };
-    for (const d of latest.dags) fans[d.name] = track(fans[d.name] ?? emptyFan(), d, T);
     moves.observe(latest, T, skew);
     // the Kanban's read asks for no layout: drawn, it would empty the map until the Star Map's own read is back
     if (S?.layout.length && !latest.layout.length) return publish();
@@ -450,7 +443,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     // Away-first open (Kanban/DAGs) never paints the canvas, so HUD cards/dagData cannot wait on first paint; a Star Map first open loads them after its paint.
     if (first && away) void loadHudViews().then(() => { if (!stopped) publish(); });
     publish();
-    paintFan();
     // the first snapshot draws in the next frame, never after the pace a running DAG alone or motion off sets
     if (!away) loop.wake(first);
   }
@@ -617,13 +609,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (sc.top) return hitTop(sc, x, y);
     for (const s of sc.machineTasks) if (s._x !== undefined && Math.hypot(s._x - x, s._y! - y) < Math.max(4, px(7))) return { kind: "mtask", o: s };
     for (const t of sc.tasks) if (!t.gone && near(t, Math.max(t.big ? 7 : 5, px(7)))) return { kind: "task", o: t };
-    // a wide DAG's circle overlaps its docked neighbours, so the nearest DAG in range wins, not the first
-    let star: Star | null = null, sd = Infinity;
-    for (const s of Object.values(sc.stars)) {
-      const d = Math.hypot(s.x - x, s.y - y);
-      if (d < Math.max(s.br, px(10)) && d < sd) [star, sd] = [s, d];
-    }
-    if (star) return { kind: "dag", o: star };
     // a tied DAG's orbiter, then its hangar's name block: the name is the hangar, which has no disc of its own
     const tz = ties();
     for (const h of tz?.pivots ?? []) for (const o of h.orbs) if (near(o, px(9))) return { kind: "tie", o };
@@ -725,10 +710,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         const o = h.o, at = subjectOf(h)!, kind = `${taskKicker(o.machine, o._state || o.state, sourceOf(o.machine))} · click ${pinnable(at) ? "to pin its path" : "for details"}`;
         return traceCard({ kind, id: o.id, title: "", goal: goalOf(sky.flows[o.machine]?.machine) }, runFor(at), prefs().clock);
       }
-      case "dag": {
-        const o = h.o, crit = (o.crit ?? []).map(esc).join("<br>"), l = sky.launches.filter((x) => x.dag === o.name && x.machine).map((x) => x.machine!);
-        return `<div class="k">DAG · ${esc(o.group)} · ${esc(o.active?.some((r) => r.status === "running") ? "running" : o.status)}</div><div class="n">${esc(o.name)}</div>${fanTip(o, S?.pools)}${crit ? `<div class="k">${crit}</div>` : ""}${l.length ? `<div class="k">launches ${l.map(esc).join(", ")}</div>` : ""}${o.steps.length} step${o.steps.length === 1 ? "" : "s"}: ${o.steps.map((s) => esc(s.name)).join(" → ")}${o.finishedAt ? `<div class="k">last run ${hhmm(finished(o.finishedAt))} MST</div>` : ""}`;
-      }
       case "galaxy":
         if (scene!.progress) return `<div class="k">phase of the working state</div><div class="n">${esc(h.o.name)}</div>${counted(h.o.n, "task")}`;
         return `<div class="k">Board state · click to open</div><div class="n">${esc(h.o.name)}</div>${h.o.n} tasks${h.o.today === undefined ? "" : ` · ${h.o.today} today`}${h.o.subs.length ? ` · ${counted(h.o.subs.length, "lifecycle machine")} inside` : ""}`;
@@ -776,7 +757,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
   }
 
-  // ---- click: drill into states, machines and DAGs, open panels for tasks ----
+  // ---- click: drill into states and machines, open panels for tasks ----
   // the panel floats over the level, so opening or closing it never moves or zooms the view
   const openPanel = () => {
     panel.classList.add("open");
@@ -798,39 +779,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (!panel.classList.contains("open")) return false;
     panel.classList.remove("open");
     return true;
-  }
-  /** The three parts of a DAG panel that follow its runs: the Queue row, the Steps chips and the In-flight list. */
-  function fanParts(o: Dag, now: number) {
-    const sky = S!, q = queueRow(o, snap?.pools ?? undefined), rows = fanRows(fans[o.name] ?? emptyFan(), o, now, sky.board.agents.map((a) => a.id));
-    const last = `${esc(o.status)}${o.finishedAt ? ` ${hhmm(finished(o.finishedAt))} MST` : ""}`;
-    return {
-      queue: q ? queueCell(q) : "",
-      steps: o.steps.map((s) => { const n = stepRuns(o, s.name); return `<span class="chip" style="color:${DAG_COLOR[stepStatus(o, s.name, s.status)] || MUTED}">${esc(s.name)}${n ? ` ×${n}` : ""}</span>${s.depends.length ? `<span class="k"> after ${s.depends.map(esc).join(", ")}</span>` : ""}`; }).join("<br>"),
-      list: fanList(rows, last, (id) => taskLink(id, id)),
-    };
-  }
-  /** Repaint the open DAG panel's runs; its run link stays as it is. */
-  function paintFan() {
-    const box = panel.classList.contains("open") ? panel.querySelector<HTMLElement>(".fan") : null, o = box && S?.dagBy[box.dataset.dag ?? ""];
-    if (!box || !o) return;
-    const parts = fanParts(o, Date.now() / 1000), row = panel.querySelector<HTMLElement>(".fan-q")!, top = panel.scrollTop;
-    row.hidden = !parts.queue;
-    row.querySelector("td:last-child")!.innerHTML = parts.queue;
-    panel.querySelector(".fan-steps")!.innerHTML = parts.steps;
-    box.innerHTML = parts.list;
-    panel.scrollTop = top;
-  }
-  function openDagPanel(o: Dag & { group: string }) {
-    const sky = S!, span = o.startedAt ? ` · ${hhmm(finished(o.startedAt))}–${o.finishedAt ? hhmm(finished(o.finishedAt)) : "…"} MST` : "", f = fanParts(o, Date.now() / 1000);
-    panel.innerHTML = `<span class="x">✕</span><div class="k">DAG · ${esc(o.group)}</div><h2>${esc(o.name)}</h2>
-      <table><tr class="fan-q"${f.queue ? "" : " hidden"}><td>Queue</td><td>${f.queue}</td></tr>
-      <tr><td>Last run</td><td>${esc(o.status)}${o.raw ? ` (${esc(o.raw)})` : ""}${span}</td></tr>
-      <tr><td>Steps</td><td class="fan-steps">${f.steps}</td></tr>
-      <tr><td>Writes</td><td>${writes(o.name).map(esc).join(", ") || "no Board lane"}</td></tr>
-      <tr><td>Launches</td><td>${sky.launches.filter((l) => l.dag === o.name).map((l) => esc(l.skill)).join(", ") || "no agent"}</td></tr>${cueLine(o.name) ? `
-      <tr><td>Runs with</td><td>${cueLine(o.name)}</td></tr>` : ""}</table>
-      ${o.active ? `<div class="fan" data-dag="${esc(o.name)}">${f.list}</div>` : ""}${o.startUrl ? `<a class="run" href="${esc(o.startUrl)}" target="_blank" rel="noreferrer">Run in ${esc(runner(o.name))} ↗</a>` : ""}`;
-    openPanel();
   }
   /** A state's name in one machine of the ledger. */
   const stName = (m: string, s: string) => S?.flows[m]?.machine.states.find((x) => x.id === s)?.name ?? s;
@@ -890,14 +838,11 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (h.kind === "ltask") return openLedgerTask(h.o);
     pinLedger(null);
     if (h.kind === "galaxy") return scene!.progress ? closePanel() : push({ kind: "state", id: h.o.id }, fx, fy);
-    // a hangar drills into its DAGs, one level down like a state, so a right-click comes back
-    if (h.kind === "pivot") return push(hangarLevel(h.o.orbs), fx, fy);
     if (h.kind === "moon" && h.o.pager) return changePage(h.o.pager);
     if (h.kind === "planet" && h.o.pager) return changePage(h.o.pager);
     if (h.kind === "planet") return push({ kind: "machine", flow: h.o.subState ? h.o.flow! : h.o.name }, fx, fy);
     // a moon opens its machine, and so does one of its sub-states (the machine the sub-state belongs to; its child opens from there)
     if (h.kind === "moon" || h.kind === "sat") return go([...path, { kind: "state", id: h.o.parent.id }, { kind: "machine", flow: h.kind === "moon" ? h.o.name : h.o.machine }], fx, fy);
-    if (h.kind === "dag") return openDagPanel(h.o);
     const at = subjectOf(h);
     if (at && pinnable(at)) pin = at;
     if (h.kind === "task") {
@@ -1005,7 +950,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     boardDrawing.drawStates(scene!.mStates, true);
     drawSource();
     boardDrawing.drawMachineTasks();
-    boardDrawing.drawStars();
     drawTrace();
   }
   /** The night sky's gradient is the canvas element's own background (style.css), sized once per canvas size: shading it into the canvas each frame cost more than the rest of a fly-to's draws, and the theme's colors reach it through their variables. */
@@ -1129,7 +1073,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
           ...sc.subStates.map((b) => at(`${b.machine}/${b.state}`, b)),
           ...sc.tasks.filter((t) => !t.gone).map((t) => at(t.id, t, "panel")),
         ]
-      : l.kind === "fold" ? Object.values(sc.stars).map((s) => at(s.name, s, "panel"))
       : [
           ...sc.planets.filter((p) => l.kind === "state" || p.anchor).map((p) => at(p.name, p)),
           ...(sc.top ? (ensureMled()?.tasks ?? []).map((t) => at(t.o.agent.id, t, "panel")) : []),
@@ -1167,7 +1110,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         if (progressAsked) stream.wantProgress();
         for (const m of rowsAsked) stream.wantRows(m);
       });
-      fanTimer = window.setInterval(paintFan, 1000);
     },
     stop() {
       stopped = true;
@@ -1177,7 +1119,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       loop.stop();
       stream?.close();
       notes.cancel();
-      clearInterval(fanTimer);
       clearTimeout(saveT);
       for (const [target, type] of wakers) target.removeEventListener(type, wake);
       removeEventListener("sp:theme", wake);

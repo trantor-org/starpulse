@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { activeDag, boardTies, dagTurn, turnDags, hangarLevel, nameLines, nameOf, obstacles, over, touches, TURN, type Pivot, type Orbiter } from "./dagTies";
-import { BOARD, startPath, tree } from "./levels";
-import { crumbs } from "../features/level/Crumb";
-import { backStep } from "../shared/nav";
+import { activeDag, boardTies, dagTurn, turnDags, nameLines, nameOf, obstacles, over, touches, TURN, type Pivot } from "./dagTies";
 import { build, sample, type Curve, type Scene } from "./scene";
 import { fitLevel } from "./zoom";
 import { merge, Moves, PULSE, TRAVEL, type Move } from "./sky";
 import { laidOut } from "../tests/sceneFixtures";
+import { pivotTip, tieStatus, tieTip } from "./dagTieTips";
 import type { Cue, Dag, Machine, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
@@ -72,6 +70,25 @@ describe("the tied DAGs of the Board level", () => {
     // a cue belongs to the state its event lands in, beside the DAG that writes that state's transition
     expect(pivotOf("done")?.orbs.map((o) => o.dag).sort()).toEqual(["temporal/apply-on-merge", "temporal/backlog-sweep", "temporal/healthcheck"]);
     expect(ties.pivots).toHaveLength(4);
+  });
+
+  it("draws an orbiter for every DAG that writes or is cued, each hangar with its name and room to hover it", () => {
+    expect(ties.pivots.flatMap((h) => h.orbs.map((o) => o.dag)).sort()).toEqual([...Object.keys(WRITES), ...CUES.map((c) => c.dag)].sort());
+    expect(ties.pivots.map((h) => [h.state, nameOf(h.orbs)]).sort()).toEqual([["done", "3 DAGs"], ["ready", "board-scheduler"], ["review", "main-follow"], ["waiting", "board-dependency-reconciliation"]]);
+    for (const { box: [x0, y0, x1, y1] } of ties.pivots) expect([x1 > x0, y1 > y0]).toEqual([true, true]);
+  });
+
+  it("names each DAG's status in its orbiter's hover card and its hangar's", () => {
+    const busy = liveSky({ "temporal/main-follow": "running", "temporal/healthcheck": "failed" }), says = { sky: busy.S, stateName: (id: string) => id };
+    const { pivots } = boardTies(build(busy, { kind: "board" }), busy.S, unitOf(sc));
+
+    for (const h of pivots)
+      for (const o of h.orbs) {
+        const status = tieStatus(busy.S.dagBy[o.dag]);
+        expect(tieTip(o, { ...says, last: () => "" })).toContain(`DAG tied to the Board · ${status}`);
+        expect(pivotTip(h, says)).toContain(`· ${status}</span>`);
+      }
+    expect(new Set(pivots.flatMap((h) => h.orbs.map((o) => tieStatus(busy.S.dagBy[o.dag]))))).toEqual(new Set(["running", "failed · unresolved", "succeeded"]));
   });
 
   it("leaves launch-only and untied DAGs out", () => {
@@ -227,26 +244,6 @@ describe("the sub-machine a tied DAG writes", () => {
   it("keeps the sub-machine writer's Board ties and hangar as they were", () => {
     expect(orb("temporal/main-follow").primary?.event).toBe("MERGED");
     expect(ties.pivots).toHaveLength(4);
-  });
-});
-
-describe("what a click on a hangar opens", () => {
-  const ctx = liveSky(), sc = build(ctx, { kind: "board" }), ties = boardTies(sc, ctx.S, unitOf(sc));
-  const pivot = (state: string) => ties.pivots.find((h) => h.state === state)!;
-  const fake = (dag: string, ...events: string[]) => ({ dag, anchors: events.map((event) => ({ kind: "write", event })), primary: { kind: "write", event: events[0] } }) as unknown as Orbiter;
-
-  it("opens a hangar into the fold of its DAGs, each with the event it docks by", () => {
-    expect(hangarLevel([fake("temporal/a", "NOPE"), fake("temporal/b", "NEVER")])).toEqual({
-      kind: "fold", dags: ["temporal/a", "temporal/b"], crit: ["temporal/a: writes NOPE", "temporal/b: writes NEVER"],
-    });
-  });
-
-  it("is a level a right-click steps out of, named Board › DAGs, that survives a reload", () => {
-    const fold = hangarLevel(pivot("done").orbs), path = [...BOARD, fold];
-    expect(crumbs(path, []).map((c) => c.label)).toEqual(["Board", "DAGs"]);
-    expect(backStep({ panel: false, focus: null, scrolled: false, depth: path.length })).toBe("up");
-    expect(path.slice(0, -1)).toEqual(BOARD);
-    expect(startPath("/", "", path, tree({ graphs: ["board"], flows: [{ name: "board", agents: [], machine }] }))).toEqual(path);
   });
 });
 

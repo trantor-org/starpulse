@@ -55,6 +55,11 @@ class ClaudeCodeSessions:
             self.transcripts, self._sessions, self._identity.resolve(assignee), now=now
         )
 
+    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
+        return claude_sessions.holder_activity(
+            self.transcripts, self._sessions, self._identity.resolve(session), now=now
+        )
+
     def background_active_at(self, assignee: str) -> float | None:
         session = self.local_id(assignee)
         since = self._started(session) if session else None

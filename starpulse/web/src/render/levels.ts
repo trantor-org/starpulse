@@ -1,15 +1,9 @@
 // The page's level stack: Board, then a Board state's lifecycle system, then one
-// machine (and a machine's child), and a fold level, the DAGs a hangar holds.
-// Pure: which machines open where, the path to any of them, and where an old URL
-// lands.
+// machine (and a machine's child). Pure: which machines open where, the path to
+// any of them, and where an old URL lands.
 import type { Snapshot } from "../api";
 
-/** The DAGs a hangar holds and the criteria that tie them to the Board. */
-export interface Fold {
-  dags: string[];
-  crit: string[];
-}
-export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string } | ({ kind: "fold" } & Fold);
+export type Level = { kind: "board" } | { kind: "state"; id: string } | { kind: "machine"; flow: string };
 export type Path = Level[];
 /** A machine that opens under one state of another machine. */
 export interface Child {
@@ -111,8 +105,7 @@ function valid(t: Tree, path: Path): boolean {
   const last = path[path.length - 1];
   if (last.kind === "machine") return same(pathTo(t, last.flow, hostOf(path)), path);
   if (last.kind === "state") return path.length === 2 && t.states.includes(last.id);
-  if (last.kind !== "fold") return false;
-  return path.length === 2 && last.dags.length > 0;
+  return false;
 }
 
 /**
@@ -131,7 +124,7 @@ export function startPath(pathname: string, hash: string, cached: Path | null, t
 }
 
 /** A level's name as the navigator and the cache key show it. */
-export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "state" ? l.id : l.kind === "machine" ? l.flow : l.dags.join("+"));
+export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "state" ? l.id : l.flow);
 export const pathKey = (p: Path) => p.map(levelKey).join("/");
 
 /** A machine's name on its tooltip: a lifecycle machine, or the third party it is mapped from. */

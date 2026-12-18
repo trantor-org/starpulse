@@ -1,4 +1,6 @@
-"""`/api/harnesses`."""
+"""`/api/harnesses` and `/api/sessions`."""
+
+from pydantic import AwareDatetime
 
 from starpulse.contracts.api._base import _Api, _Request
 from starpulse.contracts.harness import Harness
@@ -39,3 +41,25 @@ class Harnesses(_Api):
 
     tiers: list[str]
     harnesses: list[HarnessBody]
+
+
+class SessionTask(_Api):
+    """The task a session works: found by `uuid`, `key` for display."""
+
+    uuid: str
+    key: str
+
+
+class HarnessSession(_Api):
+    session: str
+    harness: str
+    task: SessionTask | None = None
+    state: str
+    lastTurnAt: AwareDatetime | None = None
+
+
+class HarnessSessions(_Api):
+    """`GET /api/sessions`: every harness's sessions and the stream position they were read at."""
+
+    position: int
+    items: list[HarnessSession]

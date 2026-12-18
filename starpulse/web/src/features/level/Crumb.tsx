@@ -5,7 +5,7 @@ import type { BoardState } from "../../render/hud";
 import { pathKey, type Level, type Path } from "../../render/levels";
 
 const name = (l: Level, states: BoardState[]) =>
-  l.kind === "board" ? "Board" : l.kind === "state" ? (states.find((s) => s.id === l.id)?.name ?? l.id) : l.kind === "machine" ? l.flow : "DAGs";
+  l.kind === "board" ? "Board" : l.kind === "state" ? (states.find((s) => s.id === l.id)?.name ?? l.id) : l.flow;
 
 /** One entry per drilled level: its name and the path down to it. */
 export const crumbs = (path: Path, states: BoardState[]) => path.map((l, i) => ({ label: name(l, states), path: path.slice(0, i + 1) }));

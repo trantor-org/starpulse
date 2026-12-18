@@ -8,6 +8,7 @@ from sqlalchemy import (
     ColumnElement,
     Connection,
     Executable,
+    Select,
     bindparam,
     column,
     delete,
@@ -32,6 +33,11 @@ def of(key: str | None | ColumnElement) -> ColumnElement[str]:
     the name of a task stored under its key and of a task no row holds; null for a null key."""
     folded = select(tasks.c.uuid).where(tasks.c.id == key).scalar_subquery()
     return func.coalesce(folded, key)
+
+
+def open_tasks() -> Select:
+    """The UUID of each task not archived, as a subquery to filter by."""
+    return select(tasks.c.uuid).where(tasks.c.archived_at.is_(None))
 
 
 def tokens(db: Connection, keys: Collection[str]) -> dict[str, list[str]]:

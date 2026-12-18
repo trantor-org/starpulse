@@ -59,6 +59,9 @@ class CursorAgentSessions:
         found = cursor_sessions.session_activity(self.transcripts, session, now=now) if session else None
         return {**found, "session": session} if found else {"state": "unknown"}
 
+    def last_activity(self, session: str, now: float) -> dict[str, Any] | None:
+        return cursor_sessions.session_activity(self.transcripts, session, now=now)
+
     def background_active_at(self, assignee: str) -> float | None:
         return None  # Cursor's transcript records no background command's launch or exit
 

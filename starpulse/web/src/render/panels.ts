@@ -1,6 +1,5 @@
 // The click panel's content. The renderer owns when it opens; it floats over the level and never refits it.
 import { queryString } from "../shared/nav";
-import type { FanRow, QueueRow } from "../features/fanout/fan";
 import type { Sky } from "./sky";
 import type { RawTask } from "../api";
 
@@ -16,7 +15,7 @@ export const runner = (name: string) => {
 const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 
 /** A task's link: this page's own Kanban, which opens on it. */
-export function taskLink(id: string, text: string, search = globalThis.location?.search ?? ""): string {
+function taskLink(id: string, text: string, search = globalThis.location?.search ?? ""): string {
   const params = new URLSearchParams(search);
   params.set("view", "kanban");
   params.set("task", id);
@@ -38,32 +37,4 @@ export function taskPanel(o: RawTask, sky: Sky, stateName: (id: string) => strin
     <tr><td>Depends on</td><td>${deps.join(", ") || "none"}</td></tr><tr><td>Pull request</td><td>${prs.join(", ") || "none"}</td></tr>
     <tr><td>Machines</td><td class="machines">${machines.length ? machinesLine(machines) : "reading…"}</td></tr></table>
     <div class="note">${onBoard(o.id, "Open on board ↗")}</div>`;
-}
-
-/** Minutes and seconds of a duration. */
-export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
-/** The Queue row's value: the pool's running count against its cap, this DAG's share when others share it, and a bar. */
-export function queueCell(q: QueueRow): string {
-  const state = q.full ? "full" : "";
-  return `${esc(q.pool)} · <b class="qn ${state}">${q.running}</b> of ${q.cap} running${q.mine !== q.running ? ` (${q.mine} of them this DAG)` : ""}${q.queued ? ` · ${q.queued} queued` : ""}
-    <div class="qbar"><i class="${state}" style="width:${q.cap ? Math.min(100, (q.running / q.cap) * 100) : 0}%"></i></div>`;
-}
-
-const fanRow = (r: FanRow, taskHref: (task: string) => string) => {
-  const strip = r.strip.map((s) => `<i class="${r.state === "queued" || s.status === "not_started" ? "" : s.status}" title="${esc(s.name)}"></i>`).join("");
-  const failedAt = r.strip.find((s) => s.status === "failed")?.name ?? r.step;
-  const what =
-    r.state === "queued" ? "queued for a slot"
-    : r.state === "failed" ? `<b class="bad">failed at ${esc(failedAt)}</b>`
-    : r.state === "succeeded" ? `<b class="ok">succeeded</b>`
-    : r.step ? `<b>${esc(r.step)}</b> · ${mmss(r.inStep)} in step` : "<b>between steps</b>";
-  return `<div class="fr${r.flash ? " adv" : ""}${r.state === "queued" ? " queued" : ""}" title="${esc(r.id)}">${r.task ? taskHref(r.task) : `<span class="rid">${esc(r.id.slice(0, 12))}</span>`}<div class="strip">${strip}</div><div class="el">${r.state === "queued" ? "—" : mmss(r.elapsed)}</div><div class="st">${what}</div></div>`;
-};
-
-/** The In-flight list: one row per run, longest-running first, the queued runs after; with none, when the last run ended (`last` is already escaped). */
-export function fanList(rows: FanRow[], last: string, taskHref: (task: string) => string): string {
-  const running = rows.filter((r) => r.state !== "queued"), waiting = rows.length - running.length;
-  return `<div class="hd"><span>In flight · ${rows.filter((r) => r.state === "running").length}${waiting ? ` + ${waiting} queued` : ""}</span><span>elapsed</span></div>
-    ${rows.length ? rows.map((r) => fanRow(r, taskHref)).join("") : `<div class="empty">No run in flight. Last run ${last}.</div>`}`;
 }

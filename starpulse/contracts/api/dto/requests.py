@@ -405,6 +405,14 @@ class SchedulerStreamRequest(_Request):
     from_: Annotated[int, Field(ge=0, alias="from")]
 
 
+class SessionListRequest(_Request):
+    """The query of `GET /api/sessions`: `task` keeps one task's sessions, by key or UUID; `stream` asks for the event
+    stream."""
+
+    task: str | SkipJsonSchema[None] = None
+    stream: bool = False
+
+
 class CreateMachineOp(_Request):
     """A batch op doing what `POST /api/machines` does with `body`."""
 
