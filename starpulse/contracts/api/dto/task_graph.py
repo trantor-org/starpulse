@@ -432,10 +432,6 @@ class GraphTask(_Api):
     causedBy: str = Field(
         ..., description="The task key or pull request (`owner/name#N`) that caused the task; empty when none."
     )
-    released: dict[str, Any] | None = Field(
-        None,
-        description="The claim-TTL release the task's claim ended in: when, the session, its last renewal and the TTL; null when none ended it.",
-    )
     criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     pauseReason: str = Field(
         ...,

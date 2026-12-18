@@ -88,7 +88,6 @@ def _blank(event: StoredEvent) -> Row:
         "previous_key": None,
         "assignee": "",
         "previous": "",
-        "released": None,
         "archived": False,
         "archived_on": None,
         "start_criteria": [],
@@ -200,7 +199,7 @@ def _comment(row: Row, event: StoredEvent) -> None:
 
 def _claimed(row: Row, event: StoredEvent) -> None:
     assignee = event.payload["assignee"]
-    row.update(assignee=assignee, released=None)
+    row["assignee"] = assignee
     if all(pin["session"] != assignee for pin in row["pins"]):
         row["pins"] = [*row["pins"], {"session": assignee, "pinned_at": event.at}]
 
@@ -229,23 +228,8 @@ def _seed_cleared(row: Row, event: StoredEvent) -> None:
         row["seed"] = {**held, "cleared": {"commit": payload["commit"], "pipeline": payload["pipeline"]}}
 
 
-#: The actor of a release the task actor makes: an idle holder's claim, ended in place so a session is started on the task.
-IDLE_RELEASER = "starpulse/task-actor"
-
-
 def _released(row: Row, event: StoredEvent) -> None:
-    payload = event.payload
     row["assignee"] = ""
-    row["released"] = None
-    if "ttl" in payload:
-        row["released"] = {
-            "at": event.at,
-            "session": payload["session"],
-            "last_renewal": payload["last_renewal"],
-            "ttl": payload["ttl"],
-        }
-    elif event.actor == IDLE_RELEASER:
-        row["released"] = {"at": event.at, "session": "", "last_renewal": event.at, "ttl": 0, "idle": True}
 
 
 def _moved(row: Row, event: StoredEvent) -> None:

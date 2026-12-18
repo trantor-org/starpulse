@@ -73,18 +73,6 @@ class HeldSkill(_Api):
     next: HeldNext | None = Field(default=None, description="The edge the skill declares; null when none is declared.")
 
 
-class ClaimRelease(_Api):
-    """The claim a Board task's claim-TTL sweep, or its idle holder's release, ended: when, and the session, last renewal and TTL."""
-
-    at: AwareDatetime = Field(description="When the release was recorded.")
-    session: str
-    last_renewal: AwareDatetime = Field(description="The session's last renewal before the release.")
-    ttl: float = Field(description="The claim TTL, in seconds, the session missed.")
-    idle: bool = Field(
-        default=False, description="The task actor ended this claim because its holder sat idle, not the TTL sweep."
-    )
-
-
 class Frozen(_Api):
     """The freeze the task actor holds a task in: who asked, when and why."""
 
@@ -113,9 +101,6 @@ class RawTask(_Api):
     )
     frozen: Frozen | None = Field(
         default=None, description="The freeze the task actor holds the task in; no move of it lands until it is lifted."
-    )
-    released: ClaimRelease | None = Field(
-        default=None, description="The claim-TTL release a Board task's claim ended in; null when none ended it."
     )
     session_activity: SessionActivity | None = Field(
         default=None,

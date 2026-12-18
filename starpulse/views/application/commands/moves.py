@@ -40,7 +40,6 @@ from starpulse.contracts.harness import Harness
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.machine_engine.model.runner import field_matches
 from starpulse.views.application.commands.guard import (
-    RELEASED_ASSIGNEE,
     Who,
     held_task,
     not_held,
@@ -128,7 +127,7 @@ def _closing_role(agent: dict, who: Who) -> str:
     if who.actor != AGENT or not who.session:
         return ""
     holder = agent.get("assignee") or ""
-    return "holder" if holder not in ("", RELEASED_ASSIGNEE) and same_session(holder, who.session) else "non_holder"
+    return "holder" if holder and same_session(holder, who.session) else "non_holder"
 
 
 def done_hint(refused: Refusal, task: str) -> Refusal:
@@ -278,9 +277,9 @@ def start_task(
     the session; `mode` defaults to `interactive`. `at` is when the start began, so the page applies only a refused
     claim made after it.
 
-    A task In Progress starts only when no live session holds it: its claim was never made, the claim TTL released it,
-    its assignee is the released marker a release leaves, or the harness confirms its holder's session ended (`live`). A Review task starts a Resume session: it reopens the
-    session the task's pull request waits on and leaves the task in Review.
+    A task In Progress starts only when no live session holds it: its assignee is empty, or the harness confirms its
+    holder's session ended (`live`). A Review task starts a Resume session: it reopens the session the task's pull
+    request waits on and leaves the task in Review.
     """
     model, effort = request.model, request.effort
     harness = Harness.CLAUDE_CODE if request.harness is None else request.harness

@@ -324,6 +324,8 @@ def serve_page(
         entrypoint=config.session_harness().entrypoint,
         live=identity.current().live,
         restarts=HarnessRestarts(config.session_harness(), config.bridge.resume) if config.start_sessions else None,
+        ask_restart=partial(start_requests.ask_restart, state) if config.start_sessions and config.task_actor else None,
+        restart_asked=partial(start_requests.restart_asked, state) if config.task_actor else None,
         events=cloudevents,
         scheduler=scheduler,
         display=DisplaySettings(log),

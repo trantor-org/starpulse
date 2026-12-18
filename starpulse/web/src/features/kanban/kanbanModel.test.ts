@@ -308,16 +308,14 @@ describe("the cards drawn from a snapshot", () => {
     expect(tasks.find((t) => t.id === "PROJ-2")!.openDeps).toBe(0);
   });
 
-  it("mark a Ready task whose last Board move was out of Waiting as released, whatever machine last placed it", () => {
+  it("place a task's live state by the machine that last placed it, whatever its Board lane", () => {
     const snap = snapshot();
     snap.flows[0].agents.push(
       agent("PROJ-5", "ready", { previous: "waiting" }), agent("PROJ-6", "ready", { previous: "review" }),
       agent("PROJ-7", "ready"), agent("PROJ-8", "in_progress", { previous: "waiting" }),
     );
     snap.flows[1].agents.push(agent("PROJ-5", "pr_opened", { task: "PROJ-5", active: 400 }));
-    const released = Object.fromEntries(kanbanTasks(merge(snap)).map((t) => [t.id, t.released]));
 
-    expect(released).toMatchObject({ "PROJ-5": true, "PROJ-6": false, "PROJ-7": false, "PROJ-8": false });
     expect(kanbanTasks(merge(snap)).find((t) => t.id === "PROJ-5")!.live).toMatchObject({ machine: "in-progress", state: "pr_opened" });
   });
 

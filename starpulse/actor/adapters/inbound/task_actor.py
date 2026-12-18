@@ -99,6 +99,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.adapters.inbound.policy_actions import PolicyActions
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.capacity import Capacity
+    from starpulse.sessions.ports.harness import SessionRestarts
 
 __all__ = ["ACTOR", "ATTENTION_QUESTION", "TaskActor", "guards_of", "moves_of"]
 #: The `idle` the actor answers itself: it confirms, nudges and resumes a holder in process, and wakes a released task.
@@ -233,6 +234,7 @@ class TaskActor(
         launch: Callable[[str], object] | None = None,
         session_start: Callable[..., None] | None = None,
         ask_start: Callable[..., None] | None = None,
+        restarts: SessionRestarts | None = None,
         main_green: Callable[[], str | None] | None = None,
         owner_source: str = "",
         started: Callable[[str], bool] = lambda _task: False,
@@ -340,6 +342,7 @@ class TaskActor(
         self._endings.launched = self._kept_ends()
         self._capacity, self._launch, self._session_start = capacity, launch, session_start
         self._ask_start = ask_start  # the start `POST /api/tasks/{id}/start` handed over: the actor launches it
+        self._session_restarts = restarts  # stops and resumes the session of a restart a request asked for
         self._room_armed = False  # the `_ROOM` deadline runs: a later refusal must not push it out
         self._adopt(dict(waits))
         #: The digest of the facts each task was last derived on: a task whose facts still digest to it needs no

@@ -288,7 +288,6 @@ _PLAIN: dict[str, str] = {
     "aliases": f"json({_column('aliases')})",
     "startCriteria": f"json({_column('start_criteria')})",
     "ask": f"json(nullif({_column('ask')}, '{{}}'))",
-    "released": f"json({_column('released')})",
     "follows": _text("follows"),
     "followsKey": f"nullif({_column('follows')}, '')",
     "resumeHeld": (

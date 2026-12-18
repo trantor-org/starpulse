@@ -1,6 +1,7 @@
 """The board and runtime resources of `/api/v1`: the same seams as the unversioned routes, under AIP names.
 
 - `GET /api/v1/board`, `/doctor`, `/health` and `/harnesses`; `PATCH /api/v1/harnesses` changes what it names.
+- `POST /api/v1/tasks/{id}:start` and `:restart` hand the request to the task actor and answer 202.
 - `GET /api/v1/sessions`: a page of the sessions (`pageSize`, `pageToken`, `filter`); with `stream=true`, each session the
   filter keeps as it stands and then as its state changes.
 - `GET /api/v1/scheduler`: the status, or with `Accept: text/event-stream` and `from` each status after that position.
@@ -19,6 +20,7 @@ from starlette.responses import Response
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import NoScheduler
 from starpulse.contracts.api.dto.report import ReadyReport
+from starpulse.contracts.api.dto.requests import TaskRestartRequest, TaskStartRequest
 from starpulse.contracts.api.dto.v1 import (
     BoardReadV1,
     HarnessesRequestV1,
@@ -29,6 +31,7 @@ from starpulse.contracts.api.dto.v1 import (
     SchedulerReadV1,
     SessionListRequestV1,
     SessionsV1,
+    TaskHandedV1,
 )
 from starpulse.contracts.filters import Term, holds, parse_filter
 from starpulse.views.adapters.inbound.api import board, scheduler, sessions
@@ -37,7 +40,9 @@ from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import history_key
 from starpulse.views.adapters.inbound.api.writing import returned, whole
-from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.guard import checked_query, held_task
+from starpulse.views.application.commands.moves import start_task
+from starpulse.views.application.commands.restarts import ask_restart
 from starpulse.views.application.commands.settings import put_harnesses
 from starpulse.views.model.encoding import encode
 
@@ -205,6 +210,21 @@ def _after(token: str, text: str) -> list[str]:
 
 def routes(api: Api) -> list[ApiRoute]:
     settings = api.services.harness_settings
+    feed, services, assign = api.feed, api.services, api.board.assign
+
+    def start(request: Request) -> TaskHandedV1:
+        task = feed.locate(request.path_params["id"])[0]
+        sent, harnesses = whole(request), services.harness_config()
+        start_task(client(request), sent, task, feed, assign, services.ask_start, harnesses, live=services.live)
+        agent = held_task(feed, task, lean=True)
+        assert agent is not None  # the start refuses a task the board does not hold
+        return TaskHandedV1(id=agent["uuid"], key=task)
+
+    def restart(request: Request) -> TaskHandedV1:
+        task = feed.locate(request.path_params["id"])[0]
+        return ask_restart(
+            client(request), whole(request), task, feed, services.restarts, services.ask_restart, services.restart_asked
+        )
 
     def change(request: Request) -> HarnessesV1:
         sent = whole(request)
@@ -213,6 +233,28 @@ def routes(api: Api) -> list[ApiRoute]:
 
     event_stream = ("200", "text/event-stream")
     return [
+        WriteRoute(
+            "/v1/tasks/{id:path}:start",
+            ("POST",),
+            returned("v1_task_start", start, 202),
+            op=Op(
+                "Hand a task's session start to the task actor, which launches it and pins it as the holder",
+                BODIES["v1_task_start"],
+                TaskStartRequest,
+                status=("202",),
+            ),
+        ),
+        WriteRoute(
+            "/v1/tasks/{id:path}:restart",
+            ("POST",),
+            returned("v1_task_restart", restart, 202),
+            op=Op(
+                "Stop a task's idle session and resume it under its own id",
+                BODIES["v1_task_restart"],
+                TaskRestartRequest,
+                status=("202",),
+            ),
+        ),
         ReadRoute("/v1/board", board_read, op=Op("The board's task prefix and state roles", BODIES["v1_board"])),
         ReadRoute("/v1/doctor", board.doctor, op=Op("The contract report", BODIES["doctor"])),
         ReadRoute(

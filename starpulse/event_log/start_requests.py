@@ -1,4 +1,5 @@
-"""The starts waiting for room and the starts that failed: two maps of the `state` bucket (`kept`), an entry per task.
+"""The starts waiting for room, the starts that failed and the restarts asked for: maps of the `state` bucket (`kept`),
+an entry per task (per session for a restart).
 
 Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
 scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` start it writes, which the task actor
@@ -18,6 +19,9 @@ if TYPE_CHECKING:  # annotation only
 
 WAITING = "starts.waiting"
 FAILED = "starts.failed"
+#: The restarts `POST /api/v1/tasks/{id}:restart` handed the task actor that have not ended: by the session each
+#: restarts, the task it was asked on, so one session has one restart under way.
+RESTARTS = "restarts.asked"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
@@ -59,6 +63,40 @@ def ask(state: Bucket, task: str, **start: str) -> None:
     launches: an `ask` start waiting from now, whose `start` (`harness`, `mode`, `model`, `effort`, `verb`) the
     actor sends the session-start service at once, room or none, as the request did."""
     wait(state, task, {"verb": "ask", "at": time.time(), "slot": True, "dimension": "", "start": start})
+
+
+def ask_restart(state: Bucket, holder: str, task: str) -> bool:
+    """Hand the task actor the restart of the session `holder`, asked on `task`; False when one of that session is
+    already asked and not yet ended."""
+    took = False
+
+    def take(asked: str | None) -> str:
+        nonlocal took
+        took = asked is None
+        return task if asked is None else asked
+
+    kept.swap_entry(state, RESTARTS, holder, take)
+    return took
+
+
+def restart_asked(state: Bucket, holder: str) -> str | None:
+    """The task the restart of `holder` not yet ended was asked on, None for none."""
+    return kept.load(state, kept.key(RESTARTS, holder))
+
+
+def restarts(state: Bucket) -> dict[str, str]:
+    """Each session whose asked restart has not ended, to the task it was asked on."""
+    return kept.load_map(state, RESTARTS)
+
+
+def restarted(state: Bucket, holder: str) -> None:
+    """Take the asked restart of `holder` back: the task actor ended it."""
+    kept.keep_entry(state, RESTARTS, holder, None)
+
+
+def follow_restarts(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
+    """Call `changed` at each asked restart and once now, for one asked while the actor was down."""
+    kept.follow(state, f"{RESTARTS}.>", changed, stop)
 
 
 def stop_waiting(state: Bucket, task: str, seen: str | None = "") -> None:
