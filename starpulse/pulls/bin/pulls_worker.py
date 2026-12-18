@@ -65,6 +65,8 @@ class Delivery:
         self._stop = StopEvent()
         #: The task actor of the running loops, None while none runs.
         self._actor: Any = None
+        #: `RecordProjection`'s times of the events it did not save, kept across a rebuild of the loops.
+        self._unsaved: dict[tuple[str, int], float] = {}
 
     def start(self) -> None:
         """Start the loops of the running config, each ending when `stop` is called. Raises `ValueError` as
@@ -87,7 +89,7 @@ class Delivery:
             stop.set()
             raise
         if projected:
-            projection = RecordProjection(pulls, feed, projected)
+            projection = RecordProjection(pulls, feed, projected, self._unsaved)
             handlers = {MACHINE_STREAM: projection.handle, JOBS_STREAM: projection.handle_job}
             follow_events(log, feed, handlers, stop)
         self._actor = actor
