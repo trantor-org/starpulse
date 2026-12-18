@@ -232,7 +232,7 @@ class MachineGeometry(TypedDict, total=False):
 class MachineRecord(_Request):
     """A machine in the structured shape `GET /api/machines/{name}` reads and the machine writes take: each state with
     its `id`, each transition and writer with its `event`, each launch with its `name`, the links both ways, and the
-    Board's `layout`. `skill`, `hash` and `geometry` are read only, `base` is written only."""
+    Board's `layout`. `skill`, `starMap`, `hash` and `geometry` are read only, `base` is written only."""
 
     name: Annotated[str, Field(pattern=_NAME)]
     type: MachineType
@@ -246,6 +246,7 @@ class MachineRecord(_Request):
     children: list[MachineLink]
     layout: dict[str, JsonValue] = {}
     next: MachineNext | SkipJsonSchema[None] = None
+    star_map: MachineStarMap | SkipJsonSchema[None] = Field(None, alias="starMap", json_schema_extra={"readOnly": True})
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
     geometry: Annotated[

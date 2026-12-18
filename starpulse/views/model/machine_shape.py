@@ -79,6 +79,7 @@ def record(name: str, documents: Documents) -> dict[str, Any]:
         "children": [_link(link, link["machine"]) for link in doc.get("submachines", ())],
         "layout": {key: doc[key] for key in _LAYOUT if key in doc},
         **({"next": doc["next"]} if doc.get("next") is not None else {}),
+        **({"starMap": doc["star_map"]} if "star_map" in doc else {}),
     }
 
 
@@ -88,7 +89,8 @@ def _rows(grouped: Mapping[str, Iterable[Mapping[str, Any]]], key: str) -> list[
 
 def document(machine: MachineRecord, documents: Documents, replaces: str | None = None) -> dict[str, Any]:
     """The document `machine` writes over the one `documents` holds under `replaces`, which it keeps the `migrations`,
-    `bindings`, `cues`, `policy`, `star_map` and `views` of, as the structured shape carries none. It is validated as a machine file. Raises ValueError for a row that names no key or one
+    `bindings`, `cues`, `policy`, `star_map` and `views` of: the structured shape carries none but `star_map`, which a
+    write ignores when sent. It is validated as a machine file. Raises ValueError for a row that names no key or one
     twice, a `layout` key no machine file holds, a parent link the parent's document does not hold, or a document
     the machine file schema refuses."""
     if extra := machine.layout.keys() - set(_LAYOUT):
