@@ -1,6 +1,6 @@
 """Waiting tasks parked on event subjects and commits: who waits, and which event releases them."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
@@ -130,9 +130,31 @@ class UntilEventMixin:
             names = sorted(matched)
             logger.info("task actor: event %s matched Waiting tasks %s", subject, names or "none")
             for name in names:
-                self._watching.heard.setdefault(name, set()).update(matched[name])
-                self._memory.keep(name, heard_at=self._memory.of(name).get("heard_at") or self._wall())
+                self._hear(name, matched[name])
             self.touch([TaskTouched(name, Trigger.ON_ALERT, subject) for name in names])
+
+    def _hear(self: TaskActor, name: str, subjects: Collection[str]) -> None:
+        self._watching.heard.setdefault(name, set()).update(subjects)
+        self._memory.keep(name, heard_at=self._memory.of(name).get("heard_at") or self._wall())
+
+    def _hear_saved_pulls(self: TaskActor, numbers: Collection[int]) -> set[str]:
+        """The tasks whose `pr.<n>` wait on one of `numbers` the store now answers: the event can reach the follower
+        before the store holds what it says, and does not repeat. Call under the lock."""
+        saved = {str(number) for number in numbers}
+        answered: set[str] = set()
+        for key, names in self._watching.until.items():
+            parts = key.split(".")
+            if parts[2:3] != ["pr"] or parts[3] not in saved:
+                continue
+            for name in names:
+                if met := {
+                    own
+                    for own in self._watching.subjects[name]
+                    if wait_key(own) == key and self._happened(own, None, self._watching.parked[name])
+                }:
+                    self._hear(name, met)
+                    answered.add(name)
+        return answered
 
     def milestone_settled(self: TaskActor, milestone: str, moved: str) -> None:
         """Derive again the Waiting task on `milestone` that the move of `moved` to Done or Archived left the one open
@@ -145,8 +167,7 @@ class UntilEventMixin:
             names = sorted(name for name in waiting if open_ <= {name})
             logger.info("task actor: milestone %s settled for Waiting tasks %s", milestone, names or "none")
             for name in names:
-                self._watching.heard.setdefault(name, set()).add(subject)
-                self._memory.keep(name, heard_at=self._memory.of(name).get("heard_at") or self._wall())
+                self._hear(name, (subject,))
             self.touch([TaskTouched(name, Trigger.ON_EXIT, subject) for name in names])
 
     def in_milestone(self: TaskActor, milestone: str, skip: str) -> dict[str, str]:

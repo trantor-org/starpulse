@@ -187,7 +187,7 @@ class StartupMixin:
 
     def _read_pulls_of(self: TaskActor, keys: Sequence[tuple[str, int]], missed: bool, observed: float) -> None:
         with self._lock:
-            touched = self._read_pulls()
+            touched = self._read_pulls() | self._hear_saved_pulls([number for _, number in keys])
             if missed:
                 for repo, number in keys:
                     touched |= self._open.by_pr.get(f"https://github.com/{repo}/pull/{number}", set())

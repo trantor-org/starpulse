@@ -98,6 +98,8 @@ def answer(board: str, subscriber: Subscriber, data: bytes) -> bytes:
     """Apply one request to the subscriber and say what happened; a malformed or refused one changes nothing."""
     try:
         request = json.loads(data)
+        if not isinstance(request, dict):
+            raise ValueError("a request must be a JSON object")
         if request.get("default") is True:
             if not isinstance(request["session"], str):
                 raise ValueError("session must be a string")
