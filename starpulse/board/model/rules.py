@@ -615,12 +615,13 @@ def _pulls_clear(spec: Mapping[str, Any], where: str) -> Primitive:
 class _LensVerdict:
     """A `lens_verdict` primitive: holds unless a qa lens ran on the task and gave no pass, and no checked criterion
     carries the evidence (`matches`). `machine` is the qa machine, `state` the state its round stands at for the lens,
-    `started` the event that records the lens launched and `passed` the one that records its pass; a lens that never
-    started has nothing to judge, and one that started is judged by the last of its steps."""
+    `started` the event that records the lens launched and `passed` the one that records its pass; the optional
+    `repassed` event records a pass after the round closed, at any state. A lens that never started has nothing to
+    judge, and one that started is judged by the last of its steps."""
 
     def __init__(self, spec: Mapping[str, Any], where: str) -> None:
-        _unknown(spec, {"machine", "state", "started", "passed", "matches"}, where, "lens_verdict")
-        for key in ("machine", "state", "started", "passed", "matches"):
+        _unknown(spec, {"machine", "state", "started", "passed", "repassed", "matches"}, where, "lens_verdict")
+        for key in ("machine", "state", "started", "passed", "matches", *(["repassed"] if "repassed" in spec else [])):
             if not isinstance(spec.get(key), str) or not spec[key]:
                 raise ValueError(f"{where}: lens_verdict needs `{key}`, a non-empty string")
         self._spec = spec
@@ -639,7 +640,8 @@ class _LensVerdict:
         passed = [
             i
             for i, (before, step) in enumerate(itertools.pairwise(trail), 1)
-            if step["event"] == self._spec["passed"] and before["state"].removesuffix("_dirty") == self._spec["state"]
+            if step["event"] == self._spec.get("repassed")
+            or (step["event"] == self._spec["passed"] and before["state"].removesuffix("_dirty") == self._spec["state"])
         ]
         return bool(passed) and passed[-1] > started[-1]
 
