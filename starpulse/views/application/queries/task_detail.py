@@ -6,6 +6,11 @@ from typing import Any
 from starpulse.contracts.adapters import Move
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 
+#: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
+ARCHIVE_REQUEST = (
+    "An agent requests this: board_edit with changes: {archived: true} and a reason; the task actor archives it."
+)
+
 
 def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
     """A card's `moves`, by column, as the rows the API lists: each with its column and its actors' verdicts."""
@@ -13,7 +18,10 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
     for to, raw in moves.items():
         move = Move.read(raw)
         actors = [{"actor": actor, **verdict.model_dump()} for actor, verdict in move.actors.items()]
-        out.append({"to": to, **move.model_dump(exclude={"actors"}), "actors": actors})
+        row = {"to": to, **move.model_dump(exclude={"actors"}), "actors": actors}
+        if to == "archived" and move.allowed and not move.reason:
+            row["reason"] = ARCHIVE_REQUEST
+        out.append(row)
     return out
 
 
