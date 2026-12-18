@@ -1,0 +1,107 @@
+"""The native board's reads: a task's History record, its state, the statuses of the lanes and the standing verdicts on its moves.
+
+`NativeBoard` binds them.
+"""
+
+import json
+import threading
+from collections.abc import Callable, Collection, Generator, Mapping
+from contextlib import AbstractContextManager, contextmanager
+from typing import Any
+
+from starpulse.board.adapters.native_doc_index import DocIndex
+from starpulse.board.adapters.native_record import _front_of, _live_criteria, _record_from, _typed
+from starpulse.board.adapters.task_view import TaskView
+from starpulse.board.model.guard import Guard
+from starpulse.contracts.doc_links import doc_id
+
+#: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
+_STANDING_KEPT = 512
+
+#: The columns a row's every event moves, which no rendered file holds: a verdict stays while the rest of the row does.
+_MOVING = ("version", "updated_at")
+
+
+def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], dict[str, dict[str, Any] | None]]:
+    """The board rules' verdict on moving the task `task` to each of `lanes` as its History stands now: a lane with no
+    refusing rule maps to None, and a task with no History to no lane.
+
+    A task is read once and each lane judged once while it stands (its History row) under the same rules, the verdicts
+    shared by every reader thread: judging the rules costs tens of milliseconds, the read and parse under one."""
+
+    versions: dict[str, tuple[tuple, dict, str, dict[str, dict[str, Any] | None]]] = {}
+    judging = threading.Lock()
+
+    def standing(task: str, lanes: Collection[str]) -> dict[str, dict[str, Any] | None]:
+        if (row := view.row(task)) is None:
+            return {}
+        with judging:
+            held = versions.get(row["id"])
+            fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
+            content = (tuple(guard.rules), fields)
+            if held is None or held[0] != content:
+                record = _record_from(row, {})
+                held = versions[row["id"]] = (content, _front_of(record) | _typed(record), "", {})
+                if len(versions) > _STANDING_KEPT:
+                    del versions[next(iter(versions))]
+            for lane in lanes:
+                if lane not in held[3]:
+                    held[3][lane] = guard.standing(held[1], held[2], lane)
+            return {lane: held[3][lane] for lane in lanes}
+
+    return standing
+
+
+def _statuses(states: Mapping[str, Mapping[str, Any]]) -> tuple[str, ...]:
+    """The status each labelled, non-final state of the Board machine spells, a hidden one after the rest."""
+    lanes = [spec for spec in states.values() if spec.get("label") and not spec.get("final")]
+    return tuple(spec["label"] for spec in sorted(lanes, key=lambda spec: bool(spec.get("hidden"))))
+
+
+def _state_from(view: TaskView) -> Callable[[str], str | None]:
+    """A lookup of the state (its lane id) of a task's History, None for a task with none."""
+
+    def state(task: str) -> str | None:
+        return None if (row := view.row(task)) is None else row["state_key"]
+
+    return state
+
+
+def _reading(view: TaskView, docs: DocIndex) -> Callable[[Collection[str]], AbstractContextManager[Any]]:
+    """The block in which a read of the tasks named takes their rows and their owned docs each from one read of them all."""
+
+    @contextmanager
+    def reading(tasks: Collection[str]) -> Generator[None]:
+        with view.reading(tasks), docs.reading(tasks):
+            yield
+
+    return reading
+
+
+def _served(
+    view: TaskView,
+    docs: DocIndex,
+    spelled: Mapping[str, str],
+    done: str | None,
+    *,
+    archived: bool,
+    waiting: str | None = None,
+) -> Callable[[str], dict[str, Any] | None]:
+    """A board reader of a task's History record, its `documentation` the docs it owns then its links that name none; the archived reader answers any task, the live one an unarchived task or
+    an archived Done one, which the board keeps readable.
+    A Done or archived task has nothing left to start, and a task outside Waiting no event wait."""
+
+    def read(task: str, /) -> dict[str, Any] | None:
+        if (row := view.row(task)) is None:
+            return None
+        lane = row["state_key"]
+        if not archived and row["archived"]:
+            return None
+        record = _record_from(row, spelled)
+        record["documentation"] = [
+            *docs.owned_by(row["id"], row["uuid"]),
+            *(link for link in record["documentation"] if not doc_id(link)),
+        ]
+        return {**record, "start_criteria": [] if archived else _live_criteria(record, lane, done, waiting)}
+
+    return read
