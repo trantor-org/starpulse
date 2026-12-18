@@ -151,7 +151,7 @@ export function kanbanReads(ask: Ask) {
     const placed = pages.flatMap((page) => page.items as GqlRow[]).filter((r) => (r.steps ?? 0) > 0);
     // only a task's own rows read carries the steps, which the Recent rail lists
     const moved = [...new Set(placed.filter((r) => (r.active ?? 0) >= now - HOUR).map((r) => r.id))];
-    const trails = new Map((await Promise.all(moved.map((id) => ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id)))))
+    const trails = new Map((await Promise.all(moved.map((id) => ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id)).catch(() => undefined))))
       .flatMap((page) => page?.items ?? []).map((r) => [`${r.machine}|${r.id}`, r.trail?.slice(-TRAIL)]));
     return placed.map((r) => ({ ...r, trail: trails.get(`${r.machine}|${r.id}`) ?? [] }) as GqlRow);
   }
