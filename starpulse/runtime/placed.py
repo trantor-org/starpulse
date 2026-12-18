@@ -101,10 +101,10 @@ def placed_events(
                     {"from": held["state"], "to": task.lane, "state_key": roles.keyed(task.lane)},
                 )
             )
-        if held["archived_at"] is not None and task.settled != "archived":
+        if held["archived_on"] is not None and task.settled != "archived":
             events.append(("Rehydrated", {}))
     events += _criteria(task, [] if held is None else held["criteria"])
-    if task.settled == "archived" and not (held and held["archived_at"] is not None):
+    if task.settled == "archived" and not (held and held["archived_on"] is not None):
         events.append(("Archived", {}))
     return events
 
@@ -270,7 +270,7 @@ class Placed:
         """Take `task_id` off the board, as a task whose file is gone leaves it."""
         with self._appending:
             held = self.events.row(KIND, task_id)
-            if held and held["archived_at"] is None:
+            if held and held["archived_on"] is None:
                 self.events.append(KIND, task_id, held["version"], [_new("Archived", {})])
         self.fold()
 

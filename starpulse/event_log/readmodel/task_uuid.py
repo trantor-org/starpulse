@@ -37,7 +37,7 @@ def of(key: str | None | ColumnElement) -> ColumnElement[str]:
 
 def open_tasks() -> Select:
     """The UUID of each task not archived, as a subquery to filter by."""
-    return select(tasks.c.uuid).where(tasks.c.archived_at.is_(None))
+    return select(tasks.c.uuid).where(tasks.c.archived_on.is_(None))
 
 
 def tokens(db: Connection, keys: Collection[str]) -> dict[str, list[str]]:

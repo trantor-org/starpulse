@@ -45,7 +45,7 @@ def columns_of(agent: Mapping[str, Any]) -> dict[str, Any]:
     trail = agent["trail"]
     return {
         "steps": agent["steps"],
-        "active_at": utc(agent["active"]),
+        "active_on": utc(agent["active"]),
         "trail": to_json([{field: step.get(field) for field in STEP_FIELDS} for step in trail]).decode(),
         "step_data": [step.get("data") for step in trail] if any("data" in step for step in trail) else None,
     }
@@ -59,7 +59,7 @@ def agent_of(machine: str, task: str, row: Any) -> dict[str, Any]:
             del step["id"]
         if data:
             step["data"] = data
-    return _agent(machine, task, row.state, row.steps, trail, row.active_at.timestamp())
+    return _agent(machine, task, row.state, row.steps, trail, row.active_on.timestamp())
 
 
 def _agent(machine: str, task: str, state: str, steps: int, trail: list[Any], active: float) -> dict[str, Any]:

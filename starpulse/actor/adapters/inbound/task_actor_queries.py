@@ -41,7 +41,7 @@ class QueriesMixin:
         feed = self._feed
         return {
             agent["id"]: agent["entered"]
-            for agent in feed.open_tasks(("entered_at",))
+            for agent in feed.open_tasks(("entered_on",))
             if agent["state"] == feed.roles.attention
         }
 

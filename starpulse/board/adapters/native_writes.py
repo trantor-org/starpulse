@@ -508,7 +508,7 @@ def _retirer(shelf: _Shelf, roles: StateRoles) -> Callable[..., Written]:
     def retire(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None:
             return Written(False, f"{task} is not on the board")
-        if row["archived_at"] is None:
+        if row["archived_on"] is None:
             if not roles.has("done", row["state_key"]):
                 return Written(False, f"{task} is {row['state'] or 'without a status'}, neither Done nor archived")
             appended(str(row["id"]), None, OPERATOR, head=row["version"])
@@ -632,7 +632,7 @@ def _completer(shelf: _Shelf, roles: StateRoles, keep: object = None, guard: Gua
     def complete(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None or row["archived"]:
             return shelf.absent(task)
-        if row["archived_at"] is not None:
+        if row["archived_on"] is not None:
             return Written(False, f"{task} is already completed")
         frontmatter = shelf.front(row)
         status = str(frontmatter.get("status") or "")

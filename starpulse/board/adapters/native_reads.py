@@ -19,7 +19,7 @@ from starpulse.contracts.doc_links import doc_id
 _STANDING_KEPT = 512
 
 #: The columns a row's every event moves, which no rendered file holds: a verdict stays while the rest of the row does.
-_MOVING = ("version", "updated_at")
+_MOVING = ("version", "updated_on")
 
 
 def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], dict[str, dict[str, Any] | None]]:

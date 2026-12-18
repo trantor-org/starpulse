@@ -36,7 +36,7 @@ from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, mac
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
-    f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_at')} AS updated_at, {epoch_sql('archived_at')} AS archived_at, "
+    f"SELECT key AS id, id AS uuid, coalesce((SELECT s.label FROM machine_states AS s WHERE s.id = tasks.state_id), '') AS state, {epoch_sql('updated_on')} AS updated_on, {epoch_sql('archived_on')} AS archived_on, "
     f"{rows.ARCHIVED_SQL} AS archived, "
     "(SELECT s.key FROM machine_states AS s WHERE s.id = tasks.state_id) AS state_key FROM tasks WHERE key = ? OR id = ?"
 )
@@ -56,7 +56,7 @@ _MACHINE_COLUMNS = (
     _SUBJECT.label("task"),
     machine_refs.key_of(_mt.state_id).label("state"),
     _mt.steps,
-    _mt.active_at,
+    _mt.active_on,
     _mt.trail,
     _mt.step_data,
 )
@@ -66,7 +66,7 @@ def _windowed(statement: Select, live: Select, since: Any) -> CompoundSelect:
     """`statement`'s rows of the live tasks `live` names, with those of the rest placed at or after `since`."""
     return union_all(
         statement.where(_mt.task_id.in_(live)),
-        statement.where(_mt.active_at >= since, or_(_mt.task_id.is_(None), _mt.task_id.not_in(live))),
+        statement.where(_mt.active_on >= since, or_(_mt.task_id.is_(None), _mt.task_id.not_in(live))),
     )
 
 
@@ -74,19 +74,19 @@ def _windowed(statement: Select, live: Select, since: Any) -> CompoundSelect:
 #: `since`: `ReadModel._placed` for the one task a Detail read asks, built once per done lane since building it per call cost more than running it.
 @cache
 def _placed_of(done: str) -> CompoundSelect:
-    live = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_at.type)).where(
+    live = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_on.type)).where(
         task_uuid.of(bindparam("task")) == queries.UUID
     )
     statement = select(*_MACHINE_COLUMNS).where(
         or_(_mt.task_id == task_uuid.of(bindparam("task")), _mt.run == bindparam("task"))
     )
-    return _windowed(statement, live, bindparam("since", type_=_mt.active_at.type))
+    return _windowed(statement, live, bindparam("since", type_=_mt.active_on.type))
 
 
 @cache
 def _live_of(done: str) -> Select:
     """The key of the task named `task` when it is live (`queries.live`)."""
-    alive = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_at.type))
+    alive = queries.live_uuids(done, bindparam("live_since", type_=queries.tasks.c.updated_on.type))
     return select(queries.ID).where(bindparam("task") == queries.ID, queries.UUID.in_(alive))
 
 
@@ -410,7 +410,7 @@ class ReadModel:
         found = queries.settled_done(done, since, only).subquery()
         values = {column.name: column for column in found.c} | {
             "labels": func.json(found.c.labels),
-            "updated_at": func.json(func.printf("%!.17g", epoch(found.c.updated_at))),
+            "updated_on": func.json(func.printf("%!.17g", epoch(found.c.updated_on))),
         }
         entry = func.json_object(*(part for named in values.items() for part in named))
         with self._reading() as db:  # one row (`hot_sql.cards`)
@@ -448,7 +448,7 @@ class ReadModel:
             )
         statement = select(_SUBJECT).where(machine_tasks.c.machine_id == machine_refs.id_of(machine))
         if since is not None:
-            statement = statement.where(machine_tasks.c.active_at >= since)
+            statement = statement.where(machine_tasks.c.active_on >= since)
         return self._ids(statement)
 
     def machine_task(self, machine: str, task: str) -> dict[str, Any] | None:
@@ -482,8 +482,8 @@ class ReadModel:
             )
         with self._reading() as db:
             newest = db.execute(
-                select(func.max(_mt.active_at)).where(
-                    _mt.machine_id == machine_refs.id_of(machine), _mt.active_at < before
+                select(func.max(_mt.active_on)).where(
+                    _mt.machine_id == machine_refs.id_of(machine), _mt.active_on < before
                 )
             ).scalar()
         return None if newest is None else newest.timestamp()
@@ -641,7 +641,7 @@ class ReadModel:
         if since is None:
             return statement
         if keep_open is None:
-            return statement.where(mt.active_at >= since)
+            return statement.where(mt.active_on >= since)
         if live_since is None:
             raise ValueError("keep_open needs live_since, the start of the live window")
         live = queries.live_uuids(keep_open, live_since)
@@ -676,7 +676,7 @@ class ReadModel:
             with self._reading() as db:
                 found = db.execute(statement, params).all()
             if since is not None:
-                # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_at` index.
+                # Sorted here: an ORDER BY in the windowed SQL makes SQLite walk every row's `(machine, task_id)` index, not the `active_on` index.
                 found = sorted(found, key=lambda row: row[:2])
         placed = [(row.machine, agent_of(row.machine, row.task, row)) for row in found]
         kept = self._latest_rows(machine, since, keep_open, live_since, only_task, part)
@@ -693,7 +693,7 @@ class ReadModel:
         moved: no trail, so the Star Map's first read counts and places its Tasks from them in a few milliseconds."""
         placed = self._placed(None, since, keep_open, live_since, task).subquery()
         with self._reading() as db:
-            found = db.execute(select(placed.c.machine, placed.c.task, placed.c.state, epoch(placed.c.active_at))).all()
+            found = db.execute(select(placed.c.machine, placed.c.task, placed.c.state, epoch(placed.c.active_on))).all()
         kept = self._latest_rows(None, since, keep_open, live_since, task, None)
         return [tuple(row) for row in found] + [
             (name, agent["id"], agent["state"], agent["active"]) for name, agent in kept

@@ -108,7 +108,7 @@ class MachineStore:
                 row["id"],
                 row["state_key"] or row["state"],
                 row["version"],
-                row["archived_at"] is not None,
+                row["archived_on"] is not None,
                 row["state"],
             )
             for row in rows

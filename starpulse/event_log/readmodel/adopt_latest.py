@@ -21,7 +21,7 @@ def adopt_stored(engine: Engine) -> int:
                     func.coalesce(task_uuid.key_of(mt.task_id), mt.run).label("task"),
                     machine_refs.key_of(mt.state_id).label("state"),
                     mt.steps,
-                    mt.active_at,
+                    mt.active_on,
                     mt.trail,
                     mt.step_data,
                 ).where(mt.machine_id == machine_refs.id_of(machine))

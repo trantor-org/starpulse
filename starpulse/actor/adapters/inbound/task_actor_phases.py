@@ -27,7 +27,7 @@ class PhasesMixin:
         per task and stopping at the first task a stopped actor reaches. A phase machine keeps every placement it made (tens of thousands, nearly all of closed tasks), and
         `_exit_phase` reads every parent for the task it takes, so each open task is swept once and a closed task's
         placement not at all."""
-        agents = {agent["id"]: agent for agent in self._feed.open_tasks({"entered_at"})}
+        agents = {agent["id"]: agent for agent in self._feed.open_tasks({"entered_on"})}
         memories = self._memories() if self._memories else {}
         open_ids = agents.keys()
         names = {agent["id"] for agent in tasks} if BOARD in self._links else set()

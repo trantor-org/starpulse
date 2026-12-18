@@ -81,10 +81,10 @@ class Task(BaseModel):
     frozen: FrozenEdit | None
     released: ClaimRelease | None
     archived: bool
-    archived_at: AwareDatetime | None
+    archived_on: AwareDatetime | None
     comments: list[Comment]
-    created_at: AwareDatetime
-    updated_at: AwareDatetime
+    created_on: AwareDatetime
+    updated_on: AwareDatetime
 
 
 class TaskDependency(BaseModel):
@@ -121,7 +121,12 @@ _WRITE = {
 ALIASES: dict[str, dict[str, str]] = {
     "create": _WRITE,
     "edit": _WRITE,
-    "response": {"state": "status", "criteria": "acceptance_criteria", "created": "created_at"},
+    "response": {
+        "state": "status",
+        "criteria": "acceptance_criteria",
+        "created": "created_on",
+        "updated_at": "updated_on",
+    },
     "column": {"state": "status", "milestone_id": "milestone"},
     "event": {"state": "status", "criteria": "acceptance_criteria"},
 }
@@ -173,7 +178,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "prs",
             "previous_id",
             "state_id",
-            "entered_at",
+            "entered_on",
         }
     ),
     "event": frozenset({"meta"}),

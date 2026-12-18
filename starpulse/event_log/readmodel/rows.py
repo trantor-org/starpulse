@@ -44,7 +44,7 @@ _HOLDS = f'EXISTS (SELECT 1 FROM "{machine_states.name}" WHERE "id" = "{tasks.na
 #: Whether the Task is archived, as `fold` derives it: it holds a final state, or, on a Board that declares none, it has an
 #: archive time and is not Done.
 ARCHIVED_SQL = (
-    f'({_HOLDS.format("final")} OR ("{tasks.name}"."archived_at" IS NOT NULL AND NOT {_HOLDS.format("done")}'
+    f'({_HOLDS.format("final")} OR ("{tasks.name}"."archived_on" IS NOT NULL AND NOT {_HOLDS.format("done")}'
     f' AND NOT EXISTS (SELECT 1 FROM "{machine_states.name}" AS s JOIN "{machines.name}" AS m ON m."id" = s."machine_id"'
     f" WHERE m.\"name\" = '{TASK_MACHINE}' AND s.\"role\" = 'final')))"
 )
@@ -101,7 +101,7 @@ _DROP_OLD_COMMENTS = delete(comments).where(comments.c.task_id.in_(_OLD))
 #: or in a done state. Only a row that differs is written.
 _MARK_DONE = (
     f'UPDATE "{dependencies.name}" SET "done" = NOT "done" WHERE ("task_id" IN (SELECT value FROM json_each(:tasks))'
-    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "done" IS NOT (SELECT "archived_at" IS NOT NULL'
+    f' OR "depends_on_task_id" IN (SELECT value FROM json_each(:tasks))) AND "done" IS NOT (SELECT "archived_on" IS NOT NULL'
     f' OR {_HOLDS.format("done")} FROM "{tasks.name}" WHERE "{tasks.name}"."id" = "{dependencies.name}"."depends_on_task_id")'
 )
 _STAMPED = f'SELECT "key", "id" FROM "{tasks.name}" WHERE "key" {_LISTED}'
@@ -132,12 +132,12 @@ _STANDING = (
     f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 )
 #: A comment moves only when its Task last changed and the position its row is folded to.
-_TOUCH = f'UPDATE "{tasks.name}" SET "updated_at" = :at, "seq" = :seq WHERE "id" = :uuid'
+_TOUCH = f'UPDATE "{tasks.name}" SET "updated_on" = :at, "seq" = :seq WHERE "id" = :uuid'
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
 _SET_MEMORY = (
     update(tasks)
     .where(tasks.c.uuid == bindparam("stored"))
-    .values(actor_memory=bindparam("memory"), updated_at=bindparam("at"), seq=bindparam("position"))
+    .values(actor_memory=bindparam("memory"), updated_on=bindparam("at"), seq=bindparam("position"))
 )
 _INSERT_COMMENTS = insert(comments)
 
