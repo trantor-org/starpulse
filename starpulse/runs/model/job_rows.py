@@ -208,21 +208,21 @@ def _run_entries(
     )
     ended = epoch_of(run["finishedAt"]) if run.get("finishedAt") else started
     for step, fact in run["steps"].items():
-        when = (
+        entered = (
             epoch_of(run["stepStartedAt"])
             if fact["status"] == "running" and step == run.get("step") and run.get("stepStartedAt")
-            else started
+            else None
         )
         yield run_events.entry(
             "StepFinished" if fact["status"] not in UNSETTLED else "StepStarted",
             workflow,
             run_id,
             fact["status"],
-            now=ended if fact["status"] not in UNSETTLED else when,
+            now=ended if fact["status"] not in UNSETTLED else entered or started,
             step=step,
             depends=fact.get("depends"),
             instance=instance,
-            facts={"raw": fact.get("raw")},
+            facts={"raw": fact.get("raw"), "started": entered},
         )
     if over:
         yield run_events.entry(

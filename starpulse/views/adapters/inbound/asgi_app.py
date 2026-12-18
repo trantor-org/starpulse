@@ -494,13 +494,24 @@ class PageApp:
         self._running[held] = _named(scope)  # from the app's entry: a request taken before its endpoint counts too
         self._quiet.clear()
 
+        async def closing(message: MutableMapping[str, Any]) -> None:
+            # a stopping server still answers on a connection a client kept, and refuses its streams there: closing it
+            # with that answer sends the next request to the next server. HTTP/2 forbids the header
+            if (
+                message["type"] == "http.response.start"
+                and self._stopping.is_set()
+                and scope["http_version"].startswith("1.")
+            ):
+                message = {**message, "headers": [*message.get("headers", ()), (b"connection", b"close")]}
+            await send(message)
+
         def started() -> None:
             # a response's start is what a stop waits for; a stream's body goes on after it, as before the count moved
             if self._running.pop(held, None) is not None and not self._running:
                 self._quiet.set()
 
         try:
-            await self._answer(scope, receive, send, started)
+            await self._answer(scope, receive, closing, started)
         finally:
             started()
 
