@@ -156,9 +156,8 @@ class EndingsMixin:
                 return
             if self._memory.has(name, "restarting"):  # the restart's end, sent again
                 return
-            agent = self._feed.task(name, lean=True)
-            if agent is not None and (checkpoint := self._restart_checkpoint(name, agent)):
-                self._restart_began(name, session, checkpoint)
+            if self._restart_checkpoint(name):
+                self._restart_began(name, session)
                 return
             if (
                 self._feed.roles.keyed(row.get("status")) == self._port.roles.waiting
