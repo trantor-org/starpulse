@@ -18,6 +18,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import criteria
+from starpulse.event_log import session_activity
 from starpulse.metrics.model.liveness import SILENCE_S
 from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
 
@@ -84,12 +85,15 @@ class DeadlinesMixin:
     def _resume_unstarted(self: TaskActor, name: str) -> None:
         """The bound on a dispatch's start fell: a harness trail still ending on the dispatch means its session never
         started, so the board restarts it once (`_restarted`) and moves the task to Needs attention naming the dispatch
-        only when the restart's own start never came either."""
+        only when the restart's own start never came either. A session that sent a record since the dispatch is at work:
+        one that claims its task mid-turn reports no start of its own."""
         with self._lock:
             agent = self._feed.task(name, lean=True)
             placed = self._feed.machine_task(HARNESS_MACHINE, name)
             last = ((placed or {}).get("trail") or [{}])[-1]
             if agent is None or agent["state"] != self._feed.roles.working or last.get("event") != DISPATCHED:
+                return
+            if self._state is not None and session_activity.entry(self._state, name)["at"] > last["at"]:
                 return
             session = (last.get("data") or {}).get("session", "")
             if self._idle is None or self._restarted(
