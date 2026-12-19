@@ -52,7 +52,7 @@ def _rollup(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     }  # the store derives `checks` from it; a refailing check is kept for the consumer to tell a repeat of it
 
 
-def _reported(record: Record, fields: Mapping[str, Any], _at: float) -> Record:
+def _reported(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     data = fields["data"]
     if not (
         data.get("required")
@@ -65,7 +65,7 @@ def _reported(record: Record, fields: Mapping[str, Any], _at: float) -> Record:
     return (
         {
             "requiredChecks": sorted(
-                [*checks, {"name": str(data["name"]), "result": result}], key=lambda check: check["name"]
+                [*checks, {"name": str(data["name"]), "result": result, "at": at}], key=lambda check: check["name"]
             )
         }
         if result
@@ -143,9 +143,11 @@ class GitHubFields:
                 if at < read:
                     return None
                 checks, moved = [], unjudged(record)
+            elif any(check["name"] == job and at < check.get("at", 0) for check in record["requiredChecks"]):
+                return None  # an earlier run of this check, published after a later one
             else:
                 checks, moved = [check for check in record["requiredChecks"] if check["name"] != job], {}
-            checks = sorted([*checks, {"name": job, "result": result}], key=lambda check: check["name"])
+            checks = sorted([*checks, {"name": job, "result": result, "at": at}], key=lambda check: check["name"])
             return moved | {"headRefOid": head, "requiredChecks": checks, "fetchedAt": max(at, read)}
 
         return repo, number, change

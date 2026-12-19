@@ -6,7 +6,7 @@ and `with_missing` lists each required context the rollup lacks as `missing`.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 __all__ = ["SELECTION", "contexts", "rollup_state", "with_missing"]
@@ -72,14 +72,14 @@ def contexts(repository: dict[str, Any], base: str) -> list[str]:
 
 
 def with_missing(
-    required: list[dict[str, str]], posted: Iterable[str | None], wanted: Iterable[str]
-) -> list[dict[str, str]]:
+    required: list[dict[str, Any]], posted: Iterable[str | None], wanted: Iterable[str]
+) -> list[dict[str, Any]]:
     """`required` and a `missing` entry for each context in `wanted` that no check in `posted` carries the name of."""
     seen = set(posted)
     return required + [{"name": name, "result": "missing"} for name in dict.fromkeys(wanted) if name not in seen]
 
 
-def rollup_state(checks: Iterable[dict[str, str]]) -> str:
+def rollup_state(checks: Iterable[Mapping[str, Any]]) -> str:
     """The rollup state `checks` make: `failing` when any failed, `passed` when all passed, else `pending`."""
     results = {check["result"] for check in checks}
     return "failing" if "failing" in results else "passed" if results <= {"pass"} else "pending"

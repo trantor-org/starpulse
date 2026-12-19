@@ -84,9 +84,9 @@ def restart_task(
     if sessions is None:
         raise NoSessionService().refused()
     agent, holder = _held(task, feed)
-    if asked is not None and asked(holder):
-        raise HolderRestarting(task=task, session=holder).refused()
     with _restarting(task, holder):
+        if asked is not None and asked(holder):
+            raise HolderRestarting(task=task, session=holder).refused()
         running = _idle(task, holder, sessions)
         checkpoint, text = checkpoint_comment(agent["state"], record())
         comment(holder, text)
@@ -118,9 +118,10 @@ def ask_restart(
     if sessions is None or ask is None or asked is None:
         raise NoSessionService().refused()
     agent, holder = _held(task, feed)
-    if holder in _RESTARTING or asked(holder):
-        raise HolderRestarting(task=task, session=holder).refused()
-    _idle(task, holder, sessions)
-    if not ask(holder, task):
-        raise HolderRestarting(task=task, session=holder).refused()
+    with _restarting(task, holder):  # held until the ask is recorded, so the older route cannot start between
+        if asked(holder):
+            raise HolderRestarting(task=task, session=holder).refused()
+        _idle(task, holder, sessions)
+        if not ask(holder, task):
+            raise HolderRestarting(task=task, session=holder).refused()
     return TaskHandedV1(id=agent["uuid"], key=task)

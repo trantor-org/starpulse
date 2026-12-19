@@ -59,7 +59,7 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
             if name not in required:
                 return {}
             checks = sorted(with_missing(checks, listed, sorted(required)), key=lambda check: check["name"])
-        posted = [{**check, "result": result} if check["name"] == name else check for check in checks]
+        posted = [{**check, "result": result, "at": now} if check["name"] == name else check for check in checks]
         state = rollup_state(posted)
         if (
             state == "passed"

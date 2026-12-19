@@ -366,6 +366,26 @@ describe("opening a task's modal", () => {
       expect(first?.textContent).toContain("review");
     });
 
+    it("drops a wait criterion once the task leaves Waiting", async () => {
+      let state = String(LIFECYCLE_ROLES.waiting);
+      const startCriteria = [{ id: "rows", kind: "event", subject: "task.done.TASK-2", met: false }];
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        if (TRACE.test(url)) return traceOf();
+        if (OWN.test(url)) return nothing;
+        return { ...recordReply, json: async () => detailOf({ state, startCriteria }) };
+      }));
+      rerender(hud.cards.map((t) => (t.id === "TASK-1" ? { ...t, lane: state } : t)));
+      act(() => cardOf("TASK-1").click());
+      await settle();
+      expect(dialog()?.textContent).toContain("Start Criteria");
+
+      state = "review";
+      rerender(hud.cards.map((t) => (t.id === "TASK-1" ? { ...t, lane: state } : t)));
+      await settle();
+
+      expect(dialog()?.textContent).not.toContain("Start Criteria");
+    });
+
     it("keeps the same dialog mounted while a live snapshot leaves the task out and returns it", async () => {
       act(() => cardOf("TASK-1").click());
       await settle();
