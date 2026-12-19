@@ -75,7 +75,7 @@ class SummaryMethods(ViewMethods):
     ) -> tuple[str, tuple[float, str] | None]:
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
         `after` of the following page, None when this is the last. `worked` reads the closed stays of those in the working
-        lane, the only Cards that draw them. `skip` names fields the caller does not read, which SQL then does not write."""
+        lane. `skip` names fields the caller does not read, which SQL then does not write."""
         items, following = self.summary_rows(selection, limit, worked, after, skip)
         return f"[{','.join(items)}]", following
 

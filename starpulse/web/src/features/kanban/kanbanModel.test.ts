@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
 import { NO_DERIVED, boardCount, chainOf, chainRole, columnsOf, layout, matchingLabels, stackOf, whyHidden } from "../../host/derive";
 import { NO_PREFS, applySuggestion, applyTaskRecord, filtersActive, hideMilestone, hideTask, kanbanTasks, show, showAll, toggleFold, withRecordPulls, type KanbanTask } from "./kanbanModel";
-import { byId, climb, offBoardTask, prReadState } from "./kanbanModel";
+import { byId, climb, laneTotal, offBoardTask, prReadState } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
 import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";
 import { merge } from "../../render/sky";
@@ -802,6 +802,22 @@ describe("climb", () => {
   it("gives no track to a task in no phase: none at all, or only in the In Progress machine itself", () => {
     expect(climb(sky({}), "PROJ-3")).toBeNull();
     expect(climb(sky(ip("PROJ-4", "build")), "PROJ-4")).toBeNull();
+  });
+});
+
+describe("a card's lane total", () => {
+  const tone = (lane: string, seconds: number) => laneTotal({ ...task("PROJ-1", lane, "", 0, 100), worked: { seconds: 0, stays: 0 } }, 100 + seconds, LIFECYCLE_ROLES)?.tone;
+
+  it.each(["review", "needs_attention"])("colours %s from 15 minutes in the warning colour and from 30 in red", (lane) => {
+    expect([14 * 60 + 59, 15 * 60, 29 * 60 + 59, 30 * 60].map((s) => tone(lane, s))).toEqual(["", "warm", "warm", "late"]);
+  });
+
+  it.each(["ready", "waiting", "in_progress", "verifying"])("never colours %s", (lane) => {
+    expect(tone(lane, 4 * 60 * 60)).toBe("");
+  });
+
+  it("counts the closed stays in the lane with the open one", () => {
+    expect(laneTotal({ ...task("PROJ-1", "review", "", 0, 100), worked: { seconds: 1500, stays: 1 } }, 400, LIFECYCLE_ROLES)).toEqual({ text: "30m", stays: 2, tone: "late" });
   });
 });
 

@@ -81,12 +81,12 @@ describe("a working card's footer holder", () => {
   });
 });
 
-describe("a working card's total time in the lane", () => {
+describe("a card's total time in its lane", () => {
   const MIN = 60, HOUR = 3600;
   const t0 = new Date("2026-11-16T10:00:00Z").getTime() / 1000;
   const on = (lane: string, seconds: number, stays: number, open: number): KanbanTask => ({ ...card("TASK-9"), lane, worked: { seconds, stays }, entered: t0 - open });
-  const shown = (t: KanbanTask) => show({ ...hud, cards: [t] });
-  const total = () => host.querySelector<HTMLElement>(".card[data-id=TASK-9] .top .worked");
+  const shown = (t: KanbanTask) => show({ ...hud, names: { in_progress: "In Progress" }, cards: [t] });
+  const total = () => host.querySelector<HTMLElement>(".card[data-id=TASK-9] .foot .worked");
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
@@ -114,9 +114,14 @@ describe("a working card's total time in the lane", () => {
     expect(total()?.textContent).toBe(text);
   });
 
-  it.each(["ready", "waiting", "review"])("draws none on a card in %s", (lane) => {
-    shown(on(lane, HOUR, 1, MIN));
-    expect(host.querySelector(".card[data-id=TASK-9]")).not.toBeNull();
-    expect(total()).toBeNull();
+  it("ticks a Review card into the warning colour and then red", () => {
+    shown(on("review", 0, 0, 14 * MIN));
+    expect(total()?.className).toBe("worked");
+
+    act(() => void vi.advanceTimersByTime(MIN * 1000));
+    expect([total()?.textContent, total()?.className]).toEqual(["15m", "worked warm"]);
+
+    act(() => void vi.advanceTimersByTime(15 * MIN * 1000));
+    expect([total()?.textContent, total()?.className]).toEqual(["30m", "worked late"]);
   });
 });
