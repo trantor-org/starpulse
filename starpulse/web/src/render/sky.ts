@@ -4,7 +4,7 @@
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, TiedJob, Writer } from "../api";
+import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, TiedJob, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -64,8 +64,6 @@ export interface Sky {
   steps: Record<string, { flow: string; state: string; at: number }>;
   /** The Star Map's counts of the rows at each machine's state, by Board state; null where the read sent none, and the rows held are counted. */
   counts: Counts | null;
-  /** The last hour's moves the Star Map's read sent: the Recent rail's lines on a page load. */
-  recent: StarMove[];
   /** Each open task's pull requests, by task id. */
   pulls: Record<string, Pull[]>;
   /** The tasks created or settled recently, which the day's arrivals and the task titles are read from. */
@@ -234,7 +232,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     latest,
     steps,
     counts: snap.counts ?? null,
-    recent: snap.recent ?? [],
     pulls: snap.pulls ?? {},
     settled: snap.settled,
     lanePaths: snap.lanePaths,
@@ -271,8 +268,6 @@ export interface Move {
   machine: string;
   task?: string | null;
   at: number;
-  /** When the step happened on the page's clock, which `at` leaves for the time it plays; the feed reads it. A Board move has none. */
-  stamp?: number;
   event: string;
   to: string;
   from: string | null;
@@ -283,14 +278,12 @@ const finished = (d: TiedJob) => (d.finishedAt ? Date.parse(d.finishedAt) / 1000
 /**
  * The moves the page plays, on the page's clock: only a step taken while the page is open, played when the stream delivers it, and a
  * burst of steps between two snapshots one travel apart, so each still draws. A page load or a resync draws each task where it is now
- * and plays nothing taken before it; the last hour's such steps are only listed, in `past`.
+ * and plays nothing taken before it.
  */
 export class Moves {
   events: Move[] = [];
   /** When each DAG's latest run ended, on the page's clock. */
   flare: Record<string, number> = {};
-  /** The last hour's steps from before a page load or resync, in time order: the Recent rail lists them, and nothing draws or plays them. */
-  past: Move[] = [];
   /** Where the last page load or resync found each task: the machine it last moved in and its state there. Not a move: nothing plays from it. */
   placed: Sky["latest"] = {};
   private seen = new Set<string>();
@@ -301,13 +294,9 @@ export class Moves {
   /** The snapshot clock last read and the page's clock less it; a delta keeps its snapshot's clock, so it keeps the offset taken then. */
   private clock = { now: NaN, off: 0 };
 
-  /**
-   * Read the next sky as a page load: each task stands where it puts it and nothing that changed since the last one plays. Every step
-   * delivered so far, one still queued to play too, is only listed in `past` at its own time, and every task's queue starts afresh.
-   */
+  /** Read the next sky as a page load: each task stands where it puts it, nothing that changed since the last one plays, and every task's queue starts afresh. */
   resync() {
     if (this.prev) this.placed = this.prev.latest; // a hidden tab may get no new snapshot for a while
-    for (const e of this.events) if (e.machine !== "board") this.past.push({ ...e, at: e.stamp! });
     this.events = [];
     this.prev = null;
     this.last = {};
@@ -325,15 +314,7 @@ export class Moves {
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
     // a load shows where the sky already stands: nothing in it plays
     const loading = !prev, horizon = t - HOUR - off;
-    if (loading) {
-      this.placed = S.latest;
-      for (const m of S.recent) {
-        const id = `${m.machine}|${m.task}|${m.at}|${m.event}`;
-        if (m.at < horizon || this.seen.has(id)) continue;
-        this.seen.add(id);
-        this.past.push({ machine: m.machine, task: m.task, at: m.at + off, stamp: m.at + off, event: m.event, to: m.to, from: m.from ?? null });
-      }
-    }
+    if (loading) this.placed = S.latest;
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;
       let was: Map<string, RawTask> | undefined;
@@ -341,12 +322,7 @@ export class Moves {
         if (this.scanned.has(s)) continue;
         this.scanned.add(s);
         if (loading) {
-          (s.trail ?? []).forEach((st, i, trail) => {
-            const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
-            if (st.at < horizon || this.seen.has(id)) return;
-            this.seen.add(id);
-            this.past.push({ machine: f.name, task: s.id, at: st.at + off, stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : null });
-          });
+          for (const st of s.trail ?? []) if (st.at >= horizon) this.seen.add(`${f.name}|${s.id}|${st.at}|${st.event}`);
           continue;
         }
         // a row a change replaced plays the steps after the last one the page held for it; a new row, those since the last sky
@@ -357,7 +333,7 @@ export class Moves {
           const id = `${f.name}|${s.id}|${st.at}|${st.event}`;
           if (this.seen.has(id)) return;
           this.seen.add(id);
-          add({ machine: f.name, task: s.id, at: queue(s.id), stamp: st.at + off, event: st.event, to: st.state, from: i ? trail[i - 1].state : (before?.state ?? null) }, s.id);
+          add({ machine: f.name, task: s.id, at: queue(s.id), event: st.event, to: st.state, from: i ? trail[i - 1].state : (before?.state ?? null) }, s.id);
         });
       }
     }
@@ -378,7 +354,6 @@ export class Moves {
       else if (!before || finished(before) !== f) this.flare[d.name] = t;
     }
     this.events = this.events.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
-    this.past = this.past.filter((e) => e.at >= t - HOUR).sort((a, b) => a.at - b.at);
     this.prev = S;
   }
 }

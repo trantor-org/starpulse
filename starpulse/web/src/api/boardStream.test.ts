@@ -22,15 +22,37 @@ const READ = {
   board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
 };
 const JOBS_READ = "/api/jobs?limit=500";
+/** The In Progress level of `PHASED`, worked out from its machines, its cards and TASK-1's rows. */
+const LEVEL = {
+  layout: [{ name: "in-progress", branches: [], edges: [] }], lenses: ["ux", "code", "done"],
+  tasks: [
+    { id: "TASK-1", phase: "qa", branch: null, station: null, round: 1, lenses: { ux: "queued", code: "queued", done: "queued" } },
+    { id: "TASK-2", phase: "build", branch: null, station: null, round: null, lenses: null },
+  ],
+};
 const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
-const PROGRESS = { layout: [], lenses: [], tasks: [] };
 /** A task's row on the build machine with a trail longer than the five steps a View model's row keeps. */
 const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
-const LEVEL_ROWS = "/api/views/star-map/machines/build/model";
 const TRACE = "/api/tasks/TASK-1/rows";
 const LANE_ROW = { machine: "board", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "ready", steps: 1, active: 100, trail: [{ state: "ready", event: "to_ready", at: 100 }] };
 /** A board whose rows a build machine holds. */
 const BUILT = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "build" }] } };
+/** A machine with what its record adds to a View model's: the fields are read by the Star Map alone. */
+const recorded = (name: string, ids: string[], record: object) => ({ ...MACHINE, name, states: ids.map((id, i) => state(id, i === 0)), record });
+/** READ with the role that says which State a finished Task settles in. */
+const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
+const PHASED = {
+  ...READ,
+  tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "in_progress"), phase: "qa" }, task("TASK-2", "in_progress")] as ReturnType<typeof task>[] },
+  board: {
+    ...READ.board, roles: { ...READ.board.roles, working: "in_progress" },
+    machines: [
+      MACHINE,
+      recorded("in-progress", ["build", "qa"], { geometry: { levels: [{ name: "in-progress", branches: [], edges: [] }] }, children: [{ machine: "qa", state: "qa" }] }),
+      recorded("qa", ["ux", "code", "done"], { starMap: { round: "ROUND_STARTED", starts: {}, labels: {} } }),
+    ],
+  },
+};
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
 
 const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a byte at least this often
@@ -39,30 +61,23 @@ const PING = new TextEncoder().encode(": ping\n\n");
 /** The GraphQL fake's task in the Summary shape the View model and the Tasks stream carry. */
 const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({ ...t, milestone: milestone?.key ?? null, rel: { pull_requests: prs } });
 
-/** The Star Map's View model over the same tasks, its stars. */
-const modelOf = ({ tasks, board }: typeof READ) => ({
-  view: "star-map", template: "star-map", position: tasks.position,
-  model: {
-    taskPrefix: board.taskPrefix, roles: board.roles, machines: board.machines, settled: tasks.settled, milestoneDone: tasks.milestoneDone,
-    archivedToday: tasks.archivedToday, layout: [], stars: tasks.items.map(summary), counts: {}, recent: [],
-  },
-});
-
-/** What the Kanban's list or detail read at `url` answers over the same tasks; undefined for any other URL. */
+/** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
 function listed(url: string, { tasks, board }: typeof READ): Response | undefined {
   const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
   if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  if (path === "/api/tasks" && query.startsWith("doneWithinDays=")) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => summary({ ...task(done.id, "done"), ...done, entered: at })));
+  if (path === "/api/tasks" && /^(doneWithinDays|completeTime)=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at })));
+  if (path === "/api/tasks" && query.startsWith("archiveTime=")) return page(Array.from({ length: tasks.archivedToday }, (_, i) => ({ ...summary(task(`TASK-${900 + i}`, "ready")), archiveTime: Date.now() / 1000 })));
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
   if (url === "/api/sessions") return page([]);
   if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
-  if (rows) return page(((tasks.machineTasks ?? []) as { machine: string }[]).filter((r) => r.machine === name));
+  if (rows) return page(((tasks.machineTasks ?? []) as { machine: string }[]).filter((r) => name === "-" || r.machine === name));
   if (name) {
-    const machine = board.machines.find((m) => m.name === name);
-    return machine ? Response.json({ name, states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })), transitions: [], children: [], parents: [] }) : new Response("{}", { status: 404 });
+    const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
+    const geometry = name === "board" ? { levels: [], review: null } : undefined;
+    return machine ? Response.json({ name, states: machine.states.map(({ name: label, ...s }) => ({ ...s, label })), transitions: [], children: [], parents: [], geometry, ...machine.record }) : new Response("{}", { status: 404 });
   }
   return undefined;
 }
@@ -89,15 +104,13 @@ function server(read: typeof READ = READ) {
     const jobsEvents = url.startsWith("/api/jobs?from=");
     const field = url === "/api/health" ? "health" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
-    const model = url === "/api/board" || url === "/api/views/star-map/model";
+    const model = url === "/api/board";
     if (model) models.push(url);
     seen.push(field ?? (url === "/graphql" || model ? "read" : url));
     if (events) rest = true;
     else if (field === "tasks") rest = false;
-    if (url === "/api/views/in-progress/model" && control.badProgress) return new Response("not json");
-    if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
-    if (url === TRACE) return Response.json({ position: 7, items: [LANE_ROW, ...ROWS] });
-    if (url === LEVEL_ROWS) return Response.json({ view: "star-map", template: "star-map", position: 7, model: { rows: ROWS } });
+    if (url === TRACE && control.badProgress) return new Response("not json");
+    if (/^\/api\/tasks\/[^/]+\/rows$/.test(url)) return Response.json({ position: 7, items: url === TRACE ? [LANE_ROW, ...ROWS] : [] });
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -123,7 +136,7 @@ function server(read: typeof READ = READ) {
         cancel: quiet,
       }));
     }
-    return listed(url, read) ?? Response.json(model ? modelOf(read) : { data: read });
+    return listed(url, read) ?? Response.json({ data: read });
   };
   const push = (field: string, data: unknown) => {
     const one = open[field] === combined && { [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: data };
@@ -148,7 +161,7 @@ describe("openStream", () => {
 
   it.each([
     ["kanban", ["/api/stream?from=7&sessions=true"]],
-    ["star-map", ["/api/stream?from=7&view=star-map", "/api/jobs?from=3"]],
+    ["star-map", ["/api/stream?from=7", "/api/jobs?from=3"]],
   ] as const)("holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with", async (view, held) => {
     const s = server();
     const opened: [string, AbortSignal][] = [];
@@ -228,13 +241,21 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
+  /** What index.html's head leaves in `__earlyRead` when it opens on `search`, its reads answered over `read`. */
+  const headRead = (search: string, read = READ) => {
+    const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search }, __boot: { opensOn: "star-map" } };
+    new Function("window", "fetch", head)(win, (url: string) => Promise.resolve(listed(url, read) ?? Response.json(JOBS)));
+    return win.__earlyRead;
+  };
+
   it.each([
-    ["takes the head's read of the view it opens", "star-map", 0],
-    ["asks for its own read when the head read another view", "kanban", 1],
-  ])("on the Star Map, %s", async (_, headView, reads) => {
+    ["takes the head's reads of the view it opens", "?view=star-map", 0],
+    ["asks for its own reads when the head read another view", "?view=kanban", 1],
+  ])("on the Star Map, %s", async (_, search, reads) => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: headView, read: Promise.resolve(Response.json(modelOf(READ))) });
+    vi.stubGlobal("__earlyRead", headRead(search));
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -248,7 +269,7 @@ describe("openStream", () => {
   it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ))), jobs: Promise.resolve(Response.json({ ...JOBS, total: 1, items: [{ name: "nightly", status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] }] })) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", jobs: Promise.resolve(Response.json({ ...JOBS, total: 1, items: [{ name: "nightly", status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] }] })) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -263,7 +284,7 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
-    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ))), jobs: Promise.resolve(Response.json({ ...JOBS, tied })) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", jobs: Promise.resolve(Response.json({ ...JOBS, tied })) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
@@ -322,7 +343,7 @@ describe("openStream", () => {
 
   it("reads again itself when the read index.html's head started answers but never finishes its body", async () => {
     const s = server();
-    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", urls: { "/api/board": Promise.resolve({ ok: true, json: () => new Promise(() => {}) } as unknown as Response) } });
     vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
       const c = new AbortController();
       setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
@@ -464,7 +485,7 @@ describe("openStream", () => {
 
   it("counts a Task that left the list from an open State as archived, and takes back a settled one that reopens", async () => {
     const settled = { id: "TASK-2", state: "done", at: 300, created: 100, title: "TASK-2", model: null, effort: null, milestone: "m-1", labels: [] };
-    const s = server({ ...READ, tasks: { ...READ.tasks, settled: [settled] as never, milestoneDone: [{ milestone: "m-1", done: 1 }] as never } });
+    const s = server({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post);
     await vi.advanceTimersByTimeAsync(0);
@@ -475,7 +496,7 @@ describe("openStream", () => {
     s.push("tasks", changed("TASK-2", {}, 9));
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([lanes(skies.at(-1)!), skies.at(-1)!.archived_today, skies.at(-1)!.milestone_done, skies.at(-1)!.settled]).toEqual([["TASK-2:ready"], 1, { "m-1": 0 }, {}]);
+    expect([lanes(skies.at(-1)!), skies.at(-1)!.archived_today, skies.at(-1)!.settled]).toEqual([["TASK-2:ready"], 1, {}]);
     stream.close();
   });
 
@@ -515,7 +536,7 @@ describe("openStream", () => {
 
   const settle = () => vi.advanceTimersByTimeAsync(0);
 
-  it("reads the Kanban's lists off the Star Map and the Star Map's View model on it, and reconnects with the other's on a switch", async () => {
+  it("reads the Board's lists again on a switch between the Kanban and the Star Map", async () => {
     const s = server({ ...READ, tasks: { ...READ.tasks, machineTasks: undefined as never } });
     const skies: Snapshot[] = [];
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
@@ -527,7 +548,7 @@ describe("openStream", () => {
 
     stream.view("star-map");
     await settle();
-    expect(s.models).toEqual(["/api/board", "/api/views/star-map/model"]);
+    expect(s.models).toEqual(["/api/board", "/api/board"]);
     expect(lanes(skies.at(-1)!)).toEqual(["TASK-1:ready"]);
     stream.close();
   });
@@ -564,26 +585,26 @@ describe("openStream", () => {
     });
 
     it("reads the In Progress level once when the level is asked for, and again on the connection that follows a drop", async () => {
-      const { s, last, stream } = await open();
+      const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
-      expect([last().progress ?? null, s.seen.includes("/api/views/in-progress/model")]).toEqual([null, false]);
+      expect([last().progress ?? null, s.seen.includes(TRACE)]).toEqual([null, false]);
 
       stream.wantProgress();
       stream.wantProgress();
       await settle();
-      expect([last().progress, s.seen.filter((q) => q === "/api/views/in-progress/model").length]).toEqual([PROGRESS, 1]);
+      expect([last().progress, s.seen.filter((q) => q === TRACE).length]).toEqual([LEVEL, 1]);
 
       s.end("health");
       await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
       s.push("health", HEALTH);
       await settle();
-      expect([last().progress, s.seen.filter((q) => q === "/api/views/in-progress/model").length]).toEqual([PROGRESS, 2]);
+      expect([last().progress, s.seen.filter((q) => q === TRACE).length]).toEqual([LEVEL, 2]);
       stream.close();
     });
 
     it("drops the connection and reads the board again when the In Progress level's answer is not JSON", async () => {
-      const { s, last, stream } = await open();
+      const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
 
@@ -595,16 +616,16 @@ describe("openStream", () => {
       s.push("health", HEALTH);
       await settle();
 
-      expect([s.reads() > 1, last().progress]).toEqual([true, PROGRESS]);
+      expect([s.reads() > 1, last().progress]).toEqual([true, LEVEL]);
       stream.close();
     });
 
     it("reads the In Progress level again on a qa step or a phase change, never on another machine's step, and not before it is asked for", async () => {
-      const { s, last, stream } = await open();
+      const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
-      const reads = () => s.seen.filter((q) => q === "/api/views/in-progress/model").length;
+      const reads = () => s.seen.filter((q) => q === TRACE).length;
       const step = (machine: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine, event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
-      const phased = (phase: string, position: number) => ({ position, id: "TASK-1", event: null, card: summary({ ...task("TASK-1", "ready"), phase: phase as never }) });
+      const phased = (phase: string, position: number) => ({ position, id: "TASK-2", event: null, card: summary({ ...task("TASK-2", "in_progress"), phase: phase as never }) });
 
       s.push("tasks", step("qa", 8));
       await settle();
@@ -625,7 +646,9 @@ describe("openStream", () => {
       await settle();
       s.push("tasks", phased("qa", 12));
       await settle();
-      expect([reads(), last().progress]).toEqual([3, PROGRESS]);
+      // TASK-2 has moved into the qa phase, with no lens run yet: its rows are read, and TASK-1's are not read again
+      expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length]).toEqual([2, 1]);
+      expect(last().progress).toEqual({ ...LEVEL, tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: "qa", round: 1, lenses: LEVEL.tasks[0]!.lenses }] });
       stream.close();
     });
 
@@ -643,23 +666,44 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("reads a machine level's rows once when the level is asked for, and again on the connection that follows a drop", async () => {
-      const { s, last, stream } = await open(BUILT);
+    it("holds every machine's rows from the first read, so a level asks for none", async () => {
+      const held = { machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: [] };
+      const { s, last, stream } = await open({ ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [held] as never } });
       s.push("health", HEALTH);
       await settle();
-      const build = () => last().flows.find((f) => f.name === "build")!.agents.map((a) => a.trail?.length);
-      expect([build(), s.seen.includes(LEVEL_ROWS)]).toEqual([[], false]);
 
-      stream.wantRows("build");
-      stream.wantRows("build");
-      await settle();
-      expect([build(), s.seen.filter((q) => q === LEVEL_ROWS).length]).toEqual([[7], 1]);
+      expect(last().flows.find((f) => f.name === "build")!.agents.map((a) => [a.id, a.state])).toEqual([["TASK-1", "s6"]]);
+      expect(s.seen.filter((q) => /\/rows/.test(q))).toEqual(["/api/machines/-/rows"]);
+      stream.close();
+    });
 
-      s.end("health");
-      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+    it("asks no /api/views route for the Star Map's first load, its In Progress level, a hover or a change", async () => {
+      const { s, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
-      expect([build(), s.seen.filter((q) => q === LEVEL_ROWS).length]).toEqual([[7], 2]);
+      stream.wantProgress();
+      stream.wantTrace("TASK-1");
+      await settle();
+      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "qa", event: "ROUND_STARTED", from: "ux", to: "ux", at: 5 } });
+      await settle();
+
+      expect(s.seen.filter((q) => q.startsWith("/api/views"))).toEqual([]);
+      expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows", TRACE]));
+      stream.close();
+    });
+
+    it("lists the Tasks finished and archived in the last day, by completeTime and archiveTime", async () => {
+      vi.setSystemTime(new Date("2026-12-19T12:00:00Z"));
+      const gone = { id: "TASK-2", state: "done", at: Date.now() / 1000 - 60, created: null, title: "Shipped", model: "p", labels: [], milestone: "" };
+      const s = server({ ...FINISHING, tasks: { ...READ.tasks, settled: [gone] as never, archivedToday: 2 } });
+      const asked: string[] = [];
+      const skies: Snapshot[] = [];
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, (url, init) => (asked.push(url), s.post(url, init)), undefined, "star-map");
+      await settle();
+
+      const since = "2026-12-18T12:00:00.000Z";
+      expect(asked.filter((url) => url.startsWith("/api/tasks?"))).toEqual(["/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`]);
+      expect([Object.keys(skies.at(-1)!.settled), skies.at(-1)!.archived_today]).toEqual([["TASK-2"], 2]);
       stream.close();
     });
 

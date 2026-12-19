@@ -247,7 +247,7 @@ describe("placeBranches", () => {
     }
   });
 
-  // a 1920 window leaves the canvas 1420 wide beside the rail
+  // a 1920 window leaves the canvas 1420 wide
   it.each([100, 125, 150].flatMap((s) => [1920, 1420].map((w) => [s, w])))("keeps stations off the Board's curves at %i percent text on a %i canvas", (scale, W) => {
     const scene = mock(scale, W);
     const curves = scene.bEdges.filter((e) => e.p0 && e.c && e.p1).flatMap((e) => Array.from({ length: 65 }, (_, i) => sc.bez(e.p0!, e.c!, e.p1!, i / 64)));

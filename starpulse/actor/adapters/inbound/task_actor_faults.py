@@ -60,8 +60,8 @@ class FaultsMixin:
         )
 
     def _unmoved(self: TaskActor, name: str, reason: str) -> None:
-        """Publish the failure of `name` on the `task-actor` machine when no move to Needs attention carries it: the
-        Recent feed draws it (`ACTOR_FAULT_UNMOVED`), and the task keeps its lane."""
+        """Publish the failure of `name` on the `task-actor` machine when no move to Needs attention carries it, as
+        `ACTOR_FAULT_UNMOVED`; the task keeps its lane."""
         if self._log is not None:
             machine_events.publish(
                 actor_faults.MACHINE,

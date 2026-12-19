@@ -57,7 +57,7 @@ describe("Kanban and DAGs HUD fields after the first snapshot", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     push.snapshot = null;
-    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
     vi.stubGlobal("devicePixelRatio", 1);

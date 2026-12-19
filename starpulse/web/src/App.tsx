@@ -1,6 +1,5 @@
 // The page's DOM around the canvas: the left navigator, always open,
-// the right rail (recent moves, or the Clusters view's open incidents), and the
-// tooltip and panel the renderer fills. The canvas is the renderer's; this reads
+// and the tooltip and panel the renderer fills. The canvas is the renderer's; this reads
 // what it publishes and asks it to move.
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { NO_STARMAP_FILTERS, STARMAP_PREFS_KEY, useFilters } from "./shared/viewPrefs";
@@ -8,10 +7,10 @@ import { AdminStore } from "./features/admin/adminPrefs";
 import { applyTheme } from "./features/admin/theme/apply";
 import { ThemeStore } from "./features/admin/theme/themeStore";
 import { BoardKeepStore } from "./features/admin/boardKeep";
-import { HudStore, type FeedLine, type HudState } from "./render/hud";
+import { HudStore, type HudState } from "./render/hud";
 import { BOARD, pathKey, type Path } from "./render/levels";
 import { Crumb } from "./features/level/Crumb";
-import { FeedLines, linesThatFit, Queues } from "./features/fanout/Fanout";
+import { Queues } from "./features/fanout/Fanout";
 import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
@@ -22,7 +21,7 @@ import { Leaderboard } from "./features/kanban/Leaderboard";
 import { MoveStore, postMove, fetchStanding } from "./features/kanban/move";
 import { AdminPage, Clusters, Dags, Kanban, prefetchViews } from "./lazyViews";
 import { ClustersGlyph } from "./features/clusters/ClustersGlyph";
-import { openIncidents, roleOf } from "./features/kanban/kanbanModel";
+import { roleOf } from "./features/kanban/kanbanModel";
 import { boardView, onPhone, retired, shownView, viewOf, viewSearch, type ViewName } from "./shared/nav";
 import { usePhone } from "./shared/usePhone";
 import { renderer as makeRenderer } from "./render/renderer";
@@ -43,7 +42,7 @@ export function App() {
   const renderer = useRef<Renderer | null>(held?.renderer ?? null);
   const [store] = useState(() => held?.store ?? new HudStore());
   const hud = useSyncExternalStore(store.subscribe, store.get);
-  // the navigator and the rail fill after the Board's first frame: it needs their width, not their contents
+  // the navigator fills after the Board's first frame: it needs its width, not its contents
   const shell = useBoardDrawn(hud.tree !== null);
   // the other views load once the Board is up, so the first switch to one finds it loaded
   const drawn = hud.tree !== null;
@@ -56,9 +55,6 @@ export function App() {
   // so does a started session: the card waits in In progress for its agent's claim whichever view is showing
   const [starts] = useState(() => new StartStore(postStart, moves));
   useEffect(() => void fetchHarnesses().then((h) => starts.load(h)), [starts]);
-  // a hovered Recent line lights its task on the view showing: the Kanban hears it as a task to spot and says why it has no card
-  const [line, setLine] = useState<string | null>(null), [spotted, setSpotted] = useState<string | null>(null);
-  const [why, setWhy] = useState<string | null>(null), [opening, setOpening] = useState<{ id: string } | null>(null);
   // a leaf of the Clusters view opens its modal over the view, drawn by a Kanban that holds only its dialogs
   const [leaf, setLeaf] = useState<{ id: string } | null>(null);
   // the Kanban's text search draws in the navigator's search slot
@@ -214,7 +210,7 @@ export function App() {
       <Kept name="kanban" on={view === "kanban"}>
         <Suspense fallback={null}>
           <Kanban hud={hud} moves={moves} starts={starts} compact={prefs.density === "compact"} searchSlot={searchSlot} outlineSlot={outlineSlot} starMap={flyToLane}
-            spot={spotted} note={setWhy} opening={opening} records={held?.records} />
+            records={held?.records} />
         </Suspense>
       </Kept>
       <Kept name="clusters" on={view === "clusters"}>
@@ -225,18 +221,6 @@ export function App() {
       </Kept>
       <Kept name="jobs" on={view === "jobs"}><Suspense fallback={null}><Dags data={jobsData} filterSlot={dgSlot} /></Suspense></Kept>
       <Kept name="admin" on={view === "admin"}><Suspense fallback={null}><AdminPage store={admin} theme={theme} board={board} /></Suspense></Kept>
-      <Rail shown={shell} hud={hud} incidents={view === "clusters" ? openIncidents(hud.cards, hud.roles).map((t) => t.id) : null} openTask={(id) => setLeaf({ id })} note={view === "kanban" && line && why ? { key: line, text: why } : null}
-        can={(l) => (view === "kanban" ? !!l.task : view === "star-map" && !!l.task)}
-        spot={(l) => {
-          setLine(l?.key ?? null);
-          if (view === "kanban") return setSpotted(l?.task ?? null);
-          const lane = (id: string) => hud.cards.find((c) => c.id === id)?.lane ?? "";
-          renderer.current?.spot(l?.task ? { kind: "task", id: l.task, lane: lane(l.task) } : null, true);
-        }}
-        pick={(l) => {
-          if (view === "kanban") setOpening({ id: l.task! });
-          else renderer.current?.openTask(l.task!);
-        }} />
       {!held && <div ref={tip} id="tip" />}
       {!held && <div ref={panel} id="panel" />}
     </>
@@ -399,47 +383,6 @@ function NavigatorBody({ hud, view, phone, slot, dgSlot, outlineSlot, blockersSl
           <span className="t">Admin</span>
           <span className="n" />
         </button>
-      </section>
-    </>
-  );
-}
-
-/** The right rail: the recent events, or in the Clusters view only the open incidents, `incidents` being the owners' ids. */
-export function Rail({ shown = true, incidents = null, openTask, ...body }: { shown?: boolean; incidents?: string[] | null; openTask?: (id: string) => void } & Parameters<typeof RailBody>[0]) {
-  // the frame is always there (the canvas ends at its edge); `shown` fills it
-  return <aside id="rail">{shown && (incidents ? <OpenIncidents ids={incidents} open={openTask!} /> : <RailBody {...body} />)}</aside>;
-}
-
-function OpenIncidents({ ids, open }: { ids: string[]; open: (id: string) => void }) {
-  return (
-    <section className="incidents">
-      <h3>Open incidents</h3>
-      {ids.length ? ids.map((id) => <button key={id} type="button" className="inc" onClick={() => open(id)}>{id}</button>) : <div className="none">none</div>}
-    </section>
-  );
-}
-
-function RailBody({ hud, ...feed }: { hud: HudState } & Omit<Parameters<typeof FeedLines>[0], "lines">) {
-  // the lines hold still under the pointer, so a run starting mid-aim doesn't push the next line under the click
-  const [held, setHeld] = useState<FeedLine[] | null>(null);
-  // the feed is a fixed box: it keeps only the newest lines it shows whole, and grows no scrollbar
-  const box = useRef<HTMLDivElement>(null), [fit, setFit] = useState(Infinity);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setFit(linesThatFit(el.clientHeight, parseFloat(getComputedStyle(el).lineHeight)));
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    measure();
-    return () => watch.disconnect();
-  }, []);
-  return (
-    <>
-      <section className="recent">
-        <h3>Recent</h3>
-        <div id="feed" ref={box} onPointerEnter={() => setHeld(hud.feed)} onPointerLeave={() => setHeld(null)}>
-          <FeedLines lines={(held ?? hud.feed).slice(0, fit)} {...feed} />
-        </div>
       </section>
     </>
   );

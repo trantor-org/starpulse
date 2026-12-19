@@ -35,15 +35,14 @@ export function Viewport({ rootMargin = "320px 0px", children, ...props }: HTMLA
 }
 
 /** The light placeholder retained for an unmounted row keeps the scroll range stable at its last measured height, else the estimate. */
-export function ViewportRow({ initial, estimate, force = false, children }: { initial: boolean; estimate: number; force?: boolean; children: ReactNode }) {
+export function ViewportRow({ initial, estimate, children }: { initial: boolean; estimate: number; children: ReactNode }) {
   const register = useContext(Rows);
   const row = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(initial);
+  const [shown, setShown] = useState(initial);
   useEffect(() => {
     const node = row.current;
-    return node && register ? register(node, setNear) : undefined;
+    return node && register ? register(node, setShown) : undefined;
   }, [register]);
-  const shown = near || force;
   // the height is read when the observer reports it, after layout, and kept in a ref: a shown row draws no different for it, so it is no render
   const measured = useRef(0);
   useEffect(() => {

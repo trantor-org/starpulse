@@ -16,9 +16,6 @@ const lifecycleStates = ({ ready, waiting, working, review, verifying, attention
 /** The label a task carries while it owns an incident. */
 export const INCIDENT_LABEL = "incident";
 
-/** The tasks owning an incident that is not finished, in the board's order. */
-export const openIncidents = (tasks: KanbanTask[], roles: Roles): KanbanTask[] => tasks.filter((t) => t.labels.includes(INCIDENT_LABEL) && t.lane !== roles.done);
-
 /** The role a State plays in the lifecycle columns, when it plays one. */
 export const roleOf = (roles: Roles, state: string): string | undefined => Object.entries(lifecycleStates(roles)).find(([, s]) => s === state)?.[0];
 

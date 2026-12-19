@@ -17,7 +17,7 @@ export function fontsReady(fonts: Pick<FontFaceSet, "load"> = document.fonts): P
   return loadAll(BOARD_FACES, fonts);
 }
 
-/** Starts loading the faces the navigator, rail and panels use, after the board has drawn. */
+/** Starts loading the faces the navigator and panels use, after the board has drawn. */
 export function loadLateFonts(fonts?: Pick<FontFaceSet, "load">): Promise<void> {
   return loadAll(LATE_FACES, fonts ?? (typeof document !== "undefined" ? document.fonts : undefined));
 }

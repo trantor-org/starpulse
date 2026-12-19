@@ -13,7 +13,7 @@ vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn(), wantProgress: push.wantProgress, wantRows: vi.fn(), wantTrace: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), whole: vi.fn(), wantProgress: push.wantProgress, wantTrace: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -99,7 +99,7 @@ describe("the In Progress level", () => {
     vi.useFakeTimers();
     push.handlers = null;
     push.wantProgress = vi.fn();
-    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
     vi.stubGlobal("devicePixelRatio", 1);

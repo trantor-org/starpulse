@@ -75,15 +75,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let heldGo: Path | null = null;
   /** The In Progress level is read when it opens, not with the Star Map's first read: asked for once a path ends on the Board's working state. */
   let progressAsked = false;
-  /** The machines whose rows the levels opened so far draw: the first read holds only the Board's, so each is read as its level opens. */
-  const rowsAsked = new Set<string>();
   function askLevel(p: Path) {
     const last = p[p.length - 1], working = latest?.roles.working;
-    const machines = last?.kind === "machine" ? [last.flow] : last?.kind === "state" && last.id !== working ? (latest?.tree.subs[last.id] ?? []) : [];
-    for (const m of machines) {
-      rowsAsked.add(m);
-      stream?.wantRows(m);
-    }
     if (last?.kind !== "state" || last.id !== working) return;
     progressAsked = true;
     stream?.wantProgress();
@@ -107,7 +100,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   // the machine ledger's loaded pages, and the rows' scroll (the goal the input sets and the position drawn, eased to it)
   let scrollGoal = 0, scrollPos = 0, thumbDrag: { y: number; g0: number } | null = null;
   // what a navigator search result under the pointer stands for, lit while the pointer is off the canvas
-  let spotted: Target | null = null, spotNear = false;
+  let spotted: Target | null = null;
   let hover: Hover | null = null, mouse: { ox: number; oy: number; cx: number; cy: number } | null = null;
   let trans: { snap: HTMLCanvasElement; inward: boolean; f: Pt; t0: number } | null = null, anim: ((now: number) => void) | null = null;
   let drag: { fixed: boolean; x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
@@ -162,14 +155,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   const moving = (flow: string) => EVENTS().filter((e) => e.machine === flow && e.from && e.at <= T && T - e.at < TRAVEL);
 
   // ---- view: scroll zooms about the cursor (scale only, never changes level), drag pans; kept per screen size and level ----
-  const railW = () => document.getElementById("rail")?.offsetWidth ?? 0;
   const navW = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav")) || 0;
   // the view bar along the bottom edge at phone width mounts after the Board's first frame: its height comes from the stylesheet, not the bar
   const barH = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pnav")) || 0;
-  // the canvas is the page between the navigator and the rail, so its size (not the window's) keys the remembered zoom
+  // the canvas is the page right of the navigator, so its size (not the window's) keys the remembered zoom
   const viewKey = () => `fv.view.${W}x${H}.${pathKey(path)}.${scene?.w}x${scene?.h}`;
   // the default view fits the level's content box (the whole sky on the Board), centred between the open navigator and the
-  // rail; a panel floats over it
+  // page's right edge; a panel floats over it
   const fitScene = (): View => fitLevel(scene!, FW, H);
   const chromeBoxes = () => {
     const box = (el: Element | null) => {
@@ -216,7 +208,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let L = 0, FW = 0, laidScale = 100;
   const resize = (keepView = false) => {
     const dpr = devicePixelRatio || 1;
-    ({ left: L, width: W } = canvasSpace(innerWidth, navW(), railW()));
+    ({ left: L, width: W } = canvasSpace(innerWidth, navW()));
     FW = W;
     // the view bar along the bottom edge at phone width is not canvas
     H = innerHeight - barH();
@@ -360,7 +352,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     }
     // the canvas is fixed at a known left edge, so the client point less that edge is the canvas point; offsetX would force a layout on every move
     mouse = e.target === cv && !trans ? { ox: e.clientX - L, oy: e.clientY, cx: e.clientX, cy: e.clientY } : null;
-    if (!mouse && !spotted) setHover(null); // the pointer moving along the Recent rail keeps the card of the line it spots
+    if (!mouse && !spotted) setHover(null); // the pointer moving along the navigator keeps the card of the match it spots
   };
   const onLeave = () => {
     mouse = null;
@@ -457,7 +449,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       const next = compose();
       return () => {
         write(next);
-        // the canvas draws no frame behind another view, but the Recent feed beside it stays current; written in the HUD's own task, it draws with it
+        // the canvas draws no frame behind another view, but the navigator beside it stays current; written in the HUD's own task, it draws with it
         if (away) heartbeat();
       };
     });
@@ -467,9 +459,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     linked.lastAt = hhmm(latest!.now);
     return { path, ...composeHud(latest!, prefs().clock, linked) };
   }
-  /** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
+  /** Every quarter second: the navigator's moving machines, written only when they change. */
   function heartbeat() {
-    if (latest) beatHud(hud, latest, EVENTS(), T, prefs().clock, moves.past);
+    if (latest) beatHud(hud, EVENTS(), T);
   }
 
   // ---- motion: every orbiting body is placed from the clock each frame ----
@@ -640,7 +632,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     tipLive = isLive(h);
     tipSize = tip.getBoundingClientRect();
   }
-  /** The task whose whole trail a hover or a click on `h` draws: the first read holds only its last hour's steps, so it is read then. */
+  /** The task whose whole trail a hover or a click on `h` draws: the first read holds no trail, so it is read then. */
   const tracedOf = (h: Hover): string | null =>
     h.kind === "task" ? h.o.id : h.kind === "mtask" ? (h.o.task ?? h.o.id) : h.kind === "ltask" ? (h.o.agent.task ?? h.o.agent.id) : null;
   function askTrace(h: Hover) {
@@ -657,7 +649,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (!same) askTrace(h);
     // measured only when the text changes: reading it every frame after moving the tip forces a layout per frame
     if (!same || isLive(h) !== tipLive) retip(h);
-    const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight }, railW());
+    const at = placeTip({ x: mx, y: my }, tipSize, { width: innerWidth, height: innerHeight });
     tip.style.left = `${at.left}px`;
     tip.style.top = `${at.top}px`;
     tip.style.opacity = "1";
@@ -991,9 +983,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (scene) update(clock);
     if (mouse && scene) setHover(hit((mouse.ox - view.x) / view.k, (mouse.oy - view.y) / view.k), mouse.cx, mouse.cy);
     else if (spotted && scene && !trans) {
-      // a rail spot is a hover without a pointer: its card sits beside the spotted body, where a pointer on it would put it, and steps
-      // aside once a click opens the panel, which the pointer resting on the rail would otherwise leave it covering
-      const h = (spotIn(scene, spotted) ?? (spotNear && spotted.kind === "task" ? spotIn(scene, { kind: "state", id: spotted.lane }) : null)) as Hover | null;
+      // a spot is a hover without a pointer: its card sits beside the spotted body, where a pointer on it would put it
+      const h = spotIn(scene, spotted) as Hover | null;
       const at = h?.o as Partial<Pt> | undefined;
       setHover(h, L + view.x + (at?.x ?? 0) * view.k, view.y + (at?.y ?? 0) * view.k);
       if (panel.classList.contains("open")) tip.style.opacity = "0";
@@ -1121,7 +1112,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();
-        for (const m of rowsAsked) stream.wantRows(m);
       });
     },
     stop() {
@@ -1172,9 +1162,8 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       reads = view;
       stream?.view(view);
     },
-    spot(target, near = false) {
+    spot(target) {
       spotted = target;
-      spotNear = near;
       if (!target) setHover(null);
       loop.wake();
     },
@@ -1184,22 +1173,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       publishLater.cancel();
       write(compose());
       heartbeat();
-    },
-    openTask(id) {
-      relay.settle();
-      if (!S || !scene) return;
-      const h = spotIn(scene, { kind: "task", id, lane: "" }) as Hover | null, raw = S.board.agents.find((a) => a.id === id);
-      if (h) {
-        hover = h;
-        click(W / 2, H / 2);
-      } else if (raw) {
-        pin = null;
-        trailPanel = null;
-        panel.innerHTML = taskPanel(raw, S, stateName);
-        void showDetail(id);
-        openPanel();
-      }
-      loop.wake();
     },
     selectTask(id) {
       relay.settle();

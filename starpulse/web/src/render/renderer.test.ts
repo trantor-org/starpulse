@@ -3,7 +3,6 @@ import { arrivalRings, tierColor } from "./draw";
 import { orbiterLook } from "./boardDraw";
 import { DAG_COLOR } from "./draw";
 import { token } from "./palette";
-import { feedOf } from "./feed";
 import { nameLines } from "./dagTies";
 
 describe("a task's arrival pulse", () => {
@@ -24,55 +23,6 @@ describe("an agent's colour", () => {
   it("is the other colour for fast, a person or no assignee", () => {
     expect(["fast", "adin", ""].map(tierColor)).toEqual(Array(3).fill(token("run-text")));
     expect(tierColor()).toBe(token("run-text"));
-  });
-});
-
-describe("the Recent feed's lines", () => {
-  it("points a move's line at the task it moved", () => {
-    const [line] = feedOf([{ machine: "delivery", task: "TASK-7", at: 10, event: "PR_OPENED", to: "pr_opened", from: "claimed" }], 20);
-
-    expect(line).toMatchObject({ who: "TASK-7", what: "pr_opened", where: "delivery", task: "TASK-7" });
-  });
-
-  it("keeps a move line's key when an older move ages out, so the line under the pointer is not remounted", () => {
-    const old = { machine: "delivery", task: "TASK-6", at: 5, event: "CLAIMED", to: "claimed", from: "ready" };
-    const kept = { machine: "delivery", task: "TASK-7", at: 10, event: "PR_OPENED", to: "pr_opened", from: "claimed" };
-
-    const before = feedOf([old, kept], 20).find((l) => l.task === "TASK-7");
-    const after = feedOf([kept], 20).find((l) => l.task === "TASK-7");
-
-    expect(after?.key).toBe(before?.key);
-  });
-
-  it("keys a task's repeated move apart from its earlier one, so a note lands on the hovered line alone", () => {
-    const red = (at: number, from: string) => ({ machine: "delivery", task: "TASK-7", at, event: "CI_RED", to: "ci_red", from });
-
-    const merged = { machine: "delivery", task: "TASK-7", at: 7, event: "MERGED", to: "merged", from: "ci_red" };
-
-    const [late, , early] = feedOf([red(5, "ci_green"), merged, red(10, "merged")], 20);
-
-    expect(late.key).not.toBe(early.key);
-  });
-
-  const SID = "92ead411-c78b-4454-a63e-fcae6a3d6259";
-  const session = (event: string, at = 10) => ({ machine: "harness", task: SID, at, event, to: event === "SESSION_STOPPED" ? "stopped" : "active", from: null });
-
-  it("leaves out a session's tool and skill uses, keeping its start and stop", () => {
-    const lines = feedOf([session("SESSION_STARTED", 4), session("TOOL_USED", 5), session("SKILL_USED", 6), session("SESSION_STOPPED", 7)], 20);
-
-    expect(lines.map((l) => l.what)).toEqual(["session_stopped", "session_started"]);
-  });
-
-  it("names a session's line by the task it holds, and lights that task", () => {
-    const [line] = feedOf([session("SESSION_STOPPED")], 20, new Map([[SID, "TASK-6160"]]));
-
-    expect(line).toMatchObject({ who: "TASK-6160", task: "TASK-6160", where: "harness" });
-  });
-
-  it("names a session that holds no task for its harness, never its id", () => {
-    const [line] = feedOf([session("SESSION_STARTED")], 20);
-
-    expect(line.who).toBe("harness");
   });
 });
 

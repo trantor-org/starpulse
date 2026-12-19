@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 STREAM = "machine:events"
 #: The board event the task actor publishes for a failure no move to the attention state carries, with the reason in its
-#: `data`: the task keeps its lane, and the Recent feed draws the entry though it moves nothing.
+#: `data`: the task keeps its lane, and the entry moves nothing.
 ACTOR_FAULT_UNMOVED = "ACTOR_FAULT_UNMOVED"
 #: The machine a definition's activation is an event of, keyed by the activated machine's name as `run` and carrying the new
 #: version's hash as `data.hash`: the NATS bridge publishes it as `<board>.machine-definition.<machine>.activated`.

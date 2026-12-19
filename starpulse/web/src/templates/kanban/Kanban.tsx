@@ -630,14 +630,13 @@ const LIFT_PX = 5;
 /** What the board-only derivations hold until the board's own render: a direct link's modal draws first. */
 
 /**
- * The Kanban view. `spot` is the task a Recent line is hovered for: its card lights as a hovered card does and its column scrolls to it,
- * and `note` hears why it has no card in view. A new `opening` opens that task's modal.
+ * The Kanban view. A new `opening` opens that task's modal.
  * `searchSlot` is the navigator's search slot, where the text search draws; `onQuery` hears what it holds.
  * `outlineSlot` is the navigator's outline slot, where the milestone outline draws and sets the Milestone filter.
  */
-function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, spot = null, note, opening = null, modalOnly = false, records: adopted }: {
+function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineSlot, onQuery, opening = null, modalOnly = false, records: adopted }: {
   hud: HudState; moves: MoveStore; starts: StartStore; compact: boolean; starMap: (lane: string) => void; searchSlot: HTMLElement | null; outlineSlot: HTMLElement | null; onQuery?: (query: string) => void;
-  spot?: string | null; note?: (why: string | null) => void; opening?: { id: string } | null;
+  opening?: { id: string } | null;
   /** Draws the dialogs alone, for a view that opens a task's modal over itself: the Clusters view's leaf click. */
   modalOnly?: boolean;
   /** The records the boot read ahead, which this keeps rather than starting its own. */
@@ -751,20 +750,12 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   }, [lift]);
   const { roles } = hud;
   const [unheldOnly, setUnheldOnly] = useState(false);
-  const [pointed, setHovered] = useState<string | null>(null);
-  // a card the Recent rail points at draws as the hovered one, since no pointer is on it
-  const hovered = pointed ?? spot;
-  const { cards, unheldCount, view, holds, blockers, chain, hiddenWhy, lanes, suggestions, assignees, milestones, outline, stackWith } =
-    useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging: lift !== null, spot, drawBoard });
+  const [hovered, setHovered] = useState<string | null>(null);
+  const { cards, unheldCount, view, holds, blockers, chain, lanes, suggestions, assignees, milestones, outline, stackWith } =
+    useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging: lift !== null, drawBoard });
   // the filter ends with the last unheld task, so the next one to lapse does not arrive on a board already filtered
   if (unheldOnly && unheldCount === 0) setUnheldOnly(false);
-  useEffect(() => void note?.(hiddenWhy), [hiddenWhy, note]);
-  // a new spot, or its card first drawn, scrolls: a board event or clock tick must not yank the operator's scroll back to a card already shown
-  const spotDrawn = !!spot && hiddenWhy === null;
-  useEffect(() => {
-    if (spotDrawn) document.querySelector<HTMLElement>(`#cols .card[data-id="${spot}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [spot, spotDrawn]);
-  // each click is a new object, so the same line clicked twice opens it twice; a task with no card opens no modal
+  // each click is a new object, so the same task clicked twice opens it twice; a task with no card opens no modal
   const opened = useRef(modalOnly ? null : opening);
   useLayoutEffect(() => {
     if (opening === opened.current) return;
@@ -1021,13 +1012,13 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
                     {!b.folded && (b.stacks.length > 0
                       ? b.stacks.map((s) => {
                         const at = row++;
-                        return <ViewportRow key={s.top.id} initial={at < 12} estimate={96} force={s.members.some((t) => t.id === spot)}>
+                        return <ViewportRow key={s.top.id} initial={at < 12} estimate={96}>
                           {s.members.length > 1 ? <OpenStack stack={s} card={drawCard} enabled={!lift} /> : drawCard(s.top)}
                         </ViewportRow>;
                       })
                       : b.tasks.map((t) => {
                         const at = row++;
-                        return <ViewportRow key={t.id} initial={at < 12} estimate={96} force={t.id === spot}>{drawCard(t)}</ViewportRow>;
+                        return <ViewportRow key={t.id} initial={at < 12} estimate={96}>{drawCard(t)}</ViewportRow>;
                       }))}
                   </div>
                 ))}

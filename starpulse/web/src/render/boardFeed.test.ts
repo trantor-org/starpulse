@@ -53,20 +53,6 @@ describe("the Board's feed on a page without the Star Map", () => {
     expect([stream.opened, stream.wantJobs.mock.calls.length]).toEqual([["kanban"], 0]);
   });
 
-  it("lists a step taken before the page loaded in the Recent feed", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_700_000_005_000);
-    const { hud, feed } = await open();
-    const read = snap(false);
-    const rows: RawTask[] = [{ id: "TASK-1", title: "t", state: "in_progress", model: "", task: "TASK-1", steps: 2, trail: [{ state: "ready", event: "START", at: 1_699_999_000 }, { state: "in_progress", event: "CLAIM", at: 1_699_999_900 }] }];
-
-    stream.snapshot!({ ...read, flows: [...read.flows, { name: "in-progress", agents: rows, machine }] });
-    await vi.advanceTimersByTimeAsync(1000);
-
-    expect(hud.get().feed.map((line) => line.what)).toContain("claim");
-    feed.stop();
-  });
-
   it("fills the cards the Kanban draws from the first snapshot, with the jobs not yet read", async () => {
     const { hud, feed } = await open();
 

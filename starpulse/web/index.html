@@ -8,7 +8,7 @@
 <!--starpulse:boot-->
 <script>
 (function () {
-  // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's list reads or the Star Map's View model. The server writes the Admin's
+  // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's or the Star Map's list reads. The server writes the Admin's
   // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and
   // shownView in src/shared/nav.ts). src/api/stream.ts's first connection of that view takes the answers over instead of asking again, and reads
@@ -32,15 +32,21 @@
       answer.catch(function () {});
       return answer;
     };
-    window.__earlyRead = { name: name };
+    var urls = {};
+    window.__earlyRead = { name: name, urls: urls };
+    // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
+    // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
+    var early = function (url) { return (urls[url] = ask(url)); };
     if (name === "kanban") {
-      // the reads that name no task or milestone (src/api/kanbanReads.ts), by the URL each is asked under
-      window.__earlyRead.urls = {};
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(function (url) {
-        window.__earlyRead.urls[url] = ask(url);
-      });
+      // the reads that name no task or milestone
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
     } else {
-      window.__earlyRead.read = ask("/api/views/star-map/model");
+      var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows"].forEach(early);
+      // a machine's record is asked as soon as the list names it; a refused list is the stream's to report
+      early("/api/machines?limit=250").then(function (read) { return read.json(); }).then(function (page) {
+        page.items.forEach(function (machine) { early("/api/machines/" + encodeURIComponent(machine.name)); });
+      }).catch(function () {});
       // The Star Map's first snapshot holds the jobs its phase machines tie to, so their read starts now as well, not when the stream opens.
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
       window.__earlyRead.jobs = fetch("/api/jobs?limit=500", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
@@ -69,7 +75,6 @@
 <div id="root">
 <aside id="nav"></aside>
 <nav id="crumb" aria-label="Where the map is drilled"><span class="here" aria-current="location">Board</span></nav>
-<aside id="rail"></aside>
 </div>
 <div id="tip"></div>
 <div id="panel"></div>

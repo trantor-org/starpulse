@@ -1,6 +1,5 @@
-// The two places the navigator and the right rail show a DAG's fan-out: every concurrency pool's load, and the Recent feed's lines.
+// The navigator's view of a DAG's fan-out: every concurrency pool's load.
 import { poolRows } from "./fanoutModel";
-import type { FeedLine } from "../../render/hud";
 import { Card } from "../../shared/Card";
 import type { Pool } from "../../api";
 
@@ -19,32 +18,5 @@ export function Queues({ pools }: { pools: Pool[] | undefined }) {
         </div>
       )) : <div className="none">no pools</div>}
     </Card>
-  );
-}
-
-/** How many lines of `lineHeight` a box `height` tall shows whole: the Recent feed keeps only those. */
-export const linesThatFit = (height: number, lineHeight: number) => (lineHeight > 0 ? Math.max(0, Math.floor(height / lineHeight)) : 0);
-
-/**
- * The Recent feed: a move's line each, only its time and the task it is about.
- * A line the view `can` light reports its hover to `spot` and its click to `pick`; `note` says on the hovered line why the view does not show it.
- */
-export function FeedLines({ lines, can, spot, pick, note }: {
-  lines: FeedLine[]; can?: (l: FeedLine) => boolean; spot?: (l: FeedLine | null) => void; pick?: (l: FeedLine) => void;
-  note?: { key: string; text: string } | null;
-}) {
-  return (
-    <>
-      {lines.map((f) => {
-        const go = !!(can?.(f) && spot && pick), cls = go ? "go" : undefined;
-        return (
-          <div key={f.key + f.at} className={cls}
-            onPointerEnter={go ? () => spot!(f) : undefined} onPointerLeave={go ? () => spot!(null) : undefined} onClick={go ? () => pick!(f) : undefined}>
-            <em>{f.time}</em> <b>{f.who}</b>
-            {go && note?.key === f.key && <span className="why">{note.text}</span>}
-          </div>
-        );
-      })}
-    </>
   );
 }

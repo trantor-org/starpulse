@@ -42,12 +42,10 @@ export interface Renderer {
   show(on: boolean): void;
   /** The stored view the Board's stream reads: the Star Map's on it, the Kanban's lighter one off it; a change reconnects with the other's. */
   follow(view: BoardView): void;
-  /** Light the body a navigator search result stands for, as a hover over it would; null clears it. With `near`, a task the level does not draw lights its state instead. */
-  spot(target: Target | null, near?: boolean): void;
-  /** Open a task's panel on the level showing: pinned, as a click on it would, where the level draws it, else its Board panel. */
-  openTask(id: string): void;
+  /** Light the body a navigator search result stands for, as a hover over it would; null clears it. */
+  spot(target: Target | null): void;
   /** Pin a task on the Board and open its panel, as a click on it would. */
   selectTask(id: string): void;
-  /** The Admin view changed how times are written: write the subtitle, the Recent feed and the header clock again. */
+  /** The Admin view changed how times are written: write the subtitle and the header clock again. */
   refresh(): void;
 }

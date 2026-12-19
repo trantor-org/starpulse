@@ -38,7 +38,8 @@ describe("index.html's first paint", () => {
 });
 
 const LISTS = ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"];
-const STAR_MODEL = "/api/views/star-map/model";
+/** The Star Map's list reads that name no machine, then the machine list; its machines' records follow the list's answer. */
+const STAR = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`, "/api/machines/-/rows", "/api/machines?limit=250"];
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 
@@ -51,7 +52,7 @@ describe("index.html's early reads", () => {
       __boot?: { opensOn: string };
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Early;
-      __earlyRead?: { name: string; read?: Early; jobs?: Early; urls?: Record<string, Early> };
+      __earlyRead?: { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
     } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
     if (filled) win.__boot = { opensOn };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
@@ -95,14 +96,23 @@ describe("index.html's early reads", () => {
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
-    expect(asked).toEqual([{ url: STAR_MODEL }, { url: "/api/jobs?limit=500" }]);
+    expect(asked).toEqual([...STAR(win.__earlyRead!.since!), "/api/jobs?limit=500"].map((url) => ({ url })));
+    expect(Date.now() - Date.parse(win.__earlyRead!.since!)).toBeLessThan(86_400_000 + 1000);
+  });
+
+  it("asks for each machine the list names once it answers, under the URL the stream reads it by", async () => {
+    const head = inline[0]!;
+    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } = { location: { search: "?view=star-map" }, __boot: {} };
+    new Function("window", "fetch", head)(win, (url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/api/machines?limit=250" ? { items: [{ name: "board" }, { name: "qa" }] } : {}) }));
+
+    await vi.waitFor(() => expect(Object.keys(win.__earlyRead!.urls)).toEqual(expect.arrayContaining(["/api/machines/board", "/api/machines/qa"])));
   });
 
   it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {
     const star = start(), kan = start("?view=kanban");
     const jobs = await star.win.__earlyRead!.jobs!;
 
-    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/jobs?limit=500", [STAR_MODEL, "/api/jobs?limit=500"], undefined]);
+    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/jobs?limit=500", [...STAR(star.win.__earlyRead!.since!), "/api/jobs?limit=500"], undefined]);
   });
 
   it("gives the jobs read up at the limit a read of its own has, so one that never answers cannot hold the first draw", () => {
@@ -123,7 +133,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : [STAR_MODEL]);
+    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : STAR(win.__earlyRead!.since!));
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
@@ -161,15 +171,15 @@ describe("index.html's frames", () => {
   const at = (id: string) => body.search(new RegExp(`id="${id}"`));
 
   it("carries the canvas and the two boxes the renderer draws into, so the first frame does not wait on the React tree", () => {
-    for (const id of ["c", "tip", "panel", "crumb", "nav", "rail"]) expect(at(id), id).toBeGreaterThan(-1);
+    for (const id of ["c", "tip", "panel", "crumb", "nav"]) expect(at(id), id).toBeGreaterThan(-1);
   });
 
   it("keeps their stacking order: the canvas, then the page's chrome, then the tip and the panel above it", () => {
     expect([at("c"), at("root"), at("tip"), at("panel")]).toEqual([...[at("c"), at("root"), at("tip"), at("panel")]].sort((a, b) => a - b));
   });
 
-  it("leaves the navigator, crumb and rail inside #root, where the React page replaces them at its first commit", () => {
+  it("leaves the navigator and crumb inside #root, where the React page replaces them at its first commit", () => {
     const root = body.slice(at("root"), at("tip"));
-    for (const id of ["nav", "crumb", "rail"]) expect(root).toContain(`id="${id}"`);
+    for (const id of ["nav", "crumb"]) expect(root).toContain(`id="${id}"`);
   });
 });

@@ -72,7 +72,7 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     push.handlers = null;
     laid.count = 0;
     hudLoads.count = 0;
-    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
     vi.stubGlobal("devicePixelRatio", 1);
@@ -109,7 +109,7 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     r.stop();
   });
 
-  it("tells the page of its first snapshot with the board in it: the Recent feed follows in that write's task, not ahead of it in a render of its own", async () => {
+  it("tells the page of its first snapshot with the board in it, not ahead of it in a render of its own", async () => {
     const hud = new HudStore(), told: ReturnType<HudStore["get"]>[] = [];
     hud.subscribe(() => told.push(hud.get()));
     const r = await open(true, hud);
@@ -117,7 +117,6 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
     await vi.advanceTimersByTimeAsync(200);
 
     expect(told[0].tree).not.toBeNull();
-    expect(told.at(-1)!.feed).toHaveLength(1);
     r.stop();
   });
 
@@ -131,7 +130,7 @@ describe("a Star Map whose first snapshot arrives while another view is shown", 
   it("opens a task from the hidden Star Map's first layout", async () => {
     const r = await open(true);
 
-    r.openTask("TASK-1");
+    r.selectTask("TASK-1");
 
     expect(laid.count).toBe(1);
     r.stop();

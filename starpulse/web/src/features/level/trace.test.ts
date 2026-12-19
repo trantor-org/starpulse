@@ -247,7 +247,7 @@ describe("what a hover draws", () => {
     expect(draws(other, pin)).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });
   });
 
-  it("traces a task the Recent rail spots even when the level lights its state body in its place", () => {
+  it("traces a task a navigator match spots even when the level lights its state body in its place", () => {
     const spot: Subject = { kind: "task", id: "PROJ-9" };
     expect(draws({ kind: "galaxy", o: {} }, null, spot)).toEqual({ subject: spot, veil: false });
     expect(draws(other, pin, spot)).toEqual({ subject: { kind: "task", id: "PROJ-8" }, veil: false });

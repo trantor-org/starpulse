@@ -5,18 +5,6 @@ import { BOARD, type Path, type Tree } from "./levels";
 import type { DagData } from "../features/dags/dagsModel";
 import type { KanbanDerived, Pool, Roles } from "../api";
 
-/** One line of the activity feed: a move, a DAG run ending, or a run starting, queueing, changing step or ending. */
-export interface FeedLine {
-  key: string;
-  /** When it happened, in seconds; the feed runs newest first. */
-  at: number;
-  time: string;
-  who: string;
-  what: string;
-  where: string;
-  /** The task the line is about, which hovering it lights and clicking it opens. */
-  task?: string;
-}
 export interface BoardState {
   id: string;
   name: string;
@@ -47,7 +35,6 @@ export interface HudState {
   /** The DAG domains the navigator's DAGs section flies to. */
   /** The concurrency pools the navigator's Queues section lists; empty when the adapter reports none. */
   pools: Pool[];
-  feed: FeedLine[];
   /** The Board's tasks as the Kanban view draws them, and the Board states' names. */
   cards: KanbanTask[];
   /** The Kanban's derived values of its cards; none while the page reads the Star Map's view. */
@@ -66,7 +53,7 @@ export interface HudState {
 export class HudStore {
   private state: HudState = {
     stats: "reading machine events…", live: "", path: BOARD, tree: null, states: [], counts: {}, hostCounts: {}, dags: [], dagData: null, jobsRead: false,
-    moving: [], pools: [], feed: [], cards: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
+    moving: [], pools: [], cards: [], milestoneDone: {}, doneCount: 0, names: {}, types: {}, roles: {},
   };
   private listeners = new Set<() => void>();
 

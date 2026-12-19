@@ -201,7 +201,7 @@ class StarStep(_Api):
 
 
 class StarMove(_Api):
-    """One step of a row in the last hour: a line of the Recent rail."""
+    """One step of a row in the last hour."""
 
     machine: str
     task: str
@@ -226,7 +226,7 @@ class StarMapModel(_Model):
         description="How many rows sit at each state of each machine, under the Board state of each row's Task (empty for a "
         "run's row or a Task off the Board): Board state, then machine, then state.",
     )
-    recent: list[StarMove] = Field(..., description="The last hour's steps of every row: the Recent rail's lines.")
+    recent: list[StarMove] = Field(..., description="The last hour's steps of every row.")
 
 
 class ProgressViewModel(_Api):

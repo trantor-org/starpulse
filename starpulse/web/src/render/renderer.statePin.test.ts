@@ -11,7 +11,7 @@ vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void }) => {
     push.snapshot = handlers.snapshot;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantRows: vi.fn(), wantTrace: vi.fn() };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantTrace: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({ loadFonts: () => Promise.resolve(), loadLateFonts: () => Promise.resolve() }));
@@ -94,7 +94,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     written.length = lines.length = 0;
-    r.openTask("TASK-9");
+    r.selectTask("TASK-9");
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9"]);

@@ -4,19 +4,19 @@ import css from "./style.css?raw";
 const rule = (sel: string) => css.split("\n").find((l) => l.startsWith(`${sel} {`)) ?? "";
 
 describe("the page's fixed layout", () => {
-  it("paints the Star Map canvas between the navigator and the rail before the renderer sizes it, so the first load shifts nothing", () => {
+  it("paints the Star Map canvas from the navigator to the page's right edge before the renderer sizes it, so the first load shifts nothing", () => {
     expect(rule("#c")).toContain("left: var(--nav)");
-    expect(rule("#c")).toContain("right: var(--rail)");
+    expect(rule("#c")).toContain("right: 0");
+    expect(css).not.toContain("--rail");
     expect(rule("#c")).toContain("height: 100%");
   });
 
-  it("collapses the navigator and rail under a phone-width viewport, so the canvas keeps a positive width", () => {
+  it("collapses the navigator under a phone-width viewport, so the canvas keeps a positive width", () => {
     const at = css.indexOf("@media (max-width: 900px) {");
     expect(at).toBeGreaterThan(-1);
     const phone = css.slice(at, css.indexOf("\n}", at));
     expect(phone).toContain("--nav: 0px");
-    expect(phone).toContain("--rail: 0px");
-    expect(phone).toMatch(/#nav, #rail \{ display: none/);
+    expect(phone).toMatch(/#nav \{ display: none/);
   });
 
   it("never scrolls the navigator: its cards give up height first and each scrolls its body in the page's scrollbar style", () => {
@@ -40,7 +40,7 @@ describe("the page's fixed layout", () => {
 describe("switching views under load", () => {
   const block = (sel: string) => css.slice(css.indexOf(`${sel} {`), css.indexOf("}", css.indexOf(`${sel} {`)));
 
-  it("draws the navigator and rail as flat glass: a backdrop blur recomposites both on every frame of a switch", () => {
+  it("draws the navigator as flat glass: a backdrop blur recomposites both on every frame of a switch", () => {
     expect(block("aside")).toContain("background:");
     expect(block("aside")).not.toContain("backdrop-filter");
   });
@@ -197,11 +197,6 @@ describe("the sidebars at large text (TASK-15344)", () => {
   it("wraps the navigator's clock line instead of cutting it with an ellipsis", () => {
     expect(rule("#nav .sub")).not.toContain("text-overflow");
     expect(rule("#nav .sub")).not.toContain("nowrap");
-  });
-
-  it("lets Recent take the whole right rail", () => {
-    expect(rule("#rail .recent")).toContain("flex: 1 1 auto");
-    expect(rule("#rail .recent")).not.toMatch(/(^|[\s{;])height:/);
   });
 });
 

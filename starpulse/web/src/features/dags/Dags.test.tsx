@@ -215,7 +215,7 @@ describe("the DAGs view's rows", () => {
     expect(open()).not.toBeNull();
   });
 
-  it("have no hover state, only a focus ring and the highlight a Recent line sets", () => {
+  it("have no hover state, only a focus ring", () => {
     const rules = css.split("\n").filter((l) => l.includes(".drow") && l.includes(":hover"));
     expect(rules).toEqual([]);
   });
