@@ -12,7 +12,7 @@ from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, SUMMARY_ONLY, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.board.model.entry import Cells
+    from starpulse.board.model.entry import Budgets, Cells
     from starpulse.machine_engine.model.state_roles import StateRoles
 
 
@@ -35,7 +35,8 @@ def _fields(names: str, **nested: Shape) -> Shape:
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind size source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
-    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime",
+    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime "
+    "timeBudget",
     dependencies=_fields("kind task criterion question source done", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
@@ -51,6 +52,7 @@ _SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS}
 class SummaryMethods(ViewMethods):
     _roles: StateRoles  # `BoardFeed` sets these
     _default_profiles: Cells
+    _time_budgets: Budgets
     _activity: Callable[[str], dict[str, Any]]
 
     if TYPE_CHECKING:  # `ReadMethods` defines it
@@ -125,7 +127,8 @@ class SummaryMethods(ViewMethods):
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
-        fields = {"model": model, "effort": effort, "worked": stays.get(row.id)}
+        minutes = self._time_budgets.get(row.kind, {}).get(str(row.size))
+        fields = {"model": model, "effort": effort, "worked": stays.get(row.id), "timeBudget": minutes and minutes * 60}
         for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
             fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
         return to_json(fields).decode()[1:]

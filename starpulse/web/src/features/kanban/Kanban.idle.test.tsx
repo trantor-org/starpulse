@@ -114,8 +114,8 @@ describe("a card's total time in its lane", () => {
     expect(total()?.textContent).toBe(text);
   });
 
-  it("ticks a Review card into the warning colour and then red", () => {
-    shown(on("review", 0, 0, 14 * MIN));
+  it("ticks an In Progress card into the warning colour and then red", () => {
+    shown(on("in_progress", 0, 0, 14 * MIN));
     expect(total()?.className).toBe("worked");
 
     act(() => void vi.advanceTimersByTime(MIN * 1000));

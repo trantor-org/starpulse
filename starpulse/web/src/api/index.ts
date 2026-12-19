@@ -29,7 +29,7 @@ export type Column = With<WireColumn, "stacks", { milestone: string | null; card
 export interface IncidentPark { id: string; source: string }
 /** A task as the page holds it: the wire's with its trail decoded, plus `today`, set only on a dot the page draws for a day's arrival. */
 /** `phaseOnly`: a row the Kanban read for a phase track alone, which draws no status line. */
-export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[]; worked?: Worked; step?: StarStep | null; phaseOnly?: boolean };
+export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[]; worked?: Worked; timeBudget?: number | null; step?: StarStep | null; phaseOnly?: boolean };
 /** How many rows sit at each state of each machine, under the Board state of each row's Task (empty for a run's): Board state, then machine, then state. */
 export type Counts = Record<string, Record<string, Record<string, number>>>;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */

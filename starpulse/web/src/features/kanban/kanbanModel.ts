@@ -55,6 +55,8 @@ export interface KanbanTask {
   frozen?: Frozen | null;
   /** The card's closed stays in the working lane; the one it is in now is `entered` until now. */
   worked?: { seconds: number; stays: number } | null;
+  /** The seconds a task of its kind and size is meant to take in the working lane; absent or null when the board sets none. */
+  timeBudget?: number | null;
   /** What the holder session is doing, from the harness's sessions; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
@@ -206,15 +208,19 @@ const span = (seconds: number) => {
   return h < 1 ? `${m}m` : h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 };
 
-/** From these many seconds in its lane, a card in Review or Needs attention draws its time in the warning colour and then in red. */
+/** From these many seconds in the working lane, a card with no time budget draws its time in the warning colour and then in red. */
 const WARM_S = 15 * 60, LATE_S = 30 * 60;
+/** A card with a budget takes the warning colour from the budget and red from this many times it, each to the nearest 5 minutes. */
+const LATE_BUDGETS = 1.5, STEP_S = 5 * 60;
+const toStep = (seconds: number) => Math.round(seconds / STEP_S) * STEP_S;
 
 /** A card's time in its lane over every stay, the open one included, how many stays and the colour it has grown to; null when the server gave no time. */
 export const laneTotal = (t: KanbanTask, now: number, roles: Roles) => {
   if (!t.worked || !t.entered) return null;
   const seconds = t.worked.seconds + Math.max(0, now - t.entered);
-  const judged = t.lane === roles.review || t.lane === roles.attention;
-  return { text: span(seconds), stays: t.worked.stays + 1, tone: !judged || seconds < WARM_S ? "" : seconds < LATE_S ? "warm" : "late" };
+  const judged = t.lane === roles.working, budget = judged ? t.timeBudget : null;
+  const [warm, late] = budget ? [toStep(budget), toStep(LATE_BUDGETS * budget)] : [WARM_S, LATE_S];
+  return { text: span(seconds), stays: t.worked.stays + 1, tone: !judged || seconds < warm ? "" : seconds < late ? "warm" : "late", ...(budget ? { budget: span(budget) } : {}) };
 };
 
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
@@ -312,7 +318,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks, openParks: a.incident_parks?.filter((q) => open.has(q.id)),
       openDeps: dependencies.filter((d) => open.has(waitedKey(d))).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      worked: a.worked, frozen: a.frozen ?? null, sessionActivity: sky.sessions && a.assignee && a.state === roles.working ? holderActivity(harness.get(a.id) ?? [], a.assignee) : a.session_activity ?? null, awaiting: a.awaiting ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      worked: a.worked, timeBudget: a.timeBudget, frozen: a.frozen ?? null, sessionActivity: sky.sessions && a.assignee && a.state === roles.working ? holderActivity(harness.get(a.id) ?? [], a.assignee) : a.session_activity ?? null, awaiting: a.awaiting ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

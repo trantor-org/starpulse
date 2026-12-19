@@ -55,6 +55,14 @@ describe("a Kanban card's time in its lane", () => {
     expect(host.querySelector(".top .worked")).toBeNull();
   });
 
+  it("names its time budget in the time's tooltip in In Progress", () => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(<Card task={{ ...task, lane: "in_progress", entered: 100, worked: { seconds: 7200, stays: 2 }, timeBudget: 5400 }} now={160} marks={{}} names={NAMES} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} />);
+    const total = host.querySelector(".foot .worked")!;
+
+    expect([total.className, total.getAttribute("title")]).toEqual(["worked warm", "In Progress 2h 1m in total over 3 stays, budget 1h 30m"]);
+  });
+
   it.each([
     ["compact", {}, true],
     ["claiming", { claim: { from: "ready", phase: "waiting", at: null } }, false],
