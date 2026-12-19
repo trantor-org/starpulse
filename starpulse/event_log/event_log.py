@@ -602,6 +602,13 @@ class EventLog:
         with self.engine.connect() as db:
             return set(db.execute(select(column).where(column.in_(list(event_ids)))).scalars())
 
+    def history_time(self, event_id: str) -> float | None:
+        """When the event of `event_id` happened, None while the history holds none."""
+        with self.engine.connect() as db:
+            query = select(machine_events.c.occurred_at).where(machine_events.c.event_id == event_id)
+            found = db.execute(query).scalar()
+        return None if found is None else found.timestamp()
+
     def committed(self) -> None:
         """Wake the readers of this process after a transaction of the store inserted an event row (`insert_event`)."""
         self._wake()

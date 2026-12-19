@@ -339,6 +339,7 @@ class TaskActor(
         self._port = ActorFacts(self)
         self._lock = TimedLock(clock, self.metrics.lock_hold, self.metrics.lock_blocked, self._memory.flush)
         self._log = log
+        self._forge_state = forge_state
         #: The `state` bucket the starts, stops and incident requests other contexts hand the actor are kept in.
         self._state = state
         self._endings.launched = self._kept_ends()

@@ -92,7 +92,12 @@ class ForgeFields(Protocol):
 
 class ForgeState(Protocol):
     """The forge's working state behind the task actor's waits, which Pulls reaches only through these: what a stored
-    record holds of its checks and mergeability."""
+    record holds of its checks and mergeability, and when its head was pushed."""
+
+    def head_pushed_at(self, record: Record, time_of: Callable[[str], float | None]) -> float:
+        """When the record's head was pushed, by the event that reports the push, whose time `time_of` answers by id;
+        a head no event reports takes the adapter's own date of it, 0.0 when it has none."""
+        ...
 
     def version(self, record: Record) -> Version:
         """The head and base tip the record is on."""

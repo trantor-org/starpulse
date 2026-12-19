@@ -69,6 +69,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.pulls.adapters.outbound.pulls import PullStore
     from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.event_log.store.policy_registry import follow_written
+lazy from starpulse.github.adapters.inbound.stored_trail import StoredTrail
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
 lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.sessions import identity
@@ -443,7 +444,7 @@ def start_delivery(
                 LogIngest(log),
                 PullLinks(feed),
             ),
-            forge_state=GitHubState(),
+            forge_state=GitHubState(pulls),
             conflicts=Conflicts(LogIngest(log), PullLinks(feed)),
             checks=_stranded_checks(
                 pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks
@@ -516,7 +517,7 @@ def start_delivery(
             pulls,
             repos=config.repos,
             pins=pins,
-            trail=CiTrail(log) if config.ci else None,
+            trail=StoredTrail(CiTrail(log), pulls) if config.ci else None,
             published=after_project,
         )
         pulls.subscribe(pull_requests.rebuild_soon(stop))  # a save reaches the snapshot soon, behind no lock

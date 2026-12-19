@@ -349,7 +349,7 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         link = f"PR #{record['number']}" if record["repo"] == facts.board_repo else url
         if record["state"] == "MERGED" and not facts.landed(record):
             # merged into an integration branch not yet on main: the work is not delivered
-            facts.note_hold(agent, (f"{link} merged into {record['baseRefName']}, not main",), DONE_HELD)
+            facts.note_hold(agent, (f"{link} merged into {verdict_of(record)['base']}, not main",), DONE_HELD)
             return None
         part = f"{record['repo']}#{record['number']} {record['state'].lower()}"
         if record["mergeSha"]:
@@ -692,7 +692,7 @@ def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 def rebase_target(facts: TaskFacts, agent: Agent) -> str:
     """The remote branch each conflicting open pull request of the task needs rebased on: its own base, not always main."""
     records = (facts.record(url) for url in facts.own_prs(agent))
-    bases = sorted({r["baseRefName"] for r in records if r is not None and r["state"] == "OPEN" and _conflicts(r)})
+    bases = sorted({verdict_of(r)["base"] for r in records if r is not None and r["state"] == "OPEN" and _conflicts(r)})
     return " and ".join(f"origin/{base}" for base in bases)
 
 
@@ -798,7 +798,7 @@ def landed_refused(facts: TaskFacts, agent: Agent) -> str | None:
     elif record["state"] != "MERGED" or not record["mergedAt"]:
         why = "it has not merged"
     elif not facts.landed(record):
-        why = f"it merged into {record['baseRefName']}, not the default branch"
+        why = f"it merged into {verdict_of(record)['base']}, not the default branch"
     elif (states := _own_pull_states(facts, agent)) is None or "OPEN" in states:
         why = "the task's own pull request may be open or unread"
     elif unresolved(agent.get("criteria", ())):

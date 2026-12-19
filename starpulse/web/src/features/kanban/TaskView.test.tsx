@@ -282,8 +282,8 @@ describe("the task view's right rail", () => {
     });
   });
 
-  it("draws each pull request as a link with its checks, or merged, and no thread or behind-main text", () => {
-    const prs = [{ ...task.prs[0], threads: 2, behind_main: 4 }, { ...task.prs[0], number: 13, url: "http://pr/13", merged: true, checks: "pass" as const }];
+  it("draws each pull request as a link with its checks, or merged, and no thread text", () => {
+    const prs = [{ ...task.prs[0], threads: 2 }, { ...task.prs[0], number: 13, url: "http://pr/13", merged: true, checks: "pass" as const }];
     const html = rows(draw({ task: { ...task, prs } }), "Pull requests");
 
     expect(html).toContain('<a href="http://pr/12" target="_blank" rel="noopener">o/r#12 ↗</a>');

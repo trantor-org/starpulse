@@ -55,6 +55,7 @@ class GitHubReads:
             threads=self._threads(repo, number),
             merge_commit=pull.get("merge_commit_sha") if merged else None,
             merged_at=pull.get("merged_at"),
+            base_branch=pull["base"]["ref"],
         )
         self._post_end(repo, number, pull, found)
         return found

@@ -9,15 +9,15 @@ so a restart asks GitHub for none of them again.
 """
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import metadata
-from typing import Protocol
+from typing import Any, Protocol
 
-from starpulse.contracts.pull_urls import PullAt, pull_at
+from starpulse.contracts.pull_urls import PullAt, pull_at, pull_url
 
-__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "build_commit", "link", "running_commit"]
+__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "as_linked", "build_commit", "link", "running_commit"]
 
 
 @dataclass(frozen=True)
@@ -53,9 +53,19 @@ def running_commit() -> str | None:
     return build_commit(metadata.version("starpulse"))
 
 
+def as_linked(record: Mapping[str, Any]) -> dict[str, Any]:
+    """A store record as `link` reads a pull request."""
+    return {
+        "url": pull_url(record["repo"], record["number"]),
+        "merged": record["state"] == "MERGED",
+        "merge_sha": record["mergeSha"],
+        "merged_at": record["mergedAt"],
+    }
+
+
 class Commits(Protocol):
-    """What the pin rule asks of a forge: the submodule pointer at a commit and whether one commit contains another.
-    Pulls' forge port for it (`pulls.ports.forge`); declared here because the model sits below the ports."""
+    """What the pin rule asks of a forge: the submodule pointer at a commit, whether one commit contains another, and
+    which merges changed a path. Pulls' forge port for it (`pulls.ports.forge`); declared here because the model sits below the ports."""
 
     def pointer(self, repo: str, sha: str, path: str) -> str | None:
         """The commit the repository (`owner/name`) pins at submodule `path` as of `sha`, None when unreadable."""
@@ -63,6 +73,11 @@ class Commits(Protocol):
 
     def reaches(self, repo: str, sha: str, pointer: str) -> bool:
         """Whether commit `pointer` of the repository contains `sha`."""
+        ...
+
+    def bumps(self, owner: str, path: str, pinned: Collection[str]) -> Sequence[Mapping]:
+        """The merged pull requests that changed `path`, in `owner`'s repositories but those named in `pinned`, each as
+        `link` reads one."""
         ...
 
 
@@ -86,6 +101,9 @@ class UnreadPins:
 
     def reaches(self, repo: str, sha: str, pointer: str) -> bool:
         return False
+
+    def bumps(self, owner: str, path: str, pinned: Collection[str]) -> Sequence[Mapping]:
+        return []
 
     def head(self, repo: str) -> str | None:
         return None

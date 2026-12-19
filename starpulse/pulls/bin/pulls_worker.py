@@ -146,7 +146,7 @@ def start(
     worker_board: Callable[..., tuple[NativeBoard, BoardFeed]],
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
-    pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
+    pins_of: Callable[..., Pins],
     forge_fields: ForgeFields,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -179,8 +179,8 @@ def start(
             go.wait()
         if stop.is_set():
             return lambda: None
-    pins = pins_of(lambda: feed.pull_answers().get("pins", {}))
     store = PullStore(log.engine)
+    pins = pins_of(lambda: feed.pull_answers().get("pins", {}), pulls=store)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
@@ -215,7 +215,7 @@ def main(
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
-    pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
+    pins_of: Callable[..., Pins],
     forge_fields: ForgeFields,
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
