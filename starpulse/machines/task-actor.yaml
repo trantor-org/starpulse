@@ -1,0 +1,10 @@
+# The machine a task actor's failure is drawn on: one state, left by ACTOR_FAULT_UNMOVED for itself. The Recent feed draws
+# the Board's moves from the tasks' lanes, so a failure that moved no task has nowhere there to land. The actor publishes
+# it on this machine keyed by the task, with the failure as `data.reason`, and the feed draws each step.
+name: task-actor
+type: machine
+states:
+  faulted: {initial: true}
+events:
+  ACTOR_FAULT_UNMOVED:
+    - {from: faulted, to: faulted}

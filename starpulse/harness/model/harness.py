@@ -1,38 +1,20 @@
 """The shared session events: one agent session's start, the skills and tools it uses, and its stop.
 
-Any harness adapter writes these events, so the table depends on no project's hooks or conventions. It is declared
-here, never as a machine file; each adapter's `events` map names the hook events and log records that fire them.
+The machine is `machines/harness.yaml`, a file the Python engine and the store's writer both read.
 """
 
 from pathlib import Path
 
-from starpulse.machine_engine.model.machine_definition import compile_document
+from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
 from starpulse.machine_engine.model.snapshot import describe
 
-_ALL = ["idle", "active", "stopped", "ended"]
-#: A session already heard of. A turn's own events have no move from `idle`, so a policy cannot post one to a task no
-#: session has worked; `ended` is here because a task's row is shared by its sessions.
-_HEARD = ["active", "stopped", "ended"]
-_TABLE = {
-    "name": "harness",
-    "states": {"idle": {"initial": True}, "active": {}, "stopped": {}, "ended": {}},
-    "events": {
-        "SESSION_STARTED": [{"from": _ALL, "to": "active"}],
-        "SESSION_DISPATCHED": [{"from": _ALL, "to": "active"}],
-        "SKILL_USED": [{"from": _HEARD, "to": "active"}],
-        # no adapter publishes it any more: a session at work is read from its OTel activity; kept so stored history replays
-        "TOOL_USED": [{"from": _HEARD, "to": "active"}],
-        "SESSION_STOPPED": [{"from": _HEARD, "to": "stopped"}],
-        "SESSION_ENDED": [{"from": _ALL, "to": "ended"}],
-        "SESSION_SETTLED": [{"from": _ALL, "to": "stopped"}],
-    },
-}
+_PATH = Path(__file__).parents[2] / "machines" / "harness.yaml"
 #: The session table as a machine document, served beside the declared machines.
-DOCUMENT = {**_TABLE, "type": "machine"}
-SESSION_EVENTS = tuple(_TABLE["events"])
+DOCUMENT = read_document(_PATH)
+SESSION_EVENTS = tuple(DOCUMENT["events"])
 #: The events that put a session to work: those the table moves to `active`.
-WOKE = frozenset(event for event, rules in _TABLE["events"].items() if any(rule["to"] == "active" for rule in rules))
-HARNESS = compile_document(_TABLE, Path("session-events"))
+WOKE = frozenset(event for event, rules in DOCUMENT["events"].items() if any(rule["to"] == "active" for rule in rules))
+HARNESS = load_machine(_PATH)
 #: The session table as the page draws it, keyed by name like a board adapter's machines.
 SESSION_MACHINES = {HARNESS.name: describe(HARNESS.machine)}
 

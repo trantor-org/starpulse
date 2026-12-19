@@ -1,23 +1,13 @@
-"""The machine a task actor's failure is drawn on: one state, left by `ACTOR_FAULT_UNMOVED` for itself.
-
-The Recent feed draws the Board's moves from the tasks' lanes, so a failure that moved no task has nowhere there to
-land. The actor publishes it on this machine keyed by the task, with the failure as `data.reason`, and the feed draws
-each step. It is declared here, never as a machine file, as the session machine is.
-"""
+"""The machine a task actor's failure is drawn on: `machines/task-actor.yaml`, which says why, as the session machine is."""
 
 from pathlib import Path
 
-from starpulse.event_log.events import ACTOR_FAULT_UNMOVED
-from starpulse.machine_engine.model.machine_definition import compile_document
+from starpulse.machine_engine.adapters.machine_loader import load_machine, read_document
 from starpulse.machine_engine.model.snapshot import describe
 
-MACHINE = "task-actor"
-_TABLE = {
-    "name": MACHINE,
-    "states": {"faulted": {"initial": True}},
-    "events": {ACTOR_FAULT_UNMOVED: [{"from": "faulted", "to": "faulted"}]},
-}
+_PATH = Path(__file__).parents[2] / "machines" / "task-actor.yaml"
 #: The table as a machine document, served beside the declared machines.
-DOCUMENT = {**_TABLE, "type": "machine"}
+DOCUMENT = read_document(_PATH)
+MACHINE = DOCUMENT["name"]
 #: The table as the page draws it, keyed by name like a board adapter's machines.
-ACTOR_MACHINES = {MACHINE: describe(compile_document(_TABLE, Path("task-actor-events")).machine)}
+ACTOR_MACHINES = {MACHINE: describe(load_machine(_PATH).machine)}

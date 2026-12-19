@@ -1,0 +1,28 @@
+# The shared session events: one agent session's start, the skills and tools it uses, and its stop. Any harness adapter
+# writes these events, so the machine depends on no project's hooks or conventions; each adapter's `events` map names the
+# hook events and log records that fire them.
+name: harness
+type: machine
+states:
+  idle: {initial: true}
+  active: {}
+  stopped: {}
+  ended: {}
+# A turn's own events have no move from `idle`, so a policy cannot post one to a task no session has worked; `ended` takes
+# them because a task's row is shared by its sessions.
+events:
+  SESSION_STARTED:
+    - {from: [idle, active, stopped, ended], to: active}
+  SESSION_DISPATCHED:
+    - {from: [idle, active, stopped, ended], to: active}
+  SKILL_USED:
+    - {from: [active, stopped, ended], to: active}
+  # no adapter publishes it any more: a session at work is read from its OTel activity; kept so stored history replays
+  TOOL_USED:
+    - {from: [active, stopped, ended], to: active}
+  SESSION_STOPPED:
+    - {from: [active, stopped, ended], to: stopped}
+  SESSION_ENDED:
+    - {from: [idle, active, stopped, ended], to: ended}
+  SESSION_SETTLED:
+    - {from: [idle, active, stopped, ended], to: stopped}
