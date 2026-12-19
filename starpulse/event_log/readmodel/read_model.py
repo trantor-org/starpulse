@@ -286,16 +286,9 @@ class ReadModel:
     def titled(self, ids: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
         """Every Task's `title`, `labels`, `kind`, `size` and `milestone` by id, archived Tasks
         included, or those of `ids` alone; an unset kind, size or milestone is None."""
-        return {
-            item["id"]: {
-                "title": item["title"],
-                "labels": item["labels"],
-                "kind": item["kind"],
-                "size": item["size"],
-                "milestone": item["milestone"] or None,
-            }
-            for item in self._summaries(queries.titled(ids))
-        }
+        with self._reading() as db:
+            found = from_json(db.execute(queries.titled(ids)).scalar_one())
+        return {item.pop("id"): item for item in found}
 
     def created(self, ids: Collection[str]) -> dict[str, float]:
         """When each of the Tasks `ids` names was made, by id, archived Tasks included; an id that names none is absent."""
