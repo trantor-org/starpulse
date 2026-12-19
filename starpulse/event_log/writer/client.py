@@ -1,0 +1,136 @@
+"""A worker's side of the writer: send a named write over the socket `serve` holds beside the store, and answer as the
+writer did. A write the writer may have made with no answer is sent again only when it is safe to repeat."""
+
+import json
+import os
+import socket
+import sqlite3
+import time
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError
+
+from starpulse.event_log.location import writer_socket_path
+from starpulse.event_log.pinned import writing
+from starpulse.event_log.writer.writes import Write
+
+__all__ = [
+    "WAIT_S",
+    "WriteFailed",
+    "WriteInvalid",
+    "WriteOutcomeUnknown",
+    "WriteRefused",
+    "route_to_writer",
+    "send",
+    "write",
+]
+
+#: The most a caller waits for the writer, the wait a write has for the store's lock.
+WAIT_S = 30.0
+_clock = time.monotonic
+_routed = False
+
+
+class WriteOutcomeUnknown(RuntimeError):
+    """The writer did not answer, so the write may have been saved."""
+
+
+class WriteFailed(RuntimeError):
+    """The writer's write raised, so none of it landed."""
+
+
+class WriteRefused(ValueError):
+    """The writer refused the request without touching the store."""
+
+
+class WriteInvalid(ValueError):
+    """The writer judged the write and its rules refuse it, so none of it was kept. `code` is the API's code for the
+    refusal, `chosen` the harness that cannot start sessions and `faults` a body's faults as Pydantic reports them."""
+
+    def __init__(self, code: str, error: str, chosen: str = "", faults: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(error)
+        self.code, self.chosen, self.faults = code, chosen, faults or []
+
+
+def route_to_writer() -> None:
+    """Send this process's writes to the writer of a store that has one: a supervised worker calls this as it starts. The
+    migration, the backup and the offline verbs never do, and keep their own access."""
+    global _routed
+    _routed = True
+
+
+def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | None = None) -> None:
+    """Make `change` on `engine`'s store: by its writer when this process routes to one that `serve` holds a socket
+    for, which judges it, else here. Here `direct`, the Python rules, judges it and names the write to apply, None for one
+    that only judged; without it `change` applies as it is."""
+    if send(engine.url.database, change):
+        return
+    if (here := change if direct is None else direct()) is None:
+        return
+    with writing(engine) as db:
+        here.apply(db)
+
+
+def send(database: str | None, change: Write) -> bool:
+    """Whether the writer of the store file `database` made `change`; False when no writer holds it, so the caller makes
+    it itself. Raises `WriteOutcomeUnknown`, `WriteFailed`, `WriteRefused`, `WriteInvalid`, and `OperationalError` for a
+    store the writer could not write, as a write of the caller's own would."""
+    if not _routed or database is None or database in ("", ":memory:"):
+        return False
+    path, message = writer_socket_path(database), change.message()
+    deadline = _clock() + WAIT_S
+    taken = False  # a writer may hold an earlier send of it
+    while (left := deadline - _clock()) > 0:
+        try:
+            reply = _exchange(path, message, left)
+        except (FileNotFoundError, ConnectionRefusedError) as exc:
+            if not taken:
+                return False
+            raise WriteOutcomeUnknown("the writer is gone") from exc
+        except BlockingIOError:  # the socket's backlog is full
+            time.sleep(0.01)  # adr-exempt: retry
+            continue
+        except TimeoutError as exc:
+            raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s") from exc
+        except (ConnectionError, EOFError) as exc:
+            taken = True
+            if change.repeatable:
+                continue
+            raise WriteOutcomeUnknown("the writer went before answering") from exc
+        if "resend" not in reply:
+            return _answered(reply)
+    raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
+
+
+def _exchange(path: Path, message: bytes, wait: float) -> dict[str, Any]:
+    """The writer's reply to `message`, over a connection of its own."""
+    if path.stat().st_uid != os.getuid():  # `/tmp` is every user's: another's socket must not take a write
+        raise PermissionError(f"{path} is another user's socket")
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(wait)
+        connection.connect(str(path))
+        with suppress(BrokenPipeError):  # answered and closed before it read the whole request: the reply is waiting
+            connection.sendall(message)
+        received = bytearray()
+        while not received.endswith(b"\n"):
+            if not (chunk := connection.recv(65536)):
+                raise EOFError
+            received += chunk
+    return json.loads(received)
+
+
+def _answered(reply: dict[str, Any]) -> bool:
+    if "ok" in reply:
+        return True
+    if "refused" in reply:
+        raise WriteRefused(reply["refused"])
+    if "invalid" in reply:
+        raise WriteInvalid(**reply["invalid"])
+    failed = reply["failed"]
+    if failed["type"] == "OperationalError":
+        raise OperationalError(None, None, sqlite3.OperationalError(failed["error"]))
+    raise WriteFailed(f"{failed['type']}: {failed['error']}")

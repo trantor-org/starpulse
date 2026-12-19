@@ -1,6 +1,6 @@
 """`starpulse worker <context>`: one bounded context as its own process, beside `serve`.
 
-`api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Pulls context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
+`writer` makes the store's writes and is a program of its own (`runtime.writer_exec`); `api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Pulls context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
 `starpulse.runs.bin.adapter_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
@@ -23,6 +23,7 @@ from typing import Any
 
 from starpulse.event_log.event_log import use_pool_role
 from starpulse.event_log.wake import StopEvent
+from starpulse.event_log.writer import client
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
 lazy from starpulse.runtime import event_relay, serve_events
@@ -37,6 +38,7 @@ logger = logging.getLogger(__name__)
 #: The run Adapters that run as their own workers (`starpulse.runs.bin.adapter_worker`): `serve`'s `contexts` child runs one as a thread for each that a `[[runs]]` instance names.
 OPT_IN = ("github-actions", "systemd", "woodpecker")
 CONTEXTS = (
+    "writer",
     "api",
     "pulls",
     "scheduler",
@@ -86,6 +88,11 @@ def main(argv: list[str] | None = None) -> None:
     # a hand-started worker would reach the live host: `pulls` runs board hooks and reads GitHub
     if rehearsing() and args.context not in {*worker_commands(None), *REHEARSED_CONTEXTS}:
         parser.error(f"a rehearsal does not start the {args.context} worker: unset {REHEARSE_ENV} to run it")
+    if args.context == "writer":
+        from starpulse.runtime import writer_exec
+
+        writer_exec.run(args.config)
+    client.route_to_writer()  # every other worker sends its writes to the writer of a store `serve` holds a socket for
     use_pool_role(args.context)
     watch(args.context)
     from starpulse.runtime.assembly import (

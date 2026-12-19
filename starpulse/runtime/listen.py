@@ -4,8 +4,10 @@ import argparse
 import logging
 import os
 import socket
+import tempfile
 import stat
 from collections.abc import Mapping
+from pathlib import Path
 
 from starpulse.contracts.reads import BACKLOG
 from starpulse.runtime.config import Config
@@ -69,6 +71,44 @@ def listen(parser: argparse.ArgumentParser, args: argparse.Namespace) -> socket.
         # the errno's own text: `create_server` appends the address the line already names
         reason = os.strerror(exc.errno) if exc.errno and exc.errno > 0 else exc.strerror
         parser.exit(1, f"cannot listen on {args.host}:{args.port}: {reason}; pass --port to serve elsewhere\n")
+
+
+def _held(path: Path) -> bool:
+    """Whether a live `serve` holds a socket at `path`: one a killed `serve` left refuses the connection."""
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(str(path))
+        except TimeoutError, BlockingIOError:  # held, with its backlog full
+            return True
+        except OSError:
+            return False
+    return True
+
+
+def writer_socket(environ: Mapping[str, str], env_name: str, path: Path) -> socket.socket:
+    """The socket at `path`, open to this user alone, that `serve` holds for the writer, so a write sent while the writer
+    is being replaced waits in its backlog: the one the previous image handed over on the descriptor `env_name` names,
+    else one bound now over whatever a `serve` that was killed left there. While another `serve` of this store holds
+    `path`, its writer takes this one's writes too, and the socket bound here is one nothing calls."""
+    if (handed := environ.get(env_name)) is not None:
+        try:
+            adopted = socket.socket(fileno=int(handed))
+        except OSError, ValueError:
+            logger.warning("%s=%s is no socket; binding the writer's instead", env_name, handed)
+        else:
+            adopted.set_inheritable(False)
+            if adopted.getsockname() == str(path) and path.exists():
+                return adopted
+            adopted.close()
+    if _held(path):
+        path = Path(tempfile.gettempdir()) / f"starpulse-writer-{os.getpid()}.sock"
+    path.unlink(missing_ok=True)
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(path))
+    os.chmod(path, 0o600)  # before `listen`: until then every connect is refused
+    listening.listen(socket.SOMAXCONN)
+    return listening
 
 
 def bound_to(sock: socket.socket, host: str, port: int) -> bool:

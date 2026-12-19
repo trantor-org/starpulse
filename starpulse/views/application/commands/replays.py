@@ -2,16 +2,28 @@
 
 A client that times out on a create cannot tell whether it was filed. It sends the create again with the same
 key, and the server answers the first create's answer rather than filing a second task or doc.
+
+The keys are held in memory, so a restart forgets them. A create is then known again by what was stored: a task by its
+session and title, a doc by its title and owner, filed within `AGAIN_WITHIN_S`.
 """
 
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from typing import Any
 
-__all__ = ["Replays"]
+__all__ = ["AGAIN_WITHIN_S", "Replays", "again_since"]
+
+#: How long after it was filed a task or doc still answers a create sent again, in seconds.
+AGAIN_WITHIN_S = 3600
+
+
+def again_since() -> float:
+    """The oldest time, epoch seconds, a task or doc a create sent again answers was filed."""
+    return time.time() - AGAIN_WITHIN_S
 
 class Replays:
     """The answer of each write run under a key, the oldest answered one dropped past `kept`; a write still running is

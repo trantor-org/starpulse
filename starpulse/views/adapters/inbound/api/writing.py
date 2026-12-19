@@ -20,6 +20,7 @@ from starpulse.contracts.api.dto.errors import (
     MovedMethod,
     Refusal,
     StoreMigrating,
+    WriteOutcomeUnknown,
     relayed,
 )
 from starpulse.views.adapters.inbound.api.answering import (
@@ -192,6 +193,14 @@ async def refuse(request: Request, refusal: Refusal) -> Response:
         request, body, refusal.status, retry_after=RETRY_AFTER_S if refusal.status == 503 else None, close=refusal.close
     )
     response.headers.update(refusal.headers)
+    return response
+
+
+async def refuse_unknown(request: Request, error: Exception) -> Response:
+    """A write the writer may have made with no answer: a 503 with its own code and no `Retry-After`, so no client sends
+    it again unasked."""
+    response = await refuse(request, WriteOutcomeUnknown().refused())
+    del response.headers["Retry-After"]
     return response
 
 

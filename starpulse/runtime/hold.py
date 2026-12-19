@@ -45,6 +45,10 @@ def supervised_env() -> dict[str, str]:
 #: child, and by a `serve` that re-executes itself to its next image.
 LISTEN_FD_ENV = "STARPULSE_LISTEN_FD"
 
+#: Set to the descriptor of the writer's socket `serve` holds for the `writer` child: in that child, and in a `serve`
+#: that re-executes itself, whose next image adopts it (`listen.writer_socket`).
+WRITER_FD_ENV = "STARPULSE_WRITER_FD"
+
 #: Set to the descriptor of the intake receiver's socket `serve` holds for the `pulls` child: in that child, and in a
 #: `serve` that re-executes itself, whose next image adopts it (`held_socket`).
 GITHUB_FD_ENV = "STARPULSE_GITHUB_FD"

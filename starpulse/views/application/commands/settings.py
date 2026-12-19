@@ -1,16 +1,18 @@
 """The settings a page puts: Admin's settings and the harness config."""
 
+import functools
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
 from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, Prefs, Theme, ViewKeep
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
     HarnessesUsage,
+    InvalidBody,
     InvalidSetting,
     NoDisplaySettings,
     NoHarnessConfig,
@@ -20,9 +22,10 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.harnesses import Harnesses
 from starpulse.contracts.api.dto.requests import HarnessesRequest
 from starpulse.contracts.settings import UiPreferences
-from starpulse.harness.adapters.outbound.harness_settings import HarnessSettings
-from starpulse.harness.model.harnesses import HarnessError, parse_harnesses
-from starpulse.views.application.commands.guard import checked, may_write, source_refusal
+from starpulse.event_log.writer.client import WriteInvalid
+from starpulse.harness.adapters.outbound.harness_settings import CannotStart, HarnessSettings
+from starpulse.harness.model.harnesses import HarnessError
+from starpulse.views.application.commands.guard import checked, invalid, may_write, source_refusal
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     from starpulse.scheduler.adapters.remote import Remote
@@ -98,52 +101,47 @@ def _state(runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
         )
 
 
-def _patched[M: Prefs | Theme | ViewKeep](kept: M, patch: M | None) -> M:
-    return kept if patch is None else kept.model_copy(update={k: getattr(patch, k) for k in patch.model_fields_set})
+#: The `UiPreferences` field of each request field whose name differs.
+_COLUMNS = {"opensOn": "opens_on", "pack": "theme_pack", "background": "theme_background", "imported": "theme_imported"}
 
 
-def _patched_board(kept: BoardKeeps, patch: BoardKeeps | None) -> BoardKeeps:
-    if patch is None:
-        return kept
-    return kept.model_copy(
-        update={view: _patched(getattr(kept, view), getattr(patch, view)) for view in patch.model_fields_set}
-    )
+def _named(part: BaseModel) -> dict[str, Any]:
+    """Each field `part` names, with its value as JSON holds it."""
+    return part.model_dump(mode="json", include=part.model_fields_set)
 
 
-def _display(request: Admin, store: DisplaySettings) -> UiPreferences:
-    prefs, theme, board = _kept(store)
-    prefs, theme, board = (
-        _patched(prefs, request.prefs),
-        _patched(theme, request.theme),
-        _patched_board(board, request.board),
-    )
-    return checked(
-        UiPreferences,
-        lambda: UiPreferences(
-            scale=prefs.scale,
-            motion=prefs.motion,
-            opens_on=prefs.opensOn,
-            density=prefs.density,
-            clock=prefs.clock,
-            theme_pack=theme.pack,
-            theme_background=theme.background,
-            theme_imported=theme.imported,
-            starmap_keep=board.starmap.keep,
-            starmap_hours=board.starmap.hours,
-            kanban_keep=board.kanban.keep,
-            kanban_hours=board.kanban.hours,
-        ),
-    )
+def _display(request: Admin) -> dict[str, Any]:
+    """The `UiPreferences` fields `request` names, each with its value."""
+    patch: dict[str, Any] = {}
+    for part in (request.prefs, request.theme):
+        if part is not None:
+            patch |= {_COLUMNS.get(name, name): value for name, value in _named(part).items()}
+    if (board := request.board) is not None:
+        for view in board.model_fields_set:
+            patch |= {f"{view}_{name}": value for name, value in _named(getattr(board, view)).items()}
+    return patch
+
+
+def _keep(store: DisplaySettings, patch: dict[str, Any], *, judge_only: bool) -> None:
+    """`DisplaySettings.patch`, its refusal raised as the 422 of the row's model."""
+    try:
+        store.patch(patch, judge_only=judge_only)
+    except ValidationError as error:
+        raise invalid(error, UiPreferences) from error
+    except WriteInvalid as refused:
+        raise InvalidBody(detail=refused.faults, model=UiPreferences.__name__).refused() from refused
 
 
 def _put_admin(request: Admin, runtime: Runtime | Remote, store: DisplaySettings) -> Admin:
     named = request.model_fields_set
     if not named or "pauses" in named or any(getattr(request, field) is None for field in _VALUED if field in named):
         raise AdminUsage().refused()
-    display = _display(request, store) if {"prefs", "theme", "board"} & named else None  # checked before any setter
+    display = _display(request) if {"prefs", "theme", "board"} & named else None
+    if display is not None:
+        _keep(store, display, judge_only=True)  # judged before any setter
     _set_scheduler(request, runtime)
     if display is not None:
-        store.write(display)
+        _keep(store, display, judge_only=False)
     return _state(runtime, store)
 
 
@@ -160,6 +158,11 @@ def admin(
     if method == "PUT":
         return _put_admin(_taken(Admin, "Admin's settings", source, raw), runtime, store)
     return _state(runtime, store)
+
+
+def _left_on(runtime: Runtime | Remote, selected: str | None) -> str:
+    """The harness a harnesses write leaves the scheduler on."""
+    return selected or runtime.settings()["harness"]
 
 
 def put_harnesses(
@@ -179,24 +182,21 @@ def put_harnesses(
         raise HarnessesUsage().refused()
     if request.selected is not None and runtime is None:
         raise NoScheduler().refused()
-    kept = store.current().as_toml()
-    if request.tiers is not None:
-        kept["tiers"] = request.tiers
-    for harness in request.harnesses or ():
-        body = harness.model_dump(exclude_none=True)
-        kept["harnesses"][body.pop("name")] = body
+    stands = None
+    if runtime is not None and (request.harnesses is not None or request.selected is not None):
+        stands = functools.partial(_left_on, runtime, request.selected)
+    named = [harness.model_dump(exclude_none=True) for harness in request.harnesses or ()]
     try:
-        harnesses = parse_harnesses(kept)
+        store.patch(request.tiers, named, request.selected, stands)
+    except (CannotStart, WriteInvalid) as refused:
+        if chosen := getattr(refused, "chosen", ""):
+            raise SelectedCannotStart(chosen=chosen).refused() from refused
+        raise InvalidSetting(error=str(refused)).refused() from refused
     except HarnessError as exc:
         raise InvalidSetting(error=str(exc)).refused() from exc
-    if runtime is not None and (request.harnesses is not None or request.selected is not None):
-        chosen = request.selected or runtime.settings()["harness"]
-        if not harnesses.can_start(chosen):
-            raise SelectedCannotStart(chosen=chosen).refused()
-    store.write(harnesses)
     if request.selected is not None and runtime is not None:
         try:  # reads the config just written, which the check above passed
             runtime.set_harness(request.selected)
         except ValueError as exc:
             raise InvalidSetting(error=str(exc)).refused() from exc
-    return Harnesses.model_validate(harnesses.as_json())
+    return Harnesses.model_validate(store.current().as_json())

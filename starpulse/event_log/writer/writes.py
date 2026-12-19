@@ -1,0 +1,192 @@
+"""The named writes of the store, each a typed record. A worker sends it to the writer, whose twin of it is in
+`rust/writer/src/writes.rs` and judges its rules there; a process that routes to no writer (an offline verb) judges with
+the Python rules and applies the row it leaves itself."""
+
+import json
+from datetime import datetime
+from typing import Any, ClassVar
+
+from pydantic import BaseModel, ConfigDict, StrictBool, field_serializer
+from sqlalchemy import Connection, delete, insert, select
+from sqlalchemy.dialects import sqlite
+
+from starpulse.contracts.harness import Harness
+from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
+from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
+
+__all__ = [
+    "PatchHarnessConfig",
+    "PatchUiPreferences",
+    "PutAdapterConfig",
+    "PutHarnessConfig",
+    "PutSchedulerSettings",
+    "PutUiPreferences",
+    "SetHarness",
+    "SetLimits",
+    "SetQuietHours",
+    "SetSessionCap",
+    "Write",
+    "scheduler_row",
+]
+
+#: The `id` of the one row `scheduler_settings` and `ui_preferences` hold.
+ONE_ROW = 1
+
+
+def _stored(moment: datetime | float) -> str:
+    """`moment` as a `UtcDateTime` column holds it, the form the writer writes as sent."""
+    naive = UtcDateTime().process_bind_param(moment, None)
+    assert naive is not None
+    return naive.strftime("%Y-%m-%d %H:%M:%S.%f")
+
+
+class Write(BaseModel):
+    """One named write and its arguments. `repeatable` says that making it twice leaves what making it once does, so a
+    caller whose writer went before answering may send it again."""
+
+    # a number that is not one is sent as it is, so the writer refuses it rather than read it as null
+    model_config = ConfigDict(extra="forbid", ser_json_inf_nan="constants")
+
+    name: ClassVar[str]
+    repeatable: ClassVar[bool] = False
+
+    def message(self) -> bytes:
+        """The request line that asks the writer to make this write."""
+        return json.dumps({"write": self.name, "record": self.model_dump(mode="json")}).encode() + b"\n"
+
+    def apply(self, db: Connection) -> None:
+        """Make the write in `db`'s open transaction; raises a `ValueError` for a value it refuses, before writing."""
+        raise NotImplementedError
+
+
+def scheduler_row(db: Connection) -> SchedulerSettings:
+    """The scheduler settings kept, the defaults while none is."""
+    row = db.execute(select(scheduler_settings).where(scheduler_settings.c.id == ONE_ROW)).mappings().first()
+    if row is None:
+        return SchedulerSettings()
+    return SchedulerSettings.model_validate({name: row[name] for name in SchedulerSettings.model_fields})
+
+
+class PutSchedulerSettings(Write):
+    """Keep each of `changes`, a field of `SchedulerSettings`, leaving the others as they are. The writer takes only the
+    switch and the full accounts (`enabled`, `enabled_on`, `full_accounts`); every other field has a write of its own."""
+
+    name: ClassVar[str] = "put_scheduler_settings"
+    repeatable: ClassVar[bool] = True
+    changes: dict[str, Any]
+
+    @field_serializer("changes", when_used="json")
+    def _moment(self, changes: dict[str, Any]) -> dict[str, Any]:
+        return {name: _stored(value) if isinstance(value, datetime) else value for name, value in changes.items()}
+
+    def apply(self, db: Connection) -> None:
+        merged = SchedulerSettings.model_validate({**scheduler_row(db).model_dump(), **self.changes})
+        values = {name: getattr(merged, name) for name in self.changes}
+        upsert = sqlite.insert(scheduler_settings).values(id=ONE_ROW, **values)
+        db.execute(upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.id], set_=values))
+
+
+class SetQuietHours(Write):
+    """Keep `window` (`start`, `end`, `timezone`) as the quiet hours, or with None clear them."""
+
+    name: ClassVar[str] = "set_quiet_hours"
+    repeatable: ClassVar[bool] = True
+    window: Any
+
+
+class SetHarness(Write):
+    """Keep `harness` as the one the scheduler starts on; with `declared`, the config the file holds, it must be one that
+    starts sessions under the config in force."""
+
+    name: ClassVar[str] = "set_harness"
+    repeatable: ClassVar[bool] = True
+    harness: Any
+    declared: dict[str, Any] | None
+
+
+class SetSessionCap(Write):
+    """Keep `cap` as `harness`'s session cap, or with None clear it."""
+
+    name: ClassVar[str] = "set_session_cap"
+    repeatable: ClassVar[bool] = True
+    harness: Harness
+    cap: Any
+
+
+class SetLimits(Write):
+    """Keep each of `limits` as that dimension's, or with None clear it; a dimension left out stays."""
+
+    name: ClassVar[str] = "set_limits"
+    repeatable: ClassVar[bool] = True
+    limits: dict[str, Any]
+
+
+class PatchUiPreferences(Write):
+    """Keep `patch`'s fields of `UiPreferences` over the row, or with `judge_only` judge the row they would leave."""
+
+    name: ClassVar[str] = "patch_ui_preferences"
+    repeatable: ClassVar[bool] = True
+    patch: dict[str, Any]
+    judge_only: bool
+
+
+class PatchHarnessConfig(Write):
+    """Keep the harness config in force with `tiers` and each of `harnesses` in place of its own. With `judge_selected`
+    the harness left selected, `selected` or else the stored one, must start sessions."""
+
+    name: ClassVar[str] = "patch_harness_config"
+    repeatable: ClassVar[bool] = True
+    tiers: list[str] | None
+    harnesses: list[dict[str, Any]]
+    selected: str | None
+    judge_selected: bool
+    declared: dict[str, Any]
+
+
+class PutUiPreferences(Write):
+    """Keep `preferences` whole."""
+
+    name: ClassVar[str] = "put_ui_preferences"
+    repeatable: ClassVar[bool] = True
+    preferences: UiPreferences
+
+    def apply(self, db: Connection) -> None:
+        values = self.preferences.model_dump(mode="json")
+        upsert = sqlite.insert(ui_preferences).values(id=ONE_ROW, **values)
+        db.execute(upsert.on_conflict_do_update(index_elements=[ui_preferences.c.id], set_=values))
+
+
+class PutHarnessConfig(Write):
+    """Keep exactly `rows`, one per harness."""
+
+    name: ClassVar[str] = "put_harness_config"
+    repeatable: ClassVar[bool] = True
+    rows: list[HarnessConfig]
+
+    def apply(self, db: Connection) -> None:
+        db.execute(delete(harness_config))
+        if self.rows:
+            db.execute(insert(harness_config), [row.model_dump(mode="json") for row in self.rows])
+
+
+class PutAdapterConfig(Write):
+    """Make this the row of adapter `adapter`, keeping its stored settings when `settings` is None, if its kind can run
+    them; a caller writing the store itself names them."""
+
+    name: ClassVar[str] = "put_adapter_config"
+    repeatable: ClassVar[bool] = True
+    adapter: str
+    enabled: StrictBool
+    settings: dict[str, Any] | None
+    #: What Python, which reads them, finds wrong with the settings' patterns; the writer refuses with it.
+    unreadable: str = ""
+    updated_on: float
+
+    @field_serializer("updated_on", when_used="json")
+    def _moment(self, updated_on: float) -> str:
+        return _stored(updated_on)
+
+    def apply(self, db: Connection) -> None:
+        row = {"name": self.adapter, **self.model_dump(exclude={"adapter", "unreadable"})}
+        upsert = sqlite.insert(adapter_config).values(row)
+        db.execute(upsert.on_conflict_do_update(index_elements=[adapter_config.c.name], set_=row))

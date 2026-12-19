@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from starpulse.contracts.task_keys import TaskKeys
 
-__all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "parse_claude_code"]
+__all__ = ["OTLP_PORT", "ClaudeCode", "ClaudeCodeError", "check_patterns", "parse_claude_code"]
 
 #: The OTLP/HTTP port, where the receiver listens for `claude_code` alone.
 OTLP_PORT = 4318
@@ -78,9 +78,15 @@ def parse_claude_code(raw: object) -> ClaudeCode | None:
         key_format=_text(raw, "key_format", None),
         redactor=_text(raw, "redactor", None),
     )
-    for name in ("key", "branch"):
-        try:
-            re.compile(getattr(table, name) or "")
-        except re.error as exc:
-            raise ClaudeCodeError(f"claude_code: {name} is not a regular expression ({exc})") from exc
+    check_patterns(raw)
     return table
+
+
+def check_patterns(raw: dict[str, object]) -> None:
+    """Raise for a `key` or `branch` Python's `re`, which reads them, cannot compile."""
+    for name in ("key", "branch"):
+        if isinstance(pattern := raw.get(name), str):
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ClaudeCodeError(f"claude_code: {name} is not a regular expression ({exc})") from exc

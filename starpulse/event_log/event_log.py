@@ -44,9 +44,7 @@ from sqlalchemy import (
     Update,
     bindparam,
     create_engine,
-    delete,
     event,
-    insert,
     literal_column,
     select,
     text,
@@ -57,6 +55,7 @@ from sqlalchemy.engine import Connection, ExceptionContext, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
+from starpulse.contracts.harness import Harness
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log import held as held_reads
 from starpulse.event_log.follower_wakes import WAKES
@@ -70,11 +69,23 @@ from starpulse.event_log.tables import (
     event_outbox,
     harness_config,
     machine_events,
-    scheduler_settings,
     ui_preferences,
 )
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
+from starpulse.event_log.writer import client as writer_client
+from starpulse.event_log.writer.writes import (
+    PatchHarnessConfig,
+    PatchUiPreferences,
+    PutHarnessConfig,
+    PutSchedulerSettings,
+    PutUiPreferences,
+    SetHarness,
+    SetLimits,
+    SetQuietHours,
+    SetSessionCap,
+    scheduler_row,
+)
 
 if TYPE_CHECKING:  # annotation only: the reader imports this module
     from starpulse.event_log.reader import Reader
@@ -487,7 +498,7 @@ class EventLog:
             return
         try:
             with self.engine.connect() as db:
-                self._held.reads = _scheduler_row(db)
+                self._held.reads = scheduler_row(db)
                 self._held.preferences = _preferences_row(db) if preferences else None
         except Exception:
             logger.warning("event log: the held read failed; each read goes to the store", exc_info=True)
@@ -503,17 +514,29 @@ class EventLog:
         if held is not None:
             return held
         with self.engine.connect() as db:
-            return _scheduler_row(db)
+            return scheduler_row(db)
 
     def put_scheduler_settings(self, **changes: Any) -> None:
-        """Keep each of `changes`, a field of `SchedulerSettings`, leaving the others as they are. Raises `ValidationError`
+        """Keep each of `changes`, a field of `SchedulerSettings`, leaving the others as they are. Raises a `ValueError`
         for a value the model refuses, changing nothing, and on a database error."""
-        merged = {**self.scheduler_settings().model_dump(), **changes}
-        SchedulerSettings.model_validate(merged)
-        upsert = sqlite.insert(scheduler_settings).values(id=_ONE_ROW, **changes)
-        upsert = upsert.on_conflict_do_update(index_elements=[scheduler_settings.c.id], set_=changes)
-        with self.engine.begin() as db:
-            db.execute(upsert)
+        writer_client.write(self.engine, PutSchedulerSettings(changes=changes))
+
+    # Each setter below is a named write the writer judges; `direct` judges it with the Python rules where this process
+    # writes the store itself, and answers the fields to keep. A refusal raises a `ValueError` either way.
+
+    def set_quiet_hours(self, window: object, direct: Callable[[], Mapping[str, Any]]) -> None:
+        writer_client.write(self.engine, SetQuietHours(window=window), _scheduler(direct))
+
+    def set_harness(
+        self, harness: object, declared: dict[str, Any] | None, direct: Callable[[], Mapping[str, Any]]
+    ) -> None:
+        writer_client.write(self.engine, SetHarness(harness=harness, declared=declared), _scheduler(direct))
+
+    def set_session_cap(self, harness: Harness, cap: object, direct: Callable[[], Mapping[str, Any]]) -> None:
+        writer_client.write(self.engine, SetSessionCap(harness=harness, cap=cap), _scheduler(direct))
+
+    def set_limits(self, limits: Mapping[str, object], direct: Callable[[], Mapping[str, Any]]) -> None:
+        writer_client.write(self.engine, SetLimits(limits=dict(limits)), _scheduler(direct))
 
     def ui_preferences(self) -> UiPreferences:
         """How every device draws the page, the defaults while none is chosen. Raises on a database error."""
@@ -522,13 +545,16 @@ class EventLog:
         with self.engine.connect() as db:
             return _preferences_row(db)
 
-    def put_ui_preferences(self, preferences: UiPreferences) -> None:
-        """Keep `preferences` whole. Raises on a database error."""
-        values = preferences.model_dump(mode="json")
-        upsert = sqlite.insert(ui_preferences).values(id=_ONE_ROW, **values)
-        upsert = upsert.on_conflict_do_update(index_elements=[ui_preferences.c.id], set_=values)
-        with self.engine.begin() as db:
-            db.execute(upsert)
+    def patch_ui_preferences(
+        self, patch: Mapping[str, Any], direct: Callable[[], UiPreferences], *, judge_only: bool = False
+    ) -> None:
+        """Keep `patch`'s fields over the row, or with `judge_only` keep nothing; `direct` answers the row they leave."""
+
+        def here() -> PutUiPreferences | None:
+            preferences = direct()
+            return None if judge_only else PutUiPreferences(preferences=preferences)
+
+        writer_client.write(self.engine, PatchUiPreferences(patch=dict(patch), judge_only=judge_only), here)
 
     def harness_config(self) -> list[HarnessConfig]:
         """The harness config an operator kept, one row per harness, none while the declared config holds. Raises on a
@@ -537,12 +563,9 @@ class EventLog:
             rows = db.execute(select(harness_config).order_by(text("rowid"))).mappings().all()
         return [HarnessConfig.model_validate(dict(row)) for row in rows]
 
-    def put_harness_config(self, rows: Collection[HarnessConfig]) -> None:
-        """Keep exactly `rows`, one per harness, in one transaction. Raises on a database error."""
-        with self.engine.begin() as db:
-            db.execute(delete(harness_config))
-            if rows:
-                db.execute(insert(harness_config), [row.model_dump(mode="json") for row in rows])
+    def patch_harness_config(self, direct: Callable[[], list[HarnessConfig]], **patch: Any) -> None:
+        """Keep the config in force as `patch`, a `PatchHarnessConfig`, changes it; `direct` answers the rows it leaves."""
+        writer_client.write(self.engine, PatchHarnessConfig(**patch), lambda: PutHarnessConfig(rows=direct()))
 
     def publish(
         self,
@@ -792,18 +815,13 @@ def _place_statement() -> sqlite.Insert:
 _PLACE_EVENT = _place_statement()
 
 
+def _scheduler(direct: Callable[[], Mapping[str, Any]]) -> Callable[[], PutSchedulerSettings]:
+    return lambda: PutSchedulerSettings(changes=dict(direct()))
+
+
 def _preferences_row(db: Connection) -> UiPreferences:
     row = db.execute(select(ui_preferences).where(ui_preferences.c.id == _ONE_ROW)).mappings().first()
     return UiPreferences() if row is None else UiPreferences.model_validate({k: v for k, v in row.items() if k != "id"})
-
-
-def _scheduler_row(db: Connection) -> SchedulerSettings:
-    row = db.execute(select(scheduler_settings).where(scheduler_settings.c.id == _ONE_ROW)).mappings().first()
-    return (
-        SchedulerSettings()
-        if row is None
-        else SchedulerSettings.model_validate({k: v for k, v in row.items() if k != "id"})
-    )
 
 
 def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None, bool]:

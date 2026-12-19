@@ -1370,6 +1370,17 @@ class ChangesUnavailable(Unavailable):
         return "the Board's changes are unavailable; retry shortly"
 
 
+class WriteOutcomeUnknown(ApiError):
+    """A 503: the writer did not answer, so the write may have been saved. Not `Unavailable`: it asks no client to send
+    the write again."""
+
+    status: ClassVar[int] = 503
+    code: Literal["write_outcome_unknown"] = "write_outcome_unknown"
+
+    def _message(self) -> str:
+        return "the write may have been saved; check before sending it again"
+
+
 #: The refusals of each status, the plain one first then each cause. Every write route declares these; a read declares
 #: its 4xx ones together.
 REFUSED: dict[int, tuple[type[ApiError], ...]] = {
@@ -1502,6 +1513,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoAdapterStore,
         StoreMigrating,
         ChangesUnavailable,
+        WriteOutcomeUnknown,
     ),
 }
 

@@ -304,7 +304,11 @@ def serve_page(
         )
 
     kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None
-    scheduler = Remote(log, state, kept_harnesses.can_start) if kept_harnesses else Remote(log, state)
+    scheduler = (
+        Remote(log, state, kept_harnesses.can_start, kept_harnesses.declared.as_toml())
+        if kept_harnesses
+        else Remote(log, state)
+    )
     scheduler.follow(stop)  # `GET /api/admin` and the scheduler reads answer from the status this keeps
     services = Services(
         machines=MachineStore(log.engine),

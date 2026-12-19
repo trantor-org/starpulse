@@ -69,6 +69,11 @@ py-limited-api = "auto"
 # An editable install builds in debug by default, about five times slower, and its module shadows a release build.
 debug = false
 
+# The store's writer (rust/writer), a program installed beside the interpreter: `starpulse worker writer` becomes it.
+[[tool.setuptools-rust.bins]]
+target = "starpulse-writer"
+path = "rust/writer/Cargo.toml"
+
 # One wheel for every CPython from 3.15 on: the extension uses the stable ABI (pyo3's `abi3-py315`).
 [tool.distutils.bdist_wheel]
 py-limited-api = "cp315"
@@ -102,6 +107,8 @@ cache-keys = [
     { file = "rust/Cargo.toml" },
     { file = "rust/Cargo.lock" },
     { file = "rust/src/**/*.rs" },
+    { file = "rust/writer/Cargo.toml" },
+    { file = "rust/writer/src/**/*.rs" },
 ]
 
 # The tiers the package is organized in (docs: StarPulse Is Layered Around Its Event Log): a module imports from its own

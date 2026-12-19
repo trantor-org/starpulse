@@ -40,6 +40,7 @@ from starpulse.contracts.api.declared import TAGS
 from starpulse.contracts.api.dto.errors import NotFound, Refusal, Unavailable
 from starpulse.contracts.api.dto.v1 import MethodNotAllowed
 from starpulse.contracts.stopping import STOPPING
+from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
 from starpulse.views.adapters.inbound.api import graphql, intake, metrics
 from starpulse.views.adapters.inbound.api.answering import (
@@ -57,7 +58,7 @@ from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastR
 from starpulse.views.adapters.inbound.api.openapi import swagger
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
-from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, write_guard
+from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, refuse_unknown, write_guard
 from starpulse.views.adapters.inbound.compression import Gzip
 from starpulse.views.adapters.inbound.snapshots import Snapshots
 from starpulse.views.adapters.outbound import request_durations
@@ -462,6 +463,7 @@ class PageApp:
         )
         self._app.add_exception_handler(Refusal, refuse)
         self._app.add_exception_handler(OperationalError, refuse_locked)
+        self._app.add_exception_handler(writer_client.WriteOutcomeUnknown, refuse_unknown)
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on

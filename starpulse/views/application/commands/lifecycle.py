@@ -192,6 +192,8 @@ def block_tasks(
         return {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))} | _waiting_on_task(current)
 
     for name in dict.fromkeys(blocks):
+        if task in (read(name) or {}).get("dependencies", ()):
+            continue  # a create sent again: the task waits on it already, so it takes no second write or comment
         ready = bool(column) and (held_task(feed, name) or {}).get("state") == feed.roles.ready
         try:
             _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, plan, moves=ready)

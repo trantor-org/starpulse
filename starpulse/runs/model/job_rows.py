@@ -36,7 +36,7 @@ def recent_of(rows: Rows, now: float) -> Rows:
     held = {
         (instance, workflow)
         for (instance, workflow, _), run in rows.runs.items()
-        if run["status"] in UNSETTLED or (run["finished_at"] or run["started_at"] or 0.0) >= floor
+        if run["status"] in UNSETTLED or (run["finished_on"] or run["started_on"] or 0.0) >= floor
     }
     return Rows(rows.runs, {key: flow for key, flow in rows.workflows.items() if key in held})
 
@@ -56,10 +56,10 @@ def _dag(
     runs: list[dict[str, Any]],
     now: float,
 ) -> dict[str, Any]:
-    oldest_first = sorted(runs, key=lambda run: run["started_at"] or 0.0)
+    oldest_first = sorted(runs, key=lambda run: run["started_on"] or 0.0)
     latest = oldest_first[-1] if oldest_first else None
     floor = now - WINDOW_S
-    recent = [run for run in reversed(oldest_first) if (run["finished_at"] or run["started_at"] or 0.0) >= floor]
+    recent = [run for run in reversed(oldest_first) if (run["finished_on"] or run["started_on"] or 0.0) >= floor]
     active = [run for run in oldest_first if run["status"] in UNSETTLED]
     failed = [_recent(run) for run in recent if run["status"] == "failed"][:FAILED_SHOWN]
     closed = [_recent(run) for run in recent if run["status"] not in UNSETTLED][:CLOSED_SHOWN]
@@ -69,8 +69,8 @@ def _dag(
         **({"raw": latest["raw"]} if latest and latest["raw"] else {}),
         "runId": latest["run_id"] if latest else "",
         "startUrl": flow["start_url"],
-        "startedAt": _stamp(latest["started_at"] if latest else None),
-        "finishedAt": _stamp(latest["finished_at"] if latest else None),
+        "startedAt": _stamp(latest["started_on"] if latest else None),
+        "finishedAt": _stamp(latest["finished_on"] if latest else None),
         "steps": [_step(name, fact) for name, fact in latest["steps"].items()] if latest else [],
         "schedule": flow["schedule"],
         "rerun": flow["rerun"],
@@ -104,7 +104,7 @@ def _facts(run: Mapping[str, Any]) -> dict[str, Any]:
         "url": run["url"] or "",
         "status": run["status"],
         **({"raw": run["raw"]} if run["raw"] else {}),
-        "startedAt": _stamp(run["started_at"]),
+        "startedAt": _stamp(run["started_on"]),
         "steps": {name: fact["status"] for name, fact in run["steps"].items()},
         "task": run["task"],
         "pr": run["pr"],
@@ -128,7 +128,7 @@ def _active(run: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _recent(run: Mapping[str, Any]) -> dict[str, Any]:
-    return {**_facts(run), "finishedAt": _stamp(run["finished_at"]), "params": run["params"] or {}}
+    return {**_facts(run), "finishedAt": _stamp(run["finished_on"]), "params": run["params"] or {}}
 
 
 def report_entries(instance: str, dags: list[dict[str, Any]], start_url: str, now: float) -> list[dict[str, Any]]:
