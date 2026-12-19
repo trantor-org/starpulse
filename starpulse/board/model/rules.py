@@ -6,7 +6,7 @@ is the refusal every writer, the CLI's and the page's, answers with. A primitive
 `{field: {...}}`, `{label: {...}}`,
 `{dependencies: {...}}`, `{readable: {...}}`, `{unique: {...}}`,
 `{acyclic: {...}}`, `{names_ids: {...}}`, `{retained: {...}}`, `{no_implied_dependency: {}}`, `{pull_proof: {...}}`,
-`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}` (with `added: true`, only the pull requests the write adds to `references`), `{pulls_failing: {}}`, `{pulls_clear: {}}` or `{lens_verdict: {...}}` (the first four read the verdict record of each pull request the task
+`{matrix_profile: {}}`, `{pulls_linked: {}}` (the task has a `delivers` link to a pull request), `{pulls_ready: {}}` (with `added: true`, only the pull requests the write adds to `references`), `{pulls_failing: {}}`, `{pulls_ended: {}}` (no `delivers` one is still open), `{pulls_clear: {}}` or `{lens_verdict: {...}}` (the first four read the verdict record of each pull request the task
 links, never GitHub; the last reads the task's qa machine), or a combinator, `all_of`, `any_of`, `exactly_one` and `none_of`, over a list of primitives; `{before: <primitive>}` reads
 the task as it was before the write (a create had none, so it holds). A write carries the actor that makes it
 (`operator`, `agent`, or `<instance>/<workflow>` as a machine's `writers` spell it), which `unless_actor` exempts.
@@ -597,6 +597,13 @@ def _pulls_merged(spec: Mapping[str, Any], where: str) -> Primitive:
     )  # a cited pull request is another task's delivery
 
 
+def _pulls_ended(spec: Mapping[str, Any], where: str) -> Primitive:
+    _unknown(spec, set(), where, "pulls_ended")
+    return lambda record: all(
+        pull is not None and pull["state"] in ("merged", "closed") for pull in _pulls(record, roles=("delivers",))
+    )
+
+
 def _pulls_clear(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "pulls_clear")
 
@@ -712,6 +719,7 @@ _KINDS: dict[str, Callable[[Mapping[str, Any], str], Primitive]] = {
     "pulls_linked": _pulls_linked,
     "pulls_failing": _pulls_failing,
     "pulls_merged": _pulls_merged,
+    "pulls_ended": _pulls_ended,
     "pulls_clear": _pulls_clear,
     "lens_verdict": _lens_verdict,
     "pulls_changed": _lapsed,
