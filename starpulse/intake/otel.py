@@ -72,7 +72,7 @@ _RECORD_READS = {
     "source": "a tool decision's source",
     "success": "a tool result's verdict",
     "tool_input": "a tool call's reads, writes and activities, and a shell command's stored hash or redacted text",
-    "tool_parameters": "a shell command's untruncated text",
+    "tool_parameters": "a shell command's untruncated text and an MCP call's tool name",
     "hook_name": "a hook's name",
     "total_duration_ms": "a hook's seconds",
     "skill.name": "a skill's activation",
