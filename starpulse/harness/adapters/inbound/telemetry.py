@@ -34,6 +34,7 @@ from starpulse.harness.model.activity import (
     activities,
     elide_heredocs,
     paths,
+    subcommands,
 )
 from starpulse.harness.model.intent_classification import intent_label
 
@@ -116,6 +117,22 @@ def _call(attributes: dict[str, Any]) -> dict[str, Any]:
     # Claude Code reports a configured MCP server's tool as `mcp_tool`, with its own name in the parameters.
     ran = _parameter(attributes, "mcp_tool_name") or tool if tool == "mcp_tool" else tool
     return {"activities": tuple(activities(ran, tool_input)), "reads": tuple(reads), "writes": tuple(writes)}
+
+
+def _ran(attributes: dict[str, Any], reading: Analytics) -> str:
+    """The first of the instance's `commands` a tool call ran: a `command_runner` subcommand of a shell call, or the
+    name a `command_run` call gave. Empty for any other call."""
+    if not reading.commands:
+        return ""
+    tool = str(attributes.get("tool_name") or "")
+    tool_input = _input(attributes)[0]
+    names: Iterable[Any] = ()
+    if tool in SHELLS:
+        names = subcommands(_command(tool_input), reading.command_runner)
+    # the export names a configured server's tool `mcp_tool`, and the tool itself only in its parameters
+    elif "command_run" in (tool.rpartition("__")[2], _parameter(attributes, "mcp_tool_name")):
+        names = (tool_input.get("name"),)
+    return next((name for name in names if isinstance(name, str) and name in reading.commands), "")
 
 
 def _label(text: Any, injected: tuple[str, ...]) -> str:
@@ -254,7 +271,7 @@ def signals(
         turn = str(a.get("prompt.id") or "")
         for parts in _claude(name, a):
             if parts["kind"] == "tool":
-                parts = {**parts, "command": _stored_command(a, redact)}
+                parts = {**parts, "command": _stored_command(a, redact), "ran": _ran(a, reading)}
             elif parts["kind"] == "prompt":
                 origin = _label(a.get("prompt"), reading.injected_openings)
                 intent = (

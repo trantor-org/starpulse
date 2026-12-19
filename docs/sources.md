@@ -137,6 +137,20 @@ one job (90 of 116 size 8 execute tasks in 192 hours, median 1.29 M WTE against 
 2.72 M). It has no norm of its own, and `no_norm_reason` reads "no kind or size" for it. The per-member norm and the `members` record are gone; the
 event log still holds the `members` an older Event wrote, which the fold skips.
 
+## Time each command
+
+Each tool call's seconds are also the series `starpulse_command_seconds_{count,sum}{harness,command}`, so a test or lint run
+is told apart from other tool time. `command` is the first name of `[analytics] commands` the call ran: the first operand
+of `command_runner` in a shell command (`acme lint`, past flags and wrappers such as `uv run`), or the `name` a
+`command_run` call gave. Every other call is `other`, so the label takes only the listed names. A shell call that ran
+several is counted once, under the first. A `command_run` call is named only with `OTEL_LOG_TOOL_DETAILS` on.
+
+```toml
+[analytics]
+command_runner = "acme"
+commands = ["lint", "run-tests", "check"]
+```
+
 ## Group recurring work
 
 The same signals say what each session did, not only how long it took. A tool call is lifted to *activities* with no

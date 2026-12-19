@@ -2,7 +2,9 @@
 
 The seconds a `request`, `tool` or `hook` signal took are observed in `starpulse_step_seconds{harness,kind}` as the
 fold consumes the signal; the intake receiver serves them at `/metrics` for Prometheus to scrape, under `serve` from the
-multiprocess files its children share. The signal itself,
+multiprocess files its children share. A `tool` signal's seconds are
+also observed in `starpulse_command_seconds{harness,command}`, `command` being the configured command it ran
+(`[analytics] commands`) or `other`. The signal itself,
 seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. Each `request` signal also adds one to
 `starpulse_model_requests_total`, its five token counts to `starpulse_model_*_tokens_total` and its cost to
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.
@@ -15,7 +17,7 @@ A session close whose fold cannot be written is counted in `starpulse_signals_dr
 from collections.abc import Iterable
 from typing import Any
 
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, Summary, generate_latest
 
 from starpulse.contracts.signals import Signal
 from starpulse.history.adapters.outbound import skill_cases
@@ -32,6 +34,13 @@ _step_seconds = Histogram(
     "Seconds a model request, tool call or hook run took, by harness and kind",
     ["harness", "kind"],
     buckets=BUCKETS,
+    registry=_registry,
+)
+
+_command_seconds = Summary(
+    "starpulse_command_seconds",
+    "Seconds a tool call took, by harness and the configured command it ran, else other",
+    ["harness", "command"],
     registry=_registry,
 )
 
@@ -84,6 +93,8 @@ def observe(found: Iterable[Signal]) -> None:
     for signal in found:
         if signal.kind in STEP_KINDS and signal.seconds > 0:
             _step_seconds.labels(signal.harness, signal.kind).observe(signal.seconds)
+            if signal.kind == "tool":
+                _command_seconds.labels(signal.harness, signal.ran or "other").observe(signal.seconds)
         if signal.kind == "request":
             labels = (signal.model, signal.origin, signal.entrypoint)
             _requests.labels(*labels).inc()

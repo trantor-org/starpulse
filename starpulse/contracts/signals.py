@@ -48,7 +48,8 @@ class Signal:
     matched the instance's completion call). `origin` is
     `main`, `side` (a subagent) or `auxiliary` (a compaction's own call). `key` is unique to the record, so a
     replayed export gives the same signals. A `tool` signal carries the `activities` the call performed, in order, as
-    a closed vocabulary with no arguments, and the `reads` and `writes` it named, as the export gave them. `agent` is
+    a closed vocabulary with no arguments, the configured command it `ran` (empty for none), and the `reads` and
+    `writes` it named, as the export gave them. `agent` is
     the subagent that made a `request` or `tool` step, empty for the main thread; `agent_id` is the subagent instance
     a Claude Code `request` came from, empty for the main thread or an export that names none. `captured` is False
     for a stored row of a harness the steps-per-completion ledger does not cover: kept and left out of every ranking.
@@ -90,19 +91,19 @@ class Signal:
     eval: str = ""
     entrypoint: str = ""
     agent_id: str = ""
+    ran: str = ""
 
 
 def signal_of(fields: dict[str, Any]) -> Signal:
     """The `Signal` whose `dataclasses.asdict` fields, as JSON gave them back (tuples as lists), are `fields`; a key
     that is no longer a field, stored before its removal, is skipped."""
     # a key JSON decoded is not interned, and a keyword that is not is matched against the parameters one by one
-    return Signal(
-        **{
-            sys.intern(k): tuple(v) if isinstance(v, list) else v
-            for k, v in fields.items()
-            if k in Signal.__dataclass_fields__
-        }
-    )
+    kept: dict[str, Any] = {
+        sys.intern(k): tuple(v) if isinstance(v, list) else v
+        for k, v in fields.items()
+        if k in Signal.__dataclass_fields__
+    }
+    return Signal(**kept)
 
 
 def claimed(text: str, claims: Iterable[re.Pattern[str]], keys: TaskKeys | None) -> str | None:

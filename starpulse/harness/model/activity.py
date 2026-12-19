@@ -20,7 +20,7 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-__all__ = ["SHELLS", "activities", "elide_heredocs", "paths"]
+__all__ = ["SHELLS", "activities", "elide_heredocs", "paths", "subcommands"]
 
 #: The tools that run a shell command, whose input is a command line.
 SHELLS = frozenset({"Bash", "Shell", "exec_command", "shell", "local_shell"})
@@ -106,15 +106,22 @@ def elide_heredocs(command: str) -> str:
     return _HEREDOC.sub(mark, command)
 
 
+def subcommands(command: str, runner: str) -> Iterator[str]:
+    """The first operand of each statement of `command` that runs `runner`, in order."""
+    for argv in map(_unwrap, _statements(command)):
+        if argv and argv[0].rpartition("/")[2] == runner:
+            yield from [arg for arg in argv[1:] if not arg.startswith("-")][:1]
+
+
 def _shell(command: str) -> Iterator[str]:
-    run = _HEREDOC.sub("", command).replace("\\\n", " ")
-    for statement in _statements(run):
+    for statement in _statements(command):
         if (activity := _statement(statement)) is not None:
             yield activity
 
 
 def _statements(command: str) -> Iterator[list[str]]:
-    """Each statement's leading pipeline command, as unquoted words."""
+    """Each statement's leading pipeline command, as unquoted words, heredoc bodies left out."""
+    command = _HEREDOC.sub("", command).replace("\\\n", " ")
     current: list[str] = []
     piped = target = False
     for token in _TOKEN.finditer(command):

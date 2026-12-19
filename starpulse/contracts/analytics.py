@@ -27,6 +27,9 @@ tasks or skills:
   that differs from the board's only by case names the board's spelling.
 - `completion_skill` and `completion_call`: a task is complete in a session that loaded the skill and ran a shell
   command matching the call.
+- `command_runner` and `commands`: what a tool call's seconds are labelled by (`starpulse_command_seconds`).
+  `command_runner` is the instance's command-line tool, whose first operand in a shell command names the call; a
+  `command_run` call is named by its `name`. Only a name in `commands` becomes a label; every other call is `other`.
 
 More keys name the instance's vocabulary for reading its sessions and scoring its tasks:
 
@@ -65,6 +68,8 @@ _KEYS = {
     "claims",
     "completion_skill",
     "completion_call",
+    "command_runner",
+    "commands",
     "labeller",
     "eval_attribute",
     "ladder",
@@ -111,6 +116,10 @@ class Analytics:
     """The skill whose load, with a `completion_call`, marks a session's task complete."""
     completion_call: re.Pattern[str] | None = None
     """The shell command that, after `completion_skill` loaded, marks the task complete."""
+    command_runner: str = ""
+    """The shell command whose first operand names the command a tool call ran; none: no shell call names one."""
+    commands: frozenset[str] = frozenset()
+    """The only command names a tool call's seconds are labelled by; none: every call is `other`."""
     labeller: Labeller | None = None
     """The endpoint that labels a human prompt's intent at ingest; none: no prompt carries a label."""
     eval_attribute: str = ""
@@ -286,6 +295,8 @@ def parse_analytics(raw: object) -> Analytics:
         operator_tools=frozenset(_texts(raw, "operator_tools")),
         claims=_claims(raw),
         completion_skill=skill,
+        command_runner=_text(raw, "command_runner"),
+        commands=frozenset(_texts(raw, "commands")),
         completion_call=None if call is None else _pattern(call, "completion_call"),
         labeller=None if (labeller := raw.get("labeller")) is None else _labeller(labeller),
     )
