@@ -69,11 +69,11 @@ describe("the Star Map's read", () => {
   });
 
   it("settles each done Task the finished and archived lists name once, and none the open list still holds", async () => {
-    const gone = summary("PROJ-2", "done"), kept = summary("PROJ-3", "done");
+    const gone = summary("PROJ-2", "done", { completeTime: 40 }), kept = summary("PROJ-3", "done");
     const { ask } = fake({ limit: [kept], completeTime: [gone, kept], archiveTime: [gone, summary("PROJ-4", "ready")] });
     const read = await starRead(ask, kanbanReads(ask), since);
 
-    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([["PROJ-2", 50]]);
+    expect(read.tasks.settled.map((s) => [s.id, s.at])).toEqual([["PROJ-2", 40]]);
   });
 
   it("is refused without the board's machine, rather than drawing a Board with no place for a Task", async () => {

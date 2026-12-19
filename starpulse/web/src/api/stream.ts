@@ -202,6 +202,8 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
   for (const { machine, ...t } of rows) {
     // the Board's row is the task's lane path; its cards hold where each task sits
     if (machine === "board") {
+      // a lane path only grows: a shorter one is an older read answering last
+      if ((t.trail?.length ?? 0) < (held.lanePaths[t.id]?.length ?? 0)) continue;
       const path = keep(held.lanePaths[t.id], t.trail ?? [])!;
       if (path !== held.lanePaths[t.id]) [held.lanePaths, changed] = [{ ...held.lanePaths, [t.id]: path }, true];
       continue;
@@ -542,8 +544,8 @@ export function openStream(
         fold(holdRows(held!, rows) || read);
       }, () => end());
       if (kanban && counted(c.id) !== before) void loadMilestones();
-      // a qa step or a Task's move between phases changes the rounds and lenses the In Progress level draws
-      if (progressAsked && (c.event?.machine === "qa" || held!.cards.get(c.id)?.stored?.phase !== phase)) {
+      // a lens round's step or a Task's move between phases changes the rounds and lenses the In Progress level draws
+      if (progressAsked && ((machines.record(c.event?.machine ?? "")?.starMap as { round?: string } | undefined)?.round || held!.cards.get(c.id)?.stored?.phase !== phase)) {
         rounds.delete(c.id);
         void loadProgress();
       }
@@ -598,8 +600,7 @@ export function openStream(
       traced.add(task);
       // a read that fails is asked again by the next hover that wants it
       const forget = () => void traced.delete(task);
-      void post(traceUrl(task), { signal: stop.signal })
-        .then(async (resp) => (resp.ok ? ((await resp.json()) as MachineTaskPage) : null))
+      void own<MachineTaskPage>(traceUrl(task))
         .then((page) => (page && !over ? fold(holdRows(held!, page.items as GqlRow[])) : forget()), forget);
     };
     hand();
