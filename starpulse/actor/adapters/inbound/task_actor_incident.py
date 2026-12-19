@@ -1,4 +1,6 @@
-"""Opening incidents: the actor records each on its owner task, parks its finder there and publishes it."""
+"""Opening incidents: the actor records each on its owner task, parks its finder there and publishes it. While a `global`
+one is open it also records the owner as a blocker of each Waiting task, beside the tasks, event or milestone it already
+waits on."""
 
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -7,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.actor.adapters.inbound.task_actor_shared import logger
 from starpulse.actor.model import derivation, incident_park
 from starpulse.event_log import incident_requests
-from starpulse.event_log.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds
+from starpulse.event_log.incident_scope import GLOBAL, INCIDENT_LABEL, dependency_closure, holds, topic_of
 from starpulse.event_log.incident_scope import finders as finders_of
 
 if TYPE_CHECKING:  # annotation only
@@ -64,7 +66,7 @@ class IncidentMixin:
 
     def _open_incidents(self: TaskActor) -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
         """Each open task recording an incident, with the incident's record."""
-        for owner in self._feed.open_tasks():
+        for owner in self._feed.open_tasks({"labels"}):
             if scope := self._incident_scope(owner):
                 yield owner, scope
 
@@ -172,6 +174,8 @@ class IncidentMixin:
                 if not (labelled.ok or labelled.transient):
                     logger.warning("task actor: the incident %s could not label %s: %s", source, owner, labelled.output)
             locked = self._park_finders(owner, source, set(finders_of(row)), failing) or unlabelled or untold
+            if row["type"] == GLOBAL:
+                locked = self._block_each_waiting(owner, source) or locked
         # published once, to every session subscribed to its topic: a join's finder found it, so a join publishes nothing
         if self._publish is None or row["type"] == GLOBAL or kept.get("published"):
             return not locked
@@ -193,6 +197,62 @@ class IncidentMixin:
                 self._memory.keep(owner, **{INCIDENT_LABEL: {**recorded, "published": True}})
         return not locked
 
+    def block_waiting(self: TaskActor, names: Sequence[str]) -> None:
+        """Record on each of `names` that waits on other tasks the owner of every open `global` incident holding it that
+        its holder did not find: a task that enters Waiting, or is found there at the start, after the incident opened."""
+        with self._lock:
+            incidents = [
+                (owner["id"], scope, self._dependency_closure(owner["id"]))
+                for owner, scope in self._open_incidents()
+                if topic_of(scope["source"]) == GLOBAL
+            ]
+            if not incidents:
+                return
+            for name in names:
+                holder = self._holder(name)
+                sources = {
+                    owner: scope["source"]
+                    for owner, scope, waits_on in incidents
+                    if name != owner
+                    and name not in waits_on
+                    and not any(same_session(holder, finder) for finder in finders_of(scope))
+                }
+                if sources:
+                    self._block(name, sources, lambda name=name: self.block_waiting([name]))
+
+    def _block_each_waiting(self: TaskActor, owner: str, source: str) -> bool:
+        """Record the `global` incident's `owner` on each Waiting task but it and those it depends on; whether a locked
+        board left one out."""
+        exempt = {owner, *self._dependency_closure(owner)}
+        waiting = [
+            agent["id"]
+            for agent in self._feed.open_tasks({"labels"})
+            if agent["state"] == self._feed.roles.waiting and agent["id"] not in exempt
+        ]
+        return any([self._block(name, {owner: source}, self.incidents_requested) for name in waiting])
+
+    def _block(self: TaskActor, name: str, sources: Mapping[str, str], again: Callable[[], None]) -> bool:
+        """Add each owner of `sources` that the Waiting task `name` does not wait on yet to what it waits on; whether a
+        locked board refused it, which `again` retries. An event or milestone the task waits on stays: it is released
+        only once that and every owner have cleared."""
+        agent = self._feed.task(name, lean=True)
+        if agent is None or agent["state"] != self._feed.roles.waiting:
+            return False
+        waits = list(agent.get("dependencies", ()))
+        if not (added := {owner: source for owner, source in sources.items() if owner not in waits}):
+            return False
+        comment = (
+            f"Waiting on {', '.join(added)} too: {', '.join(added.values())} holds every task; "
+            "it is released when its other blockers clear too."
+        )
+        written = self._apply(name, incident_park.changes(waits, added), comment, again=again)
+        if written.ok:
+            for owner in added:
+                self._record_parked(owner, [name])
+        elif not written.transient:
+            logger.warning("task actor: %s was not made to wait on %s: %s", name, ", ".join(added), written.output)
+        return written.transient
+
     def _cite_owner(self: TaskActor, owner: str, refs: Sequence[str]) -> None:
         # the UUID comes from the board's record: an owner just filed is not in the feed yet
         if uuid := str((self._read(owner) or {}).get("uuid") or ""):
@@ -203,8 +263,9 @@ class IncidentMixin:
     def _park_finders(self: TaskActor, owner: str, source: str, finders: set[str], failing: bool) -> bool:
         """Park on `owner` each task a session that opens or joins the incident now (`finders`) holds, in Ready, Waiting, the working
         lane or Needs attention for no progress, that does not wait on it yet: never the owner or a task it depends on
-        directly or transitively. With `failing`, only one whose own open pull request's checks read failing. No other
-        task is parked: a session subscribed to the topic judges its own hold. Whether a locked board left one unparked:
+        directly or transitively. With `failing`, only one whose own open pull request's checks read failing. A session
+        subscribed to the topic judges its own hold, so no other task is parked here (`_block_each_waiting` records a
+        `global` incident on the tasks already Waiting). Whether a locked board left one unparked:
         its retry opens the incident again."""
         exempt = {owner, *self._dependency_closure(owner)}
         comment = f"Waiting on {owner}: this task's session found {source}; it is released when {owner} is Done."
@@ -223,6 +284,7 @@ class IncidentMixin:
             if failing and derivation.pr_checks_failed(self._port, self._feed.task(name, lean=True) or agent) is None:
                 continue
             changes = incident_park.changes(waits, {owner: source})
+            changes["startCriteria"] = []  # a finder's park replaces any event the task waited on
             written = self._apply(name, changes, comment, again=self.incidents_requested)
             if written.ok:
                 self._record_parked(owner, [name])  # now: a retry after a restart skips a task that waits on `owner`

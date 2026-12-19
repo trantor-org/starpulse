@@ -298,7 +298,7 @@ def default_starters(
         from starpulse.event_log import session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
-        from starpulse.runtime.session_delivery import exit_watcher, forget_ended, route, running
+        from starpulse.runtime.session_delivery import exit_watcher, forget_ended, only_waiting, route, running
         from starpulse.sessions.adapters.outbound.registry import Registry, directory
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
         from starpulse.sessions.identity import same_session
@@ -378,6 +378,7 @@ def default_starters(
                 frozen=frozen,
                 state=state,
                 waking=partial(session_tasks.waking_session, log.engine, state, harness.name),
+                waiting=only_waiting(lambda: built[1] if (built := shared.peek()) else None),
             ),
             forget_ended(registry, harness),
             exit_watcher(log, registry, harness, held_by, session_ledger()),
