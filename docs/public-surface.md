@@ -76,6 +76,10 @@ seconds it held the working lane since its last Done in each phase of the `[boar
 `deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `kind`, `size` and `effort`
 fields and the `model` that spent most outside `qa`, each `unknown` when unrecorded. A board naming no phase machine
 has none.
+`starpulse_task_phase_time_seconds{phase,kind,size,effort,model,time}` is a histogram observed with it that splits each
+phase's seconds by `time`: `silent` inside a silence over 60 s of the holder session's OTel records with no background job
+of it running (a park, a stop or an idle wait), else `working`; the two sum to the phase's seconds. A task whose session
+records were not all noted observes no split.
 `starpulse_in_progress_idle_seconds{event}` is a histogram observed when an In Progress stay moves to Review: each silence over 60 s
 between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` machines (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.
