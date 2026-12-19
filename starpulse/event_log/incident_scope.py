@@ -1,8 +1,8 @@
 """What an incident's record says, shared by the task actor that keeps it, the scheduler that pauses on it and the bridge
 that delivers it.
 
-An incident is posted to a topic (`incident.<topic>.<key>`) naming a shared thing tasks use. The board holds no task on
-one but its finder, and only a `GLOBAL` incident pauses admission. `token` is a value as one NATS subject token, and
+An incident is posted to a topic (`incident.<topic>.<key>`) naming a shared thing tasks use. The board parks no task on
+one but its finder, and only a `GLOBAL` incident pauses admission and blocks the tasks already Waiting. `token` is a value as one NATS subject token, and
 `wait_key` the spelling a wait on an event subject is matched by.
 """
 

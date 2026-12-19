@@ -35,7 +35,10 @@ owner task (a board-down one by its `INCIDENT_FRESH_S` window).
 A topic incident (any topic but `global`) that a holder hears only through its kind's `topics` reaches it only while its
 task is In Progress with an open pull request, the one state it can block: otherwise it is acked with no line, and an
 incident opened while the task was in another lane is not replayed when it returns. `incident.global.>` and a topic the
-session subscribed to with `board_subscribe` reach it in every lane.
+session subscribed to with `board_subscribe` reach it in every lane but Waiting.
+
+No incident reaches a session whose open tasks are all Waiting, so none resumes or starts one for it: it is acked with no
+line. The task actor records a `global` incident's owner as a blocker of each Waiting task instead.
 
 A pull request event judged at one head (`data.head`, the `ci` machine's CONFLICTED) is acked with no line once the
 store holds a different head for that pull request: a push already answered it, and the bridge's lag or a consumer's
@@ -49,6 +52,7 @@ import re
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from starpulse.bridge.delivery import Event, Route, session_event
 from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
@@ -65,8 +69,12 @@ from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
+from starpulse.sessions.identity import same_session
 from starpulse.sessions.ports.harness import SessionHarness
 from starpulse.sessions.ports.notify import Line, Notifier, Registration
+
+if TYPE_CHECKING:  # annotation only
+    from starpulse.board.model.board_feed import BoardFeed
 
 logger = logging.getLogger(__name__)
 
@@ -306,6 +314,22 @@ def session_gone(harness: SessionHarness) -> Callable[[str], bool]:
     return lambda name: harness.transcript_written(name) is not None and not (alive(name) or identity.live(name))
 
 
+def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
+    """Whether the session holds open tasks and every one of them is Waiting; False while the board is not built."""
+
+    def waiting(session: str) -> bool:
+        if (board := feed()) is None:
+            return False
+        lanes = {
+            row["state"]
+            for row in board.open_tasks({"assignee"})
+            if same_session(row.get("assignee"), session) and not board.roles.finished(row["state"])
+        }
+        return lanes == {board.roles.waiting}
+
+    return waiting
+
+
 def route(
     registry: Registry,
     notifier: Notifier,
@@ -319,6 +343,7 @@ def route(
     frozen: Callable[[str], bool] | None = None,
     state: Bucket | None = None,
     waking: Callable[[str, str | None], None] | None = None,
+    waiting: Callable[[str], bool] | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -402,6 +427,8 @@ def route(
                 and not _unblocking(event, lane_of, stated.working, open_pull)
                 and not _quieted(event, quiet or {}, own, harness, stated)
             ]
+            if waiting and any(event.subject.startswith(INCIDENT) for event in sent) and waiting(session):
+                sent = [event for event in sent if not event.subject.startswith(INCIDENT)]
             held = [event for event in sent if _held(event, frozen)]
             last = failed.setdefault(key, {})
             sent, marks = _unrepeated([event for event in sent if event not in held], last)

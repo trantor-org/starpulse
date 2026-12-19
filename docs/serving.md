@@ -220,7 +220,10 @@ bridge's one stream also keeps (it takes `incident.>` beside the board's own sub
 the bridge's start). A second open of the same topic and key joins the recorded owner, parking the joining finder's task
 and publishing nothing. A server whose task actor is off answers 501, and the verb fails.
 
-The board parks no other task. Each session subscribed to the topic hears the incident as one line naming the owner and
+The board parks no other task. A session whose open tasks are all Waiting is sent no incident line, so none resumes it;
+instead, while a `global` incident is open, the actor records its owner as a further dependency of each Waiting task (at
+the open, when a task enters Waiting and at the actor's start), so the task waits on both. A task waiting on an event or a
+milestone keeps that wait and is released only once it and the owner have both cleared. Each other session subscribed to the topic hears the incident as one line naming the owner and
 finder, judges whether it touches its own work, and if it does works on to the step that needs the broken thing, then
 parks itself on the owner (`board_park` `until`). A session subscribes to `incident.global.>` always, to the topics
 its task kind's `[bridge.subscriptions.<kind>] topics` name while it holds the task, and to a topic it starts using
@@ -245,7 +248,7 @@ That dependency's link row carries the kind `incident` and the incident's source
 `source` in the API); only the actor sets them, so a PATCH naming `dependencyKinds` is refused. The owner's record lists
 the tasks it parked, and `Task.incident` answers that record with the owner's fix pull requests. The card and the task
 view name the owner from the row, which archiving the owner keeps and an edit dropping the dependency removes.
-The owner, a task the owner depends on and a finder's task in Review or Needs attention never wait, except a Needs
+The owner, a task the owner depends on and a finder's task in Review or Needs attention are never parked, except a Needs
 attention task the actor parked itself for a holder idle after its nudge: a join, or any unfinished dependency, moves it
 to Waiting and drops that ask. The actor's `covering(task)` read answers the owners of the open `global` incidents, which
 hold every task but their owner and the tasks it depends on, whatever its lane. A raw publish to the subject, with no verb, has no owner task.

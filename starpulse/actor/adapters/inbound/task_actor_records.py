@@ -167,6 +167,8 @@ class RecordsMixin:
                 events += self._dependency_touched(self._dependents(name), name)
             if before is not None and lane and now[0] == self._feed.roles.done:
                 self._wake_citing(name)
+            if lane and now[0] == self._feed.roles.waiting:
+                self.block_waiting([name])
             self.touch(events, observed)
             return "unsettled" if unsettled else "derived"
 

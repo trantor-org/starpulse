@@ -6,10 +6,10 @@ from typing import Any
 
 
 def changes(dependencies: Sequence[str], sources: Mapping[str, str]) -> dict[str, Any]:
-    """The edit that parks a task, already waiting on `dependencies`, on each owner `sources` names with its incident's
-    source, which marks the link it adds. Release reads `dependencies` alone, so a marked park is released as any other.
-    The owner replaces any event the task waited on: a task holds one release gate."""
-    return {"dependencies": [*dependencies, *sources], "incidentParks": dict(sources), "startCriteria": []}
+    """The edit that makes a task, waiting on `dependencies`, wait on each owner `sources` names with its incident's
+    source too, which marks the link it adds. Release reads `dependencies` alone, so a marked one is released as any
+    other."""
+    return {"dependencies": [*dependencies, *sources], "incidentParks": dict(sources)}
 
 
 def report(finder: str, tasks: Sequence[str], failure: str) -> str:

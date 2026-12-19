@@ -82,6 +82,10 @@ class StartupMixin:
                     self._rearm(agent["id"], memories.get(agent["id"]))
         self.indexed.set()
         try:
+            self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])
+        except Exception:  # the phase exits and resumes below are still owed
+            logger.exception("task actor: cannot record the open incidents on the Waiting tasks at start")
+        try:
             self._exit_all(tasks, stop)
         except Exception:  # the changes below still have to be handled
             logger.exception("task actor: cannot send the phase exits the open tasks were owed at start")
