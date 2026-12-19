@@ -31,5 +31,5 @@ class Toggle:
 
     def set(self, value: bool) -> None:
         old = self.get()
-        self.log.put_scheduler_settings(enabled=value, enabled_at=utc(time.time()))
+        self.log.put_scheduler_settings(enabled=value, enabled_on=utc(time.time()))
         record(self.log, "enabled", old, value)

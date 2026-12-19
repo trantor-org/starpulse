@@ -247,18 +247,18 @@ class MachineRegistry:
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:
             added = insert(machine_versions).values(
-                hash=digest, machine_id=mid, document=dict(document), created_at=now
+                hash=digest, machine_id=mid, document=dict(document), created_on=now
             )
             version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
         try:
             if held is None:
-                db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_at=now))
+                db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_on=now))
                 return
             read = select(machine_versions.c.id).where(machine_versions.c.hash == held).scalar_subquery()
             moved = db.execute(
                 update(machine_active)
                 .where(machine_active.c.machine_id == mid, machine_active.c.machine_version_id == read)
-                .values(machine_version_id=version, activated_at=now)
+                .values(machine_version_id=version, activated_on=now)
             )
         except IntegrityError as error:
             raise StaleBase(f"{machine}: another version became active after {held} was read") from error

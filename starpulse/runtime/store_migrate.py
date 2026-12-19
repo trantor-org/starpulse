@@ -152,8 +152,8 @@ def _import_toggle(log: EventLog, file: Path) -> None:
         value: Any = json.loads(text)["enabled"]
     except ValueError, KeyError, TypeError:
         value = None
-    if isinstance(value, bool) and log.scheduler_settings().enabled_at is None:
-        log.put_scheduler_settings(enabled=value, enabled_at=utc(written))
+    if isinstance(value, bool) and log.scheduler_settings().enabled_on is None:
+        log.put_scheduler_settings(enabled=value, enabled_on=utc(written))
         logger.info("migrate: imported the scheduler switch from %s", file)
     _retire(file)
 

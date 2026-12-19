@@ -34,14 +34,14 @@ class MachineVersionRow(_Row):
     hash: str
     machine_id: str
     document: dict[str, JsonValue]
-    created_at: AwareDatetime
+    created_on: AwareDatetime
 
 
 class MachineActiveRow(_Row):
     id: str
     machine_id: str
     machine_version_id: str
-    activated_at: AwareDatetime
+    activated_on: AwareDatetime
 
 
 class MachineRow(_Row):
@@ -65,7 +65,7 @@ class MachineEventRow(_Row):
     machine_id: str
     event: str
     actor: str | None
-    occurred_at: AwareDatetime
+    occurred_on: AwareDatetime
     sha: str | None
     task_id: str | None
     state_id: str | None
@@ -97,7 +97,7 @@ class PolicyVersionRow(_Row):
     policy_id: str
     hash: str
     document: dict[str, JsonValue]
-    created_at: AwareDatetime
+    created_on: AwareDatetime
 
 
 class PolicyStateRow(_Row):

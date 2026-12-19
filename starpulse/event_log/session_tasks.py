@@ -91,7 +91,7 @@ def bind(
             "dispatch_name": dispatch.get("session"),
             "replaces": dispatch.get("replaces"),
             "rebind": bool(dispatch.get("rebind")),
-            "dispatched_at": at,
+            "dispatched_on": at,
         }
         if dispatch is not None
         else {}
@@ -144,7 +144,7 @@ def _of(task: str) -> Any:
 
 def started(engine: Engine, task: str) -> bool:
     """Whether a session was ever dispatched to `task`."""
-    found = select(session_tasks.c.session).where(_of(task), session_tasks.c.dispatched_at.is_not(None)).limit(1)
+    found = select(session_tasks.c.session).where(_of(task), session_tasks.c.dispatched_on.is_not(None)).limit(1)
     with engine.connect() as db:
         return db.execute(found).first() is not None
 
@@ -188,9 +188,9 @@ def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> di
     """`{session, replaces, rebind, at}` of the newest dispatch to `task` after `since` and up to `until`, else None."""
     c = session_tasks.c
     found = (
-        select(c.dispatch_name, c.replaces, c.rebind, c.dispatched_at)
-        .where(_of(task), c.dispatched_at <= until, c.dispatched_at > since)
-        .order_by(c.dispatched_at.desc())
+        select(c.dispatch_name, c.replaces, c.rebind, c.dispatched_on)
+        .where(_of(task), c.dispatched_on <= until, c.dispatched_on > since)
+        .order_by(c.dispatched_on.desc())
         .limit(1)
     )
     with engine.connect() as db:
@@ -201,5 +201,5 @@ def newest_dispatch(engine: Engine, task: str, until: float, since: float) -> di
         "session": row.dispatch_name or "",
         **({"replaces": row.replaces} if row.replaces else {}),
         **({"rebind": True} if row.rebind else {}),
-        "at": row.dispatched_at.timestamp(),
+        "at": row.dispatched_on.timestamp(),
     }

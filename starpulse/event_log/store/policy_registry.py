@@ -64,7 +64,7 @@ class PolicyRegistry:
             forget(db)
             # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
             held = db.execute(upsert.returning(policies.c.id)).scalar_one()
-            write = {"policy_id": held, "hash": digest, "document": dict(document), "created_at": utc(time.time())}
+            write = {"policy_id": held, "hash": digest, "document": dict(document), "created_on": utc(time.time())}
             db.execute(insert(policy_versions).values(write))
             db.execute(delete(policy_states).where(policy_states.c.policy_id == held))
             if states:
