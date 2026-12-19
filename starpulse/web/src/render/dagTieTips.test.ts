@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pivotTip, tieStatus, tieTip, type TipSky } from "./dagTieTips";
+import { lastRunText, pivotTip, tieStatus, tieTip, type TipSky } from "./dagTieTips";
 import type { Anchor, Orbiter } from "./dagTies";
 import type { Dag } from "../api";
 
@@ -56,6 +56,14 @@ describe("an orbiter's tooltip", () => {
     const html = plain(tieTip(o, { ...ctx, last: () => "last run 09:12 MST" }));
     expect(html).toContain("writes the states of investigating");
     expect(html).toContain("last run 09:12 MST");
+  });
+
+  it("names the date of a last run older than today, in Arizona days, and only the time of today's", () => {
+    const at = (iso: string) => Date.parse(iso) / 1000, now = at("2026-10-07T20:00:00Z");
+    const card = (ran: string) => plain(tieTip(orb("main-follow", anchor("write", "MERGED")), { ...ctx, last: () => lastRunText(at(ran), now, "24") }));
+    expect(card("2026-10-07T16:12:00Z")).toContain("last run 09:12 MST");
+    expect(card("2026-10-04T16:12:00Z")).toContain("last run Oct 4, 09:12 MST");
+    expect(card("2026-10-07T06:59:00Z")).toContain("last run Oct 6, 23:59 MST"); // the same UTC day as now
   });
 
   it("escapes a DAG name", () => {

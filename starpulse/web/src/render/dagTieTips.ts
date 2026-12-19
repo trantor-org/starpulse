@@ -1,5 +1,6 @@
 // The tooltips of the DAGs tied to a Board state (D7b). Status lives here and in the drill-in, never as text on the map.
 import type { Dag } from "../api";
+import { clockHm, fmtAt, sameDay, type ClockMode } from "../shared/clock";
 import type { Pivot, Orbiter } from "./dagTies";
 import { esc } from "./panels";
 import type { Sky } from "./sky";
@@ -12,6 +13,9 @@ interface Ctx {
 
 /** A tied DAG's status as the tooltip names it: its last run's, a failed one standing until the next green run clears it. */
 export const tieStatus = (d: Dag | undefined) => (d?.status === "failed" ? "failed · unresolved" : (d?.status ?? ""));
+
+/** When a tied DAG's last run ended, as its tooltip words it: the time, with the date when that was not today. */
+export const lastRunText = (sec: number, now: number, mode: ClockMode) => `last run ${sameDay(sec, now) ? clockHm(sec, mode) : fmtAt(sec, mode)} MST`;
 
 /** A hangar's tooltip: the DAGs it holds with their status. */
 export function pivotTip(h: Pick<Pivot, "state" | "orbs">, { sky, stateName }: Ctx): string {

@@ -33,6 +33,9 @@ export function fmtAt(sec: number, mode: ClockMode = "24"): string {
   return `${p.month} ${p.day}, ${time(p.hour, p.minute, mode)}`;
 }
 
+/** Whether two moments in epoch seconds fall on one Arizona date. */
+export const sameDay = (a: number, b: number) => Math.floor((a * 1000 + MST_MS) / 86_400_000) === Math.floor((b * 1000 + MST_MS) / 86_400_000);
+
 /** How long ago a span of seconds reaches: `now`, `5m`, `3h` or `2d`. */
 export const ago = (seconds: number) => {
   const m = Math.max(0, Math.round(seconds / 60));
