@@ -48,6 +48,8 @@ def validate(document: Any) -> None:
 def _line_of(text: str, parts: Iterable[str | int]) -> int:
     """The 1-based line of the YAML value at `parts`, or of the deepest enclosing node that exists."""
     node = yaml.compose(text)
+    if node is None:
+        return 1
     for part in parts:
         if isinstance(node, yaml.MappingNode):
             child = next((value for key, value in node.value if key.value == part), None)
