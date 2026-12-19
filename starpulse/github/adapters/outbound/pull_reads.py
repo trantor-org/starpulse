@@ -1,18 +1,16 @@
 """The PR store fields no delivery carries, read by the App-signed REST client with `If-None-Match`.
 
 `refresh` reads only what a delivery names (the spec's Field Sources table): a pull request's changed files on `opened`
-and `synchronize`, the commits behind its base on `synchronize`, and on a `push` to the base that changed one of its
-files those commits and whether it merges (the latter once per head and base tip, so a redelivery reads only those still
-unanswered), a base's required contexts on its first pull request and on each `repository_ruleset`. Each read sends
+and `synchronize`, whether it merges on a `push` to the base that changed one of its files (once per head and base tip,
+so a redelivery reads only those still unanswered), a base's required contexts on its first pull request and on each
+`repository_ruleset`. Each read sends
 the stored ETag (`mergeable` only for an answer GitHub has given, never for one still computing), so a 304
 spends no rate limit and leaves the record as it was; there is no timer. A read GitHub refuses raises `GitHubError`, which fails the
 delivery on the queue's bounded backoff, as does a push after which GitHub has not said whether a pull request it moved
-merges. A push's compare GitHub answers 404 is the exception: a retry gets the same answer, so the
-pull request is read and, when GitHub reports it over, stored ended.
+merges.
 """
 
 import json
-import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
@@ -43,8 +41,6 @@ __all__ = [
     "settle_checks",
 ]
 
-logger = logging.getLogger(__name__)
-
 #: What hears a mergeability a push to a base read for an open pull request: the record, GitHub's answer, the base tip.
 Judged = Callable[[dict[str, Any], str, str], None]
 #: What hears that a read found an open record's pull request merged or closed: the record, GitHub's pull request.
@@ -73,9 +69,8 @@ class PullReads:
     def __init__(self, client: Client, etags: Cursors) -> None:
         self._client, self._etags = client, etags
 
-    def _read(self, path: str, etag: str | None, pages: int = 1) -> tuple[Reply, list[dict[str, Any]]] | None:
-        """Up to `pages` pages of `path`, the first sent with `etag`; None when GitHub answers 304. No page past the
-        last asked for is requested, since a compare always links a next page of commits."""
+    def _read(self, path: str, etag: str | None, pages: int) -> tuple[Reply, list[dict[str, Any]]] | None:
+        """Up to `pages` pages of `path`, the first sent with `etag`; None when GitHub answers 304."""
         first = reply = self._client("GET", path, etag)
         if first.status == 304:
             return None
@@ -108,21 +103,6 @@ class PullReads:
             None if cut else [item["filename"] for item in items],
             [item["previous_filename"] for item in items if "previous_filename" in item],
         ):
-            self._etags.put(name, Cursor("", first.etag))
-
-    def behind(
-        self, repository: str, number: int, head: str, base: str, held: int | None, save: Callable[[int], bool]
-    ) -> None:
-        """Pass `save` the commits `base` has that `head` lacks, keeping the ETag only once it says it saved them;
-        nothing is saved when GitHub answers 304."""
-        name = f"behind:{repository}#{number}"
-        path = f"/repos/{repository}/compare/{head}...{base}?per_page=1"
-        stored = self._etags.get(name)
-        got = self._read(path, stored.etag if stored and held is not None else None)
-        if got is None:
-            return
-        first, _ = got
-        if save(first.body["ahead_by"]):
             self._etags.put(name, Cursor("", first.etag))
 
     def mergeable(
@@ -223,13 +203,6 @@ def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state:
     return verdict_said(current, at, say) if current.get("verdict") else {}
 
 
-def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: str, base: str) -> None:
-    held = record["detail"].get("behindMain")
-    reads.behind(
-        record["repo"], record["number"], head, base, held, lambda behind: _put(store, record, behindMain=behind)
-    )
-
-
 def _judged(
     store: PullStore,
     reads: PullReads,
@@ -261,20 +234,6 @@ def _judged(
             },
         )
     return answer is not None
-
-
-def _compared(store: PullStore, reads: PullReads, record: dict[str, Any], base: str, ended: Ended) -> None:
-    """Read `record`'s commits behind `base`. A 404 says GitHub no longer has its head, which no retry changes: the pull
-    request is read, and stored ended when GitHub says so, instead of failing every other read of the delivery."""
-    try:
-        _behind(store, reads, record, record["headRefOid"], base)
-    except GitHubError as error:
-        if error.status != 404:
-            raise
-        logger.warning(
-            "github pulls: %s#%s: GitHub answered 404 for its compare, reading it", record["repo"], record["number"]
-        )
-        reads.mergeable(record["repo"], record["number"], record["headRefOid"], partial(ended, record))
 
 
 def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str], now: float) -> None:
@@ -348,8 +307,6 @@ def refresh(
             lambda files, renamed: _put(store, record, files=files, renamedFrom=renamed),
         )
         reads.required(repository, record["baseRefName"], force=False)
-        if delivery.action == "synchronize":
-            _behind(store, reads, record, record["headRefOid"], record["baseRefName"])
         # a new head leaves the conflict verdict unknown until this answer: GitHub computes it on the first read
         closed: list[int] = []  # a pull request GitHub reports over will never be judged: no retry changes that
 
@@ -402,10 +359,7 @@ def refresh(
             return _judged(store, reads, record, tip, settled, heard, end)
 
         unjudged = [record for record in judged if not answered(record)]
-        for record in judged:
-            if record["number"] not in over:
-                _compared(store, reads, record, base, end)
-        computing = [  # the first read set GitHub computing, which the compares gave time to finish
+        computing = [  # the first read set GitHub computing: ask once more before the queue retries
             record for record in unjudged if record["number"] not in over and not answered(record)
         ]
         # no later event reads these again, so the queue delivers this push until GitHub has answered for each

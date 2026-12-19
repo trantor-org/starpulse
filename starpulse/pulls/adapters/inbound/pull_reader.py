@@ -45,8 +45,8 @@ MERGEABLE_RETRIES = 7
 ENDED = "ENDED"
 #: Seconds a Woodpecker pipeline runs at most: the bound of a head's checks, whose result deliveries end the await.
 CI_BOUND_S = 3600.0
-#: Seconds `pull_deliveries` takes to store the mergeability after a base push: its read follows the compares of every
-#: open pull request, which take minutes under load.
+#: Seconds `pull_deliveries` takes to store the mergeability after a base push: it reads every open pull request the push
+#: moved, one at a time, and retries while GitHub still computes an answer.
 JUDGE_BOUND_S = 300.0
 #: The deadline key prefix of a head's checks await, then the pull request's URL.
 CHECKS_AWAIT = "checks:"
