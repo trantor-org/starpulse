@@ -1,4 +1,4 @@
-// The archive confirm: a reason, a warning for work that outlives the task, and the writer's refusal.
+// The archive confirm: a reason, warnings for the pull request it closes and the session it leaves running, and the writer's refusal.
 import { useEffect, useState } from "react";
 import { archiveKey, archiveWarnings, postArchive } from "./archive";
 import type { Roles } from "../../api";
@@ -25,8 +25,8 @@ export function ArchiveConfirm({ task, roles, lane, reason, busy, refused, onRea
         <div className="k">{task.title} · {lane}</div>
         <div>It leaves the board for the archive. Its file, comments and history are kept; nothing else about the task changes.</div>
         {pull && (
-          <div className="warn">⚠<span>Pull request <a href={pull.url} target="_blank" rel="noopener">#{pull.number}</a> {pull.stale ? "has not been read, so it may be open" : `is open (checks ${pull.checks})`}. Archiving does not close it.
-            <span className="k3">Close or merge it on GitHub if it should not land.</span></span></div>
+          <div className="warn">⚠<span>Pull request <a href={pull.url} target="_blank" rel="noopener">#{pull.number}</a> is open (checks {pull.checks}). Archiving closes it.
+            <span className="k3">Merge it on GitHub first if it should land.</span></span></div>
         )}
         {session && (
           <div className="warn">⚠<span>An agent session is working this task ({session.machine} · {session.state}). Archiving does not stop it.

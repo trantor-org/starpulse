@@ -133,6 +133,7 @@ def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:
         "conflictVerdict": verdict.conflict,
         "threads": verdict.unresolved,
         "url": url,
+        "delivered": None,
     }
 
 

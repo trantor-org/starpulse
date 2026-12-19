@@ -3,7 +3,7 @@ import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import type { KanbanTask } from "./kanbanModel";
 import type { Pull, Roles } from "../../api";
 
-/** Work that outlives the archive: the task's open pull request and the agent session still working it. */
+/** What the confirm warns of: the open pull request the task delivers, which archiving closes, and the agent session still working it. */
 export interface ArchiveWarnings {
   pull: Pull | null;
   session: KanbanTask["live"];
@@ -12,7 +12,7 @@ export type ArchiveResult = { ok: true } | { ok: false; reason: string; skill: s
 export type ArchiveAction = "cancel" | "confirm";
 
 export const archiveWarnings = (task: KanbanTask, roles: Roles): ArchiveWarnings => ({
-  pull: task.prs.find((pr) => !pr.merged && !pr.closed) ?? null,
+  pull: task.prs.find((pr) => pr.delivered && !pr.merged && !pr.closed) ?? null,
   session: task.lane === roles.working ? task.live : null,
 });
 
