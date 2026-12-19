@@ -2,6 +2,7 @@
 import { queryString } from "../shared/nav";
 import type { Sky } from "./sky";
 import type { RawTask } from "../api";
+import { waitedKey } from "../api/stream";
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -29,7 +30,7 @@ export const machinesLine = (rows: { machine: string; state: string }[]) => rows
 export function taskPanel(o: RawTask, sky: Sky, stateName: (id: string) => string, search = globalThis.location?.search ?? ""): string {
   const onBoard = (id: string, text: string) => taskLink(id, text, search);
   const machines = Object.values(sky.flows).filter((f) => f.name !== "board").flatMap((f) => f.agents.filter((s) => s.task === o.id).map((s) => ({ machine: f.name, state: s.state })));
-  const deps = (o.dependencies ?? []).map((id) => onBoard(id, id));
+  const deps = (o.dependencies ?? []).map((id) => onBoard(waitedKey(id), id));
   const prs = (o.prs ?? []).map((url) => link(url, `#${/(\d+)\/?$/.exec(url)?.[1] ?? url}`));
   return `<span class="x">✕</span><div class="k">task · click another dot or empty space to close</div><h2>${esc(o.id)} — ${esc(o.title)}</h2>
     <table><tr><td>Status</td><td>${esc(stateName(o.state))}</td></tr><tr><td>Model</td><td>${esc(o.model)}</td></tr><tr><td>Effort</td><td>${esc(o.effort ?? "")}</td></tr>

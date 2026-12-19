@@ -128,7 +128,7 @@ is public for the names listed here:
 - `starpulse.intake.stored`: `FIELDS`, the `data` fields the intake stores for each machine's events, and `STORED`, the same grouped by the adapter that feeds each machine, for a producer that checks the events it writes against them.
 - `starpulse.github.model.keeps`: `KEEPS`, the payload paths the GitHub adapter keeps for each event type it accepts, for a consumer that checks the paths it reads against them.
 - `starpulse.pulls.adapters.outbound.pulls`: `PullStore`, the store the webhook deliveries and lifecycle events save to.
-- `starpulse.pulls.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
+- `starpulse.github.adapters.outbound.github`: `GitHubAdapter`, whose `change_ref(url)` names a GitHub pull request URL as the `change:<adapter>:<id>` reference a task link stores.
 - `starpulse.views.adapters.inbound.fastapi_document`: `render()`, the OpenAPI document of every JSON route as JSON text, for a project that checks the routes its clients name against it.
 - `starpulse.views.application.commands.policies`: `put_policy(request, name, documents, machines, registry)`, the write `PUT /api/policies/{name}` makes, for a project that checks each policy it declares writes over its own machine files.
 - `starpulse.views.application.commands.tasks`: `create_task`, `patch_task` and `Onto`, the writes `POST /api/tasks` and `PATCH /api/tasks/{id}` make, for a test that checks a project's declared policy over those writes.
@@ -197,6 +197,7 @@ Release note: the in-memory events stream fake moved out of the event log packag
 
 Release note: the board seam is gone and `native` is StarPulse's only board. `starpulse.board` no longer exports `Board`, `DEFAULT_TYPE` or the writer, reader, task, milestone and doc protocols (`MoveWriter`, `TaskEditor`, `DocCreator` and the rest); a consumer types against `NativeBoard`, whose methods keep each callable's name and signature. `starpulse.board.adapters.native.board(settings, base)` is `NativeBoard(settings, base)`, the seam module is now `starpulse.board.model.writes` and holds only `Written`, `LaneRequest` and the write constants, and `Config.board_type` is deleted. The adapter kit's `refusing` is `NullBoard`, a board that holds no tasks. The admin record's `Board` schema in the OpenAPI document is now `BoardKeeps`, its fields unchanged. An adapter or consumer that implemented or built a `Board` must change it; no board type other than the native one has been supported since the `[board] type` key was deprecated.
 
+Release note: the GitHub polling adapter moved from `starpulse.pulls.adapters.outbound.github` to `starpulse.github.adapters.outbound.github`; a consumer that imports the old path must change it.
 Release note: four modules left this list and are no longer public: the GitHub events port, the GitHub events and delivery models, and the views spend response. An adapter or consumer that imports one has no compatibility promise for it.
 
 ## Board types

@@ -41,9 +41,9 @@ lazy from starpulse.bridge.intake import STREAM, Intake
 lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
+lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 lazy from starpulse.intake.consume import dead_letter_metrics
 lazy from starpulse.metrics.adapters.outbound.history import HistoryStore
-lazy from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -188,8 +188,8 @@ def assemble(
 def _pull_reads(log: EventLog, model: ReadModel) -> Any:
     """The forge adapter the Board's pull request settles ask: its reads of GitHub, and the ends it finds posted to `log`."""
     from starpulse.board.adapters.native import HOOK_TIMEOUT
+    from starpulse.github.adapters.outbound.forge_reads import GitHubReads
     from starpulse.github.adapters.outbound.rest import connect
-    from starpulse.pulls.adapters.outbound.forge_reads import GitHubReads
     from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
     from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 

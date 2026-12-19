@@ -2,7 +2,7 @@
 import type { CreateRequest, Dependency } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
-import { dependencyOf } from "../../api/stream";
+import { dependencyOf, waitedKey } from "../../api/stream";
 import type { Incident, Roles, SpendPhase } from "../../api";
 import { KANBAN_READS } from "../../api/kanbanReads";
 import type { Judged } from "./move";
@@ -625,7 +625,7 @@ export interface DepRow { id: string; title: string | null; lane: string | null;
 /** A task's row among `tasks`, one not among them left to be read from its record. */
 export function depRow(tasks: Map<string, KanbanTask>): (id: string) => DepRow {
   return (id) => {
-    const found = tasks.get(id);
+    const found = tasks.get(waitedKey(id));
     return { id, title: found?.title ?? null, lane: found?.lane ?? null, owner: found?.labels.includes(INCIDENT_LABEL) };
   };
 }

@@ -18,6 +18,13 @@ const sky = (tasks: RawTask[]) =>
 const panel = (o: RawTask, search = "") => taskPanel(o, sky([o]), (id) => (id === "in_progress" ? "In Progress" : id), search);
 
 describe("the task panel", () => {
+  it("links a wait on one criterion to the task that holds it", () => {
+    const html = panel(task({ dependencies: ["PROJ-1#2"] }));
+
+    expect(html).toContain("task=PROJ-1\"");
+    expect(html).toContain("PROJ-1#2");
+  });
+
   it("shows the task's state, model, effort and labels, and leaves its description to the Kanban", () => {
     const html = panel(task());
 

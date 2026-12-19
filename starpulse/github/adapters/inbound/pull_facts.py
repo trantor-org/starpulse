@@ -12,9 +12,9 @@ from typing import Any
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
+from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.pulls.adapters.outbound.pull_events import Record, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.required import rollup_state, with_missing
 
 __all__ = ["FACTS", "Handler", "Kept", "forced_push", "pushed_branch", "unkept"]
 

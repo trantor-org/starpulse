@@ -56,6 +56,7 @@ _UNREAD: dict[str, Any] = {
     "final_summary": "",
     "dependencies": [],
     "dependency_kinds": {},
+    "dependency_needs": [],
     "references": [],
     **dict.fromkeys(("impact", "urgency", "source", "follows", "frozen")),
     "tier": None,
@@ -76,7 +77,17 @@ _DETAILED = frozenset({"description", "criteria", "links", "readable"})
 _UNDETAILED = {"delivered": [], "definition_of_done": [], "pause_reason": ""}
 #: The row columns a card copies as the row holds them: a read of these alone takes each row as its id, lane and them.
 _VERBATIM = frozenset(
-    {"title", "assignee", "labels", "milestone", "type", "dependencies", "dependency_kinds", "actor_memory"}
+    {
+        "title",
+        "assignee",
+        "labels",
+        "milestone",
+        "type",
+        "dependencies",
+        "dependency_kinds",
+        "dependency_needs",
+        "actor_memory",
+    }
 )
 
 #: Every card field `cards` draws: those SQL writes, and those only the feed holds.
@@ -182,6 +193,7 @@ def summary_agent(
         "type": summary["type"],
         "dependencies": list(summary.get("dependencies", ())),
         **({"dependency_kinds": dict(marks)} if (marks := summary.get("dependency_kinds")) else {}),
+        **({"dependency_needs": list(needs)} if (needs := summary.get("dependency_needs")) else {}),
         "references": list(summary.get("references", ())),
         "prs": [],
         "stored": {key: summary.get(key) for key in STORED},

@@ -170,6 +170,8 @@ describe("the Kanban page", () => {
     const stacks = () => host.querySelectorAll('#cols .col[data-lane="waiting"] .stack').length;
     health.send(HEALTH);
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓2", 1]));
+    // the card still counts its criterion wait as an open dependency
+    expect(host.querySelector('.card[data-id="PROJ-4"] .dep')?.textContent).toBe("⧗1");
 
     tasks.send({ position: 8, id: "PROJ-3", event: null, card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]) });
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));

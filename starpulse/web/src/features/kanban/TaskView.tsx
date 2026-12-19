@@ -13,6 +13,7 @@ import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
 import { SpendRail } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
+import { waitedKey } from "../../api/stream";
 import {
   FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
   type fetchSpend, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
@@ -232,9 +233,10 @@ function OffBoardDep({ id, names, roles, open }: { id: string; names: Record<str
   const [read, setRead] = useState<{ card: KanbanTask | null; record: TaskRecord } | null | undefined>(undefined);
   useEffect(() => {
     let current = true;
-    void fetchDetail(id).then((detail) => {
+    const key = waitedKey(id);
+    void fetchDetail(key).then((detail) => {
       const record = detail && recordOf(detail, roles);
-      if (current) setRead(record && { card: offBoardTask(id, record, roles, detail.dependencies), record });
+      if (current) setRead(record && { card: offBoardTask(key, record, roles, detail.dependencies), record });
     });
     return () => { current = false; };
   }, [id, roles]);
@@ -250,7 +252,7 @@ function DepRows({ rows, names, roles, open }: { rows: DepRow[]; names: Record<s
   return rows.map((r) => r.lane === null ? (
     <OffBoardDep key={r.id} id={r.id} names={names} roles={roles} open={open} />
   ) : (
-    <button key={r.id} className="dep" onClick={() => open(r.id)}><span className="id">{r.id}</span><span className="tt">{r.owner && "⚡ "}{r.title}</span><LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small /></button>
+    <button key={r.id} className="dep" onClick={() => open(waitedKey(r.id))}><span className="id">{r.id}</span><span className="tt">{r.owner && "⚡ "}{r.title}</span><LanePill lane={r.lane} role={roleOf(roles, r.lane)} name={names[r.lane] ?? r.lane} small /></button>
   ));
 }
 

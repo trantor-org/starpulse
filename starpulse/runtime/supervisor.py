@@ -1,4 +1,4 @@
-"""`serve` as a supervisor of `starpulse worker` children: `api` (the page), `contexts` (every background context but one as a thread), `pulls` (the Delivery context and its task actor).
+"""`serve` as a supervisor of `starpulse worker` children: `api` (the page), `contexts` (every background context but one as a thread), `pulls` (the Pulls context and its task actor).
 
 A child is started by `spawn` (`spawn_child`: a `subprocess`) with a pipe it exits on when `serve` dies, restarted with a growing delay when it exits and stopped with
 `serve`. Past its soft memory limit a child is replaced (the Page API starts its replacement beside it; `contexts` and `pulls` start their replacement on standby, which prepares read-only and
@@ -70,7 +70,7 @@ def adapter_contexts(config: Config) -> list[str]:
 def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
     """The command of each child `serve` supervises (`WORKER_CONTEXTS`): the Page API, the one `contexts` process,
     which runs the contexts the config names (`starpulse.runtime.contexts.contexts_of`), the `pulls` process, which runs
-    the Delivery context and its task actor alone so no other context's threads share its GIL. A rehearsal has no `pulls`."""
+    the Pulls context and its task actor alone so no other context's threads share its GIL. A rehearsal has no `pulls`."""
     tail = ["--config", str(config_path)] if config_path else []
     return {
         context: [launch.interpreter(), "-m", "starpulse", "worker", context, *tail]

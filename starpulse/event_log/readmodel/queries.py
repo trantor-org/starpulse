@@ -137,6 +137,7 @@ SUMMARY = (
     tasks.c.aliases,
     tasks.c.actor_memory,
     type_coerce(literal_column(dependency_marks(f'"{tasks.name}"."id"')), JSON).label("dependency_kinds"),
+    tasks.c.dependency_needs,
     tasks.c.model,
     tasks.c.effort,
     tasks.c.impact,

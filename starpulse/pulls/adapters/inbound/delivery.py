@@ -1,6 +1,6 @@
-"""The Delivery context's seam with `serve`: the projection out and metrics across.
+"""The Pulls context's seam with `serve`: the projection out and metrics across.
 
-The Delivery worker (`starpulse worker pulls`) is the one writer of the pull store; `serve`
+The Pulls worker (`starpulse worker pulls`) is the one writer of the pull store; `serve`
 keeps the store read-only. What the worker projects, and what `serve` must say back to it, cross JetStream key-value
 buckets (the ADR StarPulse Keeps Pull and Run State in JetStream Key-Value Buckets):
 

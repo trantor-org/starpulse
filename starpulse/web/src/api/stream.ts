@@ -85,6 +85,9 @@ type Waited = { kind: string; source?: string | null; task?: { key: string } | n
 /** A dependency as the card holds it: the key waited on, `#N` naming the criterion when it waits on one. */
 export const dependencyOf = ({ task, criterion }: Waited) => `${task?.key ?? ""}${criterion == null ? "" : `#${criterion}`}`;
 
+/** The key of the task a dependency waits on, its criterion left off. */
+export const waitedKey = (dependency: string) => dependency.split("#")[0];
+
 /** The dependencies an incident's park made, none as undefined so a card without one holds nothing for it. */
 export const parksOf = (dependencies: Waited[]) => {
   const parks = dependencies.filter((d) => d.kind === "INCIDENT").map((d) => ({ id: dependencyOf(d), source: d.source ?? "" }));

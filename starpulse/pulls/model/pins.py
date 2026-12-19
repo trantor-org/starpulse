@@ -17,7 +17,7 @@ from typing import Protocol
 
 from starpulse.contracts.pull_urls import PullAt, pull_at
 
-__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "build_commit", "contained", "link", "running_commit"]
+__all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "build_commit", "link", "running_commit"]
 
 
 @dataclass(frozen=True)
@@ -139,22 +139,3 @@ def link(
                 break
         out[child["url"]]["applied_by"] = applied
     return out
-
-
-def contained(sha: str, merged_at: str, history: Mapping | None) -> bool | None:
-    """Whether a pointer's commit contains `sha`, a merge made at `merged_at`, as its GraphQL `history` page answers it.
-
-    `history` is the pointer `Commit` node, `{history: {pageInfo: {hasNextPage}, nodes: [{oid, committedDate}]}}`,
-    newest first, or None when GitHub could not read the pointer. The merge is in the page or not; a page that
-    holds the whole history, or reaches back past the merge's time, rules it out. None means the merge is older than
-    a full page and only a `compare` can say.
-    """
-    page = (history or {}).get("history")
-    if not page or not page["nodes"]:
-        return None
-    nodes = page["nodes"]
-    if any(node["oid"] == sha for node in nodes):
-        return True
-    if not page["pageInfo"]["hasNextPage"] or merged_at > min(node["committedDate"] for node in nodes):
-        return False
-    return None

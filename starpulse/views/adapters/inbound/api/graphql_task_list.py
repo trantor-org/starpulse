@@ -74,7 +74,7 @@ _CARD_READS: dict[str, tuple[str, ...]] = {
     "pauseReason": ("description", "ask"),  # the detail a description reads draws it, from the ask
     **{name: (name,) for name in ("title", "assignee", "labels", "type")},
     "milestone": ("milestone",),
-    "dependencies": ("dependencies", "dependency_kinds"),
+    "dependencies": ("dependencies", "dependency_kinds", "dependency_needs"),
     "machineStates": ("entered_on",),
     **{name: (name,) for name in ("workable", "criteria", "readable", "phase", "substate")},
     **dict.fromkeys(("model", "effort"), ("model", "effort", "kind", "size")),

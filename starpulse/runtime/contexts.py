@@ -346,7 +346,7 @@ def default_starters(
         registry = Registry(directory(base, config.bridge.sessions_dir))
         events = None
         if config.producers:
-            from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
+            from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
             from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
             from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens
             from starpulse.runtime.assembly import declared
