@@ -257,10 +257,13 @@ def _changed(
         each for each in current.get("startCriteria") or [] if each.get("gate") == "stop" and each["kind"] != "pushback"
     ]
     if "description" in todo and (stops := _stops(todo["description"])) != held:
-        todo["startCriteria"] = [
-            *stops,
-            *(each for each in todo.get("startCriteria", []) if each["kind"] == "pushback"),
-        ]
+        if stops:
+            todo["startCriteria"] = [
+                *stops,
+                *(each for each in todo.get("startCriteria", []) if each["kind"] == "pushback"),
+            ]
+        else:  # an empty `startCriteria` replaces the event waits, never the stop criteria
+            todo[criteria.CLEAR_STOPS] = True
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
@@ -297,7 +300,7 @@ def _edited_as(
 
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
-    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria"}
+    named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", criteria.CLEAR_STOPS: "startCriteria"}
     changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
         task=task,
@@ -393,7 +396,13 @@ def _edited(
         written = record_written(
             feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
         )
-    return _edit_reply(task, todo, written)
+        reply = _edit_reply(task, todo, written)
+        # a change sent is not a change stored: a scope the write leaves as it was is not named
+        if "startCriteria" in reply.changed and (board.read(task) or {}).get("startCriteria") == current.get(
+            "startCriteria"
+        ):
+            reply.changed.remove("startCriteria")
+    return reply
 
 
 def _edited_seeded(

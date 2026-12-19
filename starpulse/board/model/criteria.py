@@ -20,6 +20,7 @@ __all__ = [
     "answer_of",
     "asks",
     "authored",
+    "cleared_stops",
     "commits",
     "expect_dates",
     "meet_answer",
@@ -39,6 +40,8 @@ PUSHBACK = "pushback"
 OPERATOR_ANSWER = "operator_answer"
 #: The edit change, no record field, that drops the unmet `operator_answer` criterion of an ask its holder withdrew.
 WITHDRAW_ASK = "withdrawAsk"
+#: The edit change, no record field, that drops the `check` stop criteria of a description naming no stop condition.
+CLEAR_STOPS = "clearStops"
 _Entries = Sequence[dict[str, Any]]
 
 
@@ -154,6 +157,11 @@ def stop_entries(conditions: Sequence[str]) -> list[dict[str, Any]]:
         {"id": f"stop-{n}", "kind": "check", "gate": "stop", "subject": text, "met": False}
         for n, text in enumerate(conditions, 1)
     ]
+
+
+def cleared_stops(entries: _Entries) -> list[dict[str, Any]]:
+    """`entries` without the `stop` criteria `stop_entries` makes."""
+    return [each for each in entries if _scope(each) != ("check", "stop")]
 
 
 def waits(entries: _Entries) -> list[dict[str, Any]]:
