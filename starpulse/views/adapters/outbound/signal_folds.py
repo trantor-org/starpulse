@@ -53,14 +53,14 @@ _APPENDED = (
                 case(
                     (
                         and_(_EVENT.machine_id == machine_refs.id_of(BOARD_MACHINE), _EVENT.state_id.is_not(None)),
-                        _EVENT.occurred_at,
+                        _EVENT.occurred_on,
                     )
                 )
             )
         ),
         func.max(_EVENT.seq),
     )
-    .where(_EVENT.seq > bindparam("seq"), _UNINDEXED_TASK.is_not(None), _EVENT.occurred_at >= bindparam("since"))
+    .where(_EVENT.seq > bindparam("seq"), _UNINDEXED_TASK.is_not(None), _EVENT.occurred_on >= bindparam("since"))
     .group_by(_UNINDEXED_TASK)
 )
 #: Moves when a machine event is recorded: what the follower's pass reads; a fold's spend wakes it through the bucket.

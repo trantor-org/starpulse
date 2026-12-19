@@ -81,7 +81,7 @@ def _row(
 _OVERCOUNTED = (
     f"SELECT asked.value FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
-    f"WHERE event.occurred_at < :before AND EXISTS (SELECT 1 FROM {task_spend.name} AS spent "
+    f"WHERE event.occurred_on < :before AND EXISTS (SELECT 1 FROM {task_spend.name} AS spent "
     "WHERE spent.machine_event_id = event.id) GROUP BY asked.value HAVING count(*) >= 2"
 )
 
@@ -99,8 +99,8 @@ def overcounted(engine: Engine, tasks: Iterable[str], before: float) -> set[str]
 _AT = (
     f"SELECT (SELECT event.id FROM {machine_events.name} AS event "
     f"WHERE event.task_id = {task_uuid.stored_sql("json_extract(asked.value, '$.task')")} "
-    "AND event.state_id IS NOT NULL AND event.occurred_at <= json_extract(asked.value, '$.at') "
-    "ORDER BY event.occurred_at DESC, event.seq DESC LIMIT 1) FROM json_each(:rows) AS asked ORDER BY asked.key"
+    "AND event.state_id IS NOT NULL AND event.occurred_on <= json_extract(asked.value, '$.at') "
+    "ORDER BY event.occurred_on DESC, event.seq DESC LIMIT 1) FROM json_each(:rows) AS asked ORDER BY asked.key"
 )
 _COLUMNS = ("id", "machine_event_id", "model", "effort", *_TOTALS)
 #: Adds every row of `:rows`; `WHERE true` keeps SQLite from reading `ON CONFLICT` as a join's.
@@ -124,9 +124,9 @@ _KEY = f"(SELECT key FROM {machine_states.name} WHERE id = event.state_id)"
 #: back. `quote` keeps every bit of a REAL, which JSON would round.
 _STAYS = (
     f"WITH held AS (SELECT asked.value AS asked, event.task_id, {_NAME} AS machine, {_KEY} AS state,"
-    " event.occurred_at AS entered_at, "
-    "lead(event.occurred_at) OVER (PARTITION BY asked.value, event.task_id, event.machine_id "
-    "ORDER BY event.occurred_at, event.seq) AS left_at "
+    " event.occurred_on AS entered_at, "
+    "lead(event.occurred_on) OVER (PARTITION BY asked.value, event.task_id, event.machine_id "
+    "ORDER BY event.occurred_on, event.seq) AS left_at "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     f"WHERE event.state_id IS NOT NULL AND (:machine IS NULL OR event.machine_id = {_MACHINE})) "
@@ -137,8 +137,8 @@ _STAYS = (
 )
 #: Each spend row of the tasks asked for, with the time of its event.
 _POINTS = (
-    f"SELECT json_group_array(json_array(asked.value, quote({epoch_sql('event.occurred_at')}), "
-    f"{', '.join(f'spent.{name}' for name in _POINT[:-1])}, quote(spent.wte)) ORDER BY event.occurred_at) "
+    f"SELECT json_group_array(json_array(asked.value, quote({epoch_sql('event.occurred_on')}), "
+    f"{', '.join(f'spent.{name}' for name in _POINT[:-1])}, quote(spent.wte)) ORDER BY event.occurred_on) "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     f"JOIN {task_spend.name} AS spent ON spent.machine_event_id = event.id"
@@ -148,8 +148,8 @@ _POINTS = (
 #: `moved`: each state each task asked for entered on a machine, and when it left. A row that repeats the state the task
 #: holds opens no Stay, so an open Stay (no `left_at`) is never counted in part.
 _MOVED = (
-    "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state_id AS state, event.occurred_at AS at, event.seq, "
-    "lag(event.state_id) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_at, event.seq) AS held "
+    "WITH seen AS (SELECT asked.value AS asked, event.task_id, event.state_id AS state, event.occurred_on AS at, event.seq, "
+    "lag(event.state_id) OVER (PARTITION BY asked.value, event.task_id ORDER BY event.occurred_on, event.seq) AS held "
     f"FROM json_each(:tasks) AS asked CROSS JOIN {machine_events.name} AS event "
     f"ON event.task_id = {task_uuid.stored_sql('asked.value')} "
     f"WHERE event.state_id IS NOT NULL AND event.machine_id = {_MACHINE}), "

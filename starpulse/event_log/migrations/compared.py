@@ -11,6 +11,13 @@ _LEGACY_COLUMNS = {
     ("tasks", "meta"),
     *(("tasks", name) for name in ("created_at", "updated_at", "entered_at", "archived_at")),
     ("machine_tasks", "active_at"),
+    ("adapter_config", "updated_at"),
+    ("machine_active", "activated_at"),
+    ("machine_events", "occurred_at"),
+    ("machine_versions", "created_at"),
+    ("policy_versions", "created_at"),
+    ("scheduler_settings", "enabled_at"),
+    ("session_tasks", "dispatched_at"),
 }
 
 

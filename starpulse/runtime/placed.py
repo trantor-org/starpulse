@@ -170,15 +170,15 @@ def _record_board(engine: Engine, document: dict[str, Any], digest: str, now: da
         mid = machine_refs.machine_id(db, TASK_MACHINE)
         version = db.execute(select(machine_versions.c.id).where(machine_versions.c.hash == digest)).scalar()
         if version is None:
-            added = insert(machine_versions).values(hash=digest, machine_id=mid, document=document, created_at=now)
+            added = insert(machine_versions).values(hash=digest, machine_id=mid, document=document, created_on=now)
             version = db.execute(added.returning(machine_versions.c.id)).scalar_one()
         if held is None:
-            db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_at=now))
+            db.execute(insert(machine_active).values(machine_id=mid, machine_version_id=version, activated_on=now))
         else:
             db.execute(
                 update(machine_active)
                 .where(machine_active.c.machine_id == mid)
-                .values(machine_version_id=version, activated_at=now)
+                .values(machine_version_id=version, activated_on=now)
             )
         index_states(db, TASK_MACHINE, document["states"], {})
 

@@ -14,13 +14,13 @@ from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
 __all__ = ["of_task", "path_of"]
 
 _C = machine_events.c
-_ORDER = (_C.occurred_at, _C.seq)
+_ORDER = (_C.occurred_on, _C.seq)
 
 
 #: Every event of the task named `task` on a machine but the board's, built once since building it per call cost more than running it.
 _OF_TASK = (
     select(
-        epoch(_C.occurred_at).label("at"),
+        epoch(_C.occurred_on).label("at"),
         machine_refs.name_of(_C.machine_id).label("machine"),
         _C.event,
         machine_refs.key_of(_C.state_id).label("state"),
@@ -42,7 +42,7 @@ def path_of(db: Connection, task: str, machine: str) -> list[tuple[float, str, s
     """`task`'s events on `machine`, oldest first, as `(at, event, state)`, read as one row so a busy server is waited
     on once rather than at every event."""
     step = func.json_array(
-        func.printf("%!.17g", epoch(_C.occurred_at)), _C.event, machine_refs.key_of(_C.state_id)
+        func.printf("%!.17g", epoch(_C.occurred_on)), _C.event, machine_refs.key_of(_C.state_id)
     )  # the time whole
     query = select(func.json_group_array(step).aggregate_order_by(*_ORDER)).where(
         _C.task_id == task_uuid.of(task),

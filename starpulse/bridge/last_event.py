@@ -80,14 +80,14 @@ def _stored_run(engine: Engine, entity: str, run: str) -> str:
 def _stored(engine: Engine, entity: str, run: str) -> tuple[str, str | None, float] | None:
     c = machine_events.c
     newest = (
-        select(c.event, c.sha, c.occurred_at)
+        select(c.event, c.sha, c.occurred_on)
         .where(c.machine_id == id_of(entity), c.run == run)
         .order_by(c.seq.desc())
         .limit(1)
     )
     with engine.connect() as db:
         row = db.execute(newest).first()
-    return (row.event, row.sha, row.occurred_at.timestamp()) if row else None
+    return (row.event, row.sha, row.occurred_on.timestamp()) if row else None
 
 
 def _last(engine: Engine, subject: str, since: float) -> tuple[str | None, str | None]:

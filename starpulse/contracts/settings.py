@@ -99,7 +99,7 @@ class SchedulerSettings(_Row):
     which admit nothing."""
 
     enabled: StrictBool = False
-    enabled_at: AwareDatetime | None = Field(default=None, description="When `enabled` last changed.")
+    enabled_on: AwareDatetime | None = Field(default=None, description="When `enabled` last changed.")
     full_accounts: StrictBool = False
     harness: Harness = Harness.CLAUDE_CODE
     session_cap_claude_code: Annotated[StrictInt, Field(gt=0)] | None = None

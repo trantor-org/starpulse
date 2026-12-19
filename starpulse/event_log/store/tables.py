@@ -47,7 +47,7 @@ policy_versions = Table(
     Column("policy_id", String(36), ForeignKey("policies.id"), nullable=False),
     Column("hash", String, nullable=False, index=True),
     Column("document", JSON, nullable=False),
-    Column("created_at", UtcDateTime, nullable=False),
+    Column("created_on", UtcDateTime, nullable=False),
 )
 
 #: The state each end of a governing policy's Transition hooks named, by id. A machine write replaces its state rows

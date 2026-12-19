@@ -175,14 +175,14 @@ event_outbox = Table(
 )
 
 #: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration
-#: that made the table seeds the row, and a write names the columns it changes. `enabled_at` is the epoch second the
+#: that made the table seeds the row, and a write names the columns it changes. `enabled_on` is when the
 #: switch last changed; a null cap or limit leaves `starpulse.toml`'s in force.
 scheduler_settings = Table(
     "scheduler_settings",
     metadata,
     Column("id", Integer, primary_key=True),
     Column("enabled", Boolean, nullable=False, server_default=text("0")),
-    Column("enabled_at", UtcDateTime),
+    Column("enabled_on", UtcDateTime),
     Column("full_accounts", Boolean, nullable=False, server_default=text("0")),
     Column("harness", String, nullable=False, server_default=text("'claude-code'")),
     Column("session_cap_claude_code", Integer),
@@ -252,7 +252,7 @@ adapter_config = Table(
     Column("name", String, primary_key=True),
     Column("enabled", Boolean, nullable=False),
     Column("settings", JSON, nullable=False),
-    Column("updated_at", UtcDateTime, nullable=False),
+    Column("updated_on", UtcDateTime, nullable=False),
 )
 
 #: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
@@ -387,7 +387,7 @@ machine_versions = Table(
     Column("hash", String, nullable=False, unique=True),
     Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False),
     Column("document", JSON, nullable=False),
-    Column("created_at", UtcDateTime, nullable=False),
+    Column("created_on", UtcDateTime, nullable=False),
     UniqueConstraint("machine_id", "id", name="uq_machine_versions_machine_id_id"),
 )
 
@@ -398,7 +398,7 @@ machine_active = Table(
     uuid_id(),
     Column("machine_id", String(36), ForeignKey("machines.id"), nullable=False, unique=True),
     Column("machine_version_id", String, nullable=False),
-    Column("activated_at", UtcDateTime, nullable=False),
+    Column("activated_on", UtcDateTime, nullable=False),
     ForeignKeyConstraint(["machine_id", "machine_version_id"], ["machine_versions.machine_id", "machine_versions.id"]),
 )
 
@@ -458,7 +458,7 @@ machine_events = Table(
     Column("machine_id", String(36), nullable=False),
     Column("event", String, nullable=False),
     Column("actor", String),
-    Column("occurred_at", UtcDateTime, nullable=False),
+    Column("occurred_on", UtcDateTime, nullable=False),
     Column("sha", String),
     Column("task_id", String, task_key()),
     #: The state the event left the task in and the machine version active when it was recorded; null in a row recorded
@@ -466,9 +466,9 @@ machine_events = Table(
     Column("state_id", String(36)),
     Column("machine_version_id", String),
     *machine_constraints(),
-    Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_at"),
-    Index("ix_machine_events_run", "run", "machine_id", "occurred_at"),
-    Index("ix_machine_events_machine", "machine_id", "occurred_at"),
+    Index("ix_machine_events_task_id", "task_id", "machine_id", "occurred_on"),
+    Index("ix_machine_events_run", "run", "machine_id", "occurred_on"),
+    Index("ix_machine_events_machine", "machine_id", "occurred_on"),
 )
 
 #: The machine whose events are a task's lane moves: `event` is `to_<lane>` and `state` the lane entered.
@@ -571,7 +571,7 @@ task_spend = Table(
 
 #: The task (its UUID, `task_id`) the board dispatched each session to, by the session's own (transcript) id, a UUID, with
 #: the harness' enum name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the
-#: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_at` are the
+#: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_on` are the
 #: newest dispatch's: the session name it carried, the holder it replaced, whether it resumed a parked session, and
 #: when; null for a session no dispatch bound. `model` and `effort` did most of the session's main-thread work, as the
 #: session ledger folds its telemetry; null before any. `reason` is why the session started: `claim` for a dispatch nothing
@@ -587,11 +587,11 @@ session_tasks = Table(
     Column("dispatch_name", String),
     Column("replaces", String),
     Column("rebind", Boolean),
-    Column("dispatched_at", UtcDateTime),
+    Column("dispatched_on", UtcDateTime),
     Column("model", String),
     Column("effort", String),
     Column("reason", String),
     one_of("session_tasks", "harness", [harness.value for harness in Harness]),
     UniqueConstraint("harness", "session"),
-    Index("ix_session_tasks_task_id", "task_id", "dispatched_at"),
+    Index("ix_session_tasks_task_id", "task_id", "dispatched_on"),
 )

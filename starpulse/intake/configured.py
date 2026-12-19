@@ -60,7 +60,7 @@ class Adapters:
             kind.parse(kept)
         except ValueError as exc:
             raise InvalidSettings(str(exc)) from exc
-        row = {"name": name, "enabled": on, "settings": kept, "updated_at": time.time()}
+        row = {"name": name, "enabled": on, "settings": kept, "updated_on": time.time()}
         upsert = sqlite.insert(adapter_config).values(row)
         with self._engine.begin() as db:
             db.execute(upsert.on_conflict_do_update(index_elements=[adapter_config.c.name], set_=row))

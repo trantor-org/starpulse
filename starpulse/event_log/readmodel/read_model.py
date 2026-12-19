@@ -464,7 +464,7 @@ class ReadModel:
                 machine_events.c.task_id == task_uuid.of(task),
                 machine_events.c.machine_id == machine_refs.id_of(machine),
             )
-            .order_by(machine_events.c.occurred_at, machine_events.c.seq)
+            .order_by(machine_events.c.occurred_on, machine_events.c.seq)
         )
         with self._reading() as db:
             return [{"state": row.state, "event": row.event} for row in db.execute(statement)]
@@ -536,7 +536,7 @@ class ReadModel:
                 machine_refs.name_of(c.machine_id),
                 c.event,
                 machine_refs.key_of(c.state_id),
-                c.occurred_at,
+                c.occurred_on,
                 c.event_id,
                 c.actor,
             )
@@ -546,7 +546,7 @@ class ReadModel:
                     and_(c.run == task, c.task_id.is_(None), c.machine_id.in_(kept_runs)),
                 )
             )
-            .order_by(c.occurred_at, c.seq)
+            .order_by(c.occurred_on, c.seq)
         )
         found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
         with self._reading() as db:
