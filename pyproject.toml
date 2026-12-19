@@ -98,6 +98,7 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "schemas/*.graphql", "schem
 [tool.uv]
 cache-keys = [
     { file = "pyproject.toml" },
+    { file = "build_backend/*.py" },
     { file = "starpulse/**/*.py" },
     { file = "starpulse/static/**/*" },
     { file = "starpulse/schemas/*.schema.json" },
