@@ -4,7 +4,11 @@
 the moves along each transition a machine declares (the board's lanes and every other machine's events), and
 `starpulse_task_lane_duration_seconds` and `starpulse_job_run_duration_seconds` the seconds a task stayed in a lane and a
 run took from its first event to its machine's final state. `starpulse_task_phase_seconds` is the In Progress seconds of
-each task reaching done, per phase. `starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
+each task reaching done, per phase, and `starpulse_task_phase_time_seconds` those seconds split by `time`: `silent`
+while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
+`working`. A task whose silences were not all kept observes no split. The jobs' intervals, from a settle that lists one
+running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
+`starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
 `GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
 `starpulse_in_progress_review_seconds_total` those stays' seconds; a replaced worker drops the stays it had open.
 `starpulse_harness_active_no_event_seconds` is the seconds
@@ -16,6 +20,7 @@ its multiprocess file, and the replacement's durable readers take the entries ap
 """
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -26,10 +31,12 @@ from prometheus_client import CollectorRegistry, Counter, Histogram
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
+from starpulse.board.adapters.holder_idle import waiting
 from starpulse.contracts.classification import TaskType
 from starpulse.event_log import events, kept, lane_events, readers, session_activity
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.transitions import Table, tables
 
@@ -38,6 +45,8 @@ logger = logging.getLogger(__name__)
 BOARD = "board"
 #: The key of the `state` bucket keeping the last activity `active` reads, for the no-event gauge.
 ACTIVE = "flows.active"
+#: The map of the `state` bucket keeping each task's background job intervals, as `[from, to]`, `to` null while one runs.
+BACKGROUND = "flows.background"
 DONE_METRIC = "starpulse_tasks_done_total"
 DONE_HELP = "Lane entries into the done lane, per task type; a type outside the task type enum counts as other."
 TRANSITIONS_METRIC = "starpulse_machine_transitions_total"
@@ -51,6 +60,11 @@ JOB_SECONDS_HELP = (
 PHASE_SECONDS_METRIC = "starpulse_task_phase_seconds"
 PHASE_SECONDS_HELP = (
     "In Progress seconds of a task per phase, observed when it reaches done, by kind, size, effort and model."
+)
+PHASE_TIME_METRIC = "starpulse_task_phase_time_seconds"
+PHASE_TIME_HELP = (
+    "The seconds of starpulse_task_phase_seconds split by time: working while the holder's session sent records or ran "
+    "a tool call or background job, else silent."
 )
 IDLE_METRIC = "starpulse_in_progress_idle_seconds"
 IDLE_HELP = (
@@ -75,10 +89,12 @@ GAP_MACHINES = frozenset(
     {"harness", "in-progress", "build", "deliver", "review-fix", "qa"}  # lane-rule: machine names, no lane
 )
 CLAIMED = "CLAIMED"
-GAP_S = 60.0
+GAP_S = session_activity.QUIET_S
 #: The `type` label of a done task whose type the task type enum does not name.
 OTHER_TYPE = "other"
 _HARNESS = "harness"
+#: The harness events at which a session's background jobs are over, unless a settle lists one still running.
+_JOBS_OVER = frozenset({"SESSION_SETTLED", "SESSION_ENDED", "SESSION_DISPATCHED"})
 
 
 @dataclass
@@ -100,7 +116,8 @@ class FlowAggregates:
     """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
     for the move recorded at a time and when it had entered that lane, both None for its creation. `phase_time` answers,
-    for a task that reached done at a time, its labels and its seconds per phase, or None."""
+    for a task that reached done at a time, its labels, its seconds per phase and the silent ones of each (None when not
+    known), or None. `background` holds the job intervals kept before; a task's are dropped at `done` or `final`."""
 
     def __init__(
         self,
@@ -112,14 +129,17 @@ class FlowAggregates:
         running: Callable[[str], bool] = lambda _task: False,
         open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
         moved: Callable[[str, float], tuple[str | None, float | None]] = lambda _task, _at: (None, None),
-        phase_time: Callable[[str, float], tuple[Mapping[str, str], Mapping[str, float]] | None] = lambda _task, _at: (
-            None
-        ),
+        phase_time: Callable[
+            [str, float], tuple[Mapping[str, str], Mapping[str, float], Mapping[str, float] | None] | None
+        ] = lambda _task, _at: None,
         review: str = "",
+        final: str = "",
+        background: Mapping[str, list] = {},
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
-        self._phase_time, self._review = phase_time, review
+        self._phase_time, self._review, self._over = phase_time, review, {done, final}
+        self._background = dict(background)
         self._tables: dict[str, Table] = tables({**sessions, **machines})
         self._names = [name for name in machines if name in self._tables]
         board = machines.get(BOARD, {"states": (), "transitions": ()})
@@ -137,6 +157,13 @@ class FlowAggregates:
             PHASE_SECONDS_METRIC,
             PHASE_SECONDS_HELP,
             ["phase", "kind", "size", "effort", "model"],
+            buckets=PHASE_BOUNDS_S,
+            registry=self.registry,
+        )
+        self._split_hist = Histogram(
+            PHASE_TIME_METRIC,
+            PHASE_TIME_HELP,
+            ["phase", "kind", "size", "effort", "model", "time"],
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
         )
@@ -196,9 +223,14 @@ class FlowAggregates:
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
-                labels, seconds = timed or ({}, {})
+                labels, seconds, silent = timed or ({}, {}, None)
                 for phase, spent in seconds.items():
                     self._phase_hist.labels(phase=phase, **labels).observe(spent)
+                    if silent is not None:
+                        for split, part in (("working", spent - silent[phase]), ("silent", silent[phase])):
+                            self._split_hist.labels(phase=phase, time=split, **labels).observe(part)
+            if lane in self._over:
+                self._background.pop(task, None)
 
     def handle_event(self, entry: Entry) -> None:
         machine, event = entry.fields.get("machine"), entry.fields.get("event")
@@ -206,6 +238,8 @@ class FlowAggregates:
         if not key or not event:
             return
         with self._lock:
+            if machine == _HARNESS and event in _JOBS_OVER and entry.fields.get("task"):
+                self._jobs(key, float(entry.fields.get("time") or entry.at), waiting(entry.fields.get("data")))
             if key in self._stays and machine in GAP_MACHINES and event in self._idle_hist:
                 self._stays[key].note(entry.at, event)
             if key in self._last and machine in self._work:
@@ -232,6 +266,18 @@ class FlowAggregates:
                 del self._run_start[machine, key]
                 self._job_hist[machine].observe(max(0.0, entry.at - started))
 
+    def _jobs(self, task: str, at: float, running: bool) -> None:
+        """Open `task`'s job interval at `at` when a job is `running`, else close the open one."""
+        held = self._background.get(task, [])
+        if running == bool(held and held[-1][1] is None):
+            return
+        self._background[task] = [*held, [at, None]] if running else [*held[:-1], [held[-1][0], at]]
+
+    def background(self) -> dict[str, list]:
+        """Each open task's background job intervals."""
+        with self._lock:
+            return dict(self._background)
+
     def active(self) -> dict[str, float]:
         """The last activity of each working task whose harness reads active or whose holder a running shell keeps busy."""
         working = {task["id"] for task in self._open_tasks() if task["state"] == self._working}
@@ -252,10 +298,11 @@ def start(
     lane_path: Callable[[str], list[dict]],
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
-    phase_time: Callable[[str, float, str, str, str], tuple[dict[str, str], dict[str, float]] | None] | None = None,
+    phase_time: Callable[..., tuple[dict[str, str], dict[str, float], dict[str, float] | None] | None] | None = None,
 ) -> FlowAggregates:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
-    activity in `state` after each batch that changed it, and once at start; the aggregates it counts in are returned.
+    activity and the background jobs in `state` after each batch that changed them, and once at start; the aggregates it
+    counts in are returned.
     `lane_path` answers a task's recorded lane changes, and `phase_time` (`HistoryStore.phase_time`) its time per phase;
     a board naming no phase machine observes none."""
 
@@ -266,11 +313,16 @@ def start(
                 return step["from"], path[index - 1]["at"] if index else None
         return None, None
 
-    def timed(task: str, at: float) -> tuple[dict[str, str], dict[str, float]] | None:
+    def timed(task: str, at: float) -> tuple[dict[str, str], dict[str, float], dict[str, float] | None] | None:
         if phase_time is None or not feed.phase_machine:
             return None
-        return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done)
+        quiet = session_activity.quiet(state, task)
+        if quiet is not None:
+            for start, end in aggregates.background().get(task, []):  # a job with no end still runs
+                quiet = session_activity.without(quiet, start, math.inf if end is None else end)
+        return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done, quiet)
 
+    jobs = kept.load_map(state, BACKGROUND)
     aggregates = FlowAggregates(
         feed.machines,
         feed.roles.working,
@@ -282,13 +334,20 @@ def start(
         moved=moved,
         phase_time=timed,
         review=feed.roles.review,
+        final=feed.roles.final,
+        background=jobs,
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream
 
     def keep() -> None:
-        nonlocal written
+        nonlocal written, jobs
         with guard:  # a failure reaches the reader, which tries again before it acks the batch
+            if (running := aggregates.background()) != jobs:
+                for task in jobs.keys() | running.keys():
+                    if jobs.get(task) != running.get(task):
+                        kept.keep_entry(state, BACKGROUND, task, running.get(task))
+                jobs = running
             if (found := aggregates.active()) != written:
                 kept.keep(state, ACTIVE, found)
                 written = found
@@ -299,7 +358,7 @@ def start(
         threading.Thread(
             target=reader.run,
             args=(handle, stop),
-            kwargs={"transient": (OperationalError,), "after_batch": keep},
+            kwargs={"transient": (OperationalError, Unavailable), "after_batch": keep},
             name=f"flow-{stream}",
             daemon=True,
         ).start()

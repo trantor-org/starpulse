@@ -586,18 +586,25 @@ class HistoryStore:
         return totals_in(self.engine, tasks, BOARD_MACHINE, state)
 
     def phase_time(
-        self, task: str, at: float, machine: str, working: str, done: str
-    ) -> tuple[dict[str, str], dict[str, float]] | None:
-        """The seconds per phase of the work that reached `done` at `at` (`spend.time_in_phases`), under the task's
-        `kind`, `size`, `effort` and `model` labels, each `unknown` when unrecorded; None for no time in `working`."""
+        self,
+        task: str,
+        at: float,
+        machine: str,
+        working: str,
+        done: str,
+        quiet: Iterable[tuple[float, float]] | None = None,
+    ) -> tuple[dict[str, str], dict[str, float], dict[str, float] | None] | None:
+        """The seconds per phase of the work that reached `done` at `at` and the silent ones of each
+        (`spend.time_in_phases`), under the task's `kind`, `size`, `effort` and `model` labels, each `unknown` when
+        unrecorded; None for no time in `working`."""
         held = task_stays(self.engine, [task], live=True)[task]
-        seconds, model = time_in_phases(held, machine, working, done, at)
+        seconds, silent, model = time_in_phases(held, machine, working, done, at, quiet)
         if not seconds:
             return None
         names = ("kind", "size", "effort")
         facts = self._facts([task], *names).get(task, {})
         labels = {name: str(facts.get(name) or "unknown") for name in names}
-        return labels | {"model": model or "unknown"}, seconds
+        return labels | {"model": model or "unknown"}, seconds, silent
 
     #: The Stay a `stay_rows` row holds, as `stays` answers it.
     stay_of = staticmethod(stay_of)

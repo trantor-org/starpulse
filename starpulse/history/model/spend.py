@@ -57,6 +57,9 @@ _OWN_PHASES = PHASES[2:]
 _REVIEWED = ("qa", "deliver")
 #: The norm cells' phase key for a task's whole spend.
 _WHOLE = "whole"
+#: A task's first noted record comes within this of its first stay in the working lane. A later one follows records the
+#: activity no longer holds: it drops a task's entry after days with none.
+_DROPPED_S = 3 * 24 * 3600.0
 
 
 def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], dict[str, float]]:
@@ -107,10 +110,16 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
 
 
 def time_in_phases(
-    held: list[dict[str, Any]], machine: str, working: str, done: str, at: float
-) -> tuple[dict[str, float], str]:
+    held: list[dict[str, Any]],
+    machine: str,
+    working: str,
+    done: str,
+    at: float,
+    quiet: Iterable[tuple[float, float]] | None = None,
+) -> tuple[dict[str, float], dict[str, float] | None, str]:
     """The seconds the task of `held` (`stays.of_tasks`, open ones too) spent in the board lane `working` per phase, since
-    it last reached `done` before `at`, and the model that did that work ("" for none). The phase is the one `machine`
+    it last reached `done` before `at`, how many of each phase's fell in a silence of `quiet` (None with no `quiet`),
+    and the model that did that work ("" for none). The phase is the one `machine`
     holds: its `build` is `implement`, as is the time before its first Stay, and its `qa`, `deliver` and `review_fix`
     each open their own, so a stay in the lane resumes the phase the task left in and the phases sum to the lane's time.
     The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one."""
@@ -124,24 +133,34 @@ def time_in_phases(
         for stay in held
         if stay["machine"] == machine and stay["state"] in ("build", *_OWN_PHASES) and stay["enteredAt"] > since
     ]
-    seconds: dict[str, float] = defaultdict(float)
+    spans: list[tuple[str, float, float]] = []
     reviewed = []
     for stay in worked:
         start, end = stay["enteredAt"], stay["enteredAt"] + stay["seconds"]
         name = next((mark["state"] for mark in reversed(marks) if mark["enteredAt"] < start), "build")
         for mark in marks:
             if stay["enteredAt"] <= mark["enteredAt"] < end:
-                seconds[name] += mark["enteredAt"] - start
+                spans.append((name, start, mark["enteredAt"]))
                 name, start = mark["state"], mark["enteredAt"]
                 reviewed += [mark] if name == "qa" else []
+        spans.append((name, start, end))
+    silences = None if quiet is None else list(quiet)
+    # the silence from 0 ends at the first record noted: one long after the work began follows records dropped since
+    if silences and worked and any(a == 0 and b - worked[0]["enteredAt"] > _DROPPED_S for a, b in silences):
+        silences = None
+    seconds: dict[str, float] = defaultdict(float)
+    silent: dict[str, float] = defaultdict(float)
+    for name, start, end in spans:
+        name = "implement" if name == "build" else name
         seconds[name] += end - start
+        silent[name] += sum(max(0.0, min(end, ended) - max(start, began)) for began, ended in silences or ())
     lensed, weight = _totals(reviewed), defaultdict[str, float](float)
     for pair, row in _totals(worked).items():
         if pair[0] and row["steps"] > lensed[pair]["steps"]:
             weight[pair[0]] += row["wte"] - lensed[pair]["wte"]
     model = max(weight, key=weight.__getitem__, default="")
-    seconds["implement"] += seconds.pop("build", 0.0)
-    return {name: spent for name, spent in seconds.items() if spent > 0}, model
+    spent = {name: value for name, value in seconds.items() if value > 0}
+    return spent, None if silences is None else {name: silent[name] for name in spent}, model
 
 
 def task_spend(

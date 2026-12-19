@@ -141,7 +141,7 @@ def _newest_starts(engine: Engine, tasks: Sequence[str], until: float) -> dict[s
     return found
 
 
-def _waiting(data: dict[str, Any] | None) -> bool:
+def waiting(data: dict[str, Any] | None) -> bool:
     """Whether a settle's background tasks include a running one: its session waits on that task, which is no idle, and the
     next settle, after the task ends and its notice wakes the session, is the one that judges it."""
     return any(task.get("status") == "running" for task in (data or {}).get("background_tasks") or ())
@@ -247,7 +247,7 @@ def follow_holder_idle(
         elif event in (ENDED, STARTED):
             heard(task, event, at, session=_session_of(entry))
         else:
-            heard(task, event, at, session=_session_of(entry), waiting=event == SETTLED and _waiting(data))
+            heard(task, event, at, session=_session_of(entry), waiting=event == SETTLED and waiting(data))
 
     def run() -> None:
         behind.since(started)  # trailing from the call until the lookup below is done
@@ -307,7 +307,7 @@ def follow_holder_idle(
             for task in tasks:
                 event, data, at = newest[task]
                 if event == SETTLED and task not in holders:
-                    heard(task, SETTLED, at, waiting=_waiting(data))
+                    heard(task, SETTLED, at, waiting=waiting(data))
                 elif task in lost:
                     heard(task, SETTLED, started)
                 elif event and event not in (ENDED, DISPATCHED):
