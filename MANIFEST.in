@@ -3,6 +3,6 @@ graft build_backend
 # The Rust extension's crate, which a wheel built from the sdist compiles.
 include rust/Cargo.toml rust/Cargo.lock
 graft rust/src
-include rust/writer/Cargo.toml
+include rust/writer/Cargo.toml rust/writer/build.rs
 graft rust/writer/src
 global-exclude __pycache__ *.pyc
