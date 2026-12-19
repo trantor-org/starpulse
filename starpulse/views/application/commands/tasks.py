@@ -561,17 +561,18 @@ class _Into(NamedTuple):
     live: Live | None
 
 
-def _claim_refusal(session: str, status: str | None, into: _Into) -> Refusal | None:
-    """Why `session` may not file a task as held by it, asked before the create so a refused one leaves no task."""
+def _claim_check(spec: CreateRequest, into: _Into) -> Callable[[], Refusal | None]:
+    """Judge `spec`'s claim as far as needs no store, its session's entrypoint and liveness included, and return the rest
+    of the check for the write: why the session may not file a task as held by it, asked before the create so a refused
+    one leaves no task."""
+    session = who_of(spec).session
     if into.feed is None or into.dispatch is None:
-        return NoDispatchEvents(claim=True).refused()
-    roles = into.feed.roles
+        return NoDispatchEvents(claim=True).refused
+    feed, roles, status, task = into.feed, into.feed.roles, spec.status, "the new task"
     if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
-        return UnclaimableLane().refused()
-    task = "the new task"
-    return claimer_refusal(task, session, False, into.entrypoint, into.live) or holding_refusal(
-        into.feed, task, session
-    )
+        return UnclaimableLane().refused
+    refused = claimer_refusal(task, session, False, into.entrypoint, into.live)
+    return lambda: refused or holding_refusal(feed, task, session)
 
 
 def _locked(error: OperationalError) -> Refusal:
@@ -586,11 +587,17 @@ def _one_write(board: NativeBoard | None) -> AbstractContextManager[Any]:
 
 
 def _filed(
-    spec: CreateRequest, into: _Into, new: list[str], reach: list[str], cohort: bool, besides: Collection[str]
+    spec: CreateRequest,
+    into: _Into,
+    new: list[str],
+    reach: list[str],
+    cohort: bool,
+    besides: Collection[str],
+    claim: Callable[[], Refusal | None] | None,
 ) -> str:
     """File the task `spec` names, in the lane its `status` names or else the board's starting lane, also waiting on the
     tasks `new` names, filed earlier in the same write, and return its id. `reach` is every task those new ones wait
-    on, through which a `blocks` must close no cycle.
+    on, through which a `blocks` must close no cycle. `claim` is what `_claim_check` left to ask of a claimed one.
 
     A task the same session filed under this title within the last hour is returned instead, one `besides` names (filed
     by this write already) left out: a create sent again after a restart, which forgot its `request_key`."""
@@ -602,7 +609,7 @@ def _filed(
         and (held := board.filed_task(spec.title, who.created_by, since=again_since(), besides=besides))
     ):
         return held
-    if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
+    if claim is not None and (refused := claim()):
         raise refused
     details = _create_details(spec)
     named = str(details.get("milestone") or "").strip()
@@ -663,6 +670,8 @@ def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | Non
     refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
 
     With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more."""
+    # before the write lock: a session question leaves the store, and every other write waits behind the lock's holder
+    claims = [_claim_check(spec, into) if spec.claim else None for spec in specs]
     cohort = len(specs) > 1
     filed: list[str | Refusal] = []
     reach: list[list[str]] = []  # per spec, every task its new task waits on, through the earlier new ones too
@@ -687,9 +696,11 @@ def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | Non
                         new: list[str] = new,
                         through: list[str] = through,
                         ran: list[bool] = ran,
+                        claim: Callable[[], Refusal | None] | None = claims[at],
                     ) -> str:
                         ran.append(True)
-                        return _filed(spec, into, new, through, cohort, [t for t in filed if isinstance(t, str)])
+                        besides = [t for t in filed if isinstance(t, str)]
+                        return _filed(spec, into, new, through, cohort, besides, claim)
 
                     filed.append(file_one() if replays is None else replays.run(spec.request_key, file_one))
                 except Refusal as refused:
