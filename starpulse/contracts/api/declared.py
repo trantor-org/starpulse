@@ -235,6 +235,8 @@ def path_parameter(name: str, path: str) -> dict[str, Any]:
     parameter: dict[str, Any] = {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
     if path.startswith(("/api/tasks/", "/api/v1/tasks/")):
         parameter["description"] = _TASK_PARAM
+    elif path == "/api/machines/{name}/rows":
+        parameter["description"] = "A machine's name, or `-` for every machine but the Board's (AIP-159)."
     return parameter
 
 

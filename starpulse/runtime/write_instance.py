@@ -88,7 +88,11 @@ def write_instance(base: Path, config_file: str = "starpulse.toml") -> Generator
     feed.ready.set()
     stream.start(feed, "write-instance", placed.log)
     try:
-        with tempfile.TemporaryDirectory() as scratch, serve(Path(scratch), feed, stream) as server:
+        # no write or read asks for the OpenAPI document, and building it costs about 2 s an instance
+        with (
+            tempfile.TemporaryDirectory() as scratch,
+            serve(Path(scratch), feed, stream, prerenders_document=False) as server,
+        ):
             yield WriteInstance(board, url(server, ""), server.folded, placed)
     finally:
         stop.set()

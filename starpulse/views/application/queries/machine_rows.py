@@ -1,5 +1,5 @@
 """Machine rows as list resources: `GET /api/tasks/{id}/rows` (every row of one task, the Board's lanes first, each with
-its whole trail) and `GET /api/machines/{name}/rows` (the rows one machine holds, none with a trail)."""
+its whole trail) and `GET /api/machines/{name}/rows` (the rows one machine, or with `-` every one but the Board's, holds, none with a trail)."""
 
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -14,6 +14,9 @@ from starpulse.contracts.stamps import epoch_of, iso
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.views.application.queries.task_detail import finished_rounds
 from starpulse.views.model.machine_shape import BOARD
+
+#: The machine name that reads every machine but the Board's at once (AIP-159).
+EVERY = "-"
 
 #: A machine row's fields as the page reads them, its trail steps beside them.
 _FIELDS = tuple((name, name, None) for name in ("machine", "id", "title", "model", "task", "state", "steps", "active"))
@@ -99,36 +102,40 @@ def _steps(
 
 
 def rows_of_machine(machine: str, tasks: Sequence[str], feed: BoardFeed, position: Callable[[], int]) -> bytes:
-    """`machine`'s rows, none with a trail, as a page: those of the live board (a done task's only while the board keeps it), or each of `tasks` in the order named, a
-    task it places nowhere as a row in its initial state; 404 for a machine the board does not draw or a task it does not hold."""
-    if machine == BOARD or machine not in feed.machines:
-        raise NotHere(noun="machine", ref=machine, known=sorted(set(feed.machines) - {BOARD})).refused()
+    """`machine`'s rows (`-`: every one's but the Board's, one machine after another), none with a trail, as a page: those of
+    the live board (a done task's only while the board keeps it), or each of `tasks` in the order named, a task a machine
+    places nowhere as a row in its initial state; 404 for a machine the board does not draw or a task it does not hold. A
+    run that is no Board task has a row only where a machine places it."""
+    drawn = [name for name in feed.machines if name != BOARD]
+    if machine != EVERY and machine not in drawn:
+        raise NotHere(noun="machine", ref=machine, known=sorted(drawn)).refused()
     at = position()
     if not tasks:
-        return _page(at, feed.machine_array(_FIELDS, machine)[0].encode())
+        return _page(at, feed.machine_array(_FIELDS, None if machine == EVERY else machine)[0].encode())
     named = list(dict.fromkeys(tasks))
-    placed, initial = feed.machine_rows(machine, named), Table(feed.machines[machine]).initial
-    made = feed.created([task for task in named if task not in placed])
-    return _page(
-        at,
-        to_json(
-            [
-                _row(machine, task, placed[task])
-                if task in placed
-                else _row(machine, task, _initial(task, initial, made.get(task) or _written(task, feed)))
-                for task in named
-            ]
-        ),
-    )
+    placed = {name: feed.machine_rows(name, named) for name in (drawn if machine == EVERY else [machine])}
+    held = set().union(*placed.values())
+    unplaced = [task for task in named if any(task not in rows for rows in placed.values())]
+    made = feed.created(unplaced)
+    since = {task: made.get(task) or _written(task, feed) for task in unplaced}
+    if unknown := next((task for task in unplaced if since[task] is None and task not in held), None):
+        raise NotHere(noun="task", ref=unknown).refused()
+    found: list[dict[str, object]] = []
+    for name, rows in placed.items():
+        initial = Table(feed.machines[name]).initial
+        for task in named:
+            if task in rows:
+                found.append(_row(name, task, rows[task]))
+            elif (at_start := since[task]) is not None:
+                found.append(_row(name, task, _initial(task, initial, at_start)))
+    return _page(at, to_json(found))
 
 
-def _written(task: str, feed: BoardFeed) -> float:
+def _written(task: str, feed: BoardFeed) -> float | None:
     """When the Board task a key, UUID or alias names was last written, for the one the batch read by id did not find;
-    404 for none."""
+    None for no Board task."""
     _, open_, archived, updated = feed.locate(task)
-    if not (open_ or archived):
-        raise NotHere(noun="task", ref=task).refused()
-    return updated or 0.0
+    return (updated or 0.0) if open_ or archived else None
 
 
 def _initial(task: str, state: str, since: float) -> dict[str, object]:

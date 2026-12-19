@@ -46,15 +46,23 @@ def _stored(store: MachineStore | None) -> Documents:
     return dict(store.active_definitions()) if store else {}
 
 
-def machines_list(query: Mapping[str, list[str]], store: MachineStore | None) -> MachinePage:
-    """The page of the machines the `query` asks for from the store's active ones, by name, each with its `type` and
-    parent links, and how many its `name` keeps; 422 for a query the list does not take."""
+def machines_list(
+    query: Mapping[str, list[str]],
+    store: MachineStore | None,
+    served: Collection[str] = (),
+    documents: Callable[[], Documents] | None = None,
+) -> MachinePage:
+    """The page of the machines the `query` asks for, by name: the store's active ones and the `served` ones it holds none
+    of (`ci`, the session table), read from `documents`. Each has its `type` and parent links, beside how many its `name`
+    keeps; 422 for a query the list does not take."""
     asked = checked_query(MachineListRequest, query)
-    known = _stored(store)
-    kept = sorted(name for name in known if asked.name in (None, name))
+    stored = _stored(store)
+    declared = documents() if documents else {}
+    held = {name: declared for name in served if name in declared} | dict.fromkeys(stored, stored)
+    kept = sorted(name for name in held if asked.name in (None, name))
     return MachinePage(
         items=[
-            MachineRow(name=name, type=known[name].get("type", "machine"), parents=parents_of(name, known))
+            MachineRow(name=name, type=held[name][name].get("type", "machine"), parents=parents_of(name, held[name]))
             for name in kept[asked.offset : asked.offset + asked.limit]
         ],
         total=len(kept),

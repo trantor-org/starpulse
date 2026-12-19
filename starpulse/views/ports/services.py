@@ -88,6 +88,8 @@ class Services:
     autopilot_metrics: Callable[[], str] | None = None
     storage_metrics: Callable[[], str] | None = None
     bridge_metrics: Callable[[], str] | None = None
+    #: Whether the app builds its OpenAPI document before it accepts; False leaves it to the first request for it.
+    prerenders_document: bool = True
     follower_lag_metrics: Callable[[], str] | None = None
     board_flow_metrics: Callable[[], str] | None = None
     slice_outlier_metrics: Callable[[], str] | None = None

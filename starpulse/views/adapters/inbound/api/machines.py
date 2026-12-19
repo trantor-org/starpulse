@@ -1,6 +1,6 @@
 """Machines, in the structured shape: states, transitions, writers and launches as rows, links both ways.
 
-- `GET /api/machines`: a page of the declared machines by name (`offset`, `limit`, `name`): `items`, `total`.
+- `GET /api/machines`: a page of the machines by name (`offset`, `limit`, `name`): `items`, `total`.
 - `GET /api/machines/{name}`: one machine's definition and the `hash` of its stored version; the Board's also holds
   the governing policy rows, and its `hash` covers the stored ones, so a change to either makes a `base` stale.
 - `POST /api/machines`: add a machine to the store, with its policy rows (201; 409 taken; 422 bad definition).
@@ -42,8 +42,9 @@ if TYPE_CHECKING:  # annotation only
 
 @answers("machines")
 def listed(request: Request) -> MachinePage:
-    services = seams(request).services
-    return machines_list(query(request), services.machines)
+    api = seams(request)
+    services = api.services
+    return machines_list(query(request), services.machines, api.feed.machines, services.documents)
 
 
 @answers("machine")
@@ -86,7 +87,7 @@ def routes(api: Api) -> list[ApiRoute]:
             "/machines",
             listed,
             frozenset({"offset", "limit", "name"}),
-            op=Op("A page of the declared machines by name", BODIES["machines"]),
+            op=Op("A page of the machines by name", BODIES["machines"]),
         ),
         ReadRoute(
             "/machines/{name}",
@@ -98,7 +99,7 @@ def routes(api: Api) -> list[ApiRoute]:
             rows,
             frozenset({"task"}),
             op=Op(
-                "The rows one machine holds, narrowed by task, none with a trail",
+                "The rows one machine holds, or with `-` every one but the Board's, narrowed by task, none with a trail",
                 BODIES["machine_rows"],
                 repeated=("task",),
             ),
