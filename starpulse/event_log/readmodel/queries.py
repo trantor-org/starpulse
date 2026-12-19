@@ -368,19 +368,18 @@ def _settled(done: str, since: float, only: str | None, *columns: Any) -> Select
 
 
 def titled(ids: Collection[str] | None = None) -> Select[Any]:
-    """Each Task's id, title, milestone, labels, kind, size, model and effort, archived ones included, without the bodies a card
-    draws; `ids` limits them to those Tasks, each one a primary-key seek."""
-    query = select(
-        ID,
-        tasks.c.title,
-        MILESTONE,
-        tasks.c.labels,
-        tasks.c.kind,
-        tasks.c.size,
-        tasks.c.aliases,
-        tasks.c.model,
-        tasks.c.effort,
-    )
+    """One row holding the JSON array of each Task's id, title, milestone, labels, kind and size, archived ones included;
+    `ids` limits them to those Tasks, each one a primary-key seek. One row, since SQLite releases the interpreter at each
+    row: a row a Task made a reader beside busy threads wait for them once a Task."""
+    fields = {
+        "id": tasks.c.id,
+        "title": tasks.c.title,
+        "milestone": func.nullif(MILESTONE, ""),
+        "labels": func.json(tasks.c.labels),
+        "kind": tasks.c.kind,
+        "size": tasks.c.size,
+    }
+    query = select(func.json_group_array(func.json_object(*(part for field in fields.items() for part in field))))
     return query if ids is None else query.where(tasks.c.id.in_(ids))
 
 

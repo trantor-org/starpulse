@@ -7,14 +7,15 @@ never silences it; it starts again, after a delay, when its connection or bucket
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
 import nats
 from nats.errors import Error as NatsError
+from nats.errors import MaxPayloadError
 from nats.js.api import AckPolicy, ConsumerConfig, DeliverPolicy, KeyValueConfig, StorageType
-from nats.js.errors import KeyWrongLastSequenceError, NotFoundError
+from nats.js.errors import BadRequestError, KeyWrongLastSequenceError, NoStreamResponseError, NotFoundError
 
 from starpulse.bridge.publisher import Publisher, log_nats_error
 from starpulse.contracts.bucket import Changes, Stop
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 _RETRY_S = 5.0
 _TIMEOUT_S = 5.0
 _GONE = ("DEL", "PURGE")
+_WRONG_LAST = (10071, 10164)  # the server's codes for a write whose last revision is not the key's
 
 
 class JetStreamBucket(Publisher):
@@ -32,6 +34,30 @@ class JetStreamBucket(Publisher):
         self._url = url
         self._kv_config = KeyValueConfig(bucket=bucket, history=1, ttl=ttl, storage=StorageType.FILE)
         self._kv: Any = None
+        self._calls = 0  # the calls using the connection now; a call on the loop
+        self._failed: Any = None  # the connection a call failed on, dropped once no call uses it
+
+    async def _run[T](self, operation: Callable[[Any], Awaitable[T]]) -> T:
+        # Bucket calls are independent (a `swap` compares revisions), so only connecting and declaring take the lock of
+        # `Publisher._run`: the calls use the connection at once, and none waits out another's round trips.
+        await super()._run(self._current)
+        js = self._js
+        self._calls += 1
+        try:
+            try:
+                return await operation(js)
+            except NoStreamResponseError:  # the stream was deleted under this connection: declare it again
+                await self._declare()
+                return await operation(js)
+        except MaxPayloadError:
+            raise
+        except BaseException:
+            self._failed = js
+            raise
+        finally:
+            self._calls -= 1
+            if not self._calls and self._js is self._failed:  # sooner, a drop would fail the calls still on it
+                await self._drop()
 
     async def _declare(self) -> None:
         self._kv = await self._js.create_key_value(config=self._kv_config)
@@ -71,6 +97,9 @@ class JetStreamBucket(Publisher):
                     return
                 except KeyWrongLastSequenceError:  # another write came between: change that one
                     continue
+                except BadRequestError as exc:  # the same, from `delete`, which `nats-py` leaves unnamed
+                    if exc.err_code not in _WRONG_LAST:
+                        raise
 
         self.run(write)
 
