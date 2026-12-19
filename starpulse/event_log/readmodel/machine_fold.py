@@ -1,5 +1,5 @@
 """The fold of one `machine:events` entry into its machine's task row: the machine's transition table decides the state,
-and the trail keeps the task's latest steps. Only `MachinePlacer` calls it."""
+and the trail keeps the task's latest steps."""
 
 from collections.abc import Mapping
 from functools import cached_property
