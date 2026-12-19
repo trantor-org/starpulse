@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
+from starpulse.contracts.writer import writer
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.store.event_store import UUID
 from starpulse.event_log.tables import documents, milestones, uuid_floor
@@ -191,13 +192,17 @@ class DocIndex:
 
     def put(self, entries: Iterable[Entry], replacing: str | None = None) -> None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
-        same transaction, so a doc that moved or renamed has one row at every moment."""
+        same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
+        the one it replaces and names the request's writer as `updated_by`."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with writing(self.engine) as db:
-            held = dict(db.execute(select(documents.c.path, documents.c.id).where(documents.c.path.in_(gone))).all())
+            stored = select(documents.c.path, documents.c.id, documents.c.created_by).where(documents.c.path.in_(gone))
+            replaced = {path: (key, owner) for path, key, owner in db.execute(stored)}
+            held = {path: key for path, (key, _) in replaced.items()}
+            by = writer()
             db.execute(delete(documents).where(documents.c.path.in_(gone)))
             if rows:
                 named = {row["path"]: _named(row) for row in rows}
@@ -211,7 +216,9 @@ class DocIndex:
                         row = row | {
                             "names": " ".join(chosen if name == lost else name for name in row["names"].split())
                         }
-                    inserted.append(row | {"id": chosen})
+                    before = replaced.get(row["path"]) or replaced.get(replacing or "")
+                    owners = {"created_by": before[1] if before else by, "updated_by": by}
+                    inserted.append(row | owners | {"id": chosen})
                 db.execute(insert(documents), inserted)
 
 

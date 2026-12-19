@@ -261,7 +261,7 @@ class CreateSpec(_Request):
 
 class CreateRequest(_Writer, CreateSpec):
     """`POST /api/tasks`: create one task in the lane `status` names or else the board's starting lane, stamped
-    `created_by: <harness>:<session>`.
+    `created_by` with who makes it: `operator`, `<harness>:<session>`, an actor name or `anonymous`.
     """
 
     claim: bool = Field(

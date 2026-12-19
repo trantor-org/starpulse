@@ -113,7 +113,7 @@ def _spelling(name: object) -> str:
 
 
 def _new(kind: str, payload: dict[str, Any]) -> NewEvent:
-    return NewEvent(kind, payload, OPERATOR, WRITER)
+    return NewEvent(kind, payload, OPERATOR, WRITER, by="")  # an import names no writer
 
 
 def _reconcile(store: EventStore, task: str, record: Record, report: Report) -> None:

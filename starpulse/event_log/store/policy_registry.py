@@ -13,6 +13,7 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
+from starpulse.contracts.writer import writer
 from starpulse.event_log import changes
 from starpulse.event_log.held import forget
 from starpulse.event_log.held import held as held_read
@@ -58,8 +59,9 @@ class PolicyRegistry:
     def put(self, document: Mapping[str, Any], states: Sequence[StateRef]) -> PolicyVersion:
         """Make `document` the version of the policy it names, its Transition hooks resolved to `states`."""
         digest = sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        upsert = sqlite.insert(policies).values(name=document["name"], hash=digest)
-        upsert = upsert.on_conflict_do_update(index_elements=[policies.c.name], set_={"hash": digest})
+        by = writer()
+        upsert = sqlite.insert(policies).values(name=document["name"], hash=digest, created_by=by, updated_by=by)
+        upsert = upsert.on_conflict_do_update(index_elements=[policies.c.name], set_={"hash": digest, "updated_by": by})
         with self._engine.begin() as db:
             forget(db)
             # one statement, and the first: it takes the write lock, so two first writes of a name cannot both create it
@@ -120,7 +122,8 @@ class PolicyRegistry:
 
     def retire(self, name: str) -> bool:
         """Leave the policy `name` with no governing version, keeping every write; False when it had none."""
-        archived = update(policies).where(policies.c.name == name, policies.c.hash.is_not(None)).values(hash=None)
+        governing = update(policies).where(policies.c.name == name, policies.c.hash.is_not(None))
+        archived = governing.values(hash=None, updated_by=writer())
         with self._engine.begin() as db:
             forget(db)
             found = db.execute(archived.returning(policies.c.id)).scalar()

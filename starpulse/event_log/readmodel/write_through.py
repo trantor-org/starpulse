@@ -53,4 +53,4 @@ class RowWriter:
         """Add the comments `appended`, a Task's new `CommentAdded` Events, to its row's: a comment moves no lane, card
         field, criterion or dependency, so the row is neither loaded nor saved whole."""
         last = appended[-1]
-        rows.add_comments(db, last.subject_id, [note(event) for event in appended], last.at, last.position)
+        rows.add_comments(db, last.subject_id, [note(event) for event in appended], last.at, last.by, last.position)

@@ -68,6 +68,7 @@ def _blank(event: StoredEvent) -> Row:
         "created_on": utc(event.at),
         "entered_on": utc(event.at),
         "updated_on": utc(event.at),
+        "updated_by": "",
     }
     row |= dict.fromkeys(TEXT_FIELDS, "")
     row |= {name: [] for name in LIST_FIELDS}
@@ -157,6 +158,7 @@ def _known(event: StoredEvent, *, strict: bool) -> StoredEvent:
 
 def _created(row: Row, event: StoredEvent) -> None:
     _set(row, dict(event.payload))
+    row["created_by"] = row["created_by"] or event.by or None
 
 
 def _edited(row: Row, event: StoredEvent) -> None:
@@ -348,6 +350,7 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         )
     row["version"] = event.version
     row["updated_on"] = utc(event.at)
+    row["updated_by"] = event.by
     return row
 
 

@@ -156,6 +156,14 @@ def uuid_floor(at: float) -> str:
     return str(uuid.UUID(int=int(at * 1000) << 80))
 
 
+def owners() -> tuple[Column, Column]:
+    """A record's `created_by` and `updated_by` (`contracts.writer`), each "" when no one is known."""
+    return (
+        Column("created_by", String, nullable=False, server_default=""),
+        Column("updated_by", String, nullable=False, server_default=""),
+    )
+
+
 def task_key() -> ForeignKey:
     """The key a table that holds a task's id declares: its rows go with the task's row. It is checked at the commit, so
     a Task that takes its UUID late moves its rows to it before the row under it is written."""
@@ -369,6 +377,7 @@ machines = Table(
     metadata,
     Column("id", String(36), primary_key=True),
     Column("name", String, nullable=False, unique=True),
+    *owners(),
 )
 
 #: Every compiled definition ever activated, kept by the hash of the whole compiled definition so an Event is read
@@ -493,6 +502,7 @@ milestones = Table(
     #: How many writes the row has had: a write moves it from the version it read, so one that lost the race is refused.
     Column("version", Integer, nullable=False, server_default="0"),
     Column("at", UtcDateTime, nullable=False),
+    *owners(),
 )
 
 #: Each pull request a task delivers or cites, keyed by the task's UUID so a renamed task keeps its links. A row is
@@ -532,6 +542,7 @@ documents = Table(
     Column("names", String, nullable=True),
     Column("task_id", String, task_key(), nullable=True),
     Column("milestone_id", String, ForeignKey("milestones.id", ondelete="CASCADE"), nullable=True),
+    *owners(),
     one_of("documents", "type", get_args(DocType)),
     CheckConstraint("(task_id IS NULL) != (milestone_id IS NULL)", name="ck_documents_owner"),
     Index("ix_documents_key", "key"),

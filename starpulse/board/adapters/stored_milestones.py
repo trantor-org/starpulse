@@ -17,6 +17,7 @@ from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import upcast
+from starpulse.contracts.writer import writer
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
 from starpulse.event_log.tables import documents, milestones
 
@@ -162,8 +163,16 @@ def creator(engine: Engines) -> Callable[..., Written]:
                 **given,
             }
             stored_fields = {name: value for name, value in fields.items() if name not in ("id", "uuid")}
+            by = writer()
             row = insert(milestones).values(
-                id=fields["uuid"], key=milestone, **stored_fields, archived=False, version=1, at=time.time()
+                id=fields["uuid"],
+                key=milestone,
+                **stored_fields,
+                archived=False,
+                version=1,
+                at=time.time(),
+                created_by=by,
+                updated_by=by,
             )
             if opened is None:
                 with bound.begin() as db:
@@ -304,6 +313,6 @@ def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
         swapped = db.execute(
             update(milestones)
             .where(milestones.c.id == row.id, milestones.c.version == row.version)
-            .values(**values, version=row.version + 1, at=time.time())
+            .values(**values, version=row.version + 1, at=time.time(), updated_by=writer())
         )
     return swapped.rowcount == 1

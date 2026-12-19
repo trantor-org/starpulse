@@ -34,3 +34,9 @@ test.each([undefined, "GET", "POST"])("a %s request names the page as its client
   await apiFetch("/api/harnesses", { method });
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Client")).toBe("web");
 });
+
+test.each(["POST", "PUT", "PATCH", "DELETE"])("a %s names the operator as its writer", async (method) => {
+  const fetcher = stubbedFetch();
+  await apiFetch("/api/milestones", { method });
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get("X-StarPulse-Writer")).toBe("operator");
+});

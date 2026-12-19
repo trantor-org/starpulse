@@ -65,8 +65,8 @@ With `[[board.guards]]` set, the board judges each task write against those rule
 a rule broken refuses the write with its `reason` and `skill` (see Board guards in
 [public-surface.md](public-surface.md)); the `edit`, `archive`, `create` and `assign` writers take that actor as a
 keyword, `edit(task, changes, comment, actor="agent")`, which the server always passes on `edit`, `archive` and `create`
-(`anonymous` when the request names none); a `create` writer's `details` also carry `created_by`, the writer's
-`<harness>:<session>` to stamp in the task.
+(`anonymous` when the request names none); a `create` writer's `details` also carry `created_by`, who makes the task
+(`operator`, `<harness>:<session>`, an actor name or `anonymous`), to stamp in it.
 A task record also carries `start_criteria`: each start-gate entry of the task's Start Criteria field in the authored
 form (`id`, `kind`, `expr`, and `status` `met` or `unmet` where the entry holds a `met` state), never evaluated; a Done
 task's is empty. `startCriteria` carries every typed entry, `{id, kind, gate, subject, met, evidence}`: besides the

@@ -12,6 +12,7 @@ from starpulse.event_log.tables import (
     machine_versions,
     machines,
     one_of,
+    owners,
     uuid_id,
 )
 
@@ -37,6 +38,7 @@ policies = Table(
     uuid_id(),
     Column("name", String, nullable=False, unique=True),
     Column("hash", String),
+    *owners(),
 )
 
 #: One row per accepted write of a policy, kept: a version is read by its hash, which several writes may share.

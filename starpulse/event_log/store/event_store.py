@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import IntegrityError
 
+from starpulse.contracts.writer import writer
 from starpulse.event_log import changes, moments
 from starpulse.event_log.pinned import connected
 lazy from starpulse.event_log.readmodel import rows
@@ -52,6 +53,8 @@ class NewEvent:
     definition_hash: str | None = None
     causation_id: str | None = None
     correlation_id: str | None = None
+    by: str | None = None
+    """Who the Task's row names as its last writer; None takes the request's writer, "" outside one. An import names ""."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class StoredEvent:
     payload: Payload
     position: int = 0
     """The Event's place in the order every Task's Events were written in: the `seq` its row holds once it folds it."""
+    by: str = ""
 
 
 class EventStore:
@@ -113,6 +117,7 @@ class EventStore:
                 "at": at,
                 "actor": event.actor,
                 "writer": event.writer,
+                "by": writer() if event.by is None else event.by,
                 "definition_hash": event.definition_hash,
                 "causation_id": event.causation_id,
                 "correlation_id": event.correlation_id,

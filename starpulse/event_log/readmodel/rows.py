@@ -132,13 +132,18 @@ _STANDING = (
     f'SELECT "key", "id", "version", {ARCHIVED_SQL} AS "archived", (SELECT "key" FROM "{machine_states.name}"'
     f' WHERE "id" = "{tasks.name}"."state_id") AS "state_key" FROM "{tasks.name}" WHERE "key" = :id OR "id" = :id'
 )
-#: A comment moves only when its Task last changed and the position its row is folded to.
-_TOUCH = f'UPDATE "{tasks.name}" SET "updated_on" = :at, "seq" = :seq WHERE "id" = :uuid'
+#: A comment moves only when its Task last changed, who changed it and the position its row is folded to.
+_TOUCH = f'UPDATE "{tasks.name}" SET "updated_on" = :at, "updated_by" = :by, "seq" = :seq WHERE "id" = :uuid'
 _NEWEST_SEQ = select(func.coalesce(func.max(tasks.c.seq), 0))
 _SET_MEMORY = (
     update(tasks)
     .where(tasks.c.uuid == bindparam("stored"))
-    .values(actor_memory=bindparam("memory"), updated_on=bindparam("at"), seq=bindparam("position"))
+    .values(
+        actor_memory=bindparam("memory"),
+        updated_on=bindparam("at"),
+        updated_by=bindparam("by"),
+        seq=bindparam("position"),
+    )
 )
 _INSERT_COMMENTS = insert(comments)
 
@@ -193,17 +198,17 @@ def standing(db: Connection, task_id: str) -> Mapping[str, Any] | None:
     return db.exec_driver_sql(_STANDING, {"id": task_id}).mappings().first()
 
 
-def add_comments(db: Connection, uuid: str, notes: list[dict[str, Any]], at: float, seq: int) -> None:
-    """Add `notes` to the comments of the row stored under `uuid`, last changed `at` and folded to `seq`, reading and
-    writing nothing else of it."""
+def add_comments(db: Connection, uuid: str, notes: list[dict[str, Any]], at: float, by: str, seq: int) -> None:
+    """Add `notes` to the comments of the row stored under `uuid`, last changed `at` by `by` and folded to `seq`,
+    reading and writing nothing else of it."""
     _add_comments(db, [(uuid, notes)])
-    db.exec_driver_sql(_TOUCH, {"at": stored_time(at), "seq": seq, "uuid": uuid})
+    db.exec_driver_sql(_TOUCH, {"at": stored_time(at), "by": by, "seq": seq, "uuid": uuid})
 
 
-def set_memory(db: Connection, uuid: str, memory: Mapping[str, Any], at: float, seq: int) -> None:
-    """Replace the actor memory of the row stored under `uuid`, last changed `at` and folded to `seq`, reading and writing
-    nothing else of it: the Task's version is swapped by the write that appended the Event."""
-    db.execute(_SET_MEMORY, {"stored": uuid, "memory": dict(memory), "at": at, "position": seq})
+def set_memory(db: Connection, uuid: str, memory: Mapping[str, Any], at: float, by: str, seq: int) -> None:
+    """Replace the actor memory of the row stored under `uuid`, last changed `at` by `by` and folded to `seq`, reading
+    and writing nothing else of it: the Task's version is swapped by the write that appended the Event."""
+    db.execute(_SET_MEMORY, {"stored": uuid, "memory": dict(memory), "at": at, "by": by, "position": seq})
 
 
 def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:

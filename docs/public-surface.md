@@ -310,8 +310,15 @@ A write names its actor, which `unless_actor` matches. `POST /api/tasks`, `POST 
 take an optional `actor`, `session` and `harness`, each non-empty text (anything else is a 400). Every write parses its body through the request model of its route, so a body that is not a JSON object, names a key the route does not take or holds a field of the wrong type is a 400 `invalid request: <field>: <reason>` for its first fault, a key the route does not take before any other. The page names
 `operator`; `starpulse` verbs name `agent`, their session and their harness. A write naming no actor is `agent` when it
 names a session and `anonymous` when it names none, never `operator`, so an unnamed write is not judged as the
-operator's. The write's `board:lanes` row carries all three, and a create stamps `created_by: <harness>:<session>` in
-the task (`anonymous` when it names no session). `POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
+operator's. The write's `board:lanes` row carries all three.
+
+Every task, doc, milestone, machine and policy row holds `created_by` and `updated_by`: `operator`, `<harness>:<session>`, a
+workflow's actor name, or `anonymous`. A task write names its writer in its body, as above; every other write names it in the
+`X-StarPulse-Writer` header (`operator` or `<harness>:<session>`), which the page and `agent_wire` send, and a request without it
+is recorded `anonymous`. A write no request makes (an import, a scan, the task actor's own) leaves `updated_by` empty, and
+`created_by` empty unless it passes one, as a policy's filed task does. A row older than these columns holds neither.
+
+`POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named. It answers `{task, at}` before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
 The `assignee` filter of the task list, in `GET /api/tasks` and GraphQL's `TaskFilter`, keeps the tasks a session holds under

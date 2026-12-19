@@ -22,6 +22,7 @@ from sqlalchemy import Connection, Engine, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from starpulse.contracts.stamps import utc
+from starpulse.contracts.writer import writer
 from starpulse.event_log import changes, events, machine_refs
 from starpulse.event_log.held import forget
 from starpulse.event_log.store import state_rows
@@ -118,12 +119,17 @@ class MachineRegistry:
             held = self._active(db, name)
             stored = state_rows.without_ids(document)
             digest = self._version_hash(db, stored)
+            of_machine = machine_versions.c.machine_id == machine_refs.id_of(name)
+            first = db.execute(select(machine_versions.c.id).where(of_machine).limit(1)).first() is None
+            by = writer()
             if base is not _ANY:
                 found = held if revision is None else revision(db, held)
                 if found != base:
                     raise StaleBase(f"{name}: the active version is {found}, not the base {base}")
             if held == digest:
                 state_rows.index(db, name, document["states"], state_rows.carried_ids(document))
+                if by:  # an import of the version already active changes nothing, so it credits no one anew
+                    self._owned(db, name, updated_by=by)
                 if within is not None:
                     within(db)
                 return digest if revision is None else str(revision(db, digest))
@@ -131,6 +137,7 @@ class MachineRegistry:
             _check_parents(name, document, self._documents(db))
             self._record(db, name, digest, stored, held)
             state_rows.index(db, name, document["states"], state_rows.carried_ids(document))
+            self._owned(db, name, updated_by=by, **({"created_by": by} if first else {}))
             for task in live:
                 state = task.state
                 if state in mapping and mapping[state] != state:
@@ -181,6 +188,7 @@ class MachineRegistry:
                 raise RefusedRetire(f"{machine}: still a submachine of {', '.join(sorted(parents))}")
             forget(db)
             db.execute(delete(machine_active).where(machine_active.c.machine_id == machine_refs.id_of(machine)))
+            self._owned(db, machine, updated_by=writer())
 
     def definition(self, digest: str) -> Mapping[str, Any]:
         """The definition document that has `digest`."""
@@ -224,6 +232,10 @@ class MachineRegistry:
             .join(machines, machines.c.id == machine_active.c.machine_id)
         )
         return {name: document for name, document in rows}
+
+    @staticmethod
+    def _owned(db: Connection, machine: str, **named: str) -> None:
+        db.execute(update(machines).where(machines.c.name == machine).values(named))
 
     @staticmethod
     def _active(db: Connection, machine: str) -> str | None:

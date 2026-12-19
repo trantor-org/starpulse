@@ -231,7 +231,7 @@ def api_request(base: str, tool: ApiTool, arguments: Mapping[str, Any], environ:
         tool.method,
         url,
         content=json.dumps(body).encode() if tool.method not in {"GET", "DELETE"} or body else None,
-        headers={"Content-Type": "application/json", **agent_wire.auth(base), **identity},
+        headers={"Content-Type": "application/json", **agent_wire.auth(base, environ), **identity},
     )
 
 
