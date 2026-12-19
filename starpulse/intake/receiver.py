@@ -23,10 +23,10 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.event_log.stream import Rejected, Unavailable
+from starpulse.history.adapters.outbound import sieve
 from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Adapter, Delivery, Refusal
-from starpulse.metrics.adapters.outbound import sieve
 
 __all__ = ["Limits", "Receiver", "Route", "bind", "store_readable"]
 

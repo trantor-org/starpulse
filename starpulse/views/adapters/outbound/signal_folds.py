@@ -22,18 +22,17 @@ from typing import Any, NamedTuple
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
 
 from starpulse.contracts.bucket import Changes
-from starpulse.event_log import kept
+from starpulse.event_log import kept, machine_refs
 from starpulse.event_log.bucket import Bucket
-from starpulse.event_log import machine_refs
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import BOARD_MACHINE, epoch, machine_events
 from starpulse.event_log.wake import StopEvent
-from starpulse.metrics.adapters.outbound import stays
-from starpulse.metrics.adapters.outbound.session_ledger import SPENT, Counting
-from starpulse.metrics.model import cells, spend
-from starpulse.metrics.model.spend import Weight
-from starpulse.metrics.model.steps import session_increase
+from starpulse.history.adapters.outbound import stays
+from starpulse.history.adapters.outbound.session_ledger import SPENT, Counting
+from starpulse.history.model import cells, spend
+from starpulse.history.model.spend import Weight
+from starpulse.history.model.steps import session_increase
 from starpulse.views.adapters.outbound import skill_cost
 from starpulse.views.ports.signal_folds import Spend, Weighed
 

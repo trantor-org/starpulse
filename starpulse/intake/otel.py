@@ -25,13 +25,13 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.harness.adapters.inbound.telemetry import TelemetryLog, redactor, signals
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.harness.model.claude_code_config import ClaudeCode
+from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.intake import envelope
 from starpulse.intake.consume import dead_letters
 from starpulse.intake.core import consume
 from starpulse.intake.declaration import Kept
 from starpulse.intake.metrics import Metrics
 from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
-from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
 
 __all__ = ["NAME", "OtelAdapter", "fold", "publisher", "start"]
 

@@ -19,7 +19,7 @@ from sqlalchemy import Connection, Engine
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
 from starpulse.event_log.tables import stored as stored_time
-from starpulse.metrics.model.spend import CLASSES, wte
+from starpulse.history.model.spend import CLASSES, wte
 
 __all__ = ["keep_state_times", "of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
 

@@ -25,10 +25,11 @@ from starpulse.github.model.checks import HeadRequired, no_head_checks, required
 from starpulse.github.model.cursor import Cursor
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
+from starpulse.github.model.records import REPORT_RESULTS
 from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.github.ports.cursor import Cursors
-from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.model.verdict import READ_CHECKS, bare_detail, verdict_said
 
 __all__ = [
     "PULL_READS",
@@ -207,6 +208,21 @@ def _put(store: PullStore, record: dict[str, Any], **fields: Any) -> bool:
     return _amend(store, record, lambda current: {"detail": (current["detail"] or record["detail"]) | fields})
 
 
+def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state: str, at: float) -> dict[str, Any]:
+    """The verdict a record holds, told what a read at `at` says of its head's checks: the task actor waits on the
+    verdict, and no event follows a read. A record no event has judged holds none: its verdict is read off its fields."""
+    head = current["headRefOid"]
+
+    def say(verdict: dict[str, Any]) -> dict[str, Any]:
+        if verdict["head"] and verdict["head"] != head:
+            return {}  # a push has named a newer head than the one read
+        finished = all(check["result"] in {"pass", "failing"} for check in checks)
+        settled = state == "passed" or state == "failing" and finished
+        return {"head": head, "checks": READ_CHECKS[state], "settled": settled}
+
+    return verdict_said(current, at, say) if current.get("verdict") else {}
+
+
 def _behind(store: PullStore, reads: PullReads, record: dict[str, Any], head: str, base: str) -> None:
     held = record["detail"].get("behindMain")
     reads.behind(
@@ -269,10 +285,11 @@ def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str
         if {check["name"] for check in checks} == {check["name"] for check in current["requiredChecks"]}:
             return {"requiredChecks": checks}
         # the rollup counted the old contexts: a newer one of the new set outvotes it in `PullStore._guarded`
+        state = rollup_state(checks)
         return {
             "requiredChecks": checks,
-            "rollup": {"sha": current["headRefOid"], "state": rollup_state(checks), "at": now},
-        }
+            "rollup": {"sha": current["headRefOid"], "state": state, "at": now},
+        } | _judged_checks(current, checks, state, now)
 
     _amend(store, record, change)
 
@@ -427,8 +444,8 @@ def settle_checks(
 
     def settled(current: dict[str, Any]) -> dict[str, Any]:
         ready = not pull["draft"] and current["fetchedAt"] <= now  # a delivery since the read began is newer than it
-        return {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}} | (
-            {"isDraft": False} if ready else {}
-        )
+        read = {"headRefOid": head, "requiredChecks": checks, "rollup": {"sha": head, "state": state, "at": now}}
+        judged = _judged_checks(current | read, checks, state, now)
+        return read | judged | ({"isDraft": False} if ready else {})
 
     _amend(store, record, settled)

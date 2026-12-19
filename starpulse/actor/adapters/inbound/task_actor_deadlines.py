@@ -19,7 +19,7 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE
 from starpulse.board.model import criteria
 from starpulse.event_log import session_activity
-from starpulse.metrics.model.liveness import SILENCE_S
+from starpulse.history.model.liveness import SILENCE_S
 from starpulse.pulls.adapters.inbound.pull_reader import AWAITS
 
 if TYPE_CHECKING:  # annotation only

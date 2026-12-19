@@ -30,6 +30,7 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
+from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.ports.forge import Forge
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
@@ -312,8 +313,9 @@ class PolicyActions:
             try:
                 match action["kind"]:
                     case "post_pull_request_status":
+                        head = verdict_of(record)["head"] or record["headRefOid"]  # empty until a push names it
                         self._forge.post_status(
-                            repo, record["headRefOid"], action["context"], action["state"], action.get("description")
+                            repo, head, action["context"], action["state"], action.get("description")
                         )
                     case "close_pull_requests":
                         self._forge.close_pull_request(repo, number, _commented(action.get("comment"), reason))

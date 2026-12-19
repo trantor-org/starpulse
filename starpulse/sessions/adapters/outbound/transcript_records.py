@@ -18,7 +18,7 @@ from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.analytics import Analytics
 from starpulse.contracts.signals import CLAUDE_CODE, Signal, claimed
 from starpulse.harness.model.activity import SHELLS, elide_heredocs
-from starpulse.metrics.model.session_health import attributed
+from starpulse.history.model.session_health import attributed
 
 __all__ = ["records_by_task", "session_records"]
 

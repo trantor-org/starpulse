@@ -99,7 +99,7 @@ is public for the names listed here:
 - `starpulse.contracts`: the board (a `BoardTask` carries `acceptance_criteria` with `acceptance_checked`, `pause_reason` and `notes` beside its `description`), machine-event, CloudEvent (`CloudEvent`, the ingest's and `starpulse event emit`'s model), run-event (`RunEvent`), lane-event (`LaneEvent`), verdict-event (`VerdictEvent`), bridge-message (`BridgeMessage`, the body of every message the NATS bridge publishes), runs (`Dag`, `RecentRun`) records, their JSON Schemas, `EVENT_STREAMS` (the record of each event log stream), `RunEventsSink` (where an adapter emits the run and workflow events it observes), and `NO_PROGRESS`, `SPENT_NUDGE` and `SPENT_RESUME` of `operator_ask`, the blocker openings of the task actor's no-progress asks, for a board rule that lets a wait replace one.
 - The `Task` model in `starpulse/contracts/task.py`, internal to StarPulse and no adapter import, defines once every field a task's requests, Events, read-model rows and responses carry. `ALIASES` maps each name a surface gives a field other than its canonical one (a body's camel-case `finalSummary` is `final_summary`), and `tests/unit/contracts/test_task_model.py` fails when a surface names a field `Task` lacks or types one differently.
 - `starpulse.event_log`: the database event log, whose entries readers consume from the events stream; [Build a consumer](consumers.md) shows a reader that keeps its place in its own consumer.
-- `starpulse.metrics`: the history store, and placing a task's events on a machine.
+- `starpulse.history`: the history store, and placing a task's events on a machine.
 - `starpulse.harness`: loading the harness file or a config in its shape and the tiers and efforts an agent profile names, and decoding Claude Code's OpenTelemetry log export.
 - `starpulse.machine_engine`: loading and validating a machine and the `Registry` of guards and actions, replaying event traces (`conform`, `replay`, `runs`) against it, the paths and gate `bypasses` it generates, how it is described to the page and its workflows are named, and drafting one from a Mermaid state diagram (`draft_machine`).
 - `starpulse.runs`: the runs instance a config file declares (`RunsInstance`).
@@ -183,8 +183,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 | `starpulse.machine_definition` | `starpulse.machine_engine` |
 | `starpulse.mermaid_import` | `starpulse.machine_engine` |
 | `starpulse.snapshot` | `starpulse.machine_engine` |
-| `starpulse.history` | `starpulse.metrics` |
-| `starpulse.flow_metrics` | `starpulse.metrics` |
+| `starpulse.flow_metrics` | `starpulse.history` |
+| `starpulse.metrics` | `starpulse.history` |
 | `starpulse.harnesses` | `starpulse.harness` |
 | `starpulse.otlp` | `starpulse.harness` |
 | `starpulse.harness_telemetry` | `starpulse.harness` |

@@ -8,7 +8,7 @@ from sqlalchemy import MetaData, Table, insert
 
 from starpulse.contracts.classification import CHECKED
 from starpulse.event_log import machine_refs
-from starpulse.metrics import HistoryStore
+from starpulse.history import HistoryStore
 from starpulse.testing.event_log import migrated
 
 __all__ = ["lane_history"]

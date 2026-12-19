@@ -4,13 +4,13 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from starpulse.metrics.adapters.outbound.history import HistoryStore, machine_steps
+    from starpulse.history.adapters.outbound.history import HistoryStore, machine_steps
 
 #: Each name and the module that defines it. They load on first use, so importing one submodule of the context does not
 #: load the schema validator, the state-machine library or the database stack the others need.
 _EXPORTS = {
-    "HistoryStore": ("starpulse.metrics.adapters.outbound.history", "HistoryStore"),
-    "machine_steps": ("starpulse.metrics.adapters.outbound.history", "machine_steps"),
+    "HistoryStore": ("starpulse.history.adapters.outbound.history", "HistoryStore"),
+    "machine_steps": ("starpulse.history.adapters.outbound.history", "machine_steps"),
 }
 
 __all__ = [

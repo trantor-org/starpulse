@@ -25,7 +25,7 @@ from sqlalchemy.exc import OperationalError
 from starpulse.event_log import lane_events, readers
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import StopEvent
-from starpulse.metrics.adapters.outbound.history import HistoryStore
+from starpulse.history.adapters.outbound.history import HistoryStore
 
 __all__ = ["BoardFlow", "open_tasks_exposition", "waiting_depths"]
 FOLLOW_UP = "follow-up"

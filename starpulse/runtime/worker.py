@@ -234,6 +234,7 @@ def main(argv: list[str] | None = None) -> None:
             followers=followers, hold=hold, relay=event_relay.start,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
+    from starpulse.github.adapters.inbound.pull_projection import GitHubFields
     from starpulse.github.adapters.outbound.pin_reader import GitHub
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime import buckets
@@ -257,6 +258,7 @@ def main(argv: list[str] | None = None) -> None:
         start_delivery=partial(start_delivery, base=path.parent if path else Path.cwd()),
         intake_receiver=partial(intake_receiver, listening=handed_socket(GITHUB_FD_ENV)),
         pins_of=GitHub,
+        forge_fields=GitHubFields(),
         buckets=buckets.both,
         relay=event_relay.start,
         hold=hold,

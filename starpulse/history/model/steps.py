@@ -21,7 +21,7 @@ from collections import Counter
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal
-from starpulse.metrics.model.spend import wte
+from starpulse.history.model.spend import wte
 
 __all__ = ["NO_SKILL", "Owned", "owned_of", "profile_of_most", "profile_totals", "session_increase", "session_totals"]
 

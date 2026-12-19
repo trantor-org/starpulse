@@ -25,8 +25,8 @@ from starpulse.event_log import events as machine_events
 from starpulse.event_log import session_activity, session_tasks, start_requests
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
+from starpulse.history.model.liveness import SILENCE_S, Waits, held
 from starpulse.machine_engine.model.phase import phase_machine
-from starpulse.metrics.model.liveness import SILENCE_S, Waits, held
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

@@ -33,7 +33,7 @@ from starpulse.runtime.hold import BOOT_ENV
 from starpulse.runtime.readiness import stamp
 
 if TYPE_CHECKING:
-    from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
+    from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,7 @@ def default_starters(
         return start
 
     def session_ledger() -> SessionLedger:
-        from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
+        from starpulse.history.adapters.outbound.session_ledger import SessionLedger
         from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.signal_folds import counting
 
@@ -275,7 +275,7 @@ def default_starters(
         # the api worker serves what this follower counts, from the multiprocess files, so its counting stays off its GIL
         from starpulse.board.adapters import flow_aggregates as flows
         from starpulse.harness.model.harness import SESSION_MACHINES
-        from starpulse.metrics.model.liveness import work_machines
+        from starpulse.history.model.liveness import work_machines
         from starpulse.runtime import buckets
 
         board, feed = shared()

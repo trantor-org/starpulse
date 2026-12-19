@@ -92,7 +92,7 @@ from starpulse.pulls.adapters.inbound.pull_reader import PullReader
 from starpulse.pulls.adapters.inbound.task_memory import TaskMemory
 from starpulse.pulls.adapters.inbound.unblock import PinGate
 from starpulse.pulls.model.pins import LiveBuild, Pins, Repo
-from starpulse.pulls.ports.forge import ForgeReads
+from starpulse.pulls.ports.forge import ForgeReads, ForgeState
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.event_log.event_log import EventLog
@@ -242,6 +242,7 @@ class TaskActor(
         mergeable: Callable[[str, int], str | None] = lambda _repo, _number: None,
         head: Callable[[str, int], str | None] | None = None,
         forge: ForgeReads | None = None,
+        forge_state: ForgeState | None = None,
         conflicts: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
         checks: Callable[[dict[str, Any]], None] | None = None,
         publish: Callable[[str, bytes], None] | None = None,
@@ -317,6 +318,7 @@ class TaskActor(
             mergeable=mergeable,
             live_head=head,
             forge=forge,
+            state=forge_state,
             main_green=main_green,
             clock=lambda: self._clock(),  # a test swaps the actor's clock
             wall=lambda: self._wall(),

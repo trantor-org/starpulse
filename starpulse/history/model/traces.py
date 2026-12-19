@@ -7,7 +7,7 @@ case that ran `git status` three times in a row performed it once.
 
 from typing import Any
 
-from starpulse.metrics.model.steps import NO_SKILL
+from starpulse.history.model.steps import NO_SKILL
 
 __all__ = ["cases_of"]
 
@@ -18,12 +18,20 @@ def cases_of(rows: list[dict[str, Any]], before: dict[str, Any] | None = None) -
     is the case open ahead of `rows`, which they go on from."""
     cases: list[dict[str, Any]] = [{**before, "activities": [*before["activities"]]}] if before else []
     steps = (r["step"] for r in rows)
-    for step in sorted((s for s in steps if s["captured"] and s["origin"] == "main" and s["task"]), key=lambda s: s["at"]):
+    for step in sorted(
+        (s for s in steps if s["captured"] and s["origin"] == "main" and s["task"]), key=lambda s: s["at"]
+    ):
         if step["skill"] == NO_SKILL:
             continue
         if not cases or (cases[-1]["task"], cases[-1]["skill"]) != (step["task"], step["skill"]):
             cases.append(
-                {"task": step["task"], "skill": step["skill"], "started_at": step["at"], "ended_at": step["at"], "activities": []}
+                {
+                    "task": step["task"],
+                    "skill": step["skill"],
+                    "started_at": step["at"],
+                    "ended_at": step["at"],
+                    "activities": [],
+                }
             )
         case = cases[-1]
         case["ended_at"] = step["at"]

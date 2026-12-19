@@ -9,7 +9,7 @@ seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. E
 The tokens of a Model step taken before its session named any task, so no task's Stay takes it, go to
 `starpulse_unassigned_*_tokens_total{harness}`.
 A session close whose fold cannot be written is counted in `starpulse_signals_dropped_total{harness}`. The
-`starpulse_skill_*` series of the cases those folds end (`metrics.adapters.outbound.skill_cases`) are served with them.
+`starpulse_skill_*` series of the cases those folds end (`history.adapters.outbound.skill_cases`) are served with them.
 """
 
 from collections.abc import Iterable
@@ -18,7 +18,7 @@ from typing import Any
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Histogram, generate_latest
 
 from starpulse.contracts.signals import Signal
-from starpulse.metrics.adapters.outbound import skill_cases
+from starpulse.history.adapters.outbound import skill_cases
 
 __all__ = ["CONTENT_TYPE", "dropped", "exposition", "observe", "unassigned"]
 
