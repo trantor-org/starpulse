@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
-from starpulse.event_log.location import writer_socket_path
+from starpulse.event_log.location import WRITER_WAIT_S, writer_socket_path
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.writer.writes import Write
 
@@ -29,8 +29,7 @@ __all__ = [
     "write",
 ]
 
-#: The most a caller waits for the writer, the wait a write has for the store's lock.
-WAIT_S = 30.0
+WAIT_S = WRITER_WAIT_S
 _clock = time.monotonic
 _routed = False
 

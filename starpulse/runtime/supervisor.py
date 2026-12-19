@@ -28,6 +28,7 @@ from typing import Any
 
 import psutil
 
+from starpulse.event_log.location import WRITER_WAIT_S
 from starpulse.event_log.process_exit import ExitWatch
 from starpulse.runs.model import opt_in
 from starpulse.runtime import launch
@@ -53,6 +54,10 @@ logger = logging.getLogger(__name__)
 WORKER_CONTEXTS = ("writer", "api", "contexts", "pulls")
 
 _MB = 1024 * 1024
+
+#: The least seconds a child gets to stop. The writer first commits and answers the write it has read, which waits out a
+#: locked store as long as its caller does.
+_LEAST_GRACE_S = {"writer": WRITER_WAIT_S}
 
 #: Seconds `_run` sleeps at most when a child's exit cannot be watched, so `tick` still polls it.
 _WATCH_RETRY = 1.0
@@ -307,7 +312,7 @@ class Supervisor:
                 except ReloadError as exc:  # the old one is kept; the next sample past the limit tries again
                     logger.warning("worker %s not replaced: %s", name, exc)
             else:  # a worker holds ports and leases the next one needs: it starts once the old one has freed them
-                self._end([old])
+                self._end({name: old})
                 self._launch(name, child, now)
 
     def start(self) -> None:
@@ -321,7 +326,7 @@ class Supervisor:
                 proc.terminate()
             elif proc.stamp not in (None, self._keeps.get(name)):  # the reload kept what this release no longer names
                 logger.info("worker %s runs on what this release no longer names; replacing it", name)
-                self._end([proc])
+                self._end({name: proc})
             else:
                 child.proc, child.started, child.sampled = proc, now, now
         if self._adopted:  # a re-exec: the previous image may have recorded a crash of any child and never cleared it
@@ -394,9 +399,9 @@ class Supervisor:
             if self._halt.is_set():
                 raise ReloadError("serve is stopping")
             self._paused = True
-            held = [child for name, child in self._children.items() if name not in self._holds_through]
-            self._end([child.proc for child in held if child.proc is not None])
-            for child in held:
+            held = {name: child for name, child in self._children.items() if name not in self._holds_through}
+            self._end({name: child.proc for name, child in held.items() if child.proc is not None})
+            for child in held.values():
                 child.proc = None
         logger.info("hold: stopped %d children until the next reload", len(held))
 
@@ -441,7 +446,7 @@ class Supervisor:
             for name, child in self._children.items():
                 if name not in kept and not any(pending.child is child for pending in beside):
                     if child.proc is not None:
-                        self._end([child.proc])
+                        self._end({name: child.proc})
                     self._launch(name, child, time.monotonic())
                     if name in self._keeps:  # it runs the release now behind the launcher, which this stamp predates
                         self._keeps[name] = None
@@ -480,7 +485,7 @@ class Supervisor:
     def _abandon(self, pending: _Beside) -> None:
         """Drop a replacement that never took over: end it, and keep the old child as the child."""
         if pending.child.proc is not pending.old:
-            self._end([pending.child.proc])
+            self._end({pending.name: pending.child.proc})
             pending.child.proc, (pending.child.started, pending.child.sampled, pending.child.launches) = (
                 pending.old,
                 pending.before,
@@ -608,11 +613,13 @@ class Supervisor:
             os.environ[KEPT_ENV] = ",".join(stamps)
         self._execute()
 
-    def _end(self, running: list[Any]) -> None:
-        """Terminate each process and kill one still running `grace` seconds after."""
-        for proc in running:
+    def _end(self, running: Mapping[str, Any]) -> None:
+        """Terminate each child's process and kill one still running `grace` seconds after, or its `_LEAST_GRACE_S`."""
+        for proc in running.values():
             proc.terminate()
-        self._reap(running, time.monotonic() + self._grace)
+        asked = time.monotonic()
+        for name, proc in running.items():
+            self._reap([proc], asked + max(self._grace, _LEAST_GRACE_S.get(name, 0.0)))
 
     @staticmethod
     def _reap(running: list[Any], deadline: float) -> None:
@@ -625,7 +632,7 @@ class Supervisor:
                 proc.wait()
 
     def stop(self) -> None:
-        """End every child, killing one still running `grace` seconds after it was asked to stop."""
+        """End every child, killing one still running after its grace (`_end`)."""
         self._halt.set()
         self._nudge()
         if self._control:
@@ -633,6 +640,6 @@ class Supervisor:
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join()
         with self._lock:
-            self._end([c.proc for c in self._children.values() if c.proc is not None])
+            self._end({name: c.proc for name, c in self._children.items() if c.proc is not None})
         self._wake_read.close()
         self._wake_write.close()
