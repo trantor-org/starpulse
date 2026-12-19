@@ -50,7 +50,8 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
     reads the request itself and returns a built response."""
     path = path.replace(":path}", "}")
     failed = [model for model in models_of(op.body) if issubclass(model, ApiError)]
-    answer = Union[*(model for model in models_of(op.body) if model not in failed)]  # ty: ignore[invalid-type-form]
+    success = [model for model in models_of(op.body) if model not in failed]
+    answer = Union[*success] if success else None  # ty: ignore[invalid-type-form]  # none: the route only streams
     responses: dict[int | str, dict[str, Any]] = {}
     for status, media, description, *model in op.extra:
         declared = responses.setdefault(int(status), {"description": description})
@@ -85,6 +86,8 @@ def _documented(method: str, path: str, op: Op) -> dict[str, Any]:
         "tags": [tag(path)],
         "status_code": int(op.status[0]),
         "response_model": answer,
+        # a class of no media type, so the document holds no JSON 200 beside a stream
+        **({} if success else {"response_class": Response}),
         "responses": responses,
         "openapi_extra": extra,
     }

@@ -43,9 +43,14 @@ def changes(request: Request) -> Response:
     def render(row: dict[str, Any]) -> str | None:
         if task and task not in row["task"].values():
             return None
-        return encode("session_change", row).decode()
+        return rendered(row)
 
     return api.streams.session_changes(request, lambda: rows(api, asked.task), render)
+
+
+def rendered(row: dict[str, Any]) -> str:
+    """One session as a stream sends it."""
+    return encode("session_change", row).decode()
 
 
 async def sessions(request: Request) -> Response:

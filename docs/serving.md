@@ -340,8 +340,9 @@ Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `doneWithinDays=1` part and `GET /api/machines/<name>`,
 then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for a row that moved in the last hour, `GET /api/tasks/<id>/rows`; the Star Map reads `GET /api/views/star-map/model`.
-A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself. The page then follows the `GET /api/tasks` and `GET /api/jobs` event streams from the positions those reads answered, and one `health` stream ({components, build, restarting, at}) that drives the link dot, the
-build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
+A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
+build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
+cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
 While the Board is replaying after a start, the feed publishes no delta, so a consumer such as the
@@ -454,6 +455,12 @@ GET /api/sessions  {position, items}: each harness's sessions bound to an open T
                    `stream=true`: a `next` event holding each session as it stands, then one for each whose state a harness
                    event changes; turns send nothing. It takes no `from`: a reconnect is sent the sessions as they stand. A
                    Cursor session publishes no turn event, so the stream hears it only when its Task's harness machine moves
+GET /api/stream    the page's one event stream: `from=<position>` is required, `view=star-map` is as on `GET /api/tasks` and
+                   `sessions=true` adds the sessions. Each `next` event holds one of `health` (as `GET /api/health` streams it, on
+                   connect and on each change), `task` (the change `GET /api/tasks` streams past `from`) or `session` (as
+                   `GET /api/sessions?stream=true` sends it). It replays the changes past `from`, then the sessions, then a ping.
+                   422 for no usable query, 410 `{error, code: "REREAD"}` when the position is no longer held, 503 when no
+                   stream can be opened now
 GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
                    record or history), in id order, and with `archived=true` newest first. The query names what every row must
                    hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,

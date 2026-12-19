@@ -12,7 +12,7 @@
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -134,18 +134,19 @@ def listed(request: Request) -> TaskCount | Encoded:
 def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(TaskStreamRequest, query(request))
-    return api.streams.summary_changes(
-        request,
-        asked.from_,
-        TaskChanges(
-            asked,
-            api.feed,
-            api.history.worked,
-            api.clock,
-            api.kanban.after if asked.view == "kanban" else None,
-            star_map_change(api.star_map.after, api.feed) if asked.view == "star-map" else None,
-        ).change,
-    )
+    return api.streams.summary_changes(request, asked.from_, changes_of(api, asked))
+
+
+def changes_of(api: Api, asked: TaskStreamRequest) -> Callable[[int, str, dict], bytes | None]:
+    """The `TaskChange` a stream of `asked` sends for each change of the Board."""
+    return TaskChanges(
+        asked,
+        api.feed,
+        api.history.worked,
+        api.clock,
+        api.kanban.after if asked.view == "kanban" else None,
+        star_map_change(api.star_map.after, api.feed) if asked.view == "star-map" else None,
+    ).change
 
 
 def history_key(task: str, feed: BoardFeed) -> str:

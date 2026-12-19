@@ -61,13 +61,13 @@ const ROWS = /^\/api\/(machines\/(harness|ci)|tasks\/PROJ-1)\/rows/;
 const ciRow = { machine: "ci", id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state: "passing", steps: 1, active: AT - 60 };
 /** The server: each read's answer, the ci machine's rows, the streams, and 404 for anything else. */
 function server(reads: Record<string, unknown>) {
-  const tasks = events(), health = events(), sessions = events(), asked: string[] = [];
+  const health = events(), one = events(), asked: string[] = [];
+  const tasks = { send: (task: unknown) => one.send({ task }) }, sessions = { send: (session: unknown) => one.send({ session }) };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     asked.push(url);
     const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
-    if (url === "/api/tasks?from=7") return tasks.response;
     if (url === "/api/health") return health.response;
-    if (url === "/api/sessions?stream=true") return sessions.response;
+    if (url === "/api/stream?from=7&sessions=true") return one.response;
     if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
     if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
     if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });

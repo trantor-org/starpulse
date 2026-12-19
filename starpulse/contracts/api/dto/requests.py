@@ -394,6 +394,15 @@ class TaskStreamRequest(TaskListRequest):
     ] = None
 
 
+class StreamRequest(_Request):
+    """The query of `GET /api/stream`: the stream position to follow the Tasks from, the View whose values each of their
+    changes carries, and whether the sessions are sent."""
+
+    from_: Annotated[int, Field(ge=0, alias="from")]
+    view: Literal["star-map"] | None = None
+    sessions: bool = False
+
+
 class PolicyListRequest(_Request):
     """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
     `name` keeps the one policy of that name, `on` those switched that way."""

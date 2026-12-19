@@ -2,6 +2,7 @@
 
 import contextlib
 import functools
+import itertools
 import logging
 import queue
 import time
@@ -99,6 +100,50 @@ def _frame(name: str, data: str) -> bytes:
     return f"event: {name}\ndata: {data}\n\n".encode()
 
 
+class _HealthFrames:
+    """The health frames of one stream. The components are read on connect, at least every `_PING_S` however busy the
+    stream is, and on each delta while one is not ready or once the server announced it restarts: a ready server's deltas
+    cost it no read in between."""
+
+    def __init__(
+        self, read: Callable[[bool], dict[str, Any]], render: Callable[[dict], str], clock: Callable[[], float]
+    ) -> None:
+        self._read, self._render, self._clock = read, render, clock
+        self._state: dict[str, Any] = {}
+        self._restarting = False
+        #: When the components are read again, on `time.monotonic`.
+        self.due = float("-inf")
+
+    def __call__(self, change: tuple[str, dict] | None = None) -> Iterator[bytes]:
+        """The health, when this delta or the time calls for a read that answers otherwise than the last."""
+        self._restarting = self._restarting or (change is not None and change[0] == "restarting")
+        unready = change is not None and not all(part["ready"] for part in self._state["components"])
+        if not (unready or (change is not None and self._restarting)) and time.monotonic() < self.due:
+            return
+        self.due = time.monotonic() + _PING_S
+        if (state := self._read(self._restarting)) != self._state:
+            self._state = state
+            yield _frame("next", self._render({**state, "at": self._clock()}))
+
+
+def _numbered(
+    position: int, render: Callable[[int, str, dict], bytes | None]
+) -> Callable[[str, dict], Iterator[bytes]]:
+    """The frames of one stream that follows from `position`: a `next` event of `render`'s JSON for each change it
+    answers, told the change's own stream position."""
+    at = position
+
+    def frames(name: str, data: dict) -> Iterator[bytes]:
+        nonlocal at
+        if name == "restarting":  # the process's own notice: it holds no stream position
+            return
+        at += 1
+        if (body := render(at, name, data)) is not None:
+            yield b"event: next\ndata: %s\n\n" % body
+
+    return frames
+
+
 class Streams:
     """The streams the page holds open: the task, job and scheduler changes, and the server's health. Each
     handler answers a `Request` with the `Events` to write, raises the `Refusal` of one it cannot open, or answers a
@@ -130,17 +175,47 @@ class Streams:
     ) -> Response:
         """`task_changes` with a `next` event of `render`'s JSON for each change it answers, told the change's own stream
         position."""
-        at = position
+        return self._changes(request, position, "the task list", _numbered(position, render))
+
+    def combined(
+        self,
+        request: Request,
+        position: int,
+        health: Callable[[dict], str],
+        task: Callable[[int, str, dict], bytes | None],
+        session: Callable[[dict], str],
+        sessions: Callable[[], list[dict]] | None,
+    ) -> Response:
+        """`health`, `summary_changes` and `session_changes` on one stream, which a page holds open in place of three:
+        each `next` event holds a `health`, a `task` or, unless `sessions` is None, a `session`. A 410 `Refusal` as
+        `task_changes` raises."""
+
+        def tagged(at: int, name: str, data: dict) -> bytes | None:
+            body = task(at, name, data)
+            return None if body is None else b'{"task":%s}' % body
+
+        numbered = _numbered(position, tagged)
 
         def frames(name: str, data: dict) -> Iterator[bytes]:
-            nonlocal at
-            if name == "restarting":  # the process's own notice: it holds no stream position
-                return
-            at += 1
-            if (body := render(at, name, data)) is not None:
-                yield b"event: next\ndata: %s\n\n" % body
+            # `held` is a session as it stands, which is no change of the stream and so takes no position
+            if name in ("session", "held") and sessions is not None:
+                yield _frame("next", f'{{"session":{session(data)}}}')
+            if name != "held":
+                yield from numbered(name, data)
 
-        return self._changes(request, position, "the task list", frames)
+        def open_stream() -> Stream:
+            missed, changes = self._since(position, "the task list")
+
+            def replayed() -> Iterator[tuple[str, dict]]:
+                yield from missed
+                yield from (("held", row) for row in (sessions() if sessions else ()))
+
+            reported = self._health_of(lambda state: f'{{"health":{health(state)}}}')
+            return Stream(
+                self._deltas(replayed(), changes, frames, reported), lambda: self._snapshots.unsubscribe(changes)
+            )
+
+        return self._admitted(request, open_stream)
 
     def job_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
         """`task_changes` for the jobs: a `next` event of `render`'s text for each change of the workflows."""
@@ -153,39 +228,13 @@ class Streams:
 
         def open_stream() -> Stream:
             _, changes = _attach(lambda: self._snapshots.watch_from(self._snapshots.position()))
-            return Stream(self._health_frames(render, changes), lambda: self._snapshots.unsubscribe(changes))
+            frames = self._deltas(None, changes, lambda _name, _data: iter(()), self._health_of(render))
+            return Stream(frames, lambda: self._snapshots.unsubscribe(changes))
 
         return self._admitted(request, open_stream)
 
-    def _health_frames(self, render: Callable[[dict], str], changes: queue.Queue) -> Generator[bytes]:
-        """The components are read on connect, at least every `_PING_S` however busy the stream is, and on each delta while
-        one is not ready or once the server announced it restarts: a ready server's deltas cost it no read in between."""
-        sent, restarting, unready, unmarked = None, False, False, False
-        while True:
-            state = self._health(restarting)
-            unready = not all(component["ready"] for component in state["components"])
-            if state != sent:
-                sent = state
-                yield _frame("next", render({**state, "at": self._clock()}))
-            if unmarked:
-                changes.task_done()  # `Snapshots.announce` waits for the mark of what it queued: after the frame is sent
-                unmarked = False
-            due = time.monotonic() + _PING_S
-            while True:
-                try:
-                    change = changes.get(timeout=max(0.0, due - time.monotonic()))
-                except queue.Empty:
-                    yield _PING
-                    break
-                if change is None:  # the changes connection was lost: the page reconnects at its position
-                    changes.task_done()
-                    return
-                unmarked = True
-                restarting = restarting or change[0] == "restarting"
-                if unready or restarting or time.monotonic() >= due:
-                    break
-                changes.task_done()
-                unmarked = False
+    def _health_of(self, render: Callable[[dict], str]) -> _HealthFrames:
+        return _HealthFrames(self._health, render, self._clock)
 
     def _health(self, restarting: bool) -> dict[str, Any]:
         report = self._ready() if self._ready else {"components": {}}
@@ -226,13 +275,16 @@ class Streams:
         self, request: Request, position: int, what: str, frames: Callable[[str, dict], Iterator[bytes]]
     ) -> Response:
         def open_stream() -> Stream:
-            if (attached := self._snapshots.watch_from(position)) is None:
-                message = f"stream position {position} is no longer held: read {what} again"
-                raise Refusal(410, Gone(error=message, code="REREAD"))
-            missed, changes = attached
+            missed, changes = self._since(position, what)
             return Stream(self._deltas(missed, changes, frames), lambda: self._snapshots.unsubscribe(changes))
 
         return self._admitted(request, open_stream)
+
+    def _since(self, position: int, what: str) -> tuple[list, queue.Queue]:
+        if (attached := self._snapshots.watch_from(position)) is None:
+            message = f"stream position {position} is no longer held: read {what} again"
+            raise Refusal(410, Gone(error=message, code="REREAD"))
+        return attached
 
     def _admitted(self, request: Request, open_stream: Callable[[], Stream]) -> Response:
         if not request.scope[PLACE].take():
@@ -245,28 +297,40 @@ class Streams:
         return Events(request, stream)
 
     def _deltas(
-        self, missed: Iterable, changes: queue.Queue, frames: Callable[[str, dict], Iterator[bytes]]
+        self,
+        missed: Iterable | None,
+        changes: queue.Queue,
+        frames: Callable[[str, dict], Iterator[bytes]],
+        health: _HealthFrames | None = None,
     ) -> Generator[bytes]:
-        """The frames of each delta in `missed`, a ping that marks them replayed, then of each that arrives on `changes`,
-        pinging once `_PING_S` pass with no byte sent, however many changes this stream draws nothing for; ends when the
-        changes connection was lost."""
-        for change in missed:
-            yield from frames(*change)
-        yield _PING
+        """The health on connect where the stream carries it, the frames of each delta in `missed`, a ping that marks them
+        replayed (neither for None, a stream that replays nothing), then those of each that arrives on `changes`, pinging once `_PING_S` pass with no byte sent, however
+        many changes this stream draws nothing for; ends when the changes connection was lost."""
+        if health:
+            yield from health()
+        if missed is not None:
+            for change in missed:
+                yield from frames(*change)
+            yield _PING
         due = time.monotonic() + _PING_S
         while True:
+            if health and time.monotonic() >= health.due:
+                for frame in health():
+                    yield frame
+                    due = time.monotonic() + _PING_S
             if time.monotonic() >= due:
                 yield _PING
                 due = time.monotonic() + _PING_S
+            wake = min(due, health.due) if health else due
             try:
-                change = changes.get(timeout=max(0.0, due - time.monotonic()))
+                change = changes.get(timeout=max(0.0, wake - time.monotonic()))
             except queue.Empty:
                 continue
             if change is None:  # the changes connection was lost: the page reconnects at its position
                 changes.task_done()
                 return
             try:
-                for frame in frames(*change):
+                for frame in itertools.chain(frames(*change), health(change) if health else ()):
                     yield frame
                     due = time.monotonic() + _PING_S
             finally:
