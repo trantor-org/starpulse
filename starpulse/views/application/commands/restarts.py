@@ -23,6 +23,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import TaskRestartRequest
 from starpulse.contracts.api.dto.results import Restarted
 from starpulse.contracts.api.dto.v1 import TaskHandedV1
+from starpulse.contracts.refusals import Refusal
 from starpulse.sessions.checkpoint import checkpoint_comment, resume_prompt
 from starpulse.sessions.ports.harness import RunningSession, SessionRestarts
 from starpulse.sessions.ports.session import SessionRefused
@@ -76,8 +77,9 @@ def restart_task(
     """Restart the session holding `task`, `record` reading the task whole and `comment` writing as a holder.
 
     A 409 before anything is written when no session holds the task, none is running under its holder, the one that
-    is cannot be cut off now, or a restart of that holder is already under way or `asked` of the task actor; a 502
-    after the checkpoint when it does not stop or does not resume.
+    is cannot be cut off now, or a restart of that holder is already under way or `asked` of the task actor. After the
+    checkpoint: a 409, said in a second comment, when the session ended or turned busy since; a 502 when it does not
+    stop or does not resume.
     """
     if sessions is None:
         raise NoSessionService().refused()
@@ -88,6 +90,11 @@ def restart_task(
         running = _idle(task, holder, sessions)
         checkpoint, text = checkpoint_comment(agent["state"], record())
         comment(holder, text)
+        try:
+            running = _idle(task, holder, sessions)  # it may have turned busy or ended while the checkpoint was written
+        except Refusal as refusal:
+            comment(holder, f"Not restarted: {refusal.model.error}")  # no longer latest, the checkpoint reads as spent
+            raise
         try:
             sessions.stop(running)
         except SessionRefused as exc:
