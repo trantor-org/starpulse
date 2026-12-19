@@ -81,6 +81,7 @@ def as_read(record: Record, found: Verdicts, at: float) -> Record:
         "draft": found.draft,
         "head": found.head_sha,
         "branch": found.head_branch,
+        "base": found.base_branch,
         "checks": READ_CHECKS[found.checks],
         "settled": found.settled,
         "unresolved": found.threads,
@@ -92,6 +93,7 @@ def as_read(record: Record, found: Verdicts, at: float) -> Record:
         "isDraft": verdict["draft"],
         "headRefOid": verdict["head"],
         "headRefName": verdict["branch"],
+        "baseRefName": verdict["base"],
         "threads": verdict["unresolved"],
     }
     return record | patch | fields | {"fetchedAt": max(at, record["fetchedAt"])}

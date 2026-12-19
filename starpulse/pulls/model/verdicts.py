@@ -24,3 +24,5 @@ class Verdicts:
     """The unresolved review conversations."""
     merge_commit: str | None
     merged_at: str | None
+    base_branch: str
+    """The branch it merges into."""

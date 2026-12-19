@@ -4,9 +4,14 @@ import logging
 import os
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
+from typing import TYPE_CHECKING
 
 from starpulse.github.adapters.outbound.rest import Transport, connect
+from starpulse.pulls.model.pins import as_linked
+
+if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
+    from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 #: Seconds a read of a default branch's head commit is reused; the branch moves, so it is never saved.
 _HEAD_TTL_S = 60.0
@@ -19,18 +24,34 @@ _MISSING = "\0missing"
 logger = logging.getLogger(__name__)
 
 
+def merged_bumps(pulls: PullStore, owner: str, path: str, pinned: Collection[str]) -> list[Mapping]:
+    """The store's merged pull requests whose file list holds `path`, in `owner`'s repositories but those in `pinned`."""
+    return [
+        as_linked(record)
+        for repo in pulls.repos()
+        if repo.startswith(f"{owner}/") and repo.partition("/")[2] not in pinned
+        for record in pulls.find(repo=repo, state="MERGED", detailed=True)
+        if path in ((record["detail"] or {}).get("files") or ())
+    ]
+
+
 class GitHub:
-    """The pointer and containment reads `link` needs, through a `Transport`; an answer is kept, an unreadable one is not.
+    """The reads `link` needs: pointer and containment through a `Transport`, and the merges that changed a path from the
+    file lists in `pulls`. An answer read through the transport is kept, an unreadable one is not.
     A path GitHub answers 404 for is an answer, None: a commit that pins nothing there never will."""
 
     def __init__(
-        self, saved: Callable[[], Mapping[str, list[list]]] = dict, transport: Transport | None = None
+        self,
+        saved: Callable[[], Mapping[str, list[list]]] = dict,
+        transport: Transport | None = None,
+        pulls: PullStore | None = None,
     ) -> None:
         """`saved` returns the answers the Board last saved; it is called once, when the first read needs them.
         `transport` defaults to one signed in with `GITHUB_TOKEN` or `GH_TOKEN`."""
         self._transport = transport or connect(
             os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="pin_reader"
         )
+        self._pulls = pulls
         self._pointers: dict[tuple[str, str, str], str | None] = {}
         self._reaches: dict[tuple[str, str, str], bool] = {}
         self._saved: Callable[[], Mapping[str, list[list]]] | None = saved
@@ -66,6 +87,9 @@ class GitHub:
         if self._saved is not None:
             saved, self._saved = self._saved, None
             self.restore(saved())
+
+    def bumps(self, owner: str, path: str, pinned: Collection[str]) -> list[Mapping]:
+        return [] if self._pulls is None else merged_bumps(self._pulls, owner, path, pinned)
 
     def pointer(self, repo: str, sha: str, path: str) -> str | None:
         self._restored()

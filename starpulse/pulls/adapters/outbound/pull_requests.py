@@ -2,8 +2,7 @@
 
 The Board's tasks cite their pull requests as links; nothing on the projection says whether a PR's checks pass,
 whether it merged or how many review threads are open. The PR store (`pulls`), a projection of GitHub's webhook deliveries,
-keeps, for each pull request, those facts and the detail the Board needs beside them (merge commit and time, commits
-behind main, changed files and the CI history). `PullRequests` reads the records of the PRs open tasks cite from the
+keeps, for each pull request, those facts and the merge commit and time the Board needs beside them. `PullRequests` reads the records of the PRs open tasks cite from the
 store, never from GitHub, and keeps them in the feed so a snapshot is served from memory. For the pin bumps of
 `[[repos]]`, `pins.link` finds the parent merge that applies each child merge. A record is current until a newer
 event lands, so `stale` is always false; its `fetchedAt` is the time of the last event that changed it.
@@ -18,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.rollup import checks_verdict
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
+from starpulse.pulls.model.verdict import verdict_of
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.event_log.wake import StopEvent
@@ -39,11 +39,11 @@ def pull_record(store: PullStore, url: str, detailed: bool = False) -> dict[str,
 def landed(store: PullStore, record: dict[str, Any]) -> bool:
     """Whether a merged pull request's change is on `main`: it merged into `main`, or into a branch (a milestone's
     integration branch) that another merged pull request has since carried to `main`."""
-    base = record["baseRefName"]
+    base = verdict_of(record)["base"]
     if base == DEFAULT_BASE:
         return True
-    carriers = store.find(repo=record["repo"], state="MERGED")
-    return any(c["baseRefName"] == DEFAULT_BASE and c.get("headRefName") == base for c in carriers)
+    carriers = map(verdict_of, store.find(repo=record["repo"], state="MERGED"))
+    return any(carrier["base"] == DEFAULT_BASE and carrier["branch"] == base for carrier in carriers)
 
 
 def merged(store: PullStore, agent: dict[str, Any]) -> bool:
@@ -83,18 +83,16 @@ def coalesced(
 
 
 class CiRecorder(Protocol):
-    """Takes each task's pull request histories after a read, to record as the task's CI trail."""
+    """The forge adapter's publisher of each task's CI trail, asked after a read."""
 
-    def parse(self, url: str, node: dict, head: str, *, passed: bool) -> Any:
-        """The history of the pull request at `url` from its stored CI detail."""
+    def record(self, tasks: Mapping[str, Sequence[str]]) -> None:
+        """Publish what is new of each task's pull requests, named by URL."""
         ...
-
-    def record(self, pulls: Mapping[str, Sequence[Any]]) -> None: ...
 
 
 class PullRequests:
-    """Keeps `feed`'s per-task pull request state current from `store`, and hands each read's histories to `trail`
-    when there is one.
+    """Keeps `feed`'s per-task pull request state current from `store`, and asks `trail`, when there is one, to publish
+    the CI trail of the pull requests read.
 
     `rebuild` takes every task's rows from the store at once and costs no GitHub read, so it runs on each store save
     (`store.subscribe`); `refresh` does the same, then walks the pins, which can take minutes, and adds `applied_by`.
@@ -118,22 +116,11 @@ class PullRequests:
         self._lock = threading.RLock()
         self._last: dict[str, dict] = {}
 
-    def _stored(self, urls: Sequence[str]) -> dict[str, dict]:
-        """The store's record of each URL it holds with its detail; a PR it does not hold, or holds from before it
-        kept detail, is left out until the store reads it."""
-        found = {}
-        for url in urls:
-            if match := PULL_URL.fullmatch(url):
-                records = self._store.find(repo=match[1], number=int(match[2]), detailed=True)
-                if records and records[0]["detail"]:
-                    found[url] = records[0]
-        return found
-
     def rebuild(self) -> None:
         """Hand the feed every open task's rows from the store, keeping the `applied_by` the last pin walk found; a
         failure is logged, as the saving thread must not fail with it."""
         try:
-            self._record_trail(*self._rows())
+            self._record_trail(self._rows())
         except Exception:
             logger.exception("pull requests: the rows failed to rebuild")
 
@@ -143,17 +130,17 @@ class PullRequests:
         a database read, so a save lands at once and the rows follow."""
         return coalesced(stop, self.rebuild, "pull-rebuild")
 
-    def _rows(self) -> tuple[dict[str, list[str]], dict[str, dict]]:
-        """Replace the rows by the store's records and publish them; the cited links and records they came from."""
+    def _rows(self) -> dict[str, list[str]]:
+        """Replace the rows by the store's records and publish them; the cited links they came from."""
         with self._lock:
             wanted = self._feed.pull_requests()
-            stored = self._stored(list(dict.fromkeys(url for prs in wanted.values() for url in prs)))
-            rows = {url: self._row(url, record) for url, record in stored.items()}
+            urls = dict.fromkeys(url for prs in wanted.values() for url in prs)
+            rows = {url: self._row(url, record) for url in urls if (record := pull_record(self._store, url))}
             for url, row in rows.items():
                 self._carry_applied_by(row, self._last.get(url, {}))
             self._last = rows
             self._publish(wanted)
-        return wanted, stored
+        return wanted
 
     @staticmethod
     def _carry_applied_by(row: dict[str, Any], found: Mapping[str, Any]) -> None:
@@ -173,11 +160,9 @@ class PullRequests:
             "closed": record["state"] == "CLOSED",
             "conflicting": record["state"] == "OPEN" and record["mergeable"] == "CONFLICTING",
             "draft": record["state"] == "OPEN" and bool(record["isDraft"]),
-            "merge_sha": record["detail"]["mergeSha"],
-            "merged_at": record["detail"]["mergedAt"],
-            "files": record["detail"]["files"],
+            "merge_sha": record["mergeSha"],
+            "merged_at": record["mergedAt"],
             "threads": record["threads"],
-            "behind_main": record["detail"]["behindMain"],
             "stale": False,
         }
 
@@ -190,45 +175,18 @@ class PullRequests:
     def refresh(self) -> None:
         """Project every open task's PRs from the store once: the rows at once, then the pin walk that adds `applied_by`,
         which lands on the rows as they are by then, so a save during the walk is not undone."""
-        wanted, stored = self._rows()
+        wanted = self._rows()
         if self._repos:
             linked = link(self._last, self._repos, self._pins)
             with self._lock:
                 for url, row in self._last.items():
                     self._carry_applied_by(row, linked.get(url, {}))
                 self._publish(wanted)
-        self._record_trail(wanted, stored)
+        self._record_trail(wanted)
 
-    def _record_trail(self, wanted: Mapping[str, Sequence[str]], stored: Mapping[str, dict]) -> None:
+    def _record_trail(self, wanted: Mapping[str, Sequence[str]]) -> None:
         if self._trail:
-            self._trail.record(
-                {
-                    task: [
-                        self._trail.parse(
-                            url,
-                            stored[url]["detail"]["ci"]
-                            | {"closed": stored[url]["state"] == "CLOSED"},  # the state outranks a stale flag
-                            stored[url]["headRefOid"],
-                            passed=self._passed(stored[url]),
-                        )
-                        for url in prs
-                        if url in stored
-                    ]
-                    for task, prs in wanted.items()
-                }
-            )
-
-    @staticmethod
-    def _passed(record: Mapping[str, Any]) -> bool:
-        """Whether every check the base requires passed on the record's head: its rollup says so while open, and a merge
-        could not have happened otherwise."""
-        return (
-            record["state"] == "MERGED"
-            or checks_verdict(
-                record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-            )
-            == "pass"
-        )
+            self._trail.record(wanted)
 
     def answers(self) -> dict:
         """The records and pin answers read so far, for the feed to save with the Board."""

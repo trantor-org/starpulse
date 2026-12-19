@@ -6,7 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import SETTLING, note_unsettled
-from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure, epoch
+from starpulse.actor.model.derivation import Roles, SessionEvent, StartFailure
 from starpulse.board.model.writes import HELD, LaneRequest
 from starpulse.machine_engine.adapters.machine_loader import DEFAULT_SLE
 from starpulse.pulls.adapters.outbound.pull_requests import landed, pull_record
@@ -45,10 +45,11 @@ class ActorFacts:
         return self._actor._record(url)
 
     def head_pushed_at(self, url: str) -> float:
-        record = pull_record(self._actor._store, url, detailed=True)
-        detail = (record or {}).get("detail") or {}
-        opened = (detail.get("ci") or {}).get("createdAt")  # a pull request opened since carries no `headAt`
-        return max(detail.get("headAt") or 0.0, epoch(opened or "") or 0.0)
+        """When the pull request's head was pushed, 0.0 while the forge can date none."""
+        record, forge, log = self._actor._record(url), self._actor._forge_state, self._actor._log
+        if record is None or forge is None or log is None:
+            return 0.0
+        return forge.head_pushed_at(record, log.history_time)
 
     def citers(self, repo: str, number: int) -> Collection[str]:
         return self._actor._feed.citers((f"change:github:{repo}:{number}",))

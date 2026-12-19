@@ -5,8 +5,9 @@ dependency that cites a pull request in a `[[repos]]` repository is merged only 
 the merge in the PR store whose submodule pointer at the repository's path contains the dependency's merge commit
 (`pins.link`). A pull request the store does not hold or holds open holds the dependent, the fail-closed direction; a
 closed, unmerged one never reaches the pin and is ignored. A task that Start Criteria also gate is left to them.
-The bump is looked for among the merged pull requests of the child's owner in repositories that are not pinned, so
-one a task never cited still counts as merged; one older than the store's records is not found and holds it.
+The commits port answers which merged pull requests of the child's owner, in repositories that are not pinned,
+changed the pinned path, so one a task never cited still counts as merged; one the forge adapter has no file list of
+is not found and holds it.
 A pin pushed to the parent's default branch with no pull request counts too: the branch head's pointer is read.
 While a GitHub read of those fails, the hold names the failed call, never "no bump pins it".
 With the `[release]` release rule a dependency that cites a merged pull request in the `repo` it names is merged only
@@ -18,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
-from starpulse.pulls.model.pins import LiveBuild, Pins, Repo, UnreadPins, link
+from starpulse.pulls.model.pins import LiveBuild, Pins, Repo, UnreadPins, as_linked, link
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.pulls.adapters.outbound.pulls import PullStore
@@ -47,7 +48,7 @@ class PinGate:
     def waiting_on(self, agent: dict[str, Any]) -> str | None:
         """Why a dependency's merged change is not in the parent's pin, or the running build, yet; None when it is.
         Only a pull request the dependency has a `delivers` link to counts."""
-        merges: list[dict] | None = None  # read once, and only for a task that needs the evidence
+        bumped: dict[tuple[str, str], Sequence] = {}  # asked once per owner and path, and only for a task that needs it
         for dependency in agent["dependencies"]:
             if self._feed.is_archived(dependency) and not self._feed.is_done(dependency):
                 continue  # archived is finished: nothing of it is to land
@@ -71,15 +72,10 @@ class PinGate:
                     if not self._built(found[1], child["mergeSha"]):
                         return f"the running build does not contain {url}"
                     continue
-                if merges is None:
-                    merges = self._merges()
                 owner = found[1].partition("/")[0]
-                bumps = [
-                    merge
-                    for merge in merges
-                    if merge["repo"].startswith(f"{owner}/") and path in (merge["detail"]["files"] or ())
-                ]
-                records = list(map(_projected, [child, *bumps]))
+                if (owner, path) not in bumped:
+                    bumped[owner, path] = self._pins.bumps(owner, path, self._pinned)
+                records = [as_linked(child), *bumped[owner, path]]
                 projected = {record["url"]: record for record in records}
                 linked = link(projected, self._repos, self._pins)
                 applied = linked[records[0]["url"]].get("applied_by")
@@ -106,23 +102,3 @@ class PinGate:
             if at_tip and self._pins.reaches(child, sha, at_tip):
                 return True
         return False
-
-    def _merges(self) -> list[dict]:
-        """Every merged pull request the store holds with its detail, in the repositories that are not pinned."""
-        return [
-            record
-            for repo in self._store.repos()
-            if repo.partition("/")[2] not in self._pinned
-            for record in self._store.find(repo=repo, state="MERGED", detailed=True)
-            if record["detail"]
-        ]
-
-
-def _projected(record: dict[str, Any]) -> dict[str, Any]:
-    """A store record as `pins.link` reads a pull request."""
-    return {
-        "url": f"https://github.com/{record['repo']}/pull/{record['number']}",
-        "merged": record["state"] == "MERGED",
-        "merge_sha": record["mergeSha"],
-        "merged_at": record["mergedAt"],
-    }

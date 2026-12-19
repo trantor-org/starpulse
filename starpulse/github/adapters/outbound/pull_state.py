@@ -1,8 +1,13 @@
 """What a stored record holds of GitHub's checks and mergeability, which the task actor's waits read and write only
 through here (`ForgeState`)."""
 
+from collections.abc import Callable
+
+from starpulse.contracts.stamps import epoch_of
+from starpulse.github.model.events import Fact, event_id
 from starpulse.github.model.records import new_head
-from starpulse.pulls.model.verdict import verdict_said
+from starpulse.pulls.adapters.outbound.pulls import PullStore
+from starpulse.pulls.model.verdict import verdict_of, verdict_said
 from starpulse.pulls.ports.forge import Record, Version
 
 __all__ = ["GitHubState"]
@@ -15,6 +20,20 @@ class GitHubState:
     """GitHub's `ForgeState`. A version's base tip is `mergeBase`, which a push that changed none of the pull request's
     files leaves behind `baseOid`; `mergeableAt` is the version the stored answer judged, and `judgingAt` the one a base
     push's read is about to."""
+
+    def __init__(self, pulls: PullStore | None = None) -> None:
+        self._pulls = pulls
+
+    def head_pushed_at(self, record: Record, time_of: Callable[[str], float | None]) -> float:
+        """The time of the head's `PUSHED`. A head none reports (GitHub's opening of a pull request no task links yet, a
+        bot's push, one a read found) takes the later of `headAt` and the pull request's `createdAt` in `pulls`."""
+        repo, number = record["repo"], record["number"]
+        if at := time_of(event_id(Fact("PUSHED", repo, number, verdict_of(record)["head"]))):
+            return at
+        kept = self._pulls.find(repo=repo, number=number, detailed=True) if self._pulls else []
+        detail = (kept[0]["detail"] if kept else None) or {}
+        opened = (detail.get("ci") or {}).get("createdAt")
+        return max(detail.get("headAt") or 0.0, epoch_of(opened) if opened else 0.0)
 
     def version(self, record: Record) -> Version:
         detail = record.get("detail") or {}

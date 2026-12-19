@@ -24,6 +24,8 @@ class Verdict(BaseModel):
     #: The head commit and its branch, as the last `PUSHED` named them.
     head: str = ""
     branch: str = ""
+    #: The branch it merges into.
+    base: str = ""
     checks: Literal["pending", "passed", "failed"] = "pending"
     #: Whether every required check of the head has finished; false for a pending verdict.
     settled: bool = False
@@ -46,13 +48,15 @@ def verdict_of(record: Mapping[str, Any]) -> dict[str, Any]:
     """The verdict record of a pull request record: the one its events projected, else the one its forge fields seed.
     A merge is final. Short of one, the state and draft flag are the forge fields' (`held_verdict`): a delivery that saves a
     merge, close or reopen ahead of its event leaves that event no pull request to apply to, and one that marks it ready
-    publishes no event, so the projected verdict never hears of it."""
+    publishes no event, so the projected verdict never hears of it. No event names a base branch, and one can name a
+    head before a `PUSHED` names its branch, so those come from the forge fields too."""
     if not (verdict := record.get("verdict")):
         return seeded(record)
+    branches = {"base": record["baseRefName"], "branch": verdict["branch"] or record.get("headRefName") or ""}
     if verdict["state"] == "merged":
-        return verdict
+        return verdict | branches
     ended = {"merged_at": record["mergedAt"], "merge_commit": record["mergeSha"] or ""}
-    return held_verdict(verdict, record["state"], record["isDraft"]) | ended
+    return held_verdict(verdict, record["state"], record["isDraft"]) | ended | branches
 
 
 def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -70,6 +74,7 @@ def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
             "draft": record["isDraft"],
             "head": record["headRefOid"],
             "branch": record.get("headRefName") or "",
+            "base": record["baseRefName"],
             "checks": checks,
             "settled": checks == "passed"
             or checks == "failed"
