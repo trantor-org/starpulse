@@ -54,6 +54,7 @@ _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
 #: The phase machine's states that are a phase of their own.
 _OWN_PHASES = PHASES[2:]
 #: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
+#: Each also names the machine whose states `time_in_phases` times as its steps.
 _REVIEWED = ("qa", "deliver")
 #: The norm cells' phase key for a task's whole spend.
 _WHOLE = "whole"
@@ -116,13 +117,17 @@ def time_in_phases(
     done: str,
     at: float,
     quiet: Iterable[tuple[float, float]] | None = None,
-) -> tuple[dict[str, float], dict[str, float] | None, str]:
+) -> tuple[dict[str, float], dict[str, float] | None, dict[tuple[str, str], float], str]:
     """The seconds the task of `held` (`stays.of_tasks`, open ones too) spent in the board lane `working` per phase, since
     it last reached `done` before `at`, how many of each phase's fell in a silence of `quiet` (None with no `quiet`),
     and the model that did that work ("" for none). The phase is the one `machine`
     holds: its `build` is `implement`, as is the time before its first Stay, and its `qa`, `deliver` and `review_fix`
     each open their own, so a stay in the lane resumes the phase the task left in and the phases sum to the lane's time.
-    The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one."""
+    The model weighs most in those lane stays outside `qa`, whose lenses run a cheaper one.
+
+    With them, the seconds per (phase, step) of `qa` and `deliver`: each is also a machine and a step one of its states,
+    the state's Stays clipped to the time the task spent in the lane in that phase. A `deliver` Stay opened during
+    `build` is booked to no step (a mid-build lint leaves one); a `qa` one is, as a round opens a moment before its phase."""
     board = [stay for stay in held if stay["machine"] == "board" and stay["enteredAt"] < at]
     since = max((stay["enteredAt"] for stay in board if stay["state"] == done), default=0.0)
     worked = [
@@ -133,7 +138,7 @@ def time_in_phases(
         for stay in held
         if stay["machine"] == machine and stay["state"] in ("build", *_OWN_PHASES) and stay["enteredAt"] > since
     ]
-    spans: list[tuple[str, float, float]] = []
+    spans: list[tuple[str, float, float]] = []  # each (phase, start, end) the task spent in the lane
     reviewed = []
     for stay in worked:
         start, end = stay["enteredAt"], stay["enteredAt"] + stay["seconds"]
@@ -160,7 +165,26 @@ def time_in_phases(
             weight[pair[0]] += row["wte"] - lensed[pair]["wte"]
     model = max(weight, key=weight.__getitem__, default="")
     spent = {name: value for name, value in seconds.items() if value > 0}
-    return spent, None if silences is None else {name: silent[name] for name in spent}, model
+    stepped = _step_seconds(held, spans, marks, since)
+    return spent, None if silences is None else {name: silent[name] for name in spent}, stepped, model
+
+
+def _step_seconds(
+    held: list[dict[str, Any]], spans: list[tuple[str, float, float]], marks: list[dict[str, Any]], since: float
+) -> dict[tuple[str, str], float]:
+    """`time_in_phases`' seconds per (phase, step), over its `spans`."""
+    built = next((mark["enteredAt"] for mark in marks if mark["state"] != "build"), since)
+    found: dict[tuple[str, str], float] = defaultdict(float)
+    for name, start, end in spans:
+        if name not in _REVIEWED:
+            continue
+        floor = since if name == "qa" else built
+        for stay in held:
+            if stay["machine"] == name and stay["enteredAt"] >= floor:
+                left = end if stay["seconds"] is None else min(end, stay["enteredAt"] + stay["seconds"])
+                if (spent := left - max(start, stay["enteredAt"])) > 0:
+                    found[name, stay["state"]] += spent
+    return dict(found)
 
 
 def task_spend(

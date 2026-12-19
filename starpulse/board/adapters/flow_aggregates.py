@@ -8,6 +8,7 @@ each task reaching done, per phase, and `starpulse_task_phase_time_seconds` thos
 while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
 `working`. A task whose silences were not all kept observes no split. The jobs' intervals, from a settle that lists one
 running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
+`starpulse_task_step_seconds` is the seconds of the `qa` and `deliver` phases per state of the phase's machine.
 `starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
 `GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
 `starpulse_in_progress_review_seconds_total` those stays' seconds; a replaced worker drops the stays it had open.
@@ -43,6 +44,8 @@ from starpulse.machine_engine.model.transitions import Table, tables
 logger = logging.getLogger(__name__)
 
 BOARD = "board"
+#: A done task's labels, its seconds per phase, the silent ones of each (None when not known) and per (phase, step).
+PhaseTime = tuple[dict[str, str], dict[str, float], dict[str, float] | None, dict[tuple[str, str], float]]
 #: The key of the `state` bucket keeping the last activity `active` reads, for the no-event gauge.
 ACTIVE = "flows.active"
 #: The map of the `state` bucket keeping each task's background job intervals, as `[from, to]`, `to` null while one runs.
@@ -65,6 +68,11 @@ PHASE_TIME_METRIC = "starpulse_task_phase_time_seconds"
 PHASE_TIME_HELP = (
     "The seconds of starpulse_task_phase_seconds split by time: working while the holder's session sent records or ran "
     "a tool call or background job, else silent."
+)
+STEP_SECONDS_METRIC = "starpulse_task_step_seconds"
+STEP_SECONDS_HELP = (
+    "In Progress seconds of a task per step of its qa and deliver phases, the states of each phase's machine, "
+    "observed when it reaches done."
 )
 IDLE_METRIC = "starpulse_in_progress_idle_seconds"
 IDLE_HELP = (
@@ -116,8 +124,9 @@ class FlowAggregates:
     """Counts the lane and machine entries it is handed; `machines` are the ones that give counters, `sessions` the
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
     for the move recorded at a time and when it had entered that lane, both None for its creation. `phase_time` answers,
-    for a task that reached done at a time, its labels, its seconds per phase and the silent ones of each (None when not
-    known), or None. `background` holds the job intervals kept before; a task's are dropped at `done` or `final`."""
+    for a task that reached done at a time, its labels, its seconds per phase, the silent ones of each (None when not
+    known) and its seconds per (phase, step), or None. `background` holds the job intervals kept before; a task's are
+    dropped at `done` or `final`."""
 
     def __init__(
         self,
@@ -129,9 +138,7 @@ class FlowAggregates:
         running: Callable[[str], bool] = lambda _task: False,
         open_tasks: Callable[[], Iterable[Mapping[str, Any]]] = lambda: (),
         moved: Callable[[str, float], tuple[str | None, float | None]] = lambda _task, _at: (None, None),
-        phase_time: Callable[
-            [str, float], tuple[Mapping[str, str], Mapping[str, float], Mapping[str, float] | None] | None
-        ] = lambda _task, _at: None,
+        phase_time: Callable[[str, float], PhaseTime | None] = lambda _task, _at: None,
         review: str = "",
         final: str = "",
         background: Mapping[str, list] = {},
@@ -166,6 +173,9 @@ class FlowAggregates:
             ["phase", "kind", "size", "effort", "model", "time"],
             buckets=PHASE_BOUNDS_S,
             registry=self.registry,
+        )
+        self._step_hist = Histogram(
+            STEP_SECONDS_METRIC, STEP_SECONDS_HELP, ["phase", "step"], buckets=PHASE_BOUNDS_S, registry=self.registry
         )
         idle_hist = Histogram(IDLE_METRIC, IDLE_HELP, ["event"], buckets=IDLE_BOUNDS_S, registry=self.registry)
         self._stay_seconds = Counter(STAY_METRIC, STAY_HELP, registry=self.registry)
@@ -223,12 +233,14 @@ class FlowAggregates:
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
-                labels, seconds, silent = timed or ({}, {}, None)
+                labels, seconds, silent, stepped = timed or ({}, {}, None, {})
                 for phase, spent in seconds.items():
                     self._phase_hist.labels(phase=phase, **labels).observe(spent)
                     if silent is not None:
                         for split, part in (("working", spent - silent[phase]), ("silent", silent[phase])):
                             self._split_hist.labels(phase=phase, time=split, **labels).observe(part)
+                for (phase, step), spent in stepped.items():
+                    self._step_hist.labels(phase, step).observe(spent)
             if lane in self._over:
                 self._background.pop(task, None)
 
@@ -298,13 +310,13 @@ def start(
     lane_path: Callable[[str], list[dict]],
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
-    phase_time: Callable[..., tuple[dict[str, str], dict[str, float], dict[str, float] | None] | None] | None = None,
+    phase_time: Callable[..., PhaseTime | None] | None = None,
 ) -> FlowAggregates:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
     activity and the background jobs in `state` after each batch that changed them, and once at start; the aggregates it
     counts in are returned.
-    `lane_path` answers a task's recorded lane changes, and `phase_time` (`HistoryStore.phase_time`) its time per phase;
-    a board naming no phase machine observes none."""
+    `lane_path` answers a task's recorded lane changes, and `phase_time` (`HistoryStore.phase_time`) its time per phase
+    and step; a board naming no phase machine observes none."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
@@ -313,7 +325,7 @@ def start(
                 return step["from"], path[index - 1]["at"] if index else None
         return None, None
 
-    def timed(task: str, at: float) -> tuple[dict[str, str], dict[str, float], dict[str, float] | None] | None:
+    def timed(task: str, at: float) -> PhaseTime | None:
         if phase_time is None or not feed.phase_machine:
             return None
         quiet = session_activity.quiet(state, task)

@@ -80,6 +80,10 @@ has none.
 phase's seconds by `time`: `silent` inside a silence over 60 s of the holder session's OTel records with no background job
 of it running (a park, a stop or an idle wait), else `working`; the two sum to the phase's seconds. A task whose session
 records were not all noted observes no split.
+`starpulse_task_step_seconds{phase,step}` is a histogram observed with `starpulse_task_phase_seconds`: the seconds of the
+`qa` and `deliver` phases per `step`, a state of the machine named as the phase, as its definition names it. A state's
+stays are clipped to the time the task held the working lane in that phase, and a `deliver` stay opened during `build` (a
+mid-build lint) is booked to none.
 `starpulse_in_progress_idle_seconds{event}` is a histogram observed when an In Progress stay moves to Review: each silence over 60 s
 between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` machines (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.
