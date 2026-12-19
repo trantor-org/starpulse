@@ -3,9 +3,9 @@
 A type an API response also draws is its DTO's; the rest are declared below, in the order they depend on each other.
 """
 
-from typing import Any, Literal, NewType
+from typing import Annotated, Any, Literal, NewType
 
-from pydantic import AwareDatetime, ConfigDict, Field
+from pydantic import AwareDatetime, ConfigDict, Field, WithJsonSchema
 
 from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, Step
 from starpulse.contracts.api._base import _Api
@@ -56,6 +56,10 @@ class PullRequestCard(_Api):
     )
     threads: int = Field(..., ge=0, description="The number of unresolved review conversations.")
     url: str = Field(..., description="The pull request's page on its forge.", json_schema_extra={"format": "uri"})
+    delivered: Annotated[bool | None, WithJsonSchema({"type": ["boolean", "null"]})] = Field(
+        None,
+        description="Whether the listed task delivers it, rather than only citing it; null where the read names no task.",
+    )
 
 
 class GraphSessionActivity(_Api):

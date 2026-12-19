@@ -46,6 +46,7 @@ export interface GqlPull {
   conflictVerdict: "mergeable" | "conflicted" | "unknown";
   threads: number;
   url: string;
+  delivered?: boolean | null;
 }
 export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "entered" | "assignee" | "labels" | "frozen"> & Partial<Pick<RawTask, "impact" | "urgency" | "tier" | "source" | "type" | "workable" | "description" | "skill" | "awaiting" | "worked" | "timeBudget">> & {
   /** Asked by the Kanban's view alone, as every field below this one is: the Star Map's card holds the ones its first draw and panel read. */
@@ -80,7 +81,7 @@ const CHECKS = { passed: "pass", failed: "failing", pending: "pending" } as cons
 const pullOf = (p: GqlPull): Pull => ({
   repo: p.repo, number: p.number, url: p.url, checks: CHECKS[p.checksVerdict], threads: p.threads,
   merged: p.state === "MERGED", closed: p.state === "CLOSED", draft: p.isDraft, conflicting: p.conflictVerdict === "conflicted",
-  merge_sha: null, merged_at: null, stale: false,
+  merge_sha: null, merged_at: null, stale: false, delivered: p.delivered === true,
 });
 
 /** One dependency as a read answers it. */

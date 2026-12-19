@@ -251,7 +251,7 @@ def serve_page(
     state, saved = host.buckets(config)
     pulls = PullStore(log.engine)
     feed.on_relinked(
-        lambda task: restater(model, pulls, feed.cited)([task])
+        lambda task: restater(model, pulls, feed.cited, feed.delivered)([task])
     )  # a link moves the pull requests its row holds
     saved.watch(refresh_on_save(pulls), stop)  # the first change set holds every save the store's load may have missed
     # `starpulse worker pulls` runs the context, as a child of this process or beside it; this process reads its

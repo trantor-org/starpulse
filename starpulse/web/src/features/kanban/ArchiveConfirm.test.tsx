@@ -8,7 +8,7 @@ const task = (lane: string, over: Partial<KanbanTask> = {}): KanbanTask => ({
   id: "TASK-9", title: "Redraw the view", lane, milestone: "m-89", labels: [], assignee: "", dependencies: [], openDeps: 0, prs: [],
   pauseReason: "", live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [], ...over,
 });
-const pull = { number: 12, repo: "o/r", url: "http://pr/12", checks: "pending" as const, merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false };
+const pull = { number: 12, repo: "o/r", url: "http://pr/12", checks: "pending" as const, merged: false, merge_sha: null, merged_at: null, threads: 0, stale: false, delivered: true };
 const draw = (t: KanbanTask, over: Partial<ArchiveConfirmProps> = {}) => renderToStaticMarkup(
   <ArchiveConfirm task={t} lane="Ready" roles={LIFECYCLE_ROLES} reason="" busy={false} refused={null} onReason={() => {}} cancel={() => {}} confirm={() => {}} {...over} />,
 );
@@ -26,23 +26,28 @@ describe("the archive confirm", () => {
     }
   });
 
-  it("warns first about an open pull request, linking it, and says archiving does not close it", () => {
+  it("warns first about an open pull request, linking it, and says archiving closes it", () => {
     const html = draw(task("review", { prs: [pull] }));
 
     expect(html).toContain('class="warn"');
     expect(html).toContain('href="http://pr/12"');
     expect(html).toContain("#12");
     expect(html).toContain("is open (checks pending)");
-    expect(html).toContain("does not close it");
+    expect(html).toContain("Archiving closes it.");
   });
 
-  it("does not call a pull request it has not read open", () => {
-    const html = draw(task("done", { prs: [{ ...pull, checks: "none", stale: true }] }));
+  it("does not warn about a pull request the task only cites, which archiving leaves open", () => {
+    const html = draw(task("review", { prs: [{ ...pull, delivered: false }] }));
+
+    expect(html).not.toContain("warn");
+    expect(html).not.toContain("#12");
+  });
+
+  it("warns about the delivered pull request when a cited one comes first", () => {
+    const html = draw(task("review", { prs: [{ ...pull, number: 3, delivered: false }, pull] }));
 
     expect(html).toContain("#12");
-    expect(html).toContain("has not been read, so it may be open");
-    expect(html).not.toContain("is open");
-    expect(html).toContain("does not close it");
+    expect(html).not.toContain("#3");
   });
 
   it("warns first about a live agent session, naming its machine and state", () => {

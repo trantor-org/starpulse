@@ -39,6 +39,7 @@ class Pull(_Api):
     merge_sha: str | None = Field(description="The merge commit's SHA; null until the PR merges.")
     merged_at: str | None = Field(description="When the PR merged, ISO 8601 UTC; null until it does.")
     threads: int = Field(description="Unresolved review threads.")
+    delivered: bool = Field(default=False, description="The task delivers it, so archiving the task closes it.")
     stale: bool = Field(
         description="Always false: nothing polls GitHub, so a record is current until a newer event lands."
     )

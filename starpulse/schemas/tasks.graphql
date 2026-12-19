@@ -721,6 +721,11 @@ type PullRequest {
 
   """The pull request's page on its forge."""
   url: String!
+
+  """
+  Whether the listed task delivers it, rather than only citing it; null where the read names no task.
+  """
+  delivered: Boolean
 }
 
 type Query {

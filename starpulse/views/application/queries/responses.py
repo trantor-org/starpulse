@@ -31,12 +31,16 @@ def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict
     return {task: [stored[key] for key in keys if key in stored] for task, keys in named.items()}
 
 
-def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
-    """The stored pull requests `links` name, each in full as a Task's Detail serves it."""
+def task_pulls(pulls: PullStore | None, links: list[str], delivered: list[str] | None = None) -> list[dict[str, Any]]:
+    """The stored pull requests `links` name, each in full as a Task's Detail serves it, and marked when its page is in
+    `delivered`; with no `delivered` the read names no task and the mark stays null."""
     if not pulls:
         return []
+    shipped = None if delivered is None else set(_cited(delivered))
     return [
-        full(record, pull_url(repo, number)) for repo, number in _cited(links) for record in pulls.find(repo, number)
+        full(record, pull_url(repo, number)) | {"delivered": None if shipped is None else (repo, number) in shipped}
+        for repo, number in _cited(links)
+        for record in pulls.find(repo, number)
     ]
 
 
