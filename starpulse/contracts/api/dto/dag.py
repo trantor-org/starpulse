@@ -108,6 +108,14 @@ class Domain(_Api):
     processes: list[DomainProcess] = Field(default_factory=list)
 
 
+class TiedJob(_Api):
+    """A job the Board's writers or cues name that the list does not hold: what the Star Map draws of its latest run."""
+
+    name: str
+    status: RunStatus
+    finishedAt: str
+
+
 class Jobs(_Api):
     """`GET /api/jobs`: one page of the jobs that are active or ran in the last 24 hours and how many there are, with the
     name of every workflow, the domains, cues, pools and the error a runs instance reported, and the stream position the
@@ -118,6 +126,9 @@ class Jobs(_Api):
     total: int
     workflows: list[str] = Field(
         description="Every workflow the runs adapters report, listed or not, as `<instance>/<workflow>`."
+    )
+    tied: list[TiedJob] = Field(
+        description="The jobs that write a Board event, or are cued by one, and are not listed."
     )
     error: str | None
     domains: list[Domain] = Field(description="The DAG domains the config declares.")

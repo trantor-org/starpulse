@@ -78,6 +78,14 @@ describe("the tied DAGs of the Board level", () => {
     for (const { box: [x0, y0, x1, y1] } of ties.pivots) expect([x1 > x0, y1 > y0]).toEqual([true, true]);
   });
 
+  it("draws the Board link of a tied DAG the jobs list leaves out for having no run in the last 24 hours", () => {
+    const quiet = { ...ctx.S.dagBy["temporal/main-follow"], finishedAt: "2026-10-01T00:00:00Z" };
+    const S = merge(laidOut({ graphs: ["board"], flows: [{ name: "board", agents: [], machine }], dags: [], tied: [quiet], domains: [], cues: [], roles: LIFECYCLE_ROLES, settled: {}, error: null, now: 1000 }));
+    const scene = build({ ...ctx, S }, { kind: "board" });
+    const drawn = boardTies(scene, S, unitOf(scene)).pivots.flatMap((h) => h.orbs.map((o) => [o.dag, h.state, o.primary?.event]));
+    expect(drawn).toEqual([["temporal/main-follow", "review", "MERGED"]]);
+  });
+
   it("names each DAG's status in its orbiter's hover card and its hangar's", () => {
     const busy = liveSky({ "temporal/main-follow": "running", "temporal/healthcheck": "failed" }), says = { sky: busy.S, stateName: (id: string) => id };
     const { pivots } = boardTies(build(busy, { kind: "board" }), busy.S, unitOf(sc));
