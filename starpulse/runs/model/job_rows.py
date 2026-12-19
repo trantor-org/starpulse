@@ -60,7 +60,10 @@ def _dag(
     latest = oldest_first[-1] if oldest_first else None
     floor = now - WINDOW_S
     recent = [run for run in reversed(oldest_first) if (run["finished_on"] or run["started_on"] or 0.0) >= floor]
-    active = [run for run in oldest_first if run["status"] in UNSETTLED]
+    # running ones first: a row and its detail describe the first, and a run queued earlier has nothing to show
+    active = sorted(
+        (run for run in oldest_first if run["status"] in UNSETTLED), key=lambda run: run["status"] != "running"
+    )
     failed = [_recent(run) for run in recent if run["status"] == "failed"][:FAILED_SHOWN]
     closed = [_recent(run) for run in recent if run["status"] not in UNSETTLED][:CLOSED_SHOWN]
     return {

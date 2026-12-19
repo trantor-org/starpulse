@@ -117,7 +117,7 @@ def _known(name: object) -> str:
 
 def _harness(name: str, raw: dict[str, Any], tiers: tuple[str, ...]) -> Harness:
     sessions, reason = raw.get("sessions"), raw.get("reason")
-    if not sessions and not reason:
+    if not sessions and not (isinstance(reason, str) and reason):
         raise HarnessError(f"harness {name} cannot start a session, so it needs a reason")
     declared = raw.get("tiers", {})
     if tuple(declared) != tiers:
