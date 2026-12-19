@@ -179,18 +179,23 @@ def ensure_binary(
         raise BridgeError(f"{name}: sha256 {actual} is not the pinned {pinned}")
     content = _extract(archive, name)
     folder.mkdir(parents=True, exist_ok=True)
-    handle, name_ = tempfile.mkstemp(dir=folder, prefix=binary.name + ".", suffix=".partial")
-    partial = Path(name_)
+    _put(binary, content, 0o755)
+    _put(sidecar, f"{_sha256(content)}\n".encode(), 0o644)
+    return binary
+
+
+def _put(path: Path, content: bytes, mode: int) -> None:
+    """`content` at `path` in one rename, so a start running beside this one reads all of it or none."""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".partial")
+    partial = Path(name)
     try:
         with os.fdopen(handle, "wb") as out:  # private to this fetch, closed before the replace
             out.write(content)
-        partial.chmod(0o755)
+        partial.chmod(mode)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    partial.replace(binary)
-    sidecar.write_text(_sha256(content) + "\n")
-    return binary
+    partial.replace(path)
 
 
 def server_command(binary: Path, port: int, store_dir: Path, config_file: Path | None = None) -> list[str]:
