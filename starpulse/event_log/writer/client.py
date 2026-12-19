@@ -82,7 +82,8 @@ def send(database: str | None, change: Write) -> bool:
     if not _routed or database is None or database in ("", ":memory:"):
         return False
     path, message = writer_socket_path(database), change.message()
-    deadline = _clock() + WAIT_S
+    sent = _clock()
+    deadline = sent + WAIT_S
     taken = False  # a writer may hold an earlier send of it
     while (left := deadline - _clock()) > 0:
         try:
@@ -103,7 +104,9 @@ def send(database: str | None, change: Write) -> bool:
             raise WriteOutcomeUnknown("the writer went before answering") from exc
         if "resend" not in reply:
             if lock := reply.get("lock"):  # what the writer timed, recorded here since it serves no metrics
-                write_timing.observe("writer", lock["waited"], lock.get("held"))
+                # its wait runs from its first send to the start of its work; a writer of the release before names none
+                waited = _clock() - sent - lock["worked"] if "worked" in lock else lock["waited"]
+                write_timing.observe("writer", waited, lock.get("held"))
             return _answered(reply)
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
 
