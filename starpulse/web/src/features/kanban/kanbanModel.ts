@@ -2,10 +2,11 @@
 // its session. The columns are the server's (the View model); `host/derive.ts` places the changes since on them.
 import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
+import { instant } from "../../api/instants";
 import { skillOf } from "../../render/skills";
 import { parksOf, waitedKey } from "../../api/stream";
 import type { TaskDetail, TaskRecord } from "./taskViewModel";
-import type { Frozen, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
+import type { Frozen, HarnessSession, IncidentPark, MachineState, Move, Pull, RawTask, Roles, TrailStep } from "../../api";
 import { ago } from "../../shared/clock";
 import { sessionNickname } from "./nickname";
 
@@ -57,12 +58,10 @@ export interface KanbanTask {
   frozen?: Frozen | null;
   /** The card's closed stays in the working lane; the one it is in now is `entered` until now. */
   worked?: { seconds: number; stays: number } | null;
-  /** What the holder session is doing, from the snapshot; absent unless the task is held and working. */
+  /** What the holder session is doing, from the harness's sessions; absent unless the task is held and working. */
   sessionActivity?: { state: "working" | "idle" | "unknown"; last_turn_at?: string | null } | null;
   /** The event the task actor awaits for the task, which the card says in place of an idle or unknown session. */
   awaiting?: { event: string; pr?: number | null } | null;
-  /** The task actor holds the task's resume: with no `awaiting` event, it waits for room to start a session. */
-  waitingForRoom?: boolean | null;
   /** What a Waiting task waits on: its open event start criteria, as `subject` or `subject @ commit`. */
   waitsOn?: string[];
   /** The verdict on each Board column the task may move to, by state id; a column absent here has no transition. */
@@ -199,7 +198,7 @@ export const filtered = (t: KanbanTask, prefs: Prefs) =>
 export const unheld = (t: KanbanTask, roles: Roles) => t.lane === roles.working && t.assignee === "";
 
 /** What a held working card says of its session: the event the task awaits, else how long it has sat idle since its last turn, `unknown` when no running session holds the task, nothing while it works. */
-export type SessionChip = { kind: "awaiting"; what: string } | { kind: "slot" } | { kind: "idle"; age: string } | { kind: "unknown" };
+export type SessionChip = { kind: "awaiting"; what: string } | { kind: "idle"; age: string } | { kind: "unknown" };
 
 const waitsOn = (a: RawTask, roles: Roles): string[] =>
   a.state === roles.waiting ? (a.start_criteria ?? []).filter((c) => c.kind === "event" && c.gate !== "stop" && !c.met).map((c) => (c.commit ? `${c.subject} @ ${c.commit.replace(/^([0-9a-f]{8})[0-9a-f]+$/, "$1")}` : c.subject)) : [];
@@ -217,7 +216,6 @@ export const workedTotal = (t: KanbanTask, now: number, working: string | null |
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   const a = t.sessionActivity;
   if (t.awaiting && a?.state !== "working") return { kind: "awaiting", what: `${t.awaiting.event}${t.awaiting.pr ? ` on #${t.awaiting.pr}` : ""}` };
-  if (t.waitingForRoom && !t.awaiting && a?.state !== "working") return { kind: "slot" };
   if (a?.state === "unknown") return { kind: "unknown" };
   return a?.state === "idle" && a.last_turn_at ? { kind: "idle", age: idleAge(now - Date.parse(a.last_turn_at) / 1000) } : null;
 };
@@ -278,6 +276,14 @@ export function offBoardTask(id: string, record: TaskRecord, roles: Roles, depen
   return applyTaskRecord({ id, title: "", lane: roles.done ?? lane, milestone: "", labels: [], assignee: "", dependencies: [], parks: parksOf(dependencies), openDeps: 0, prs, pauseReason: "", live: null, moves: {}, entered: 0, created: null, workableSince: null, machines: [] }, record);
 }
 
+/** What a task's holder is doing, from the harness's sessions on it: its assignee's own, or for a bridge URL the newest still running; `unknown` when none runs. */
+function holderActivity(rows: HarnessSession[], assignee: string): KanbanTask["sessionActivity"] {
+  const row = rows.find((s) => s.session === assignee) ?? (assignee.startsWith("http") ? rows.filter((s) => s.state !== "ended").at(-1) : undefined);
+  if (row?.state === "working") return { state: "working" };
+  if (row?.state === "idle") return { state: "idle", last_turn_at: row.lastTurnAt == null ? null : instant(row.lastTurnAt) };
+  return { state: "unknown" };
+}
+
 /** The Board's tasks as cards: its own fields, the pull requests the server read for it and the machine that last placed it. */
 export function kanbanTasks(sky: Sky): KanbanTask[] {
   const { roles } = sky;
@@ -292,6 +298,8 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       sessions.set(m.task, [...(sessions.get(m.task) ?? []), row]);
     }
   }
+  const harness = new Map<string, HarnessSession[]>();
+  for (const s of sky.sessions ?? []) if (s.task) harness.set(s.task.key, [...(harness.get(s.task.key) ?? []), s]);
   const since = keptSince((sky.keeps ?? KEEPS_DEFAULT).kanban, sky.now);
   // a Done card the Kanban's keep no longer holds leaves the column; a task the server gave no time for, and every open task, stays
   return sky.board.agents.filter((a) => a.state !== roles.done || !a.entered || a.entered >= since).map((a) => {
@@ -300,9 +308,9 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks, openParks: a.incident_parks?.filter((q) => open.has(q.id)),
       openDeps: dependencies.filter((d) => open.has(waitedKey(d))).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      worked: a.worked, frozen: a.frozen ?? null, sessionActivity: a.session_activity ?? null, awaiting: a.awaiting ?? null, waitingForRoom: a.waiting_for_room ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      worked: a.worked, frozen: a.frozen ?? null, sessionActivity: sky.sessions && a.assignee && a.state === roles.working ? holderActivity(harness.get(a.id) ?? [], a.assignee) : a.session_activity ?? null, awaiting: a.awaiting ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
-      phase: climb(sky, a.id) ?? storedPhase(sky.flows, a),
+      phase: climb(sky, a.id),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),
       ...(a.definition_of_done ? { definitionOfDone: numbered(a.definition_of_done) } : {}),
     };
@@ -316,13 +324,4 @@ export interface PhaseAt { chain: string[]; state: string; at: number; track: Ma
 export function climb(sky: Sky, id: string): PhaseAt | null {
   const found = descend(sky.flows, id, sky.board.machine.submachines?.[0]?.machine ?? ""), flow = found && sky.flows[found.machine];
   return found && flow && found.chain.length ? { chain: found.chain, state: found.row.state, at: found.row.active ?? 0, track: flow.machine.states, skill: skillOf(sky.flows, found.chain[0]) } : null;
-}
-
-/** A task's phase as its read-model row stores it, for a view that holds no skill machine rows: the skill machine it is in (else its phase), the step it holds there over that machine's states (the skill's own when the machine is not drawn), since it entered its lane; null for a task its row holds in no phase. */
-export function storedPhase(flows: Sky["flows"], task: RawTask): PhaseAt | null {
-  const row = (task.stored ?? {}) as { phase?: string | null; substate?: string | null };
-  const machine = task.skill?.name ?? row.phase, state = row.substate ?? task.skill?.current;
-  if (!machine || !state) return null;
-  const track = flows[machine]?.machine.states ?? (task.skill?.states ?? []).map((id, i, all) => ({ id, name: id, initial: i === 0, final: i === all.length - 1 }));
-  return { chain: [machine], state, at: task.entered ?? 0, track, skill: skillOf(flows, machine) };
 }

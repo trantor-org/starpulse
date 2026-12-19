@@ -55,6 +55,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (path === "/api/tasks" && query.startsWith("doneWithinDays=")) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => summary({ ...task(done.id, "done"), ...done, entered: at })));
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
+  if (url === "/api/sessions") return page([]);
   if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
   if (rows) return page(((tasks.machineTasks ?? []) as { machine: string }[]).filter((r) => r.machine === name));
@@ -84,7 +85,7 @@ function server(read: typeof READ = READ) {
     // a view's document holds its query and its subscription both: the operation it names says which one runs
     const events = url.startsWith("/api/tasks?from=");
     const jobsEvents = url.startsWith("/api/jobs?from=");
-    const field = url === "/api/health" ? "health" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
+    const field = url === "/api/health" ? "health" : url === "/api/sessions?stream=true" ? "sessions" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
     const model = url === "/api/board" || url === "/api/views/star-map/model";
     if (model) models.push(url);
@@ -599,6 +600,31 @@ describe("openStream", () => {
 
       const row = last().flows.find((f) => f.name === "build")!.agents[0];
       expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([[...ROWS[0].trail.map((t) => t.event), "E7"], 1]);
+      stream.close();
+    });
+
+    it("keeps the whole trail a trace read brings after a newer move landed", async () => {
+      const s = server(BUILT);
+      let answer = () => {};
+      const gate = new Promise<void>((go) => (answer = go));
+      const post = async (url: string, init?: RequestInit) => {
+        if (url === TRACE) await gate;
+        return s.post(url, init);
+      };
+      const skies: Snapshot[] = [];
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "star-map");
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantTrace("TASK-1");
+      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E7", from: "s6", to: "s7", at: 107 } });
+      await settle();
+      answer();
+      await settle();
+
+      const row = skies.at(-1)!.flows.find((f) => f.name === "build")!.agents[0];
+      expect([row.state, row.trail?.map((t) => t.event)]).toEqual(["s7", [...ROWS[0].trail.map((t) => t.event), "E7"]]);
       stream.close();
     });
 
