@@ -104,32 +104,44 @@ class JetStreamBucket(Publisher):
         self.run(write)
 
     def entries(self, keys: str = ">", since: float | None = None) -> dict[str, bytes]:
-        """Read the last message of each key in one fetch from a consumer deleted at once, never a watch or a get per key:
+        """Read the last message of each key from a consumer deleted at once, never a watch or a get per key:
         a watch leaves its consumer for the server to count against its limit for minutes, and a get per key loads the
         server and this loop. With `since`, the consumer starts at the first message written then: the bucket keeps one
-        message per key, so those are the keys last written since, and the server skips the rest."""
+        message per key, so those are the keys last written since, and the server skips the rest. The server pushes the
+        messages: a pull's `fetch` starts a task for each, which beside busy threads took seconds for 1,500 keys."""
         stream, prefix = f"KV_{self._kv_config.bucket}", f"$KV.{self._kv_config.bucket}."
 
         async def read(js: Any) -> dict[str, bytes]:
-            count, policy, start = None, DeliverPolicy.BY_START_TIME, None
-            if since is None:
-                listed = (await js.stream_info(stream, subjects_filter=prefix + keys)).state.subjects or {}
-                count, policy = len(listed), DeliverPolicy.LAST_PER_SUBJECT
-            else:
-                start = datetime.fromtimestamp(since, UTC)
-            if count == 0:
-                return {}
-            config = ConsumerConfig(
-                deliver_policy=policy, opt_start_time=start, ack_policy=AckPolicy.NONE, inactive_threshold=_TIMEOUT_S
-            )
-            reader = await js.pull_subscribe(prefix + keys, stream=stream, config=config)
+            messages: list[Any] = []
+            last = asyncio.Event()
+
+            async def take(message: Any) -> None:
+                messages.append(message)
+                if not message.metadata.num_pending:
+                    last.set()
+
+            subscription = await self._client.subscribe(self._client.new_inbox(), cb=take)
             try:
-                if count is None:  # the keys written since `since` are the messages the consumer has pending
-                    count = (await reader.consumer_info()).num_pending
-                messages = await reader.fetch(count, timeout=_TIMEOUT_S) if count else []
+                config = ConsumerConfig(
+                    deliver_subject=subscription.subject,
+                    filter_subject=prefix + keys,
+                    deliver_policy=DeliverPolicy.LAST_PER_SUBJECT if since is None else DeliverPolicy.BY_START_TIME,
+                    opt_start_time=None if since is None else datetime.fromtimestamp(since, UTC),
+                    ack_policy=AckPolicy.NONE,
+                    inactive_threshold=_TIMEOUT_S,
+                )
+                consumer = await js.add_consumer(stream, config)
+                try:
+                    if consumer.num_pending or consumer.delivered.consumer_seq:  # else no message will come
+                        try:
+                            await asyncio.wait_for(last.wait(), _TIMEOUT_S)
+                        except TimeoutError:
+                            if not messages:  # else the last key expired before delivery: the rest were read
+                                raise
+                finally:
+                    await js.delete_consumer(stream, consumer.name)
             finally:
-                await reader.unsubscribe()
-                await js.delete_consumer(stream, config.name)  # `pull_subscribe` names the config it was given
+                await subscription.unsubscribe()
             return {
                 message.subject.removeprefix(prefix): message.data
                 for message in messages
