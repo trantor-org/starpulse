@@ -23,6 +23,7 @@ from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, FIELD_NAMES
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import TASK_ACTOR, Written, chain_depth, chained
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import events, moments
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.readmodel import rows, task_uuid
@@ -30,8 +31,8 @@ from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.store.policy_registry import PolicyRegistry, PolicyVersion, kept
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.hooks import BOARD, edges_of, holds, matches, task_hooks, transition
-from starpulse.pulls.model.verdict import verdict_of
-from starpulse.pulls.ports.forge import Forge
+from starpulse.pulls.model.verdict import card
+from starpulse.pulls.ports.forge import Forge, ForgeState
 from starpulse.sessions.ports.session import SessionHost, SessionRefused
 
 __all__ = ["ACTIONS_METRIC", "MAX_CHAIN", "SKIPPED_METRIC", "Moment", "PolicyActions"]
@@ -76,6 +77,7 @@ class PolicyActions:
         *,
         machines: Mapping[str, Mapping[str, Any]],
         pulls: PullStore | None = None,
+        state: ForgeState | None = None,
         cwd: Path | None = None,
         forge: Forge | None = None,
         sessions: SessionHost | None = None,
@@ -88,6 +90,7 @@ class PolicyActions:
         self._machines = machines
         self._read_model = ReadModel(log.engine)
         self._pulls = pulls if pulls is not None else PullStore(log.engine)
+        self._state = state
         self._cwd = cwd
         self._forge = forge
         self._sessions = sessions
@@ -227,7 +230,10 @@ class PolicyActions:
             held = self._read_model.machine_task("harness", task["uuid"])
             facts["session"] = [] if held is None else [held]
         if "pull_request" in subjects:
-            facts["pull_request"] = self._pulls_of(task, pull)
+            facts["pull_request"] = [  # a policy names a pull request's fields as its card does
+                {**record, **card(record, pull_url(record["repo"], record["number"]))}
+                for record in self._pulls_of(task, pull)
+            ]
         return facts
 
     def _pulls_of(self, task: Mapping[str, Any], pull: tuple[str, int] | None) -> list[Mapping[str, Any]]:
@@ -306,14 +312,17 @@ class PolicyActions:
             return "no forge is configured"
         failed = []
         for record in pulls:
-            ready = action["kind"] != "merge_pull_requests" or not record["isDraft"]  # a draft cannot merge
-            if record["state"] != "OPEN" or not ready or (action.get("drafts_only") and not record["isDraft"]):
+            draft = record["verdict"]["draft"]
+            ready = action["kind"] != "merge_pull_requests" or not draft  # a draft cannot merge
+            if record["state"] != "OPEN" or not ready or (action.get("drafts_only") and not draft):
                 continue
             repo, number = record["repo"], record["number"]
             try:
                 match action["kind"]:
                     case "post_pull_request_status":
-                        head = verdict_of(record)["head"] or record["headRefOid"]  # empty until a push names it
+                        head = record["verdict"]["head"]  # empty until a push names it, when the forge may hold one
+                        if not head and self._state is not None:
+                            head = self._state.version(dict(record))[0]
                         self._forge.post_status(
                             repo, head, action["context"], action["state"], action.get("description")
                         )

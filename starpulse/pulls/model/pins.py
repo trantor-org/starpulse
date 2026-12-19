@@ -58,8 +58,8 @@ def as_linked(record: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "url": pull_url(record["repo"], record["number"]),
         "merged": record["state"] == "MERGED",
-        "merge_sha": record["mergeSha"],
-        "merged_at": record["mergedAt"],
+        "merge_sha": record["verdict"]["merge_commit"] or None,
+        "merged_at": record["verdict"]["merged_at"],
     }
 
 

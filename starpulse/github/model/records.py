@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from starpulse.pulls.model.verdict import bare_detail
+from starpulse.github.model.verdict import bare_detail
 
 __all__ = ["REPORT_RESULTS", "new_head", "unjudged"]
 

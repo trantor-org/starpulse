@@ -16,7 +16,6 @@ from starpulse.event_log import changes
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
-from starpulse.pulls.model.verdict import verdict_of
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
 
@@ -113,21 +112,13 @@ class PullStore:
         return select(pull_requests)
 
     def _record(self, row: Any) -> dict[str, Any]:
-        """A row as a record: the verdict record, and its fields again under the names the readers take."""
-        verdict = row["verdict"]
+        """A row as a record: the pull request's key and state, and its verdict record."""
         return {
             "repo": row["repo"],
             "number": row["number"],
             "state": row["state"],
             "updatedAt": row["updated_on"],
-            "isDraft": verdict["draft"],
-            "headRefOid": verdict["head"],
-            "headRefName": verdict["branch"],
-            "baseRefName": verdict["base"],
-            "threads": verdict["unresolved"],
-            "mergedAt": verdict["merged_at"],
-            "mergeSha": verdict["merge_commit"] or None,
-            "verdict": verdict,
+            "verdict": row["verdict"],
             "detail": None,
         }
 
@@ -198,7 +189,7 @@ class PullStore:
             "number": record["number"],
             "state": record["state"],
             "updated_on": record["updatedAt"],
-            "verdict": verdict_of(record),
+            "verdict": record["verdict"],
         }
 
     def _same(self, db: Any, record: dict[str, Any]) -> bool:

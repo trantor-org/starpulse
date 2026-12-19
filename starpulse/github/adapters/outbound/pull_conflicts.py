@@ -10,8 +10,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from starpulse.github.model.events import Fact, cloudevent
+from starpulse.github.model.verdict import CONFLICTS
 from starpulse.github.ports.events import Ingest, Links
-from starpulse.pulls.model.verdict import CONFLICTS
 
 __all__ = ["Conflicts"]
 
@@ -31,7 +31,7 @@ class Conflicts:
         judged = (record["detail"] or {}).get("mergeableAt") or [None]
         if answer not in EVENTS:
             return
-        verdict = record.get("verdict")  # none: readers seed it from `mergeable`
+        verdict = record.get("said")  # none: the verdict is read off `mergeable`
         told = verdict is None or verdict["conflict"] == CONFLICTS[answer]
         if told and record["mergeable"] == answer and judged[0] == head:
             return

@@ -9,7 +9,6 @@ from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
-from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.ports.forge import ForgeReads
 
 if TYPE_CHECKING:  # annotation only
@@ -143,7 +142,7 @@ class PullReadsMixin:
         if not records or not all(record and record["state"] in TERMINAL for record in records):
             return None
         if derivation.pr_terminal(self._port, agent) is None:
-            return all(record["mergedAt"] or record["state"] != "MERGED" for record in records if record)
+            return all(record["verdict"]["merged_at"] or record["state"] != "MERGED" for record in records if record)
         return (
             derivation.closed_unmerged(self._port, agent) is not None
             and derivation.pr_closed_unmerged(self._port, agent) is None
@@ -154,23 +153,23 @@ class PullReadsMixin:
         record = self._record(url)
         if record is None:
             return "", None, False, "", "", "", "", 0, False
-        verdict = verdict_of(record)
+        verdict = record["verdict"]
         return (
             record["state"],
-            record["mergeSha"],
-            record["isDraft"],
+            verdict["merge_commit"] or None,
+            verdict["draft"],
             verdict["head"],
             verdict["conflict"],
             verdict["checks"],
             record.get("updatedAt") or "",
-            record["threads"],
+            verdict["unresolved"],
             verdict["settled"],
         )
 
     def _heads(self: TaskActor, agent: dict[str, Any]) -> dict[str, str]:
         """The head of each own pull request of the task the store holds."""
         records = {url: self._record(url) for url in self._own_prs(agent)}
-        return {url: verdict_of(record)["head"] for url, record in records.items() if record}
+        return {url: record["verdict"]["head"] for url, record in records.items() if record}
 
     def _merged_on_forge(self: TaskActor, name: str) -> bool:
         """Before the settle that would park `name`, ask the forge whether a ready pull request of its own merged, as
@@ -186,7 +185,7 @@ class PullReadsMixin:
             records = [self._record(url) for url in self._own_prs(agent)]
         merged = False
         for record in records:
-            if not record or record["state"] != "OPEN" or record["isDraft"]:
+            if not record or record["state"] != "OPEN" or record["verdict"]["draft"]:
                 continue
             repo, number = record["repo"], record["number"]
             try:

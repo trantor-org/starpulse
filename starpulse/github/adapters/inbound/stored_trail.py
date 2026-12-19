@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.github.application.commands.ci_trail import PullHistory, parse
+from starpulse.github.model.verdict import checks_verdict
 from starpulse.pulls.adapters.outbound.pull_requests import pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 

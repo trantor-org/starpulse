@@ -25,9 +25,9 @@ from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
 from starpulse.github.model.records import REPORT_RESULTS
 from starpulse.github.model.required import rollup_state, with_missing
+from starpulse.github.model.verdict import READ_CHECKS, bare_detail, told
 from starpulse.github.ports.cursor import Cursors
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.verdict import READ_CHECKS, bare_detail, verdict_said
 
 __all__ = [
     "PULL_READS",
@@ -200,7 +200,7 @@ def _judged_checks(current: dict[str, Any], checks: list[dict[str, str]], state:
         settled = state == "passed" or state == "failing" and finished
         return {"head": head, "checks": READ_CHECKS[state], "settled": settled}
 
-    return verdict_said(current, at, say) if current.get("verdict") else {}
+    return told(current, at, say) if current.get("said") else {}
 
 
 def _judged(
