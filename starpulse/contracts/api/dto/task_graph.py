@@ -499,7 +499,7 @@ class TaskChange(_Api):
 
 
 class JobChange(_Api):
-    """The jobs after one change: every job now, each as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`, and the error a runs instance reported."""
+    """The jobs after one change: every workflow now, with its runs, and the error a runs instance reported."""
 
     jobs: list[DagBody]
     error: str | None = None
@@ -602,7 +602,7 @@ class GraphBoard(_Api):
     )
     dags: list[DagBody] = Field(
         ...,
-        description="Every runs workflow, as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`.",
+        description="Every runs workflow with its runs, whether `GET /api/jobs` lists it or not.",
     )
     error: str | None = Field(None, description="The error a runs instance reported, null when none.")
     layout: list[BoardLevel] = Field(

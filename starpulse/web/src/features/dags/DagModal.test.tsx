@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
+import { jobBody, jobsData, serveJobs, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 import type { Dag, DagStep, Machine, RunStatus } from "../../api";
 import type { DagData } from "./dagsModel";
@@ -33,7 +33,7 @@ const spec: JobsSpec = {
   pools: [{ name: "runs/main", cap: 2, running: 1, queued: 0 }],
   cues: [{ dag: "runs/pr-watch", event: "task_ready", state: "ready", on: "a push to main" }],
   flows: [{ name: "board", machine: board }],
-  rows: { "runs/deploy": { runs: [{ key: "r1", status: "running", line: "", url: "http://runner.test/run/r1", live: true, startedAt: 3300, endedAt: null }] } },
+  detail: { "runs/deploy": { runs: [{ key: "r1", status: "running", line: "", url: "http://runner.test/run/r1", live: true, startedAt: 3300, endedAt: null }] } },
 };
 const data = jobsData(spec);
 const withDags = (dags: Dag[]) => jobsData({ ...spec, dags });
@@ -51,12 +51,14 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   // The view ticks its clock each second; a frozen interval keeps a slow run from aging the fixture's elapsed times.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.stubGlobal("fetch", serveJobs(spec));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
 
   vi.useRealTimers();
 });
@@ -165,6 +167,53 @@ describe("the modal's footer links to the runner", () => {
     await draw();
     await click(row("never"));
     expect(host.querySelector(".dgm .tvfoot")).toBeNull();
+  });
+});
+
+describe("the modal's read of the job", () => {
+  const reads = () => {
+    const pending: ((r: Response) => void)[] = [];
+    const read = vi.fn((_url: string) => new Promise<Response>((done) => pending.push(done)));
+    vi.stubGlobal("fetch", read);
+    return { urls: () => read.mock.calls.map((c) => c[0]), answer: (body: unknown) => act(async () => pending.shift()!(Response.json(body))) };
+  };
+
+  it("draws the title before GET /api/jobs/{name} answers, and makes exactly that one read", async () => {
+    const server = reads();
+    await draw();
+    await click(row("pr-watch"));
+
+    expect(q(".dgm h2").textContent).toBe("pr-watch");
+    expect(q(".dgm").getAttribute("aria-busy")).toBe("true");
+    expect(cells().duration).toBe("—");
+    await server.answer({ ...jobBody(spec, "runs/pr-watch"), p95Seconds: 90 });
+    expect(q(".dgm").getAttribute("aria-busy")).toBe("false");
+    expect(cells().duration).toBe("p95 1m 30s");
+    expect(server.urls()).toEqual(["/api/jobs/runs/pr-watch"]);
+  });
+
+  it("reads the job again when a change moves its row, keeping what it drew until the answer", async () => {
+    const server = reads();
+    await draw();
+    await click(row("pr-watch"));
+    await server.answer({ ...jobBody(spec, "runs/pr-watch"), p95Seconds: 90 });
+
+    await act(async () => root.render(<Dags data={withDags(spec.dags.map((d) => (d.name === "runs/pr-watch" ? { ...d, status: "failed" as const } : d)))} />));
+
+    expect(server.urls()).toEqual(["/api/jobs/runs/pr-watch", "/api/jobs/runs/pr-watch"]);
+    expect(cells().duration).toBe("p95 1m 30s");
+  });
+
+  it("says the runs could not be read once the read is refused, not while it is pending", async () => {
+    let refuse!: () => void;
+    vi.stubGlobal("fetch", () => new Promise<Response>((done) => { refuse = () => done(new Response("", { status: 500 })); }));
+    await draw();
+    await click(row("pr-watch"));
+    expect(q(".dgm").textContent).not.toContain("Could not read");
+
+    await act(async () => refuse());
+
+    expect(q(".dgm .tvbody").textContent).toContain("Could not read this job's runs.");
   });
 });
 

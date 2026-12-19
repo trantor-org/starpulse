@@ -74,7 +74,7 @@ export interface Motion {
   /** Epoch seconds. */
   now: number;
   moves: readonly { at: number }[];
-  dags: readonly { status: string; finishedAt: string; active?: readonly { status: string }[] | null }[];
+  dags: readonly { status: string; finishedAt: string; phase?: string; stepStatus?: Record<string, string> }[];
   /** A fly-to is easing the view. */
   flying: boolean;
   /** A level transition is running. */
@@ -86,12 +86,13 @@ export interface Motion {
 /** A move travels, then pulses on arrival; one queued for later counts so it plays when due. */
 const MOVE_S = Math.max(TRAVEL + PULSE, FLARE);
 
-const running = (d: Motion["dags"][number]) => d.status === "running" || !!d.active?.some((r) => r.status === "running");
+// a queued run also puts a job in the `running` phase and moves nothing, so its steps say whether one runs
+const running = (d: Motion["dags"][number]) => d.status === "running" || (d.phase === "running" && Object.values(d.stepStatus ?? {}).includes("running"));
 
 /** Motion that needs the display's pace: a task move in flight or queued, a fly-to, a transition. */
 const driven = (m: Motion) => m.flying || m.transitioning || m.moves.some((e) => m.now - e.at < MOVE_S);
 
-/** Whether anything needs the next frame: `driven` motion, a running (in any of its runs) DAG or a running qa lens. */
+/** Whether anything needs the next frame: `driven` motion, a DAG with a run in flight or a running qa lens. */
 export const animating = (m: Motion): boolean => driven(m) || !!m.lens || m.dags.some(running);
 
 /** Whether a running DAG is all that moves, so its frames may run at `RUN_MS`. */

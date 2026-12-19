@@ -1,9 +1,10 @@
 // A DAG's modal, opened from a row of the DAGs view in the Kanban task modal's frame, as wide as its graph needs: the title with its state dot and
 // declared rerun safety, the full step chart, each step's history, this or the last run, the pool's queue slots, every Board tie with its note, and the links to its runner (its start page, and its newest run) in the footer.
 import { useEffect, useState, type CSSProperties } from "react";
-import type { RunStatus } from "../../api";
+import type { JobBody, RunStatus } from "../../api";
+import { readJob } from "../../api/jobs";
 import { chartBox, lastLine, Orb, StepHistory, Strip, TieChip } from "./DagParts";
-import { ago, rerunLine, runTook, runner, short, ties, type DagData, type Row } from "./dagsModel";
+import { ago, rerunLine, runTook, took, runner, short, ties, type DagData, type Row } from "./dagsModel";
 
 const STATE = (r: Row) => (r.phase === "ok" ? "healthy" : r.phase === "idle" ? "never run" : r.phase === "failed" ? r.job.status : r.phase);
 
@@ -16,6 +17,19 @@ const MIN_WIDTH = 640, CHROME = 52;
 const MAX_WIDTH = 1200, PHONE = 900, PHONE_CHROME = 28;
 /** The width the chart may take before it wraps: the modal at its widest on this viewport, less its frame. */
 const roomFor = (vw: number) => (vw <= PHONE ? vw - PHONE_CHROME : Math.min(vw - 40, MAX_WIDTH) - CHROME);
+
+/** The open job's own read, asked on open and again when a change moves its row; null until the first answer, and what was last read stays until the next one. */
+function useJob(r: Row): { job: JobBody | null } | null {
+  const [read, setRead] = useState<{ name: string; job: JobBody | null } | null>(null);
+  const { name, job: row } = r;
+  useEffect(() => {
+    let wanted = true;
+    const keep = (job: JobBody | null) => wanted && setRead((was) => ({ name, job: job ?? (was?.name === name ? was.job : null) }));
+    readJob(name).then(keep, () => keep(null));
+    return () => { wanted = false; };
+  }, [name, row]);
+  return read?.name === name ? read : null;
+}
 
 export function DagModal({ data, r, now, close }: {
   data: DagData; r: Row; now: number; close: () => void;
@@ -31,11 +45,12 @@ export function DagModal({ data, r, now, close }: {
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, []);
-  const pool = data.model.pools.find((p) => p.name === r.job.pool), board = ties(data, r.name), box = chartBox(r, roomFor(vw)), rerun = rerunLine(r.job.rerun), live = r.job.active ?? [];
-  const runs = r.runs, where = runner(r.name), openRun = runs[0]?.url;
+  const read = useJob(r), job = read?.job, p95 = job?.p95Seconds;
+  const pool = data.model.pools.find((p) => p.name === r.job.pool), board = ties(data, r.name), box = chartBox(r, roomFor(vw)), rerun = rerunLine(r.job.rerun), live = job?.active ?? [];
+  const runs = job?.runs ?? [], where = runner(r.name), openRun = runs[0]?.url;
   return (
     <div id="kbm" onClick={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal tv dgm" role="dialog" aria-label={r.name} style={{ "--dgw": `${Math.max(MIN_WIDTH, Math.ceil(box.w) + CHROME)}px` } as CSSProperties}>
+      <div className="modal tv dgm" role="dialog" aria-label={r.name} aria-busy={!read} style={{ "--dgw": `${Math.max(MIN_WIDTH, Math.ceil(box.w) + CHROME)}px` } as CSSProperties}>
         <button className="x" onClick={close} aria-label="Close">✕</button>
         <div className="tvhead">
           <h2><Orb phase={r.phase} big />{short(r.name)}</h2>
@@ -49,6 +64,7 @@ export function DagModal({ data, r, now, close }: {
           <section className="sec"><div className="sh"><span className="t">Step history</span></div>
             <StepHistory steps={r.job.steps} rerun={r.job.rerun} />
           </section>
+          {read && !job && <div className="k">Could not read this job's runs.</div>}
           {!!runs.length && (
             <section className="sec runs"><div className="sh"><span className="t">Runs</span><span className="n">{runs.length}</span></div>
               {runs.map((x) => (
@@ -60,6 +76,7 @@ export function DagModal({ data, r, now, close }: {
           <table><tbody>
             <tr><td>{r.phase === "running" || r.phase === "queued" ? "this run" : "last run"}</td><td>{lastLine(r, now)}</td></tr>
             <tr><td>started</td><td>{r.startedAt ? `${new Date(r.startedAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} (${ago(now, r.startedAt)})` : "—"}</td></tr>
+            <tr><td>duration</td><td>{p95 == null ? "—" : `p95 ${took(0, p95)}`}</td></tr>
             <tr><td>run</td><td className="mono">{live[0]?.runId || r.job.runId || "—"}{live.length > 1 ? ` + ${live.length - 1} more` : ""}</td></tr>
             <tr><td>queue</td><td>{pool ? <span className="slots">{Array.from({ length: Math.min(pool.cap, 12) }, (_, i) => <i key={i} className={i < pool.running ? "on" : ""} />)}{pool.cap > 12 && <em>…</em>}<span>{short(pool.name)}: {pool.running} of {pool.cap} running{pool.queued ? `, ${pool.queued} queued` : ""}</span></span> : "no pool"}</td></tr>
           </tbody></table>

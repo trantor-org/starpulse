@@ -5,13 +5,13 @@ from collections.abc import Collection
 from typing import Any
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.runs.adapters.outbound.run_history import stored_job_names, stored_jobs, stored_week
+from starpulse.runs.adapters.outbound.run_history import listed_jobs, stored_job, stored_job_names, stored_jobs
 
 
-def read_jobs(feed: BoardFeed, now: float | None = None, names: Collection[str] | None = None) -> dict[str, Any]:
+def read_jobs(feed: BoardFeed, now: float | None = None) -> dict[str, Any]:
     """The `dags`, `domains`, `cues`, `pools` and `error` of the jobs at `now` (the clock's when none); with `names`,
     only the `dags` they name (`<instance>/<workflow>`)."""
-    return {"dags": stored_jobs(feed.engine, time.time() if now is None else now, names), **feed.jobs_beside()}
+    return {"dags": stored_jobs(feed.engine, time.time() if now is None else now), **feed.jobs_beside()}
 
 
 def read_job_names(feed: BoardFeed) -> dict[str, Any]:
@@ -19,9 +19,16 @@ def read_job_names(feed: BoardFeed) -> dict[str, Any]:
     return {"dags": [{"name": name} for name in stored_job_names(feed.engine)], **feed.jobs_beside()}
 
 
-def read_week(
-    feed: BoardFeed, now: float | None = None, names: Collection[str] | None = None
-) -> dict[str, dict[str, Any]]:
-    """The statistics of each job's last seven days at `now` (the clock's when none), by job name; with `names`, only
-    those jobs'."""
-    return stored_week(feed.engine, time.time() if now is None else now, names)
+def read_listed_jobs(feed: BoardFeed, now: float | None = None, names: Collection[str] | None = None) -> dict[str, Any]:
+    """`read_jobs` with the `dags` the jobs list holds: those active or run in the last day, without their ended runs."""
+    return {"dags": listed_jobs(feed.engine, time.time() if now is None else now, names), **feed.jobs_beside()}
+
+
+def read_job_list(feed: BoardFeed) -> dict[str, Any]:
+    """`read_listed_jobs` with the name of every workflow, listed or not."""
+    return {**read_listed_jobs(feed), "workflows": stored_job_names(feed.engine)}
+
+
+def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:
+    """`read_jobs` of the one job `name`, listed or not, with its last day's figures."""
+    return {"dags": stored_job(feed.engine, time.time(), name), **feed.jobs_beside()}

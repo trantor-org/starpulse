@@ -152,9 +152,9 @@ describe("animating", () => {
 
   it("is true while any of a DAG's runs is running, whatever its latest run did", () => {
     const old = { status: "succeeded", finishedAt: ago(FLARE + 60) };
-    expect(animating({ ...rest, dags: [{ ...old, active: [{ status: "running" }] }] })).toBe(true);
-    expect(animating({ ...rest, dags: [{ ...old, active: [{ status: "queued" }] }] })).toBe(false);
-    expect(animating({ ...rest, dags: [{ ...old, active: [] }] })).toBe(false);
+    expect(animating({ ...rest, dags: [{ ...old, phase: "running", stepStatus: { a: "running" } }] })).toBe(true);
+    expect(animating({ ...rest, dags: [{ ...old, phase: "running", stepStatus: { a: "queued" } }] })).toBe(false);
+    expect(animating({ ...rest, dags: [{ ...old, phase: "ok" }] })).toBe(false);
   });
 
   it("is true during a fly-to and a level transition", () => {
@@ -170,7 +170,7 @@ describe("runsOnly", () => {
 
   it("is true when a running DAG is all that moves", () => {
     expect(runsOnly({ ...rest, dags: [running] })).toBe(true);
-    expect(runsOnly({ ...rest, dags: [{ status: "succeeded", finishedAt: ago(600), active: [{ status: "running" }] }] })).toBe(true);
+    expect(runsOnly({ ...rest, dags: [{ status: "succeeded", finishedAt: ago(600), phase: "running", stepStatus: { a: "running" } }] })).toBe(true);
   });
 
   it("is false for a settled board", () => {

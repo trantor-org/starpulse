@@ -5,7 +5,7 @@ import * as dagsModel from "../features/dags/dagsModel";
 // `src/host/` alone. The templates are whatever folders `src/templates` holds, so a new one is bounded without being named here.
 const sources = import.meta.glob<string>("/src/templates/**/*.{js,jsx,ts,tsx}", { query: "?raw", import: "default", eager: true });
 
-/** What the Jobs view derived in the page and the server's `list` view query now decides (`runHours` is the model's own field, so it is not named here). */
+/** What the Jobs view derived in the page and the server's `list` view query now decides. */
 const JOBS_DERIVATIONS = ["dagFacts", "jobRuns", "runLine", "runNote", "withJobs"];
 
 /** The functions that grouped, counted or laid out a board in the page, and whose work the server or the host now does. */

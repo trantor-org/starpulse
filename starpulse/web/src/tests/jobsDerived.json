@@ -5,80 +5,56 @@
    "domain": "Ops",
    "group": "woodpecker",
    "phase": "ok",
-   "startedAt": 0,
-   "facts": {
-    "hours": null
-   }
+   "startedAt": 0
   },
   {
    "name": "runs/Z",
    "domain": "Board",
    "group": "runs",
    "phase": "ok",
-   "startedAt": 0,
-   "facts": {
-    "hours": 2
-   }
+   "startedAt": 0
   },
   {
    "name": "woodpecker/a",
    "domain": "Ops",
    "group": "woodpecker",
    "phase": "failed",
-   "startedAt": 0,
-   "facts": {
-    "hours": 0.5
-   }
+   "startedAt": 0
   },
   {
    "name": "runs/a",
    "domain": "Board",
    "group": "runs",
    "phase": "idle",
-   "startedAt": 0,
-   "facts": {
-    "hours": null
-   }
+   "startedAt": 0
   },
   {
    "name": "woodpecker/late",
    "domain": "Ops",
    "group": "woodpecker",
    "phase": "running",
-   "startedAt": 2000,
-   "facts": {
-    "hours": null
-   }
+   "startedAt": 2000
   },
   {
    "name": "runs/early",
    "domain": "Board",
    "group": "runs",
    "phase": "running",
-   "startedAt": 1000,
-   "facts": {
-    "hours": 12
-   }
+   "startedAt": 1000
   },
   {
    "name": "runs/queued",
    "domain": "Board",
    "group": "runs",
    "phase": "queued",
-   "startedAt": 0,
-   "facts": {
-    "hours": null
-   }
+   "startedAt": 0
   },
   {
    "name": "runs/mid",
    "domain": "Other",
    "group": "runs",
    "phase": "running",
-   "startedAt": 1500,
-   "facts": {
-    "hours": 2
-   }
+   "startedAt": 1500
   }
  ],
  "derived": {
@@ -108,24 +84,6 @@
    {
     "domain": "Other",
     "count": 1
-   }
-  ],
-  "runHours": [
-   {
-    "name": "runs/early",
-    "hours": 12
-   },
-   {
-    "name": "runs/Z",
-    "hours": 2
-   },
-   {
-    "name": "runs/mid",
-    "hours": 2
-   },
-   {
-    "name": "woodpecker/a",
-    "hours": 0.5
    }
   ]
  }
