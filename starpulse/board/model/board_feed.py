@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.entry import Cells
+from starpulse.board.model.entry import Budgets, Cells
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
@@ -100,6 +100,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         standing: Callable[[str, Collection[str]], Mapping[str, Mapping[str, Any] | None]] = lambda *_: {},
         readable: Callable[[Mapping[str, Any], str], str] = lambda *_: "",
         default_profiles: Cells | None = None,
+        time_budgets: Budgets | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
         change_url: Callable[[str], str | None] = lambda _: None,
         alert_rules: Path | None = None,
@@ -135,6 +136,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._sequences = sequences or {}
         #: The profile a Task with none of its own draws, by its `kind` then `size` field (`[board.default_profiles]`).
         self._default_profiles = default_profiles or {}
+        #: The minutes a Task is meant to take in the working lane, by its `kind` then `size` field (`[board.time_budgets]`).
+        self._time_budgets = time_budgets or {}
         #: Where a lane change the feed applies is kept (`HistoryStore`); None records nothing.
         self._lanes: LaneRecorder | None = None
         #: Where each lane change `_lanes` wrote is also appended as a `lane_events` entry; None appends nothing.

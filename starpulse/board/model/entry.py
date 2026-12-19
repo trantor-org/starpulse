@@ -15,7 +15,7 @@ from typing import Any
 
 from starpulse.board.model.acceptance import RENDER_APPROVAL
 
-__all__ = ["Cells", "Effect", "default_cell", "entered", "load"]
+__all__ = ["Budgets", "Cells", "Effect", "default_cell", "entered", "load"]
 
 _ENTRY_KEYS = {"lane", "set"}
 #: The fields a matrix value fills, each by the part of the cell that fills it.
@@ -23,6 +23,8 @@ _FILLED = ("model", "effort")
 _RENDER_CELL = {"model": "deep", "effort": "high"}
 
 Cells = Mapping[str, Mapping[str, Mapping[str, str]]]
+#: Minutes by a task's `kind` then `size` field.
+Budgets = Mapping[str, Mapping[str, float]]
 
 
 def default_cell(task: Mapping[str, Any], defaults: Cells) -> Mapping[str, str]:

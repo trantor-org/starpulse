@@ -16,9 +16,10 @@ carry the same workflow name.
 import importlib
 import json
 import logging
+import math
 import os
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from ipaddress import IPv4Network, IPv6Network
 from itertools import combinations
@@ -421,34 +422,44 @@ def _harnesses(file: ConfigFile, path: Path | None) -> Harnesses | None:
 _RETIRED_POLICY = {"guards": "[[board.guards]]", "rules": "[[board.rules]]"}
 
 
+def _cells(board: dict[str, Any], table: str, holds: str) -> Iterator[tuple[str, object]]:
+    """Each `(kind.size, value)` of the `[board]` table `table`, refusing a kind or size no task takes and a non-table."""
+    kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
+    by_kind = board.get(table, {})
+    if not isinstance(by_kind, dict):
+        raise ConfigError(f"board: {table} must be a table of kind to sizes")
+    for kind, cells in by_kind.items():
+        if kind not in kinds:
+            raise ConfigError(f"board: {table} names kind {kind!r}: use one of {', '.join(sorted(kinds))}")
+        if not isinstance(cells, dict):
+            raise ConfigError(f"board: {table}.{kind} must be a table of size to {holds}")
+        for size, value in cells.items():
+            if size not in sizes:
+                raise ConfigError(f"board: {table}.{kind} names size {size!r}: use one of {', '.join(sorted(sizes))}")
+            yield f"{kind}.{size}", value
+
+
+def _time_budgets(board: dict[str, Any]) -> None:
+    """Refuse a `[board.time_budgets]` cell whose kind or size no task takes, or that is not a positive number of minutes."""
+    for cell, minutes in _cells(board, "time_budgets", "minutes"):
+        if isinstance(minutes, bool) or not isinstance(minutes, int | float) or not 0 < minutes < math.inf:
+            raise ConfigError(f"board: time_budgets.{cell} is {minutes!r}: use a positive number of minutes")
+
+
 def _default_profiles(board: dict[str, Any], harnesses: Harnesses | None) -> None:
     """Refuse a `[board.default_profiles]` cell whose kind or size no task takes, whose model or effort is outside its set,
     or which no harness offers."""
     offered = harnesses.offered() if harnesses else None
-    kinds, sizes = (set(map(str, ALLOWED[field])) for field in ("kind", "size"))
-    for kind, cells in board.get("default_profiles", {}).items():
-        if kind not in kinds:
-            raise ConfigError(f"board: default_profiles names kind {kind!r}: use one of {', '.join(sorted(kinds))}")
-        if not isinstance(cells, dict):
-            raise ConfigError(f"board: default_profiles.{kind} must be a table of size to cell")
-        for size, cell in cells.items():
-            if size not in sizes:
-                raise ConfigError(
-                    f"board: default_profiles.{kind} names size {size!r}: use one of {', '.join(sorted(sizes))}"
-                )
-            if not isinstance(cell, dict) or cell.keys() != {"model", "effort"}:
-                raise ConfigError(f"board: default_profiles.{kind}.{size} must be a table of `model` and `effort`")
-            for name, value in cell.items():
-                if value not in ALLOWED[name]:
-                    allowed = ", ".join(map(str, ALLOWED[name]))
-                    raise ConfigError(
-                        f"board: default_profiles.{kind}.{size}.{name} is {value!r}: use one of {allowed}"
-                    )
-            agent = (cell["model"], cell["effort"])
-            if offered is not None and agent not in offered:
-                raise ConfigError(
-                    f"board: default_profiles.{kind}.{size} names {' '.join(agent)!r}, which no harness offers"
-                )
+    for where, cell in _cells(board, "default_profiles", "cell"):
+        if not isinstance(cell, dict) or cell.keys() != {"model", "effort"}:
+            raise ConfigError(f"board: default_profiles.{where} must be a table of `model` and `effort`")
+        for name, value in cell.items():
+            if value not in ALLOWED[name]:
+                allowed = ", ".join(map(str, ALLOWED[name]))
+                raise ConfigError(f"board: default_profiles.{where}.{name} is {value!r}: use one of {allowed}")
+        agent = (cell["model"], cell["effort"])
+        if offered is not None and agent not in offered:
+            raise ConfigError(f"board: default_profiles.{where} names {' '.join(agent)!r}, which no harness offers")
 
 
 def _board(table: dict[str, Any]) -> dict[str, Any]:
@@ -579,6 +590,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
     board = _board(file.board)
     harnesses = _harnesses(file, path)
     _default_profiles(board, harnesses)
+    _time_budgets(board)
     rows = _adapters(file, path) if adapters else {}
     config = Config(
         tuple(_instance(table) for table in file.runs),

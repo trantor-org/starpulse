@@ -775,18 +775,29 @@ describe("climb", () => {
 });
 
 describe("a card's lane total", () => {
-  const tone = (lane: string, seconds: number) => laneTotal({ ...task("PROJ-1", lane, "", 0, 100), worked: { seconds: 0, stays: 0 } }, 100 + seconds, LIFECYCLE_ROLES)?.tone;
+  const total = (lane: string, seconds: number, timeBudget: number | null = null) => laneTotal({ ...task("PROJ-1", lane, "", 0, 100), worked: { seconds: 0, stays: 0 }, timeBudget }, 100 + seconds, LIFECYCLE_ROLES);
 
-  it.each(["review", "needs_attention"])("colours %s from 15 minutes in the warning colour and from 30 in red", (lane) => {
-    expect([14 * 60 + 59, 15 * 60, 29 * 60 + 59, 30 * 60].map((s) => tone(lane, s))).toEqual(["", "warm", "warm", "late"]);
+  it("colours In Progress from its budget in the warning colour and from one and a half times it in red", () => {
+    expect([1199, 1200, 1799, 1800].map((s) => total("in_progress", s, 1200)?.tone)).toEqual(["", "warm", "warm", "late"]);
   });
 
-  it.each(["ready", "waiting", "in_progress", "verifying"])("never colours %s", (lane) => {
-    expect(tone(lane, 4 * 60 * 60)).toBe("");
+  it.each([
+    [15, 15, 25], // red at 22.5 minutes, a half, rounds up
+    [22, 20, 35],
+  ])("rounds both thresholds of a %i minute budget to the nearest 5 minutes: %i and %i", (budget, warm, late) => {
+    expect([warm * 60 - 1, warm * 60, late * 60 - 1, late * 60].map((s) => total("in_progress", s, budget * 60)?.tone)).toEqual(["", "warm", "warm", "late"]);
   });
 
-  it("counts the closed stays in the lane with the open one", () => {
-    expect(laneTotal({ ...task("PROJ-1", "review", "", 0, 100), worked: { seconds: 1500, stays: 1 } }, 400, LIFECYCLE_ROLES)).toEqual({ text: "30m", stays: 2, tone: "late" });
+  it("colours In Progress from 15 and 30 minutes when its cell holds no budget", () => {
+    expect([14 * 60 + 59, 15 * 60, 29 * 60 + 59, 30 * 60].map((s) => total("in_progress", s)?.tone)).toEqual(["", "warm", "warm", "late"]);
+  });
+
+  it.each(["ready", "waiting", "review", "verifying", "needs_attention"])("never colours %s nor names a budget there", (lane) => {
+    expect(total(lane, 4 * 60 * 60, 1200)).toEqual({ text: "4h 0m", stays: 1, tone: "" });
+  });
+
+  it("counts the closed stays in the lane with the open one and names the budget", () => {
+    expect(laneTotal({ ...task("PROJ-1", "in_progress", "", 0, 100), worked: { seconds: 1500, stays: 1 }, timeBudget: 600 }, 400, LIFECYCLE_ROLES)).toEqual({ text: "30m", stays: 2, tone: "late", budget: "10m" });
   });
 });
 

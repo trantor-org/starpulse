@@ -80,7 +80,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_PATH = ".starpulse/board"
 #: The `[board]` settings this adapter reads: `path` is the board's directory, `machine` a machine file for the Board,
 #: relative to the config, `criteria` a retired setting that is read and ignored, `types` the names a task's `type` may
-#: take (retired: the task type enum), `default_profiles` the profile a task of a kind and size draws when it names none, `transcripts` the
+#: take (retired: the task type enum), `default_profiles` the profile a task of a kind and size draws when it names none, `time_budgets` the minutes a task of a
+#: kind and size is meant to take in the working lane, `transcripts` the
 #: directory of the sessions' transcripts, `complete_done` (boolean) that a task
 #: landing in Done, and each Done task the board holds when it starts, is archived (the board keeps it readable), `complete_keep_labels` (a regex) that a Done task with a label fully matching it stays on the board, `policy_rows` the rules and watches
 #: of the governing policies that `assemble` hands the board; no config sets it. `cohort_milestone` (boolean) that a
@@ -98,6 +99,7 @@ _SETTINGS = {
     "task_file_name",  # retired: a config that still sets it loads, the setting does nothing
     "types",  # retired: a task's type is the `TaskType` enum, the setting does nothing
     "default_profiles",
+    "time_budgets",
     "alert_rules",  # read by the park, not the board: `[board] alert_rules`
     "entry",
     "warn_actors",

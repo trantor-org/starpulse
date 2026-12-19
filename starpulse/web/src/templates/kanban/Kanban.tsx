@@ -165,7 +165,7 @@ export function Card({ task, holds = 0, chain, under = false, links, cross, onCr
               : session.kind === "idle"
               ? <span className="who sess" title={`The holder session finished its last turn ${session.age} ago and has not started another.`}>session idle {session.age}</span>
               : <span className="who sess unknown" title="No running session with a transcript holds this task.">session unknown</span>)}
-            {total && <span className={`worked ${total.tone}`.trim()} title={`${names[task.lane] ?? task.lane} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}`}>{total.text}</span>}
+            {total && <span className={`worked ${total.tone}`.trim()} title={`${names[task.lane] ?? task.lane} ${total.text} in total over ${total.stays} stay${total.stays === 1 ? "" : "s"}${total.budget ? `, budget ${total.budget}` : ""}`}>{total.text}</span>}
           </span>
         </div>
       )}

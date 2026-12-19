@@ -76,6 +76,10 @@ class TaskSummary(TaskFields):
 
     criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     rel: TaskSummaryRel
+    timeBudget: float | None = Field(
+        ...,
+        description="Seconds a Task of its kind and size is meant to take in the working lane, null when the board sets none.",
+    )
 
 
 class TaskSummaryPage(_Api):

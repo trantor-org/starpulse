@@ -6,7 +6,7 @@ import os
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DBAPIError
@@ -33,6 +33,7 @@ from starpulse.scheduler.model.config import ACTOR as SCHEDULER_ACTOR
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
+    from starpulse.board.model.entry import Budgets
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 lazy from starpulse.board.adapters import native, policy_store, project_machines
 lazy from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES
@@ -181,6 +182,7 @@ def assemble(
         alert_rules=config.alert_rules,
         activity=_holder_activity(config),
         default_profiles=config.board.get("default_profiles", {}),
+        time_budgets=cast("Budgets", config.board.get("time_budgets", {})),
         change_url=lambda ref: GitHubAdapter().link_url(ref),
     )
     return board, feed

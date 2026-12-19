@@ -11,7 +11,7 @@ export const TRAIL = 5;
 const BLANK = {
   title: "", previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: null, tier: "", type: "", source: "", impact: "", urgency: "",
   model: null, effort: null, labels: [], dependencies: [], waitingForRoom: null, sessionActivity: null, awaiting: null, frozen: null, startCriteria: [],
-  pauseReason: "", worked: null, rel: { pull_requests: [] },
+  pauseReason: "", worked: null, timeBudget: null, rel: { pull_requests: [] },
 } satisfies Partial<TaskSummary>;
 
 /** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */

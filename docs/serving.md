@@ -816,6 +816,11 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # of size to a `{ model, effort }` cell, checked at load: the kind and size must be ones the board allows, and the model and effort in their sets.
 # [board.default_profiles.execute]
 # 2 = { model = "standard", effort = "medium" }
+# Time budgets: the minutes a task of a kind and size is meant to take in the working lane. The Kanban card's time there
+# takes the warning colour from the budget and red from 1.5 times it, each to the nearest 5 minutes; a cell with none
+# uses 15 and 30 minutes.
+# [board.time_budgets.execute]
+# 3 = 20
 # complete_done = false     # true: a task landing in Done, and each Done task left in `tasks/` at start, is archived, which the reader and search still find
 # complete_keep_labels = "" # a regex: a Done task with a label that fully matches it stays on the board, Done and writable, where `complete_done` would archive it
 
