@@ -86,20 +86,20 @@ def _input(attributes: dict[str, Any]) -> tuple[dict[str, Any], str]:
         return {}, str(raw)
     if not isinstance(parsed, dict):
         return {}, str(raw)
-    if full := _full_command(attributes):
+    if full := _parameter(attributes, "full_command"):
         parsed = {**parsed, "command": full}
     return parsed, str(raw)
 
 
-def _full_command(attributes: dict[str, Any]) -> str:
-    """The untruncated shell command of a Claude Code tool result: its `tool_parameters.full_command`, where
-    `tool_input` caps each string over 512 characters. Empty when the export carries none."""
+def _parameter(attributes: dict[str, Any], name: str) -> str:
+    """One string of a Claude Code tool result's `tool_parameters`, empty when the export carries none: `full_command`
+    is a shell command `tool_input` caps at 512 characters, `mcp_tool_name` the tool an `mcp_tool` call ran."""
     try:
         parameters = json.loads(str(attributes.get("tool_parameters")))
     except ValueError:
         return ""
-    full = parameters.get("full_command") if isinstance(parameters, dict) else None
-    return full if isinstance(full, str) else ""
+    value = parameters.get(name) if isinstance(parameters, dict) else None
+    return value if isinstance(value, str) else ""
 
 
 def _command(tool_input: dict[str, Any]) -> str:
@@ -113,7 +113,9 @@ def _call(attributes: dict[str, Any]) -> dict[str, Any]:
     tool = str(attributes.get("tool_name") or "")
     tool_input, raw = _input(attributes)
     reads, writes = paths(tool, tool_input, raw)
-    return {"activities": tuple(activities(tool, tool_input)), "reads": tuple(reads), "writes": tuple(writes)}
+    # Claude Code reports a configured MCP server's tool as `mcp_tool`, with its own name in the parameters.
+    ran = _parameter(attributes, "mcp_tool_name") or tool if tool == "mcp_tool" else tool
+    return {"activities": tuple(activities(ran, tool_input)), "reads": tuple(reads), "writes": tuple(writes)}
 
 
 def _label(text: Any, injected: tuple[str, ...]) -> str:

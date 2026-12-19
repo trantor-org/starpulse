@@ -140,7 +140,8 @@ event log still holds the `members` an older Event wrote, which the fold skips.
 ## Group recurring work
 
 The same signals say what each session did, not only how long it took. A tool call is lifted to *activities* with no
-argument, so work recurs across sessions: a non-shell tool is its bare name; a shell call is each statement's leading
+argument, so work recurs across sessions: a non-shell tool is its bare name (an MCP call Claude Code reports as
+`mcp_tool` takes it from `tool_parameters.mcp_tool_name`); a shell call is each statement's leading
 command, as `git status`, `gh pr view`, `make test`, `bin/<script>`, `ssh <user@host>`, `shell_read`, `shell_search`,
 its binary name or `shell_other`. An export that carries no command (`OTEL_LOG_TOOL_DETAILS` off) leaves a shell call
 as its tool name. Claude Code caps each `tool_input` string over 512 characters, so a shell call reads its command from
