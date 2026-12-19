@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import Engine
@@ -404,7 +404,7 @@ class TaskHistory:
                     (event,) = store.append(
                         KIND, task, standing[1], [new], connection=db, fold=False, standing=standing
                     )
-                    rows.set_memory(db, event.subject_id, memory, event.at, event.position)
+                    rows.set_memory(db, event.subject_id, memory, event.at, event.by, event.position)
             except StaleVersion:
                 continue
             except OSError, SQLAlchemyError, InvalidPayload:
@@ -440,7 +440,7 @@ class TaskHistory:
         events = [self._new("TaskImported", seed(record, 0.0), OPERATOR)]
         if archived:
             events.append(self._new("Archived", {}, OPERATOR))
-        self._saved(task, 0, events)
+        self._saved(task, 0, [replace(event, by="") for event in events])  # an import names no writer
         return True
 
     def backfilled(self, task: str, record: Record) -> bool:

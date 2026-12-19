@@ -288,7 +288,8 @@ class Placed:
 
 
 def _new(kind: str, payload: dict[str, Any]) -> NewEvent:
-    return NewEvent(type=kind, payload=payload, actor="adin", writer="operator")
+    # a placed record names no writer
+    return NewEvent(type=kind, payload=payload, actor="adin", writer="operator", by="")
 
 
 def _store_directory() -> Path:

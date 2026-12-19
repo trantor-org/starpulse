@@ -47,6 +47,8 @@ class MachineActiveRow(_Row):
 class MachineRow(_Row):
     id: str
     name: str
+    created_by: str
+    updated_by: str
 
 
 class MachineStateRow(_Row):
@@ -90,6 +92,8 @@ class PolicyRow(_Row):
     id: str
     name: str
     hash: str | None
+    created_by: str
+    updated_by: str
 
 
 class PolicyVersionRow(_Row):

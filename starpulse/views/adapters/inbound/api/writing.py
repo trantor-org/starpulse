@@ -14,6 +14,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import PlainTextResponse, Response
 
 from starpulse.board.model import write_steps
+from starpulse.board.model.writes import ANONYMOUS
 from starpulse.contracts.api.dto.errors import (
     BodyTooLarge,
     InvalidBody,
@@ -23,6 +24,7 @@ from starpulse.contracts.api.dto.errors import (
     WriteOutcomeUnknown,
     relayed,
 )
+from starpulse.contracts.writer import HEADER, writing_as
 from starpulse.views.adapters.inbound.api.answering import (
     ROUTE,
     answer,
@@ -80,7 +82,8 @@ def writing(work: Callable[[Request], Response | None]) -> Callable[[Request], A
 
         def run() -> Response:
             try:
-                with write_steps.timed(request.url.path, arrived) as steps:
+                named = request.headers.get(HEADER, "").strip() or ANONYMOUS
+                with write_steps.timed(request.url.path, arrived) as steps, writing_as(named):
                     try:
                         response = work(request)
                     except ClientDisconnect:

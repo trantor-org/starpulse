@@ -2,6 +2,7 @@
 
 import functools
 import json
+import os
 import time
 import urllib.parse
 import uuid
@@ -12,6 +13,7 @@ from typing import Any
 lazy import httpx2
 
 from starpulse.contracts.stamps import epochs
+from starpulse.contracts.writer import HEADER, writer_name
 from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.runtime.config import ConfigError, discover, load
 
@@ -99,11 +101,14 @@ def _checkout_commit() -> str:
         return ""
 
 
-def auth(base: str) -> dict[str, str]:
+def auth(base: str, environ: Mapping[str, str] = os.environ) -> dict[str, str]:
     """The headers every request to `base` carries: the `cli` client name, which the server's latency metric labels as
     its caller, the commit it runs from, by which a server that refuses a field it does not take names the client
-    stale (a server that knows no such header ignores it), and the Authorization bearer token, if any."""
+    stale (a server that knows no such header ignores it), the session `environ` names as the writer, if any, and the
+    Authorization bearer token, if any."""
     named = {"X-StarPulse-Client": "cli", **({"X-StarPulse-Client-Commit": c} if (c := _checkout_commit()) else {})}
+    if writer := writer_name(environ.get("STARPULSE_SESSION", ""), environ.get("STARPULSE_HARNESS", "")):
+        named[HEADER] = writer
     return {**named, "Authorization": f"Bearer {base.token}"} if isinstance(base, Server) and base.token else named
 
 

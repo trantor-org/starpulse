@@ -1,0 +1,40 @@
+"""Who makes the write in hand, which a record's `created_by` and `updated_by` take."""
+
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+__all__ = ["HEADER", "name_writer", "writer", "writer_name", "writing_as"]
+
+#: The request header a client names itself in: `operator`, or `<harness>:<session>`.
+HEADER = "X-StarPulse-Writer"
+_REQUEST: ContextVar[str] = ContextVar("request_writer", default="")
+_WRITER: ContextVar[str] = ContextVar("writer", default="")
+
+
+def writer_name(session: str, harness: str) -> str:
+    """`<harness>:<session>`, the session alone when no harness is named, and "" with no session."""
+    return f"{harness}:{session}" if session and harness else session
+
+
+@contextmanager
+def writing_as(name: str) -> Generator[None]:
+    """Name `name` as who makes the writes inside."""
+    asked, token = _REQUEST.set(name), _WRITER.set(name)
+    try:
+        yield
+    finally:
+        _REQUEST.reset(asked)
+        _WRITER.reset(token)
+
+
+def name_writer(name: str) -> None:
+    """Name the writer of the write in hand as its body does, or the request's own again when it names none ("").
+    Nothing outside a request, where no scope would drop the name."""
+    if asked := _REQUEST.get():
+        _WRITER.set(name or asked)
+
+
+def writer() -> str:
+    """Who `writing_as` names, "" for a write no request makes."""
+    return _WRITER.get()

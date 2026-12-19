@@ -24,6 +24,8 @@ class Milestone(BaseModel):
     specs: list[str] = []
     adrs: list[str] = []
     archived: bool = False
+    created_by: str = ""
+    updated_by: str = ""
 
 
 #: Per surface, each name it gives a field other than its canonical one: a response serves the UUID as `id`, the key as `key`.

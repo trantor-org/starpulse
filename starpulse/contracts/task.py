@@ -82,6 +82,8 @@ class Task(BaseModel):
     comments: list[Comment]
     created_on: AwareDatetime
     updated_on: AwareDatetime
+    #: Who last changed the row, "" when no one is known.
+    updated_by: str = ""
 
 
 class TaskDependency(BaseModel):

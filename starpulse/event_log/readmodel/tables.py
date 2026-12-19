@@ -77,6 +77,8 @@ tasks = Table(
     Column("source", String, nullable=True),
     Column("follows", String, nullable=True),
     Column("created_by", String, nullable=True),
+    #: Who last changed the row (`contracts.writer`), "" when no one is known.
+    Column("updated_by", String, nullable=False, server_default=""),
     Column("caused_by", String, nullable=True),
     Column("frozen", JSON, nullable=True),
     #: A Task's creation answers, the dependency needs it holds, its actor's memory and its aliases.

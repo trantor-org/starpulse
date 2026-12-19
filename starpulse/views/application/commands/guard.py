@@ -27,6 +27,7 @@ from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.writes import (
     AGENT,
     ANONYMOUS,
+    OPERATOR,
     Written,
 )
 from starpulse.contracts.api.dto import errors
@@ -44,6 +45,7 @@ from starpulse.contracts.api.dto.errors import (
 from starpulse.contracts.api.dto.requests import (
     _Writer,
 )
+from starpulse.contracts.writer import name_writer, writer_name
 from starpulse.views.model.writers import DEFAULT_WRITERS
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
@@ -271,8 +273,15 @@ class Who(NamedTuple):
 
     @property
     def created_by(self) -> str:
-        """What a create stamps in the task: `<harness>:<session>`, or `anonymous` when the write names no session."""
-        return f"{self.harness}:{self.session}" if self.session and self.harness else self.session or ANONYMOUS
+        """The session a lane request and a close comment name: `<harness>:<session>`, or `anonymous` with none."""
+        return writer_name(self.session, self.harness) or ANONYMOUS
+
+    @property
+    def writer(self) -> str:
+        """Who a task row names as its creator or last writer: the operator, an agent's session or a workflow."""
+        if self.actor == OPERATOR:
+            return OPERATOR
+        return self.created_by if self.session or self.actor == AGENT else self.actor
 
 
 def who_of(request: _Writer) -> Who:
@@ -282,7 +291,9 @@ def who_of(request: _Writer) -> Who:
     operator, whom only the page names.
     """
     session = (request.session or "").strip()
-    return Who((request.actor or (AGENT if session else ANONYMOUS)).strip(), session, (request.harness or "").strip())
+    who = Who((request.actor or (AGENT if session else ANONYMOUS)).strip(), session, (request.harness or "").strip())
+    name_writer(who.writer if request.actor or session else "")
+    return who
 
 
 def is_holder(agent: dict, who: Who) -> bool:

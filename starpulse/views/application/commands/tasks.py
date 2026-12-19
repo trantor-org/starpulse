@@ -60,6 +60,7 @@ from starpulse.contracts.api.dto.results import (
 from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
+from starpulse.contracts.writer import writer
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
@@ -637,7 +638,9 @@ def _filed(
                 feed,
                 None,
                 who,
-                lambda: into.create(spec.title, {**details, "created_by": who.created_by}, actor=who.actor, **extra),
+                lambda: into.create(
+                    spec.title, {**details, "created_by": writer() or who.writer}, actor=who.actor, **extra
+                ),
             )
             if not written.ok:
                 raise SkillConflict(error=written.output, skill=written.skill).refused()

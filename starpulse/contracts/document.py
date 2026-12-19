@@ -27,6 +27,8 @@ class Document(BaseModel):
     names: str | None = None
     task_id: str | None = None
     milestone_id: str | None = None
+    created_by: str = ""
+    updated_by: str = ""
 
 
 #: Per surface, each name it gives a field other than its canonical one: none yet.
