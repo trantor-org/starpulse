@@ -237,11 +237,11 @@ def default_starters(
 
     def signal_folds(own: StopEvent) -> Callable[[], None]:
         # the api worker serves what these followers count, from the multiprocess files, so their sums stay off its GIL
+        from starpulse.history.model.spend import PEER_HOURS
         from starpulse.runtime import buckets
         from starpulse.views.adapters.outbound.board_flow import BoardFlow
         from starpulse.views.adapters.outbound.signal_folds import SignalFolds, SpendNorm
         from starpulse.views.adapters.outbound.slice_metrics import SliceMetrics
-        from starpulse.views.application.queries.responses import PEER_HOURS
 
         _, feed = shared()
         store, settled = history_store(config, base, feed.machines), (feed.roles.review, feed.roles.done)
