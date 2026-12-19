@@ -41,12 +41,12 @@ class GitHubPulls(PullStore):
     """Pull request records with GitHub's working values, for the processes that make GitHub's reads and writes."""
 
     def _query(self, detailed: bool) -> Select:
-        columns = [pull_requests.c[name] for name in ("repo", "number", "state", "updated_at")]
+        columns = [pull_requests.c[name] for name in ("repo", "number", "state", "updated_on")]
         columns += [github_pulls.c.fields, *([github_pulls.c.detail] if detailed else [])]
         return select(*columns).join_from(pull_requests, github_pulls)
 
     def _record(self, row: Any) -> dict[str, Any]:
-        identity = {"repo": row["repo"], "number": row["number"], "state": row["state"], "updatedAt": row["updated_at"]}
+        identity = {"repo": row["repo"], "number": row["number"], "state": row["state"], "updatedAt": row["updated_on"]}
         return identity | row["fields"] | {"detail": row.get("detail")}
 
     def _stored_row(self, db: Any, record: Mapping[str, Any]) -> Any:

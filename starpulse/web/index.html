@@ -20,15 +20,15 @@
     var retired = (where.pathname !== "/" && !/\.html$/.test(where.pathname)) || where.hash !== "";
     var phone = !!(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
     var chosen = named !== null ? named : retired ? "star-map" : boot.opensOn;
-    var name = !phone && chosen !== "kanban" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
+    var name = !phone && chosen !== "kanban" && chosen !== "clusters" && chosen !== "jobs" && chosen !== "dags" && chosen !== "admin" ? "star-map" : "kanban";
     // Each body is parsed as it ends, while the bundle loads, so the stream finds data and not bytes: the answer is the Response's ok and its parsed body.
     var parsed = function (resp) {
       var body = resp.json();
       body.catch(function () {});
       return { ok: resp.ok, json: function () { return body; } };
     };
-    var ask = function (url) {
-      var answer = fetch(url, { headers: { "X-StarPulse-Client": "web" } }).then(parsed);
+    var ask = function (url, signal) {
+      var answer = fetch(url, { headers: { "X-StarPulse-Client": "web" }, signal: signal }).then(parsed);
       answer.catch(function () {});
       return answer;
     };
@@ -36,7 +36,19 @@
     window.__earlyRead = { name: name, urls: urls };
     // each read is held under the URL the stream asks it by (src/api/kanbanReads.ts, src/api/starReads.ts); the stream
     // takes `__earlyRead` and keeps `urls`, so a read added after that is still held for it
-    var early = function (url) { return (urls[url] = ask(url)); };
+    var early = function (url) { return urls[url] || (urls[url] = ask(url)); };
+    // The Clusters view's pages of tasks, which the stream shares: each next one is asked as the one before names it, so none waits
+    // in the browser's queue behind the Board's later reads. src/api/clusters.ts takes them over (its URL and time limit).
+    if (chosen === "clusters" && !phone) {
+      var pages = (window.__earlyList = {}), first = "/api/tasks?limit=250";
+      var page = function (url) {
+        var read = (pages[url] = urls[url] = ask(url, AbortSignal.timeout(30000)));
+        read.then(function (answer) {
+          answer.json().then(function (body) { if (body.next) page(first + "&cursor=" + encodeURIComponent(body.next)); }).catch(function () {});
+        }).catch(function () {});
+      };
+      page(first);
+    }
     if (name === "kanban") {
       // the reads that name no task or milestone
       ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
@@ -51,11 +63,6 @@
       // the limit a jobs read of the page has (READ_TIMEOUT_MS in src/api/jobs.ts), the read of JOBS_URL there, so one that never answers fails and is asked again
       window.__earlyRead.jobs = fetch("/api/jobs?limit=500", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
       window.__earlyRead.jobs.catch(function () {});
-    }
-    // The Clusters view's first page of tasks, asked for now as well; src/api/clusters.ts takes it over (its URL and time limit).
-    if (chosen === "clusters" && !phone) {
-      window.__earlyList = fetch("/api/tasks?limit=250", { headers: { "X-StarPulse-Client": "web" }, signal: AbortSignal.timeout(30000) }).then(parsed);
-      window.__earlyList.catch(function () {});
     }
   }
   // A task the address names: its Detail is asked for now as well, so its modal does not wait for the bundle, the snapshot or the page's other

@@ -106,7 +106,7 @@ class PullStore:
         #: When the first merge webhook of each pull request arrived, for the newest `MERGE_WEBHOOKS_KEPT` of them.
         self._merge_webhooks: dict[tuple[str, int], float] = {}
         since = (datetime.now(UTC) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._hold(self._query(True).where(or_(pull_requests.c.state == "OPEN", pull_requests.c.updated_at >= since)))
+        self._hold(self._query(True).where(or_(pull_requests.c.state == "OPEN", pull_requests.c.updated_on >= since)))
 
     def _query(self, detailed: bool) -> Select:
         """The rows records are read from; an extending store joins its own, and leaves its bulk out unless `detailed`."""
@@ -119,7 +119,7 @@ class PullStore:
             "repo": row["repo"],
             "number": row["number"],
             "state": row["state"],
-            "updatedAt": row["updated_at"],
+            "updatedAt": row["updated_on"],
             "isDraft": verdict["draft"],
             "headRefOid": verdict["head"],
             "headRefName": verdict["branch"],
@@ -197,7 +197,7 @@ class PullStore:
             "repo": record["repo"],
             "number": record["number"],
             "state": record["state"],
-            "updated_at": record["updatedAt"],
+            "updated_on": record["updatedAt"],
             "verdict": verdict_of(record),
         }
 
@@ -348,7 +348,7 @@ def stored_head(engine: Engine, repo: str, number: int) -> str | None:
 def stored_updated_at(engine: Engine, repo: str, number: int) -> str | None:
     """The `updatedAt` the database holds for `repo`'s pull request `number`, None when it holds none, read as
     `stored_head` reads the head."""
-    return _stored(engine, pull_requests.c.updated_at, repo, number)
+    return _stored(engine, pull_requests.c.updated_on, repo, number)
 
 
 def _stored(engine: Engine, column: Any, repo: str, number: int) -> Any:

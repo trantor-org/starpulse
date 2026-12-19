@@ -72,7 +72,7 @@ class PullRequestRow(_Row):
     repo: str
     number: int
     state: PullState
-    updated_at: str
+    updated_on: str
     verdict: dict[str, JsonValue] | None
 
 
