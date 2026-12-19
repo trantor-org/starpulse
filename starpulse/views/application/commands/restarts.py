@@ -2,7 +2,8 @@
 `POST /api/v1/tasks/{id}:restart` refuses the same and hands the restart to the task actor.
 
 Nothing writes the holder: the resumed process declares the id the task already holds, and the task actor keeps the
-lease through the stop the checkpoint comment announces.
+lease through the stop of a restart it reads as kept (`start_requests.keep_checkpoint`). The checkpoint comment is the
+resumed session's handover, read by no program.
 """
 
 import threading
@@ -73,8 +74,10 @@ def restart_task(
     asked: Callable[[str], str | None] | None,
     record: Callable[[], Mapping[str, Any]],
     comment: Callable[[str, str], None],
+    keep: Callable[[str, str | None], None] | None,
 ) -> Restarted:
-    """Restart the session holding `task`, `record` reading the task whole and `comment` writing as a holder.
+    """Restart the session holding `task`, `record` reading the task whole, `comment` writing as a holder and `keep`
+    telling the task actor, when there is one, of the restart before its stop.
 
     A 409 before anything is written when no session holds the task, none is running under its holder, the one that
     is cannot be cut off now, or a restart of that holder is already under way or `asked` of the task actor. After the
@@ -93,12 +96,19 @@ def restart_task(
         try:
             running = _idle(task, holder, sessions)  # it may have turned busy or ended while the checkpoint was written
         except Refusal as refusal:
-            comment(holder, f"Not restarted: {refusal.model.error}")  # no longer latest, the checkpoint reads as spent
+            comment(holder, f"Not restarted: {refusal.model.error}")
             raise
+        if keep:
+            keep(agent["id"], checkpoint)
+        stopped = False
         try:
             sessions.stop(running)
+            stopped = True
         except SessionRefused as exc:
             raise SessionNotStopped(task=task, session=running.session, reason=str(exc)).refused() from exc
+        finally:
+            if keep and not stopped:
+                keep(agent["id"], None)
         if not sessions.resume(running, resume_prompt(task, checkpoint)):
             raise SessionNotResumed(task=task, session=running.session).refused()
     return Restarted(task=task, session=running.session, checkpoint=checkpoint, cwd=running.cwd)

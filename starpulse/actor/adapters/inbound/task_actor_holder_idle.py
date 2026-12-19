@@ -377,7 +377,7 @@ class HolderIdleMixin:
         parks nothing."""
         agent = self._feed.task(name, lean=True)
         at_work = self._memory.has(name, "at_work") and self._port.alive(name) is True
-        if agent is None or not (at_work or self._under_restart(name, agent)):
+        if agent is None or not (at_work or self._under_restart(name)):
             return False
         logger.info("task actor: %s is not parked for a failed start, its holder carries on: %s", name, why)
         return True

@@ -182,13 +182,13 @@ class ActorFacts:
         return self._actor._holder(name)
 
     def restarting(self, agent: dict[str, Any]) -> bool:
-        """Whether a client is restarting the task's holder, whose loss is then dropped. A posted checkpoint with no stop
+        """Whether a client is restarting the task's holder, whose loss is then dropped. A kept checkpoint with no stop
         heard yet begins the restart here, bounded, as a client may never stop the session."""
         actor, name = self._actor, agent["id"]
         holder = self.holder(name)
         unheard = holder and not actor._memory.has(name, "restarting")
-        if unheard and (checkpoint := actor._restart_checkpoint(name, agent)):
-            actor._restart_began(name, holder, checkpoint)
+        if unheard and actor._restart_checkpoint(name):
+            actor._restart_began(name, holder)
         if not actor._memory.has(name, "restarting"):
             return False
         seen = actor._session_of(name)  # the stop is answered: a later start leaves no loss behind

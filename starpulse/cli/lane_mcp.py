@@ -560,11 +560,12 @@ def _repository(directory: Path) -> str:
 
 
 def _same_repository(directory: Path, root: Path) -> bool:
-    """Whether two checkouts are of one repository: worktrees share a git directory, clones an `origin` URL."""
+    """Whether two checkouts are of one repository: worktrees share a git directory, clones the URL `origin` resolves
+    to, as a clone made from a rewritten URL stores it."""
     if _repository(directory) == _repository(root):
         return True
-    origin = _git(directory, "config", "--get", "remote.origin.url")
-    return bool(origin) and origin == _git(root, "config", "--get", "remote.origin.url")
+    origin = _git(directory, "remote", "get-url", "origin")
+    return bool(origin) and origin == _git(root, "remote", "get-url", "origin")
 
 
 def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:

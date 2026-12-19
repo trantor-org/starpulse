@@ -22,6 +22,9 @@ FAILED = "starts.failed"
 #: The restarts `POST /api/v1/tasks/{id}:restart` handed the task actor that have not ended: by the session each
 #: restarts, the task it was asked on, so one session has one restart under way.
 RESTARTS = "restarts.asked"
+#: The restarts either route is doing: by task, the checkpoint kept before its session is stopped and withdrawn once
+#: the task actor hears that stop. The checkpoint comment is for display only.
+CHECKPOINTS = "restarts.checkpoint"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
@@ -92,6 +95,17 @@ def restarts(state: Bucket) -> dict[str, str]:
 def restarted(state: Bucket, holder: str) -> None:
     """Take the asked restart of `holder` back: the task actor ended it."""
     kept.keep_entry(state, RESTARTS, holder, None)
+
+
+def keep_checkpoint(state: Bucket, task: str, checkpoint: str | None) -> None:
+    """Keep `checkpoint` as the restart under way on `task`, whose session is about to be stopped, or with None
+    withdraw it."""
+    kept.keep_entry(state, CHECKPOINTS, task, checkpoint)
+
+
+def checkpoint_of(state: Bucket, task: str) -> str | None:
+    """The checkpoint of the restart under way on `task` whose stop is not yet heard, None for none."""
+    return kept.load(state, kept.key(CHECKPOINTS, task))
 
 
 def follow_restarts(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:

@@ -257,7 +257,7 @@ class StartMixin:
         with self._lock:
             now = self._feed.task(name, lean=True)
             asked = self._memory.of(name).get("policy_start")
-        if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name, now):
+        if now is None or not asked or now.get("frozen") or self._alive(name) or self._under_restart(name):
             self._policy_done(name)  # the task left, a live session holds it or a restart resumes it: nothing to start
             return
         roles = self._feed.roles
