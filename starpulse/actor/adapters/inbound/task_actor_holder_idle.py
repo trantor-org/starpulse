@@ -78,6 +78,14 @@ class HolderIdleMixin:
         ):
             logger.warning("task actor: the log refused the answer wake of %s: its holder was not told", name)
             self._retry_later(name, lambda: self._wake_answered(name))  # until the log takes it, never again after
+            return
+        self._count_answer(name)
+
+    def _count_answer(self: TaskActor, name: str) -> None:
+        # the operator's answer is the holder's one try at this progress: an idle settle after it parks, never nudges
+        with self._lock:
+            if agent := self._feed.task(name, lean=True):
+                self._count_nudge(name, self._nudge_key(agent))
 
     def _follow_answer(self: TaskActor, name: str, section: str) -> None:
         """Tell an answered task's holder of the answer its `section` carries: a live one, or one whose liveness cannot be
