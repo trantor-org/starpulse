@@ -6,13 +6,13 @@ import type { Machine, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 
-const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantRows: null as unknown as (m: string) => void, wantTrace: null as unknown as (t: string) => void }));
+const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantTrace: null as unknown as (t: string) => void }));
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantProgress: vi.fn(), wantRows: push.wantRows, wantTrace: push.wantTrace };
+    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantProgress: vi.fn(), wantTrace: push.wantTrace };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -57,14 +57,13 @@ describe("the Star Map's later reads", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     push.handlers = null;
-    push.wantRows = vi.fn();
     push.wantTrace = vi.fn();
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
       return Promise.resolve(Response.json({ record: {}, planRevisions: 0, moves: [], machineTasks: [{ machine: "ci", state: "passing", steps: 2, active: 1 }], spend: null, incident: null }));
     });
-    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><aside id="rail"></aside><nav id="crumb"></nav>`;
+    document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 200 });
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 800 });
     vi.stubGlobal("devicePixelRatio", 1);
@@ -92,14 +91,6 @@ describe("the Star Map's later reads", () => {
     await vi.advanceTimersByTimeAsync(200);
     return r;
   }
-
-  it("reads no level's rows on the Board, and the rows of the machine a level opens when it opens", async () => {
-    const r = await open();
-    expect(push.wantRows).not.toHaveBeenCalled();
-    r.go([...BOARD, { kind: "state", id: "review" }]);
-    expect(push.wantRows).toHaveBeenCalledWith("ci");
-    r.stop();
-  });
 
   it("reads a task's whole trail when it is hovered", async () => {
     const r = await open();
@@ -176,7 +167,7 @@ describe("the Star Map's later reads", () => {
 
   it("reads a clicked task's Detail and lists the machines it holds from it", async () => {
     const r = await open();
-    r.openTask("TASK-1");
+    r.selectTask("TASK-1");
     await vi.advanceTimersByTimeAsync(100);
     expect(push.wantTrace).toHaveBeenCalledWith("TASK-1");
     expect(fetches.filter((u) => u.includes("/api/tasks/"))).toEqual(["/api/tasks/TASK-1"]);
@@ -188,7 +179,7 @@ describe("the Star Map's later reads", () => {
     let answer: (r: Response) => void = () => {};
     vi.stubGlobal("fetch", () => new Promise<Response>((go) => (answer = go)));
     const r = await open();
-    r.openTask("TASK-1");
+    r.selectTask("TASK-1");
     await vi.advanceTimersByTimeAsync(0);
     const cell = () => document.querySelector("#panel .machines")!.textContent;
     expect(cell()).toBe("reading…");

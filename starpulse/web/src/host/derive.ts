@@ -107,17 +107,6 @@ export function layout(tasks: KanbanTask[], names: Record<string, string>, roles
   };
 }
 
-/** Why task `id` has no card in view: Done, hidden, its milestone hidden, filtered out or folded away; null when its card is drawn. */
-export function whyHidden(tasks: KanbanTask[], roles: Roles, prefs: Prefs, id: string): string | null {
-  const t = tasks.find((x) => x.id === id);
-  if (t && t.lane === roles.done) return "Done";
-  if (!t || !columnsOf(roles).includes(t.lane)) return "not on the board";
-  if (prefs.hiddenTasks.has(id)) return "hidden";
-  if (prefs.hiddenMilestones.has(t.milestone)) return "its milestone is hidden";
-  if (!filtered(t, prefs)) return "filtered out";
-  return prefs.folded.has(t.milestone) ? "in a folded milestone" : null;
-}
-
 /** A task's chain: the Waiting tasks it holds and the open tasks it waits on, both transitively. */
 export function chainOf(tasks: KanbanTask[], id: string, roles: Roles): { holds: Set<string>; waitsOn: Set<string> } {
   const e = edges(tasks, roles);
@@ -130,4 +119,3 @@ export function chainRole(tasks: KanbanTask[], hovered: string, roles: Roles): (
   const self = c.holds.size || c.waitsOn.size ? "self" : "alone";
   return (id) => (id === hovered ? self : c.holds.has(id) ? "holds" : c.waitsOn.has(id) ? "waits" : undefined);
 }
-

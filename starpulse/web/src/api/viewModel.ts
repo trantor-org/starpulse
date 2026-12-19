@@ -1,21 +1,8 @@
-// The Star Map's View model (`GET /api/views/star-map/model`) as the page holds it, and one `TaskChange` of the Tasks
-// stream applied to what a page holds.
+// A View model as the page holds it, and one `TaskChange` of the Tasks stream applied to what a page holds.
 
 import type { Card, Counts, StarStep, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
 import { keep } from "./same";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
-
-/** Where each page view that draws a View model reads it: the Star Map draws the built-in `star-map` View. */
-export const VIEW_MODEL_URL = { "star-map": "/api/views/star-map/model" } as const;
-
-/** Where the Star Map reads its In Progress level, when the level opens. */
-export const PROGRESS_URL = "/api/views/in-progress/model";
-
-/** Where the Star Map reads the rows a level on a machine draws, when the level opens: the first read holds only what the Board draws. */
-export const levelRowsUrl = (machine: string) => `/api/views/star-map/machines/${encodeURIComponent(machine)}/model`;
-
-/** Where the Star Map reads one task's rows with their whole trails, when the task is hovered or clicked. */
-export const traceUrl = (task: string) => `/api/tasks/${encodeURIComponent(task)}/rows`;
 
 /** The newest steps a row's trail keeps. */
 export const TRAIL = 5;
@@ -42,7 +29,6 @@ export function readOfModel({ position, model }: ViewModel): Read {
     tasks: { position, items: (star.stars as Card[]).map(taskOfCard), settled: star.settled, milestoneDone: star.milestoneDone, archivedToday: star.archivedToday, machineTasks: [] },
     board: { taskPrefix: star.taskPrefix, roles: star.roles, machines: star.machines, layout: star.layout, review: star.review },
     counts: star.counts,
-    recent: star.recent,
   } as Read;
 }
 

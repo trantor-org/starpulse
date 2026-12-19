@@ -238,7 +238,7 @@ const same = (a: Subject, b: Subject | null) => !!b && a.kind === b.kind && a.id
  * pointer still rests on the dot.
  */
 export function draws(hover: Hovered, pin: Subject | null, spot: Subject | null = null): Traced | null {
-  // a task the Recent rail spots is traced too, even where the level lights its state body because it draws no dot for it
+  // a task a navigator match spots is traced too, even where the level lights its state body because it draws no dot for it
   const subject = subjectOf(hover) ?? spot ?? pin;
   return subject && { subject, veil: same(subject, pin) };
 }

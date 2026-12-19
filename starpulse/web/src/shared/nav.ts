@@ -12,12 +12,12 @@ export const browserStorage = (): PrefStorage | null => {
   }
 };
 
-/** The canvas: the page between the navigator and the rail, where the level is fitted. */
-export const canvasSpace = (viewport: number, nav: number, rail: number) => ({ left: nav, width: viewport - nav - rail });
+/** The canvas: the page right of the navigator, where the level is fitted. */
+export const canvasSpace = (viewport: number, nav: number) => ({ left: nav, width: viewport - nav });
 
 export type ViewName = "star-map" | "kanban" | "clusters" | "jobs" | "admin";
 
-/** The page's phone width: no navigator and no rail, and no Star Map, which is desktop-only. Width alone, so a landscape phone wider than this keeps it. */
+/** The page's phone width: no navigator, and no Star Map, which is desktop-only. Width alone, so a landscape phone wider than this keeps it. */
 export const PHONE = "(max-width: 900px)";
 
 /** Whether the page is at phone width now; false where the browser has no `matchMedia`. */

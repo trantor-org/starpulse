@@ -22,7 +22,7 @@ export function StepStar({ x, y, r, status }: { x: number; y: number; r: number;
 }
 
 /** A dependency: a dashed curve shaded from one step's colour to the next, streaming toward the step that waits
- *  in the row the pointer, keyboard or a Recent line rests on and in the open DAG's chart (style.css); brighter and heavier while either end runs. A link
+ *  in the row the pointer or keyboard rests on and in the open DAG's chart (style.css); brighter and heavier while either end runs. A link
  *  into a wrapped band of the modal's chart drops beside its step to that band's `bus` line, runs along it and curves into the step from the left. */
 function Link({ id, a, b, r, from, to, bus }: { id: string; a: { x: number; y: number }; b: { x: number; y: number }; r: number; from: string; to: string; bus?: number }) {
   const hot = from === "running" || to === "running", dx = (b.x - a.x) / 2, [x0, x1] = [a.x + r, b.x - r];

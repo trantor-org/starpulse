@@ -45,16 +45,9 @@ describe("the page's scrolling boxes", () => {
     expect(rules.find((x) => x.sel === "#kb .pr")?.body).toMatch(/max-width:\s*100%/);
   });
 
-  it("wrap the Kanban and DAGs toolbar onto a second row rather than run it under the right rail", () => {
+  it("wrap the Kanban and DAGs toolbar onto a second row rather than run it past the page's edge", () => {
     const bar = rules.find((x) => x.sel === ":is(#kb, #dg) .filters")!.body;
     expect(bar).toMatch(/flex-wrap:\s*wrap/);
     expect(bar).not.toMatch(/(^|;)\s*height:/);
-  });
-
-  it("keep the right rail's Recent lines to one line each, cut with an ellipsis in a box that never scrolls", () => {
-    const body = (sel: string) => rules.find((r) => r.sel === sel)!.body;
-    expect(body("#feed")).toMatch(/overflow:\s*hidden/);
-    expect(body("#feed div")).toMatch(/white-space:\s*nowrap/);
-    expect(body("#feed div")).toMatch(/text-overflow:\s*ellipsis/);
   });
 });

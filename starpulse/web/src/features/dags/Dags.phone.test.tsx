@@ -57,7 +57,12 @@ describe("the DAGs view's panes by width", () => {
     width.mockReturnValue(1200);
     await draw();
     expect(stacked()).toBe(true);
-    width.mockReturnValue(1500);
+    // a 1920px window's page: side by side there, the Steps column would shrink its graphs past reading
+    width.mockReturnValue(1630);
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    await act(async () => void document.documentElement.style.setProperty("--fs", "1"));
+    expect(stacked()).toBe(true);
+    width.mockReturnValue(1900);
     await act(async () => window.dispatchEvent(new Event("resize")));
     await act(async () => void document.documentElement.style.setProperty("--fs", "1.5"));
     expect(stacked()).toBe(true);
@@ -79,7 +84,7 @@ describe("the DAGs view's panes by width", () => {
     await act(async () => window.dispatchEvent(new Event("resize")));
     await act(async () => void document.documentElement.style.setProperty("--fs", "1.01"));
     expect(compact()).toBe(false);
-    widths(1500, 484);
+    widths(1900, 484);
     await act(async () => void document.documentElement.style.setProperty("--fs", "1"));
     expect(compact()).toBe(false);
     width.mockRestore();

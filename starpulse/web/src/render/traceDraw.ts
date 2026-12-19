@@ -1,4 +1,4 @@
-// The traced task's drawing: the path a hovered, pinned or rail-spotted task took through the level showing, lit over a dark veil, and the note
+// The traced task's drawing: the path a hovered, pinned or spotted task took through the level showing, lit over a dark veil, and the note
 // naming the source a mapped machine's level is observed from. It draws from the frame's context and primitives (draw.ts) and from what the
 // renderer owns (`TraceIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
 import { token } from "./palette";
@@ -198,7 +198,7 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
         for (const m of ses.subs) circle(m.x, m.y, (m.r ?? 6) + 5, rgba(TRACE, 0.95), 1.4 / Math.max(1, ZS));
       }
     }
-    // a rail-spotted task the level draws no dot for still has its path; its state body is lit in its place
+    // a spotted task the level draws no dot for still has its path
     if (!body) return;
     // a dot out on a phase or sub-machine branch lights the line it rode there as a state route is lit: each leg shaded from the colour
     // of the place it leaves to the one it reaches (hub, then the machine's), each station it passed firmed up, an arrow into the dot

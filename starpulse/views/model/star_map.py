@@ -59,7 +59,7 @@ def counts(places: Iterable[Place], lanes: Mapping[str, str]) -> dict[str, dict[
 
 
 def moves(rows: Iterable[Mapping[str, Any]]) -> list[dict]:
-    """Each step of `rows` (their trails already cut to the last hour) as one move: the Recent rail's lines."""
+    """Each step of `rows` (their trails already cut to the last hour) as one move."""
     return [
         {
             "machine": row["machine"],

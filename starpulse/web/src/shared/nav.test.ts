@@ -4,15 +4,15 @@ import { fitLevel, toScreen } from "../render/zoom";
 
 describe("the canvas beside the panel", () => {
   const level = { w: 2400, h: 400, box: [0, 0, 2400, 400] as [number, number, number, number] };
-  const space = canvasSpace(1920, 250, 250);
+  const space = canvasSpace(1920, 250);
 
-  it("spans the page between the panel and the rail", () => {
-    expect(space).toEqual({ left: 250, width: 1420 });
+  it("spans the page between the panel and its right edge", () => {
+    expect(space).toEqual({ left: 250, width: 1670 });
   });
 
   it("fits the level in the middle of that span", () => {
     const fit = fitLevel(level, space.width, 1000);
-    expect(space.left + toScreen(fit, { x: 1200, y: 200 }).x).toBe(250 + 1420 / 2);
+    expect(space.left + toScreen(fit, { x: 1200, y: 200 }).x).toBe(250 + 1670 / 2);
   });
 });
 

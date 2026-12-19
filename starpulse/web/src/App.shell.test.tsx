@@ -70,22 +70,21 @@ describe("the page's first tree", () => {
     expect(mounted('[aria-label="Get started"]')).toBe(false);
   });
 
-  it("mounts the navigator and the rail after the board-drawn mark, and keeps their frames so the canvas is sized the same", () => {
+  it("mounts the navigator after the board-drawn mark, keeping its frame so the canvas is sized the same, and draws no right panel", () => {
     act(() => root.render(<App />));
     act(() => held.store!.set({ tree: { states: ["ready"], subs: {}, children: {} } }));
 
-    // the Board is in the commit, not yet in a frame: its sizing needs the two asides, their contents wait
+    // the Board is in the commit, not yet in a frame: its sizing needs the navigator, its contents wait
     expect(mounted("#nav")).toBe(true);
-    expect(mounted("#rail")).toBe(true);
     expect(mounted("#nav .views")).toBe(false);
-    expect(mounted("#rail .recent")).toBe(false);
     expect(marked()).toBe(false);
 
     frame();
 
     expect(marked()).toBe(true);
     expect(mounted("#nav .views")).toBe(true);
-    expect(mounted("#rail .recent")).toBe(true);
+    expect(mounted("#rail")).toBe(false);
+    expect([...host.querySelectorAll("h3")].map((h) => h.textContent)).not.toContain("Recent");
   });
 
   it("counts on the Kanban entry only the cards the Kanban draws, no Done ones", () => {
@@ -109,7 +108,6 @@ describe("the page's first tree", () => {
     act(() => void vi.advanceTimersByTime(2000));
 
     expect(mounted("#nav .views")).toBe(true);
-    expect(mounted("#rail .recent")).toBe(true);
   });
 });
 

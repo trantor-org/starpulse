@@ -30,33 +30,32 @@
   /* The checked box's tick: a data URI cannot read a custom property, so its stroke (--ok-hi) is spelled out here. */
   --ok-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%236ee7b7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-:root { --rail: 250px; --nav: 250px;
+:root { --nav: 250px;
   /* The Admin font size as a factor (AdminStore sets it on <html>): every font size below is its design size times --fs. */
   --fs: 1; }
-/* A phone cannot hold both 250px rails beside a canvas: collapse them so the canvas takes the viewport. */
+/* A phone cannot hold the 250px navigator beside a canvas: collapse it so the canvas takes the viewport. */
 @media (max-width: 900px) {
-  :root { --nav: 0px; --rail: 0px; }
-  #nav, #rail { display: none; }
+  :root { --nav: 0px; }
+  #nav { display: none; }
 }
-/* One page, never scrolled: the canvas left of the rail is the whole view. */
+/* One page, never scrolled: the canvas right of the navigator is the whole view. */
 html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 40% 30%, var(--bg1) 0%, var(--bg0) 70%); color: var(--ink); font-family: Inter, system-ui, sans-serif; }
 /* One pointer everywhere: nothing the page draws changes the cursor, whether a link, a button, a text field, a draggable card or the canvas. */
 *, *::before, *::after { cursor: default; }
 canvas { position: fixed; left: 0; top: 0; display: block; }
 /* The Star Map's first paint lands in the box the renderer's resize() then sets inline, so the first load shifts nothing. */
 /* The night sky is the canvas's own background, so a frame clears the canvas and does not shade it again; renderer.ts sets --sky. */
-#c { left: var(--nav); right: var(--rail); height: 100%; will-change: opacity; background: radial-gradient(circle var(--sky, 75vmax) at 50% 55%, var(--bg1), var(--bg0)); }
+#c { left: var(--nav); right: 0; height: 100%; will-change: opacity; background: radial-gradient(circle var(--sky, 75vmax) at 50% 55%, var(--bg1), var(--bg0)); }
 #c.off { opacity: 0; pointer-events: none; }
-#first-run { position: fixed; z-index: 1; top: 72px; left: var(--nav); right: var(--rail); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 7px;
+#first-run { position: fixed; z-index: 1; top: 72px; left: var(--nav); right: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 7px;
   color: var(--muted); font-size: calc(12px * var(--fs)); }
 #first-run strong { color: var(--ink); font-weight: 500; }
 #first-run code { padding: 4px 7px; border-radius: 5px; background: color-mix(in srgb, var(--slate) 8%, transparent); color: var(--ink-2); font: calc(11px * var(--fs)) "JetBrains Mono", ui-monospace, monospace; }
 aside { position: fixed; z-index: 2; top: 0; bottom: 0; box-sizing: border-box; padding: 20px 18px; overflow: hidden; background: color-mix(in srgb, var(--glass) 78%, transparent);
   display: flex; flex-direction: column; gap: 18px; font-size: calc(11px * var(--fs)); color: var(--muted); }
 aside h3 { margin: 0 0 8px; font-size: calc(10px * var(--fs)); font-weight: 500; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); }
-#rail { right: 0; width: var(--rail); border-left: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
 
-/* The navigator is always open, styled as the right rail. */
+/* The navigator is always open. */
 #nav { left: 0; width: var(--nav); border-right: 1px solid color-mix(in srgb, var(--slate) 10%, transparent); }
 #nav .matches { flex: 1; min-height: 0; scrollbar-gutter: stable; }
 /* matches scrolling under a still pointer would each light their target on the canvas */
@@ -107,24 +106,9 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 .more { all: unset; display: block; padding: 3px 0 3px 30px; font-size: calc(11px * var(--fs)); color: var(--dim); }
 .more:hover { color: var(--ink); }
 
-#rail .row { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-#rail button, #cons button { all: unset; display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--muted); letter-spacing: .04em; }
-#rail button:hover, #cons button:hover { color: var(--ink); }
+#cons button { all: unset; display: flex; align-items: center; gap: 8px; padding: 2px 0; color: var(--muted); letter-spacing: .04em; }
+#cons button:hover { color: var(--ink); }
 #cons button i { width: 5px; height: 5px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-#rail button.off { opacity: .35; text-decoration: line-through; }
-/* Recent is a fixed half of the rail: one line per event, cut with an ellipsis at the rail's width, and only the lines it shows whole are kept */
-#rail .recent { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-/* the Clusters view's rail: the open incidents' owners, or `none` */
-#rail .incidents { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-#rail .incidents .inc { font: calc(11.5px * var(--fs)) "JetBrains Mono", ui-monospace, Menlo, monospace; color: var(--ink); cursor: pointer; }
-#rail .incidents .none { color: var(--faint); }
-#feed { font: calc(10.5px * var(--fs)) / calc(10.5px * 1.75 * var(--fs)) "JetBrains Mono", ui-monospace, monospace; flex: 1; min-height: 0; overflow: hidden; }
-#feed div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#feed b { font-weight: 400; color: var(--ink); } #feed em { font-style: normal; opacity: .6; }
-/* a line that points at a task or DAG lights it on the view while hovered; the note says why the Kanban shows no card for it */
-#feed div.go { border-radius: 3px; } #feed div.go:hover { background: color-mix(in srgb, var(--slate) 10%, transparent); } #feed div.go:hover b { color: var(--white); }
-/* its own row under the line; the feed holds still while hovered, so the rows it pushes down don't move the pointer's line */
-#feed .why { display: block; padding-left: 6ch; overflow: hidden; text-overflow: ellipsis; color: var(--run); }
 
 .hud { position: fixed; z-index: 2; left: calc(var(--nav) + 24px); pointer-events: none; font-size: calc(12px * var(--fs)); color: var(--muted); }
 /* The canvas breadcrumb: plain muted text at the map's top-left, 24px past the navigator's right edge. */
@@ -140,7 +124,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #tip pre { margin: 6px 0 2px; font: 11px/1.45 ui-monospace, monospace; font-size: calc(11px * var(--fs)); white-space: pre-wrap; color: var(--slate-3); }
 #tip .stats { display: flex; gap: 12px; margin: 6px 0 2px; } #tip .stats b { color: var(--run); font-weight: 600; }
 #tip .fc { margin-top: 4px; color: var(--slate-3); font-size: calc(11px * var(--fs)); border-top: 1px dashed color-mix(in srgb, var(--slate) 25%, transparent); padding-top: 4px; }
-#panel { position: fixed; z-index: 3; top: 20px; right: calc(var(--rail) + 20px); width: 380px; max-height: calc(100% - 40px); box-sizing: border-box;
+#panel { position: fixed; z-index: 3; top: 20px; right: 20px; width: 380px; max-height: calc(100% - 40px); box-sizing: border-box;
   padding: 16px 18px; border-radius: 10px; font-size: calc(12px * var(--fs)); line-height: 1.6; background: color-mix(in srgb, var(--surface) 95%, transparent); border: 1px solid color-mix(in srgb, var(--slate) 20%, transparent); display: none; }
 #panel.open { display: block; }
 #tip.off, #panel.off { visibility: hidden; }
@@ -155,7 +139,7 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #panel a { color: var(--agent); text-decoration: none; } #panel a:hover { text-decoration: underline; }
 .chip { display: inline-block; padding: 0 6px; margin: 2px 4px 0 0; border-radius: 4px; background: color-mix(in srgb, var(--slate) 12%, transparent); font-size: calc(11px * var(--fs)); }
 
-/* The Kanban view: the Board's open tasks in six columns between the navigator and the rail. The page never scrolls; only a column body does.
+/* The Kanban view: the Board's open tasks in six columns right of the navigator. The page never scrolls; only a column body does.
    Everything is scoped under #kb and #kbm so the Star Map's panel, chips and nodes keep their own styles. */
 #nav .kb-glyph { border: 0; border-radius: 0; fill: currentColor; }
 #nav .note { font-size: calc(10.5px * var(--fs)); line-height: 1.6; color: var(--faint); }
@@ -178,8 +162,8 @@ button.node { all: unset; box-sizing: border-box; display: grid; grid-template-c
 #nav .leaderboard .sub { margin-left: auto; white-space: nowrap; letter-spacing: .04em; text-transform: none; }
 #nav .leaderboard .lb-grp { display: flex; align-items: baseline; margin: 8px 0 1px; font-size: calc(10.5px * var(--fs)); color: var(--muted); white-space: nowrap; }
 #nav .leaderboard .lb-grp .n { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .7; }
-/* z-index 3 puts the task modal, which is fixed inside #kb, over the navigator and rail as well */
-:is(#kb, #dg) { position: fixed; z-index: 3; top: 0; bottom: 0; left: calc(var(--nav) + 20px); right: calc(var(--rail) + 20px); display: flex; flex-direction: column;
+/* z-index 3 puts the task modal, which is fixed inside #kb, over the navigator as well */
+:is(#kb, #dg) { position: fixed; z-index: 3; top: 0; bottom: 0; left: calc(var(--nav) + 20px); right: 20px; display: flex; flex-direction: column;
   font-size: calc(12px * var(--fs)); }
 @media (prefers-reduced-motion: reduce) { :is(#kb, #dg) { transition: none; } }
 :is(#kb, #dg) header { display: flex; align-items: center; gap: 14px; height: 64px; flex: none; }
@@ -749,10 +733,10 @@ body.dragging, body.dragging * { user-select: none; }
 @media (prefers-reduced-motion: reduce) { #kb .card.claiming::after { animation: none; } }
 
 /* The Admin view, from the approved mockup: this browser's settings in a main-area view, with its entry at the
-   navigator's foot. Like the Kanban it hides the canvas and the floating panels and keeps the navigator and rail. */
+   navigator's foot. Like the Kanban it hides the canvas and the floating panels and keeps the navigator. */
 #nav .views.admin-sec { margin: auto -18px 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--slate) 8%, transparent); }
 #nav .admin-glyph { border: 0; border-radius: 0; fill: none; stroke: currentColor; stroke-width: 1.3; }
-#admin { position: fixed; z-index: 3; top: 0; bottom: 0; left: calc(var(--nav) + 20px); right: calc(var(--rail) + 20px); display: flex; flex-direction: column;
+#admin { position: fixed; z-index: 3; top: 0; bottom: 0; left: calc(var(--nav) + 20px); right: 20px; display: flex; flex-direction: column;
   font-size: calc(12px * var(--fs)); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { #admin { transition: none; } }
 #admin header { display: flex; align-items: center; gap: 14px; height: 64px; flex: none; }
@@ -924,8 +908,8 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 .orb .spin { transform-origin: 0 0; animation: orb-spin 1.6s linear infinite; }
 @keyframes orb-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .orb .spin { animation: none; } }
-/* a dependency streams toward the step that waits, in a Processing row, the row the keyboard or a
-   Recent line rests on and in the open DAG's chart only: stroke-dashoffset repaints on the main thread every frame, and a
+/* a dependency streams toward the step that waits, in a Processing row, the row keyboard focus
+   rests on and in the open DAG's chart only: stroke-dashoffset repaints on the main thread every frame, and a
    whole catalog streaming kept an idle page's main thread busy 40% of the time */
 @media (prefers-reduced-motion: no-preference) { #dg :is(.drow:is([data-pane=processing], :focus-visible), .dgm) svg.dstrip path.link { animation: dag-stream .42s linear infinite; } }
 @keyframes dag-stream { to { stroke-dashoffset: -6; } }
@@ -940,13 +924,15 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #dg .drow[data-glide=start] { --gl: var(--run); }
 #dg .drow[data-glide] .body { border-color: color-mix(in srgb, var(--gl) 55%, transparent); box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow) 45%, transparent); }
 @media (prefers-reduced-motion: reduce) { #dg :is(.drow, .phead, .phint) { transition: none; } }
-#dg [data-pane=processing] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(80px, calc(420px * var(--fs))) calc(76px * var(--fs)) calc(130px * var(--fs)) 0; }
-#dg [data-pane=idle] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(80px, calc(420px * var(--fs))) calc(128px * var(--fs)) calc(120px * var(--fs)) 0; }
+#dg [data-pane=processing] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(var(--steps, 80px), calc(420px * var(--fs))) calc(76px * var(--fs)) calc(130px * var(--fs)) 0; }
+#dg [data-pane=idle] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(var(--steps, 80px), calc(420px * var(--fs))) calc(128px * var(--fs)) calc(120px * var(--fs)) 0; }
 /* a pane's head: its title and count over its column labels, which sit on the row grid below (the row's border and left padding, and the room its ▶ strip takes on the right) */
 #dg .phead { height: calc(var(--H) - 10px * var(--fs)); display: flex; flex-wrap: wrap; align-content: space-between; align-items: center; gap: 8px; padding: 0 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--slate) 14%, transparent); font-size: calc(10px * var(--fs)); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 #dg .phead .cols { flex: 1 0 100%; box-sizing: border-box; display: grid; grid-template-columns: var(--grid); column-gap: 10px; align-items: center; padding: 0 calc(var(--lw) + 10px) 0 13px; font-size: calc(9.5px * var(--fs)); letter-spacing: .16em; white-space: nowrap; }
 #dg .phead .cols > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #dg .phead .c { letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--slate-4); }
+/* side by side, Steps keeps the width its graphs read at; the panes stack where it cannot (`sideBySide` in Dags.tsx) */
+#dg .dstage:not(.stack) { --steps: 240px; }
 #dg .phead[data-pane=processing] .c { color: var(--run-text); }
 #dg .phint { height: calc(var(--H) - 10px * var(--fs)); display: flex; align-items: center; padding-left: 2px; color: var(--ghost); font-size: calc(11px * var(--fs)); }
 /* a row: a caption band over a card, the band's text the group's name where it changes (Just finished, a domain); the whole row takes the click, and it has no hover */
@@ -1086,7 +1072,7 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 @keyframes ap-go { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { #admin .ap .dm .m i, #admin .ap .dims { transition: none; } #admin .ap .nx.starting .why { animation: none; } }
 
-/* Phone width. Under 900px the navigator and the rail are gone, so a bar along the bottom edge switches views, and its More opens the
+/* Phone width. Under 900px the navigator is gone, so a bar along the bottom edge switches views, and its More opens the
    page's own navigator as a sheet. The bar, its scrim and the sheet's close button are not drawn above 900px; every rule that changes
    how a view draws sits inside the query, so the page above it is as it was. */
 #pnav, #pn-scrim, #nav .pn-x, #kb .lanes { display: none; }
@@ -1290,7 +1276,7 @@ svg.dstrip.big text.hot { fill: var(--run-text); }
 #kbm.thm .nudges code { font-size: calc(10px * var(--fs)); color: var(--ink-3); }
 
 /* Clusters (features/clusters): the star chart of the linked open tasks. Every colour is a theme token; a sector's hue is set on its paths as --hue. */
-#cl { position: fixed; z-index: 3; top: 0; bottom: 0; left: var(--nav); right: var(--rail); overflow: hidden; }
+#cl { position: fixed; z-index: 3; top: 0; bottom: 0; left: var(--nav); right: 0; overflow: hidden; }
 #cl-svg { display: block; }
 #cl .sky circle { fill: var(--ink); }
 #cl .rim :is(line, circle) { stroke: var(--slate); stroke-width: .8; }

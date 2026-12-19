@@ -11,7 +11,7 @@ const JOBS_DERIVATIONS = ["dagFacts", "jobRuns", "runLine", "runNote", "withJobs
 /** The functions that grouped, counted or laid out a board in the page, and whose work the server or the host now does. */
 const DERIVATIONS = [
   "assigneeOptions", "boardCount", "chainOf", "chainRole", "columnsOf", "crossOf", "holdCounts", "holders", "labelSuggestions", "layout",
-  "milestoneOptions", "milestoneOutline", "stackOf", "stacksOf", "unheldShown", "whyHidden",
+  "milestoneOptions", "milestoneOutline", "stackOf", "stacksOf", "unheldShown",
   ...JOBS_DERIVATIONS,
 ];
 const DERIVATION = new RegExp(`\\b(${DERIVATIONS.join("|")})\\b`, "g");

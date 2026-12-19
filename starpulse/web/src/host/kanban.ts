@@ -7,7 +7,7 @@ import { applyTaskRecord, unheld, type KanbanTask, type Layout, type Prefs } fro
 import { place, type MoveState } from "../features/kanban/move";
 import { placeClaims, type StartState } from "../features/kanban/start";
 import type { TaskRecord } from "../features/kanban/taskViewModel";
-import { NO_DERIVED, chainRole, columnsOf, layout, matchingLabels, stackOf, unheldShown, whyHidden } from "./derive";
+import { NO_DERIVED, chainRole, columnsOf, layout, matchingLabels, stackOf, unheldShown } from "./derive";
 
 export type { HudState } from "../render/hud";
 export type { Pull, Roles } from "../api";
@@ -52,16 +52,15 @@ export interface BoardAsked {
   gone: ReadonlySet<string>;
   prefs: Prefs;
   unheldOnly: boolean;
-  /** The card under the pointer, or the one the Recent rail points at. */
+  /** The card under the pointer. */
   hovered: string | null;
   /** A card is being dragged, so no chain is drawn. */
   dragging: boolean;
-  spot: string | null;
   /** False while a direct link's modal draws ahead of the board: nothing only the board draws is computed. */
   drawBoard: boolean;
 }
 
-export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging, spot, drawBoard }: BoardAsked) {
+export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unheldOnly, hovered, dragging, drawBoard }: BoardAsked) {
   const { roles } = hud;
   const cards = useMemo(() => withoutArchived(placeClaims(place(hud.cards, moved), started, roles).map((card) => {
     const saved = edited[card.id];
@@ -79,12 +78,11 @@ export function useKanbanBoard({ hud, moved, started, edited, gone, prefs, unhel
     return derived.holders.flatMap(({ id, holds: n }) => (open.has(id) ? [{ task: open.get(id)!, holds: n }] : []));
   }, [cards, derived]);
   const chain = useMemo(() => (hovered && !dragging ? chainRole(cards, hovered, roles) : null), [cards, hovered, dragging, roles]);
-  const hiddenWhy = useMemo(() => (spot ? whyHidden(cards, roles, prefs, spot) : null), [spot, cards, roles, prefs]);
   const lanes = useMemo(() => columnsOf(roles), [roles]);
   const suggestions = useMemo(() => matchingLabels(derived.options.labels, prefs.query), [derived, prefs.query]);
   const { assignees, milestones } = derived.options;
   const { outline } = derived;
   /** The stack the drawn card `id` sits in, when it has company. */
   const stackWith = useCallback((id: string) => stackOf(view, id), [view]);
-  return { cards, unheldCount, view, holds, blockers, chain, hiddenWhy, lanes, suggestions, assignees, milestones, outline, stackWith };
+  return { cards, unheldCount, view, holds, blockers, chain, lanes, suggestions, assignees, milestones, outline, stackWith };
 }

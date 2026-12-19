@@ -59,7 +59,7 @@ describe("the phone view bar mounting after the Board's first layout", () => {
     vi.useFakeTimers();
     push.snapshot = null;
     document.body.innerHTML = `<canvas id="c"></canvas><div id="tip"></div><div id="panel"></div><nav id="crumb"></nav>`;
-    // the phone media query: no navigator or rail, and the bar's height published as --pnav
+    // the phone media query: no navigator, and the bar's height published as --pnav
     document.documentElement.style.setProperty("--nav", "0px");
     document.documentElement.style.setProperty("--pnav", "54px");
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 0 });

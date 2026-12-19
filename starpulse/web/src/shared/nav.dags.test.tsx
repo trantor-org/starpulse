@@ -121,7 +121,7 @@ describe("the DAGs view's navigator", () => {
     expect(q("#dgq")).toBeNull();
   });
 
-  it("draws no legend in the rail", () => {
+  it("draws no legend", () => {
     expect(q("#legend")).toBeNull();
   });
 });

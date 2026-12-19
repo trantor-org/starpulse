@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
-import { NO_DERIVED, boardCount, chainOf, chainRole, columnsOf, layout, matchingLabels, stackOf, whyHidden } from "../../host/derive";
+import { NO_DERIVED, boardCount, chainOf, chainRole, columnsOf, layout, matchingLabels, stackOf } from "../../host/derive";
 import { NO_PREFS, applySuggestion, applyTaskRecord, filtersActive, hideMilestone, hideTask, kanbanTasks, show, showAll, toggleFold, withRecordPulls, type KanbanTask } from "./kanbanModel";
 import { byId, climb, laneTotal, offBoardTask, prReadState } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
@@ -590,28 +590,6 @@ describe("Waiting cards linked to a blocker in another milestone", () => {
   });
 });
 
-describe("why a task the Recent rail points at has no card in view", () => {
-  const tasks = [task("PROJ-1", "ready", "m-12"), task("PROJ-2", "ready", "m-9"), task("PROJ-3", "archived")];
-  const why = (id: string, prefs: Partial<typeof NO_PREFS> = {}) => whyHidden(tasks, LIFECYCLE_ROLES, { ...NO_PREFS, ...prefs }, id);
-
-  it("is nothing for a card the board draws", () => {
-    expect(why("PROJ-1")).toBeNull();
-  });
-
-  it("names a hidden task, a hidden milestone, the filters and a folded milestone, in that order", () => {
-    expect(why("PROJ-1", { hiddenTasks: new Set(["PROJ-1"]), hiddenMilestones: new Set(["m-12"]) })).toBe("hidden");
-    expect(why("PROJ-1", { hiddenMilestones: new Set(["m-12"]), query: "nothing" })).toBe("its milestone is hidden");
-    expect(why("PROJ-1", { query: "nothing", folded: new Set(["m-12"]) })).toBe("filtered out");
-    expect(why("PROJ-1", { assignee: "@bob" })).toBe("filtered out");
-    expect(why("PROJ-1", { folded: new Set(["m-12"]) })).toBe("in a folded milestone");
-  });
-
-  it("says a task off every column, or off the board, has no card", () => {
-    expect(why("PROJ-3")).toBe("not on the board");
-    expect(why("PROJ-404")).toBe("not on the board");
-  });
-});
-
 describe("the Done lane", () => {
   const done = [task("T-1", "done", "m-1"), task("T-2", "done", "m-1"), task("T-3", "ready", "m-1")];
 
@@ -621,15 +599,6 @@ describe("the Done lane", () => {
     expect(v.columns.map((c) => c.id)).not.toContain("done");
     expect(v.columns.flatMap((c) => c.buckets).flatMap((b) => b.tasks.map((t) => t.id))).toEqual(["T-3"]);
     expect([v.shown, v.total]).toEqual([1, 1]);
-  });
-
-  it("names a Done task as Done when asked why it has no card", () => {
-    expect(whyHidden(done, LIFECYCLE_ROLES, NO_PREFS, "T-1")).toBe("Done");
-    expect(whyHidden(done, LIFECYCLE_ROLES, NO_PREFS, "T-9")).toBe("not on the board");
-  });
-
-  it("names a missing task as off the board even when the roles name no Done lane", () => {
-    expect(whyHidden(done, { ...LIFECYCLE_ROLES, done: undefined }, NO_PREFS, "T-9")).toBe("not on the board");
   });
 
   it("counts the cards in the drawn columns, not the Done or Proposed ones", () => {

@@ -24,10 +24,10 @@ const onPhone = (change: () => void) => {
   return () => q?.removeEventListener("change", change);
 };
 
-/** The width the two panes' fixed columns need side by side: Processing is 1 of 2.25 parts and Idle 1.25, each with its column sizes in the stylesheet. Text size moves it, so it reads `--fs`. */
+/** The width the two panes' fixed columns need side by side: Processing is 1 of 2.25 parts and Idle 1.25, each with its column sizes in the stylesheet (Steps at its side-by-side floor, 240px). Text size moves it, so it reads `--fs`. */
 const sideBySide = (fs: number) => {
   const edge = 132 * fs;
-  return 14 + Math.max(2.25 * (166 + 346 * fs + edge), 1.8 * (176 + 492 * fs + edge));
+  return 14 + Math.max(2.25 * (326 + 346 * fs + edge), 1.8 * (336 + 492 * fs + edge));
 };
 
 /** The width one stacked pane's fixed columns need: Idle's tracks (the wider pane) and their gaps, the row's left padding and its runner link's room. Text size moves it. */

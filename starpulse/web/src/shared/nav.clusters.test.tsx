@@ -87,15 +87,16 @@ describe("?view=clusters", () => {
   });
 });
 
-describe("the Clusters view's navigator and rail", () => {
-  const rail = () => q("#rail")!.textContent;
-
-  it("draws Biggest blockers under the views, in place of the search, and the rail reads only Open incidents, none", async () => {
+describe("the Clusters view's navigator", () => {
+  it("draws Biggest blockers under the views, in place of the search, and no right panel or incidents list", async () => {
     await start("?view=clusters");
+    act(() => stores[0].set({ cards: [card("TASK-12", "ready", { labels: ["incident"] })] }));
+    await settle();
 
     expect(q("#q")).toBeNull();
     expect([...host.querySelectorAll("#nav .leaderboard .lb-row .id")].map((e) => e.textContent)).toEqual(["TASK-10", "TASK-11", "TASK-20"]);
-    expect(rail()).toBe("Open incidentsnone");
+    expect(q("#rail")).toBeNull();
+    expect(host.textContent).not.toContain("Open incidents");
   });
 
   it("lights a hovered row's chain in the chart", async () => {
@@ -105,24 +106,12 @@ describe("the Clusters view's navigator and rail", () => {
     expect([...host.querySelectorAll('#cl .star.hot')].map((e) => e.getAttribute("data-id"))).toEqual(["TASK-11"]);
   });
 
-  it("lists each open incident's owner in the rail, as a row that opens the task, and not a finished one", async () => {
-    await start("?view=clusters");
-    act(() => stores[0].set({ cards: [card("TASK-12", "ready", { labels: ["incident"] }), card("TASK-13", LIFECYCLE_ROLES.done!, { labels: ["incident"] }), card("TASK-14", "ready")] }));
-    await settle();
-
-    expect([...host.querySelectorAll("#rail .inc")].map((e) => e.textContent)).toEqual(["TASK-12"]);
-    expect(rail()).not.toContain("none");
-    await act(async () => void host.querySelector("#rail .inc")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(q("#kbm [role=dialog]")!.getAttribute("aria-label")).toContain("TASK-12");
-  });
-
-  it("removes an incident's sector and reads none in the rail when its owner closes while drawn", async () => {
+  it("removes an incident's sector when its owner closes while drawn", async () => {
     const tasks = sseBody();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/tasks?limit=250" ? Response.json(tasksPage()) : url.startsWith("/api/tasks?from=") ? tasks.response : new Response("{}", { status: 200 }))));
     await start("?view=clusters");
     act(() => stores[0].set({ cards: [card("TASK-20", "review", { labels: ["incident"] })] }));
     await settle();
-    expect([...host.querySelectorAll("#rail .inc")].map((e) => e.textContent)).toEqual(["TASK-20"]);
     expect(host.querySelectorAll("#cl .groups .sector")).toHaveLength(2);
 
     // the owner closes: the Board's stream moves its card, and the Tasks stream shows the chart a state change, which it derives again
@@ -132,14 +121,6 @@ describe("the Clusters view's navigator and rail", () => {
 
     expect(q('#cl .star[data-id="TASK-20"]')).toBeNull();
     expect(host.querySelectorAll("#cl .groups .sector")).toHaveLength(1);
-    expect(rail()).toBe("Open incidentsnone");
-  });
-
-  it("keeps the recent events in the rail on the other views", async () => {
-    await start("?view=star-map");
-
-    expect(rail()).toContain("Recent");
-    expect(rail()).not.toContain("Open incidents");
   });
 });
 

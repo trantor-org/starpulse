@@ -2,7 +2,7 @@
 // columns, stacks, holds, outline and status lines, and the reads a change of the Tasks stream calls for.
 import type { BoardRead, GraphMachine, MachinePage, MachineRecord, MachineTaskPage, Milestones, OutlineRow, TaskChange, TaskSummary, TaskSummaryPage, HarnessSessions } from ".";
 import type { GqlRow, Read } from "./stream";
-import { TRAIL, taskOfCard } from "./viewModel";
+import { taskOfCard } from "./viewModel";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
@@ -12,27 +12,25 @@ export const KANBAN_READS = {
 } as const;
 
 /** The most rows a page of a list read holds. */
-const PAGE = 250;
+export const PAGE = 250;
 /** How far back the finished Tasks are read: the Done column's and the header's day. */
 const DONE_DAYS = 1;
-/** How far back the Recent rail lists a row's steps, in seconds. */
-const HOUR = 3600;
 /** The status-line machines of a board whose config declares no Kanban View. */
 const STATUS_MACHINES = ["harness", "ci"];
 
 /** A read's JSON body; undefined when the server refused it. */
 export type Ask = <T>(url: string) => Promise<T | undefined>;
 
-const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
+export const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
 
-const need = async <T>(ask: Ask, url: string): Promise<T> => {
+export const need = async <T>(ask: Ask, url: string): Promise<T> => {
   const body = await ask<T>(url);
   if (body === undefined) throw new Error(`no answer: ${url}`);
   return body;
 };
 
 /** Every Task a list read keeps, over all its pages, and the stream position its first page was read at. */
-async function every(ask: Ask, path: string, query = "") {
+export async function every(ask: Ask, path: string, query = "") {
   const url = `${path}?${query}limit=${PAGE}`;
   const first = await need<TaskSummaryPage>(ask, url);
   const items = [...first.items];
@@ -64,6 +62,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
   const { name, source, children, layout } = record;
   const { states, transitions, writers = [], launches = [] } = record as unknown as Rows;
   const rests = new Set((layout?.rests ?? []) as string[]);
+  const order = states.map((s) => s.id);
   const written: Record<string, object[]> = {};
   for (const { event, ...writer } of writers) (written[event] ??= []).push(writer);
   return {
@@ -74,7 +73,8 @@ export function machineOf(record: MachineRecord): GraphMachine {
       role: rests.has(s.id) ? "final" : s.initial ? "initial" : (s.role ?? (s.final ? "final" : null)),
       ...(s.hidden ? { hidden: true } : {}),
     })),
-    transitions: transitions.flatMap(({ event, from, to }) => [from].flat().map((at) => ({ source: at, target: to, event }))),
+    // by source state, the order the Star Map lays them out in: a record lists them by event
+    transitions: transitions.flatMap(({ event, from, to }) => [from].flat().map((at) => ({ source: at, target: to, event }))).sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source)),
     submachines: children.map(({ machine, state, exits = {}, routes = {}, when = "", skill = "" }) => ({ machine, state, exits, routes, when, skill, parent: name })),
     writers: written,
     launches: Object.fromEntries(launches.map(({ name: dag, ...launch }) => [dag, { machine: null, ...launch }])),
@@ -120,8 +120,11 @@ export function kanbanReads(ask: Ask) {
   /** The machines read, each with the links a child's record names that its own omits (the CI machine's, which the server attaches), the Board's with the workflows that write to any. */
   function machines(): GraphMachine[] {
     if (built) return built;
-    const held = new Map(drawn);
-    for (const [name, { parents }] of records) {
+    // the Board's first, then by name, whichever read answered first
+    const names = [...drawn.keys()].sort((a, b) => Number(b === "board") - Number(a === "board") || a.localeCompare(b));
+    const held = new Map(names.map((name) => [name, drawn.get(name)!]));
+    for (const name of names) {
+      const { parents } = records.get(name)!;
       for (const { machine: parent, state, when = "", skill = "", exits = {}, routes = {} } of parents) {
         const above = held.get(parent);
         if (!above || !state || above.submachines!.some((l) => l.machine === name && l.state === state)) continue;
@@ -164,27 +167,17 @@ export function kanbanReads(ask: Ask) {
     return held.map((r) => ({ ...r, trail: [], phaseOnly: true }));
   }
 
-  /**
-   * The status machines' rows of the Tasks `ids` that have one, each with its newest steps when it moved in the last hour,
-   * and the phase rows of the Tasks of `working`, whose own reads carry both.
-   */
-  async function rows(ids: string[], now: number, working: string[]): Promise<GqlRow[]> {
-    const found = await placed(status, ids);
-    // only a task's own rows read carries the steps, which the Recent rail lists
-    const moved = found.filter((r) => (r.active ?? 0) >= now - HOUR).map((r) => r.id);
-    const read = await taskRows([...new Set([...moved, ...working])]);
-    const trails = new Map(read.map((r) => [`${r.machine}|${r.id}`, r.trail?.slice(-TRAIL)]));
-    return [
-      ...found.map((r) => ({ ...r, trail: trails.get(`${r.machine}|${r.id}`) ?? [] }) as GqlRow),
-      ...(await phaseRows(read.filter((r) => working.includes(r.id)))),
-    ];
+  /** The status machines' rows of the Tasks `ids` that have one, and the phase rows of the Tasks of `working`. */
+  async function rows(ids: string[], working: string[]): Promise<GqlRow[]> {
+    const [found, read] = await Promise.all([placed(status, ids), taskRows(working)]);
+    return [...found.map((r) => ({ ...r, trail: [] }) as GqlRow), ...(await phaseRows(read))];
   }
 
   /**
-   * The Board as the Kanban draws it, at `now`; throws when a read it cannot draw without is refused. The cards draw from
+   * The Board as the Kanban draws it; throws when a read it cannot draw without is refused. The cards draw from
    * `read` alone; `later` adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions and the milestones' counts, which fill in behind them.
    */
-  async function first(now: number): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
+  async function first(): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
     const board = await need<BoardRead>(ask, KANBAN_READS.board);
     const view = board.views.kanban, path = view?.list.path ?? KANBAN_READS.tasks, done = board.roles.done;
     status = view?.machines ?? STATUS_MACHINES;
@@ -192,9 +185,8 @@ export function kanbanReads(ask: Ask) {
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
     const listed = new Set(open.items.map((t) => t.id)), gone = finished.items.filter((t) => !listed.has(t.id));
-    const moved = gone.filter((t) => (t.entered ?? 0) >= now - HOUR).map((t) => t.id);
     const working = open.items.filter((t) => t.state === board.roles.working).map((t) => t.id);
-    const later = Promise.all([milestones(open.items, done), rows([...listed, ...moved], now, working), need<HarnessSessions>(ask, KANBAN_READS.sessions)])
+    const later = Promise.all([milestones(open.items, done), rows([...listed], working), need<HarnessSessions>(ask, KANBAN_READS.sessions)])
       .then(([outline, lines, sessions]) => ({ milestones: outline ?? [], rows: lines, sessions: sessions.items }));
     later.catch(() => {}); // unheard when the connection ends before it is awaited
     return {
@@ -215,6 +207,8 @@ export function kanbanReads(ask: Ask) {
     first,
     load,
     machines,
+    /** A machine's record as it was read; none for one not read. */
+    record: (name: string) => records.get(name),
     milestones,
     /** The phase rows of a Task that entered the working lane. */
     entered: async (id: string) => phaseRows(await taskRows([id])),

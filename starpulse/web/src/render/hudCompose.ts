@@ -1,12 +1,11 @@
 // What the HUD shows of a sky, written the same way by the Star Map's renderer and by the feed a page without the Star Map runs.
 import { keep as reuse } from "../api/same";
 import type { Link } from "../api/stream";
-import { stamp, clockHm, type ClockMode } from "../shared/clock";
+import { stamp, type ClockMode } from "../shared/clock";
 import type { KanbanTask } from "../features/kanban/kanbanModel";
 import { pageBuild } from "../api/pageBuild";
 import { UPDATING, linkHud } from "./connection";
-import { feedOf, heldTasks } from "./feed";
-import type { FeedLine, HudState, HudStore } from "./hud";
+import type { HudState, HudStore } from "./hud";
 import { dagData, kanbanDerived, kanbanTasks } from "./hudViews";
 import { TRAVEL, countOn, stateCount, type Move, type Sky } from "./sky";
 
@@ -73,15 +72,8 @@ export function writeHud(hud: HudStore, next: Partial<HudState>) {
   if (Object.keys(changed).length) hud.set(changed);
 }
 
-/** Every session's task the page has seen held, so an exited session's feed lines keep its name. */
-const held = new Map<string, string>();
-
-/** Every quarter second: the feed and the navigator's moving machines, written only when they change. */
-export function beatHud(hud: HudStore, sky: Sky, events: Move[], now: number, clock: ClockMode, past: Move[] = []) {
-  const listed = past.length ? [...past, ...events].sort((a, b) => a.at - b.at) : events; // `past` is listed, never counted as moving
-  const feed: FeedLine[] = feedOf(listed, now, heldTasks(sky.board, held)).map((l) => ({ ...l, time: clockHm(l.at, clock) }));
+/** Every quarter second: the navigator's moving machines, written only when they change. */
+export function beatHud(hud: HudStore, events: Move[], now: number) {
   const moving = [...new Set(events.filter((e) => e.from && e.at <= now && now - e.at < TRAVEL).map((e) => e.machine))].sort();
-  const shown = hud.get();
-  if (feed.map((f) => f.key + f.at + f.time).join() !== shown.feed.map((f) => f.key + f.at + f.time).join()) hud.set({ feed });
-  if (moving.join() !== shown.moving.join()) hud.set({ moving });
+  if (moving.join() !== hud.get().moving.join()) hud.set({ moving });
 }

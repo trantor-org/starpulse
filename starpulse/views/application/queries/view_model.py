@@ -38,7 +38,7 @@ BUILT_IN = {
 #: The machines whose rows a Card's status line reads, and the newest trail steps each row carries.
 _ROW_MACHINES = ("harness", "ci")
 _TRAIL = 5
-#: The Star Map's first frame: the board's tasks where they stand, and the moves of the last hour, which the Recent rail lists.
+#: The Star Map's first frame: the board's tasks where they stand, and the moves of the last hour.
 _HOUR = 3600.0
 #: A row's last hour of steps, which the Recent rail lists.
 _MOVE = (

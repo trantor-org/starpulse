@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, TiedJob, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -11,7 +11,8 @@ import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { foldTaskChange, levelRowsUrl, PROGRESS_URL, readOfModel, traceUrl, VIEW_MODEL_URL } from "./viewModel";
+import { dayBefore, progressRead, starRead, traceUrl, type Rounds } from "./starReads";
+import { foldTaskChange } from "./viewModel";
 
 /** One event of `GET /api/stream`, which holds one of the three. */
 type PageEvent = { health?: Health; task?: TaskChange; session?: HarnessSession };
@@ -32,7 +33,7 @@ export interface StreamHandlers {
   clock?(skew: number): void;
 }
 
-/** What a page reads: the Kanban's list and detail reads (`kanbanReads`) or the Star Map's View model (`GET /api/views/star-map/model`). */
+/** What a page reads: the Kanban's list and detail reads (`kanbanReads`) or the Star Map's (`starRead`). */
 export type BoardView = "kanban" | "star-map";
 
 export interface GqlPull {
@@ -70,9 +71,8 @@ export interface Read {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
   sessions?: HarnessSession[] | null;
-  /** The Star Map's counts and last hour of moves as the server built them; the Kanban's read has none. */
+  /** The counts a View model sends; a list read has none, and the page counts the rows it holds. */
   counts?: Counts;
-  recent?: StarMove[];
 }
 
 /** The page's label for each checks verdict. */
@@ -126,8 +126,6 @@ export interface Held {
   sessions?: HarnessSession[] | null;
   /** The Star Map's counts as the server last sent them, whole; null until a Star Map read holds them. */
   counts: Counts | null;
-  /** The last hour's moves the Star Map's read sent, which its Recent rail lists. */
-  recent: StarMove[];
   cards: Map<string, RawTask>;
   others: Map<string, Map<string, RawTask>>;
   pulls: Record<string, Pull[]>;
@@ -161,7 +159,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], tied: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null, recent: read.recent ?? [],
+    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -256,25 +254,25 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, tied: held.tied, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     lanePaths: held.lanePaths, settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts, recent: held.recent,
+    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts,
   };
 }
 
 type Early = Promise<Pick<Response, "ok" | "json">>;
-/** The reads index.html's head started while the bundle loaded (the name of the view it chose, then that view's reads: the Star Map's View model and jobs, or the Kanban's list reads by URL): the first connection takes them once, and every later one asks for itself. */
-type EarlyRead = { name: string; read?: Early; jobs?: Early; urls?: Record<string, Early> };
+/** The reads index.html's head started while the bundle loaded: the name of the view it chose, that view's list reads by URL, and for the Star Map the jobs read and the instant its finished Tasks are read from. The first connection takes them once, and every later one asks for itself. */
+type EarlyRead = { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
+/** The times of a head's answer are read as every later one's; a read the connection leaves unused may fail unheard. */
+const timed = (read: Early) => {
+  const answer = read.then(epochResponse);
+  answer.catch(() => {});
+  return answer;
+};
 function takeEarlyRead(): EarlyRead | undefined {
   const w = globalThis as { __earlyRead?: EarlyRead };
   const early = w.__earlyRead;
   delete w.__earlyRead;
-  if (!early) return early;
-  // the times of a head's answer are read as every later one's; a read this connection leaves unused may fail unheard
-  const timed = (read: Early) => {
-    const answer = read.then(epochResponse);
-    answer.catch(() => {});
-    return answer;
-  };
-  return { ...early, read: early.read && timed(early.read), jobs: early.jobs && timed(early.jobs), urls: early.urls && Object.fromEntries(Object.entries(early.urls).map(([url, read]) => [url, timed(read)])) };
+  // the head adds a machine's read to `urls` as the machine list answers, so each is looked up when it is wanted
+  return early && { ...early, jobs: early.jobs && timed(early.jobs) };
 }
 
 /**
@@ -291,7 +289,7 @@ export function openStream(
   post: Post = apiFetch,
   watch: Watch = (on) => openHealth(on, post),
   view: BoardView = "star-map",
-): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantRows(machine: string): void; wantTrace(task: string): void } {
+): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantTrace(task: string): void } {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
@@ -302,10 +300,8 @@ export function openStream(
   /** Reads the In Progress level on the connection that is open, once; null until a connection holds the board. */
   let readProgressNow: (() => Promise<void>) | null = null;
   let progressWanted = false;
-  /** Reads a level's rows or a task's trail on the connection that is open, once each; null until a connection holds the board. */
-  let readRowsNow: ((url: string) => void) | null = null;
-  /** The levels' rows asked for: each connection reads them again, since its first read holds only what the Board draws. */
-  const rowsWanted = new Set<string>();
+  /** Reads a task's whole trail on the connection that is open, once; null until a connection holds the board. */
+  let readTraceNow: ((task: string) => void) | null = null;
   let skew = 0;
   /** What is open now: closed when the connection ends, whichever of its streams ended it. */
   let open: { close(): void } | null = null;
@@ -427,10 +423,19 @@ export function openStream(
     let jobs: JobsRead | null = null;
     /** The Kanban's reads on this connection; null while it reads the Star Map. */
     let kanban: ReturnType<typeof kanbanReads> | null = null;
+    /** Set once the first read is in: a read after it has its own limit, and takes no answer of the head's. */
+    let opened = false;
+    /** The machines read on this connection. */
+    let machines: ReturnType<typeof kanbanReads>;
     const early = takeEarlyRead();
     const limit = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
     const late = new Promise<never>((_, fail) => limit.addEventListener("abort", () => fail(limit.reason)));
     late.catch(() => {});
+    /** A read asked after the first, under a limit of its own. */
+    const own: Ask = async <T>(url: string) => {
+      const resp = await post(url, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]) });
+      return resp.ok ? ((await resp.json()) as T) : undefined;
+    };
     /** A read's JSON body, given up on at `limit`. */
     const bodyOf = async <T>(asked: Promise<Pick<Response, "ok" | "json">>): Promise<T | undefined> => {
       const resp = await Promise.race([asked, late]);
@@ -440,30 +445,22 @@ export function openStream(
       const jobsRead = asked.jobs ? readJobs(post, early?.jobs) : null;
       jobsRead?.catch(() => {});
       const ahead = early?.name === name ? early : undefined;
+      // the first read shares its limit and takes the head's answers
+      const ask: Ask = async <T>(url: string) => {
+        if (opened) return own<T>(url);
+        const head = ahead?.urls?.[url];
+        return bodyOf<T>(head ? timed(head) : post(url, { signal: limit }));
+      };
+      machines = kanbanReads(ask);
       if (name === "kanban") {
-        // the first read shares its limit and takes the head's answers; a later one has its own
-        let started = ahead?.urls ?? {};
-        let opening = true;
-        const ask: Ask = async <T>(url: string) => {
-          if (!opening) {
-            const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
-            const resp = await post(url, { signal });
-            return resp.ok ? ((await resp.json()) as T) : undefined;
-          }
-          return bodyOf<T>(started[url] ?? post(url, { signal: limit }));
-        };
-        kanban = kanbanReads(ask);
-        ({ read, later } = await kanban.first(Date.now() / 1000 + skew));
+        kanban = machines;
+        ({ read, later } = await kanban.first());
         if (asked.jobs) {
           await kanban.every();
           read.board.machines = kanban.machines();
         }
-        [opening, started] = [false, {}];
-      } else {
-        const model = await bodyOf<ViewModel>(ahead?.read ?? post(VIEW_MODEL_URL[name], { signal: limit }));
-        if (!model) return end();
-        read = readOfModel(model);
-      }
+      } else read = await starRead(ask, machines, ahead?.since ?? dayBefore(Date.now() / 1000 + skew));
+      opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);
     } catch {
       return end();
@@ -484,7 +481,7 @@ export function openStream(
         holdRows(next, rest.rows);
         next.milestones = rest.milestones;
         next.sessions = rest.sessions;
-        next.machines = keep(next.machines, kanban!.machines(), (m) => m.name);
+        next.machines = keep(next.machines, machines.machines(), (m) => m.name);
       } catch {
         return end();
       }
@@ -508,13 +505,13 @@ export function openStream(
         busy = false;
       };
     };
+    // the Board's read holds no trail a level needs: each working Task in qa has its rows read for its round and lenses
+    const rounds: Rounds = new Map();
     const loadProgress = coalesced(async () => {
-      const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(READ_TIMEOUT_MS)]);
-      const resp = await post(PROGRESS_URL, { signal }).catch(() => null);
-      const body = resp?.ok ? ((await resp.json().catch(() => null)) as ProgressViewModel | null) : null;
+      const model = await progressRead(own, machines, held!.cards.values(), held!.roles.working, rounds).catch(() => null);
       if (over) return;
-      if (!body) return end();
-      held!.progress = body.model;
+      if (!model) return end();
+      held!.progress = model;
       hand();
     });
     const fold = (changed: boolean) => void (changed && hand());
@@ -531,11 +528,11 @@ export function openStream(
     };
     const apply = (c: TaskChange) => {
       const phase = held!.cards.get(c.id)?.stored?.phase, before = counted(c.id);
-      if (kanban) held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name);
+      held!.machines = keep(held!.machines, machines.machines(), (m) => m.name);
       const was = held!.cards.get(c.id)?.state;
       const moved = foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c);
       // a lane change lengthens the lane path of a Task already traced: read it again
-      if (held!.cards.get(c.id)?.state !== was && rowsAsked.delete(traceUrl(c.id))) readRowsNow!(traceUrl(c.id));
+      if (held!.cards.get(c.id)?.state !== was && traced.delete(c.id)) readTraceNow!(c.id);
       fold(moved);
       // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
       if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state) void kanban.entered(c.id).then((rows) => {
@@ -545,14 +542,17 @@ export function openStream(
       }, () => end());
       if (kanban && counted(c.id) !== before) void loadMilestones();
       // a qa step or a Task's move between phases changes the rounds and lenses the In Progress level draws
-      if (progressAsked && (c.event?.machine === "qa" || held!.cards.get(c.id)?.stored?.phase !== phase)) void loadProgress();
+      if (progressAsked && (c.event?.machine === "qa" || held!.cards.get(c.id)?.stored?.phase !== phase)) {
+        rounds.delete(c.id);
+        void loadProgress();
+      }
     };
     /** The changes held back, in order, while a machine one names is read. */
     let waiting: Promise<void> | null = null;
     const change = (c: TaskChange) => {
-      const missing = kanban?.missing(c) ?? [];
+      const missing = machines.missing(c);
       if (!waiting && !missing.length) return apply(c);
-      const next: Promise<void> = Promise.all([waiting, kanban!.load(missing)]).then(() => {
+      const next: Promise<void> = Promise.all([waiting, machines.load(missing)]).then(() => {
         if (over) return;
         apply(c);
         if (waiting === next) waiting = null;
@@ -567,7 +567,7 @@ export function openStream(
       else if (e.task) change(e.task);
       else if (e.session) fold(holdSession(held!, e.session));
     };
-    streams.push(followEvents<PageEvent>(`${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : `&view=${name}`}`, { change: follow, end }, post));
+    streams.push(followEvents<PageEvent>(`${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : ""}`, { change: follow, end }, post));
     const everyMachine = async () => {
       if (!kanban) return;
       await kanban.every();
@@ -591,22 +591,20 @@ export function openStream(
       progressAsked = true;
       await loadProgress();
     };
-    const rowsAsked = new Set<string>();
-    readRowsNow = (url) => {
-      if (rowsAsked.has(url) || over) return;
-      rowsAsked.add(url);
-      // a read that fails is asked again by the next hover or level that wants it
-      const forget = () => void rowsAsked.delete(url);
-      void post(url, { signal: stop.signal })
-        .then(async (resp) => (resp.ok ? ((await resp.json()) as RowsViewModel | MachineTaskPage) : null))
-        .then((read) => (read && !over ? fold(holdRows(held!, ("items" in read ? read.items : read.model.rows) as GqlRow[])) : forget()), forget);
+    const traced = new Set<string>();
+    readTraceNow = (task) => {
+      if (traced.has(task) || over) return;
+      traced.add(task);
+      // a read that fails is asked again by the next hover that wants it
+      const forget = () => void traced.delete(task);
+      void post(traceUrl(task), { signal: stop.signal })
+        .then(async (resp) => (resp.ok ? ((await resp.json()) as MachineTaskPage) : null))
+        .then((page) => (page && !over ? fold(holdRows(held!, page.items as GqlRow[])) : forget()), forget);
     };
     hand();
     if (jobsWanted) void readJobsNow();
-    // the levels and their rows are the Star Map's
-    if (name !== "star-map") return;
-    if (progressWanted) void readProgressNow();
-    for (const url of rowsWanted) readRowsNow(url);
+    // the In Progress level is the Star Map's
+    if (name === "star-map" && progressWanted) void readProgressNow();
   }
 
   void connect();
@@ -619,12 +617,8 @@ export function openStream(
       jobsWanted = true;
       void readJobsNow?.();
     },
-    wantRows(machine) {
-      rowsWanted.add(levelRowsUrl(machine));
-      readRowsNow?.(levelRowsUrl(machine));
-    },
     wantTrace(task) {
-      readRowsNow?.(traceUrl(task));
+      readTraceNow?.(task);
     },
     close() {
       stop.abort();

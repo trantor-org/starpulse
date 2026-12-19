@@ -130,15 +130,15 @@ describe("the Kanban page", () => {
   it("draws the cards, their status lines, the header counts and the outline from list and detail reads, and reads no View", async () => {
     const finished = summary("done", "pass", AT - 10, "PROJ-9");
     const { tasks, health, asked } = server(served([summary("ready", "pending", 200), finished], [finished]));
-    const hud = start();
+    start();
     health.send(HEALTH);
     await vi.waitFor(() => expect(card("ready")?.querySelector(".pr.pending")).toBeTruthy());
     await vi.waitFor(() => expect(card("ready")?.textContent).toContain("ci· running"));
     expect(card("ready")?.querySelector(".p.mapped")?.getAttribute("title")).toContain("mapped from GitHub");
     await vi.waitFor(() => expect(host.querySelector("header .count")?.textContent).toBe("1 open · 1 done"));
     await vi.waitFor(() => expect(host.querySelector(".ms")?.textContent).toBe("m-13/5"));
-    await vi.waitFor(() => expect(hud.get().feed.map((line) => line.what)).toContain("ci_passed"));
-
+    // a card in Ready has no phase track, so its rows are not read
+    expect(asked.filter((url) => url === "/api/tasks/PROJ-1/rows")).toEqual([]);
     tasks.send({ position: 8, id: "PROJ-1", event: null, card: summary("in_progress", "pending", 300) });
     await vi.waitFor(() => expect(card("in_progress")).toBeTruthy());
     expect(card("ready")).toBeNull();
