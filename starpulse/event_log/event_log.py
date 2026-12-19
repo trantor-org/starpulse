@@ -605,7 +605,7 @@ class EventLog:
     def history_time(self, event_id: str) -> float | None:
         """When the event of `event_id` happened, None while the history holds none."""
         with self.engine.connect() as db:
-            query = select(machine_events.c.occurred_at).where(machine_events.c.event_id == event_id)
+            query = select(machine_events.c.occurred_on).where(machine_events.c.event_id == event_id)
             found = db.execute(query).scalar()
         return None if found is None else found.timestamp()
 
