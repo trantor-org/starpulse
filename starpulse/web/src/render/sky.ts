@@ -4,7 +4,7 @@
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
+import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -34,6 +34,8 @@ export interface Sky {
   jobs: JobsModel | null;
   /** The milestone counts the Kanban read; null while the page reads the Star Map's view. */
   milestones?: OutlineRow[] | null;
+  /** Every harness's sessions, as the Kanban reads them; unset while the page reads the Star Map's view. */
+  sessions?: HarnessSession[] | null;
   /** Whether the page has read the jobs: false while it has not asked, so no DAG is not yet an answer. */
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
@@ -190,7 +192,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   for (const f of Object.values(flows))
     if (f.name !== "board")
       for (const a of f.agents)
-        if (a.task && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
+        if (a.task && !a.phaseOnly && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
   // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine):
   // the server sends it with the Star Map's card (null: the task has none), and the rows held place a card that carries no step field (the Kanban's)
   for (const a of board.agents) {
@@ -222,6 +224,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     review: snap.review ?? null,
     progress: snap.progress ?? null,
     milestones: snap.milestones,
+    sessions: snap.sessions,
     tree: t,
     subs: t.subs,
     child,

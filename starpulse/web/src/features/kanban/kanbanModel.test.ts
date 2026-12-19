@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MoveStore, place, type Post, type Reply } from "./move";
 import { NO_DERIVED, boardCount, chainOf, chainRole, columnsOf, layout, matchingLabels, stackOf, whyHidden } from "../../host/derive";
 import { NO_PREFS, applySuggestion, applyTaskRecord, filtersActive, hideMilestone, hideTask, kanbanTasks, show, showAll, toggleFold, withRecordPulls, type KanbanTask } from "./kanbanModel";
-import { byId, climb, offBoardTask, prReadState, storedPhase } from "./kanbanModel";
+import { byId, climb, offBoardTask, prReadState } from "./kanbanModel";
 import type { Sky } from "../../render/sky";
 import phaseCases from "../../../../../tests/fixtures/board/phase_cases.json";
 import { merge } from "../../render/sky";
@@ -816,23 +816,3 @@ describe("byId", () => {
   });
 });
 
-describe("storedPhase", () => {
-  const flows = { deliver: { name: "deliver", machine: { states: [{ id: "start", name: "start", initial: true, final: false }, { id: "pushed", name: "pushed", initial: false, final: true }], transitions: [] }, agents: [] } } as unknown as Sky["flows"];
-  const task = (extra: Partial<RawTask>): RawTask => ({ id: "PROJ-1", title: "", state: "in_progress", entered: 40, ...extra }) as RawTask;
-  const skill = { name: "deliver", states: ["start", "lint_green", "pushed"], current: "start" };
-
-  it("draws a working card's phase from the phase, substate and skill its row stores, over its skill machine's drawn states", () => {
-    expect(storedPhase(flows, task({ skill, stored: { phase: "deliver", substate: "pushed" } }))).toEqual({ chain: ["deliver"], state: "pushed", at: 40, track: flows.deliver.machine.states, skill: undefined });
-  });
-
-  it("lays the skill's own states out as the track when its machine is not drawn", () => {
-    const at = storedPhase({}, task({ skill: { ...skill, current: "lint_green" }, stored: { phase: "deliver", substate: "lint_green" } }));
-    expect(at?.track.map((s) => [s.id, s.final])).toEqual([["start", false], ["lint_green", false], ["pushed", true]]);
-    expect(at?.state).toBe("lint_green");
-  });
-
-  it("gives no phase to a task its row holds in none", () => {
-    expect(storedPhase(flows, task({}))).toBeNull();
-    expect(storedPhase(flows, task({ stored: { phase: null, substate: null } }))).toBeNull();
-  });
-});

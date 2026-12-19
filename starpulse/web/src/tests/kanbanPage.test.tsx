@@ -21,7 +21,26 @@ const summary = (state: string, checks: string, entered: number, id = "PROJ-1", 
   id, title: "a card", state, previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: "m-1", tier: "standard", type: "task",
   source: "", impact: "low", urgency: "low", model: null, effort: null, labels: [], created: 100, entered, workable: true, waitingForRoom: null,
   dependencies: waits.map((wait) => { const [key, criterion] = typeof wait === "string" ? [wait, null] : wait; return { kind: "TASK", task: { id: key, key }, criterion }; }),
-  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, rel: { pull_requests: [{ ...pull, checksVerdict: VERDICTS[checks] }] },
+  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null, stateTime: { seconds: 0, stays: 0 }, rel: { pull_requests: [{ ...pull, checksVerdict: VERDICTS[checks] }] },
+});
+/** The fields a listed Task holds that another context owns, each saying what the Card must not draw. */
+const ELSEWHERE = {
+  phase: "review_fix", substate: "listed_step", skill: { name: "review-fix", states: ["listed_step"], current: "listed_step" }, finishedDependencies: ["PROJ-2"],
+  sessionActivity: { state: "working", last_turn_at: new Date().toISOString() }, worked: { seconds: 999999, stays: 9 }, waitingForRoom: true,
+};
+/** A held In Progress Task, listed saying one thing while its own reads say another. */
+const held = () => ({ ...summary("in_progress", "pending", AT - 60), ...ELSEWHERE, assignee: "s-1", stateTime: { seconds: 7200, stays: 2 } }) as unknown as ReturnType<typeof summary>;
+const session = (state: string, lastTurn: number) => ({ session: "s-1", harness: "claude-code", task: { uuid: "01a3", key: "PROJ-1" }, state, lastTurnAt: new Date(lastTurn * 1000).toISOString() });
+const phaseRow = (machine: string, state: string) => ({ machine, id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state, steps: 1, active: AT - 90 });
+/** The reads of a board whose working state runs the In Progress machine, whose build phase runs the build machine. */
+const phased = (cards: ReturnType<typeof summary>[]) => ({
+  ...served(cards),
+  "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"], { children: [{ machine: "in-progress", state: "in_progress" }] }),
+  "/api/machines/in-progress": record("in-progress", ["build", "deliver"], { children: [{ machine: "build", state: "build", skill: "tdd" }, { machine: "review-fix", state: "deliver" }], parents: [{ machine: "board", state: "in_progress" }] }),
+  "/api/machines/review-fix": record("review-fix", ["start"], { children: [{ machine: "review-triage", state: "start" }] }),
+  "/api/machines/review-triage": record("review-triage", ["replies_posted"]),
+  "/api/machines/build": record("build", ["worktree_ready", "red_proven", "green"], { parents: [{ machine: "in-progress", state: "build", skill: "tdd" }] }),
+  "/api/sessions": { position: 7, items: [session("idle", AT - 600)] },
 });
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
 const record = (name: string, states: string[], more: object = {}) => ({
@@ -42,18 +61,22 @@ const ROWS = /^\/api\/(machines\/(harness|ci)|tasks\/PROJ-1)\/rows/;
 const ciRow = { machine: "ci", id: "PROJ-1", title: "a card", model: "", task: "PROJ-1", state: "passing", steps: 1, active: AT - 60 };
 /** The server: each read's answer, the ci machine's rows, the streams, and 404 for anything else. */
 function server(reads: Record<string, unknown>) {
-  const tasks = events(), health = events(), asked: string[] = [];
+  const tasks = events(), health = events(), sessions = events(), asked: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     asked.push(url);
     const answer = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
     if (url === "/api/tasks?from=7") return tasks.response;
     if (url === "/api/health") return health.response;
+    if (url === "/api/sessions?stream=true") return sessions.response;
+    if (url === "/api/sessions") return answer(reads[url] ?? { position: 7, items: [] });
     if (url.startsWith("/api/machines/ci/rows?")) return answer({ position: 7, items: [ciRow] });
     if (url.startsWith("/api/machines/harness/rows?")) return answer({ position: 7, items: [] });
-    if (url === "/api/tasks/PROJ-1/rows") return answer({ position: 7, items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }] });
+    if (url === "/api/tasks/PROJ-1/rows") return answer({ position: 7, items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, phaseRow("in-progress", "build"), phaseRow("build", "red_proven")] });
+    // a phase machine no step of PROJ-4's leads to, so its row places no phase
+    if (url === "/api/tasks/PROJ-4/rows") return answer({ position: 7, items: [{ ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }] });
     return url in reads && !ROWS.test(url) ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };
   }));
-  return { tasks, health, asked };
+  return { tasks, health, sessions, asked };
 }
 /** The path of the fetch list a request is one of. */
 const listed = (url: string) => READS.some((read) => new RegExp(`^${read.replace(/\{\w+\}/g, "[^/]+")}$`).test(url.split("?")[0]));
@@ -175,5 +198,43 @@ describe("the Kanban page", () => {
 
     tasks.send({ position: 8, id: "PROJ-3", event: null, card: summary("ready", "pending", 300, "PROJ-3", ["PROJ-1", "PROJ-2"]) });
     await vi.waitFor(() => expect([holds(), stacks()]).toEqual(["⛓1", 0]));
+  });
+
+  it("draws a Card's phase, session, total and waits from their own reads, never from the listed Task", async () => {
+    const blocker = summary("ready", "pending", 201, "PROJ-2");
+    // no phase row and no session is read for PROJ-4, so whatever it lists of either stays undrawn
+    const bare = { ...held(), id: "PROJ-4" };
+    const { health, sessions } = server(phased([{ ...held(), dependencies: summary("ready", "pending", 1, "PROJ-1", ["PROJ-2"]).dependencies }, blocker, bare]));
+    start();
+    health.send(HEALTH);
+    const drawn = () => card("in_progress");
+
+    await vi.waitFor(() => expect(drawn()?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
+    expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
+    expect(drawn()?.querySelector(".worked")?.textContent).toBe("2h 1m");
+    expect(drawn()?.textContent).not.toContain("waiting for room");
+    expect(drawn()?.querySelector(".dep")?.textContent).toBe("⧗1");
+    expect(card("in_progress", "PROJ-4")?.querySelector(".ph")).toBeNull();
+    expect(card("in_progress", "PROJ-4")?.textContent).not.toContain("replies posted");
+    expect(card("in_progress", "PROJ-4")?.querySelector(".who.sess")?.textContent).toBe("session unknown");
+
+    sessions.send(session("working", AT));
+    await vi.waitFor(() => expect(drawn()?.querySelector(".who.sess")).toBeNull());
+    sessions.send(session("ended", AT));
+    await vi.waitFor(() => expect(drawn()?.querySelector(".who.sess")?.textContent).toBe("session unknown"));
+  });
+
+  it("reads a Task's phase rows as it enters the working lane, and takes nothing the change says for another context", async () => {
+    const { tasks, health } = server(phased([summary("ready", "pending", 200)]));
+    start();
+    health.send(HEALTH);
+    await vi.waitFor(() => expect(card("ready")?.textContent).toContain("ci· running"));
+
+    tasks.send({ position: 8, id: "PROJ-1", event: null, card: held() });
+
+    await vi.waitFor(() => expect(card("in_progress")?.querySelector(".ph .chain")?.textContent).toBe("build· tdd· red proven"));
+    expect(card("in_progress")?.querySelector(".worked")?.textContent).toBe("2h 1m");
+    expect(card("in_progress")?.querySelector(".who.sess")?.textContent).toBe("session idle 10m");
+    expect(card("in_progress")?.textContent).not.toContain("waiting for room");
   });
 });

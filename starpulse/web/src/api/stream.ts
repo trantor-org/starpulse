@@ -1,10 +1,10 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Counts, HarnessSession, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { kanbanReads, type Ask } from "./kanbanReads";
+import { KANBAN_READS, kanbanCard, kanbanReads, type Ask } from "./kanbanReads";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
@@ -53,7 +53,6 @@ export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "ente
   prs: GqlPull[];
   previousLane?: string | null;
   sessionActivity: RawTask["session_activity"];
-  waitingForRoom?: boolean | null;
   startCriteria?: RawTask["start_criteria"];
   phase?: string | null;
   substate?: string | null;
@@ -66,6 +65,8 @@ export interface Read {
   board: { taskPrefix: string; roles: Roles; machines: GraphMachine[]; layout: BoardLevel[]; review?: ReviewLevel | null };
   /** Each open milestone's `done` and `total`, which the Kanban's outline draws: null until they are read; a Star Map read has none. */
   milestones?: OutlineRow[] | null;
+  /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
+  sessions?: HarnessSession[] | null;
   /** The Star Map's counts and last hour of moves as the server built them; the Kanban's read has none. */
   counts?: Counts;
   recent?: StarMove[];
@@ -95,9 +96,9 @@ export const parksOf = (dependencies: Waited[]) => {
 };
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
-const taskOf = ({ model, effort, prs, previousLane, sessionActivity, waitingForRoom, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
+const taskOf = ({ model, effort, prs, previousLane, sessionActivity, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
   ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), session_activity: sessionActivity, waiting_for_room: waitingForRoom, start_criteria: startCriteria,
+  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), session_activity: sessionActivity, start_criteria: startCriteria,
 });
 export const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
 
@@ -118,6 +119,8 @@ export function recount(done: Record<string, number>, final: string | null | und
 export interface Held {
   /** The milestone counts the Kanban last read; null until a Kanban read holds them. */
   milestones?: OutlineRow[] | null;
+  /** Every harness's sessions as last read and streamed; null until a Kanban read holds them. */
+  sessions?: HarnessSession[] | null;
   /** The Star Map's counts as the server last sent them, whole; null until a Star Map read holds them. */
   counts: Counts | null;
   /** The last hour's moves the Star Map's read sent, which its Recent rail lists. */
@@ -151,7 +154,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, milestones: read.milestones, counts: read.counts ?? null, recent: read.recent ?? [],
+    jobsRead: false, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null, recent: read.recent ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -188,10 +191,24 @@ function upsertOther(held: Held, machine: string, t: GqlMachineTask): boolean {
 function holdRows(held: Held, rows: GqlRow[]): boolean {
   let changed = false;
   for (const { machine, ...t } of rows) {
-    const before = held.others.get(machine)?.get(t.id)?.trail ?? [];
-    changed = upsertOther(held, machine, before.length > (t.trail?.length ?? 0) ? { ...t, trail: before } : t) || changed;
+    const row = held.others.get(machine)?.get(t.id), before = row?.trail ?? [], read = t.trail ?? [];
+    // a change that landed while the rows were read is newer than they are: it stays, behind the trail they bring
+    const next = row && (row.active ?? 0) > (t.active ?? 0)
+      ? { ...row, trail: [...read, ...before.filter((step) => step.at > (read.at(-1)?.at ?? 0))] }
+      : before.length > read.length ? { ...t, trail: before } : t;
+    changed = upsertOther(held, machine, next) || changed;
   }
   return changed;
+}
+
+/** `held` with one harness session as the stream sends it; whether it differs. */
+function holdSession(held: Held, row: HarnessSession): boolean {
+  const rows = held.sessions ?? [];
+  const at = rows.findIndex((s) => s.harness === row.harness && s.session === row.session);
+  const next = at < 0 ? row : keep(rows[at], row);
+  if (next === rows[at]) return false;
+  held.sessions = at < 0 ? [...rows, row] : rows.with(at, next);
+  return true;
 }
 
 /** `held` with the Jobs model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
@@ -223,7 +240,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, counts: held.counts, recent: held.recent,
+    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts, recent: held.recent,
   };
 }
 
@@ -246,7 +263,7 @@ function takeEarlyRead(): EarlyRead | undefined {
 
 /**
  * One read of the board (the reads of the view shown), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
- * then the streams that follow them (the Tasks event stream of GET /api/tasks and the job runs' event stream of GET /api/jobs, from the positions the reads answered) and one health subscription (`watch`)
+ * then the streams that follow them (the Tasks event stream of GET /api/tasks and the job runs' event stream of GET /api/jobs, from the positions the reads answered, and on the Kanban the sessions stream of GET /api/sessions) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
@@ -448,6 +465,7 @@ export function openStream(
         const rest = await later;
         holdRows(next, rest.rows);
         next.milestones = rest.milestones;
+        next.sessions = rest.sessions;
         next.machines = keep(next.machines, kanban!.machines(), (m) => m.name);
       } catch {
         return end();
@@ -496,7 +514,14 @@ export function openStream(
     const apply = (c: TaskChange) => {
       const phase = held!.cards.get(c.id)?.stored?.phase, before = counted(c.id);
       if (kanban) held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name);
-      fold(foldTaskChange(held!, c));
+      const was = held!.cards.get(c.id)?.state;
+      fold(foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c));
+      // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
+      if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state) void kanban.entered(c.id).then((rows) => {
+        if (over) return;
+        const read = held!.machines !== (held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name));
+        fold(holdRows(held!, rows) || read);
+      }, () => end());
       if (kanban && counted(c.id) !== before) void loadMilestones();
       // a qa step or a Task's move between phases changes the rounds and lenses the In Progress level draws
       if (progressAsked && (c.event?.machine === "qa" || held!.cards.get(c.id)?.stored?.phase !== phase)) void loadProgress();
@@ -515,6 +540,8 @@ export function openStream(
     };
     const from = `/api/tasks?from=${read.tasks.position}`;
     streams.push(followEvents<TaskChange>(kanban ? from : `${from}&view=${name}`, { change, end }, post));
+    // the stream sends each session as it stands, then each whose state changes
+    if (kanban) streams.push(followEvents<HarnessSession>(`${KANBAN_READS.sessions}?stream=true`, { change: (row) => fold(holdSession(held!, row)), end }, post));
     const everyMachine = async () => {
       if (!kanban) return;
       await kanban.every();

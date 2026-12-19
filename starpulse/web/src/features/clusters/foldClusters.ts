@@ -57,7 +57,7 @@ function shared(members: readonly ClusterTask[]): string | undefined {
 /** The Clusters model of the listed `tasks`, its outlines still to be laid out: the `open` tasks (those not in a `closed` state), the
  * `linked` ones among them, the Biggest `blockers` of the board and the `sectors`.
  *
- * A task is linked when it waits on or is waited on by another open task but a retro; a Done dependency, a retro's gate and a task no listed
+ * A task is linked when it waits on or is waited on by another open task but a retro; a finished (`done`) dependency, a retro's gate and a task no listed
  * task names (archived) draw none. Each linked task is placed once, under the blocker holding the most tasks (the lowest id on a tie), the
  * other blockers listed as `alternates`; a cycle is cut at the lowest id's parent. A sector is the linked tasks that connect through any
  * link: named by the milestone more than half of them share, else its largest root, and `incident` when it holds the owner of an incident a
@@ -68,9 +68,9 @@ export function foldClusters(tasks: readonly ClusterTask[], names: Readonly<Reco
   const blockers = new Map<string, Set<string>>(), waiters = new Map<string, Set<string>>(), owners = new Set<string>();
   const link = (edges: Map<string, Set<string>>, from: string, to: string) => edges.get(from)?.add(to) ?? edges.set(from, new Set([to]));
   for (const id of drawn) {
-    for (const { kind, task } of cards.get(id)!.dependencies) {
+    for (const { kind, task, done } of cards.get(id)!.dependencies) {
       const owner = task?.id;
-      if ((kind !== "TASK" && kind !== "INCIDENT") || !owner || !drawn.has(owner) || owner === id) continue;
+      if (done || (kind !== "TASK" && kind !== "INCIDENT") || !owner || !drawn.has(owner) || owner === id) continue;
       link(blockers, id, owner);
       link(waiters, owner, id);
       if (kind === "INCIDENT") owners.add(owner);

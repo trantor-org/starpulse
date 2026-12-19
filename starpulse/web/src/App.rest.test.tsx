@@ -22,6 +22,7 @@ const EMPTY: Record<string, unknown> = {
   "/api/tasks?limit=250": { position: 7, items: [], next: null },
   "/api/tasks?doneWithinDays=1&limit=250": { position: 7, items: [], next: null },
   "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
+  "/api/sessions": { position: 7, items: [] },
 };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: Date.now() / 1000 };
 
@@ -58,12 +59,13 @@ afterEach(() => {
 
 describe("the Admin page's scheduler and health", () => {
   it("draws the Autopilot card from /api/scheduler and follows /api/health, with no request to /graphql", async () => {
-    const health = events(), scheduler = events(), tasks = events(), asked: string[] = [];
+    const health = events(), scheduler = events(), tasks = events(), sessions = events(), asked: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       asked.push(String(url));
       if (url === "/api/health") return health.response;
       if (url in EMPTY) return Response.json(EMPTY[url]);
       if (url === "/api/tasks?from=7") return tasks.response;
+      if (url === "/api/sessions?stream=true") return sessions.response;
       if (url === "/api/scheduler?from=1") return scheduler.response;
       if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
       return new Response("{}", { status: 503 });
