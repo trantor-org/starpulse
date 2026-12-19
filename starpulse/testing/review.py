@@ -98,8 +98,7 @@ def review_after_push(
                 "checks": "pass",
                 "required": [],
                 "threads": 0,
-                "updated_at": "2026-11-02T00:00:00Z",
-                "fetched_at": 0.0,
+                "updated_on": "2026-11-02T00:00:00Z",
                 "verdict": {
                     "state": "open",
                     "draft": False,

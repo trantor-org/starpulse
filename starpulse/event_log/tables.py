@@ -268,7 +268,7 @@ adapter_config = Table(
 )
 
 #: Each pull request the pull store holds, one row per (repository, number): `verdict` the record its readers judge
-#: (`pulls.model.verdict`), `state` that record's state for the index, and `updated_at` the forge's ISO 8601 UTC time of
+#: (`pulls.model.verdict`), `state` that record's state for the index, and `updated_on` the forge's ISO 8601 UTC time of
 #: its latest change (equal-width, so it sorts as time).
 pull_requests = Table(
     "pull_requests",
@@ -277,7 +277,7 @@ pull_requests = Table(
     Column("repo", String, nullable=False),
     Column("number", Integer, nullable=False),
     Column("state", String, nullable=False),
-    Column("updated_at", String, nullable=False),
+    Column("updated_on", String, nullable=False),
     Column("verdict", JSON),
     one_of("pull_requests", "state", get_args(PullState)),
     UniqueConstraint("repo", "number"),

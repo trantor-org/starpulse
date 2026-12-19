@@ -51,6 +51,6 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
             break
     with engine.begin() as db:
         linked = exists().where(task_links.c.pull_request_id == pull_requests.c.id)
-        closed = pull_requests.c.state.in_(("MERGED", "CLOSED")), pull_requests.c.updated_at < iso_utc(cutoff)
+        closed = pull_requests.c.state.in_(("MERGED", "CLOSED")), pull_requests.c.updated_on < iso_utc(cutoff)
         pruned += db.execute(delete(pull_requests).where(*closed, ~linked)).rowcount
     return pruned

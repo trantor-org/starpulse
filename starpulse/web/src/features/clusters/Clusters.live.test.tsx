@@ -99,18 +99,22 @@ describe("the Clusters view reads the task list", () => {
     expect(api.calls).toEqual([LIST, `${LIST}&cursor=TASK-12`, "/api/tasks?from=7"]);
   });
 
-  it("takes the first page index.html's head asked for, and asks for none itself", async () => {
-    vi.stubGlobal("__earlyList", Promise.resolve(Response.json(tasksPage())));
+  it("takes the pages index.html's head asked for, and asks for none itself", async () => {
+    const { items } = tasksPage();
+    vi.stubGlobal("__earlyList", {
+      [LIST]: Promise.resolve(Response.json({ position: 7, next: "TASK-12", items: items.slice(0, 3) })),
+      [`${LIST}&cursor=TASK-12`]: Promise.resolve(Response.json({ position: 9, next: null, items: items.slice(3) })),
+    });
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");
-    expect(api.calls).toEqual(["/api/tasks?from=1"]);
+    expect(api.calls).toEqual(["/api/tasks?from=7"]);
   });
 
   it("asks for the page itself when the head's read failed", async () => {
     const failed = Promise.reject(new TypeError("offline"));
     failed.catch(() => {});
-    vi.stubGlobal("__earlyList", failed);
+    vi.stubGlobal("__earlyList", { [LIST]: failed });
     await start();
 
     expect(crumb()).toBe("Clusters9 open · 6 linked");

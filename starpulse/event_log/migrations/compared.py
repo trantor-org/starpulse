@@ -16,6 +16,7 @@ _LEGACY_COLUMNS = {
     ("machine_events", "occurred_at"),
     ("machine_versions", "created_at"),
     ("policy_versions", "created_at"),
+    ("pull_requests", "updated_at"),
     ("scheduler_settings", "enabled_at"),
     ("session_tasks", "dispatched_at"),
     ("run_history", "occurred_at"),

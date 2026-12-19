@@ -51,7 +51,7 @@ describe("index.html's early reads", () => {
       matchMedia: (q: string) => { matches: boolean };
       __boot?: { opensOn: string };
       __earlyRecord?: { id: string; read: unknown };
-      __earlyList?: Early;
+      __earlyList?: Record<string, Early>;
       __earlyRead?: { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
     } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
     if (filled) win.__boot = { opensOn };
@@ -136,14 +136,37 @@ describe("index.html's early reads", () => {
     expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : STAR(win.__earlyRead!.since!));
   });
 
+  it.each([
+    ["the address names Clusters", "?view=clusters", {}],
+    ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
+  ])("reads the Kanban's lists, which the Clusters feed takes over, and no View model when %s", (_, search, where) => {
+    const { win, asked } = start(search, where);
+
+    expect(win.__earlyRead!.name).toBe("kanban");
+    expect(asked.map((a) => a.url).sort()).toEqual([...LISTS].sort()); // the first page once, shared with the Clusters view
+  });
+
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {
-    const { win, asked, parsed } = start("?view=clusters");
-    const list = await win.__earlyList!;
+    const { win, parsed } = start("?view=clusters");
+    const list = await win.__earlyList!["/api/tasks?limit=250"]!;
 
     expect([list.ok, await list.json()]).toEqual([true, "read /api/tasks?limit=250"]);
-    expect(asked.map((a) => a.url)).toContain("/api/tasks?limit=250");
     expect(parsed).toContain("/api/tasks?limit=250");
     expect([start("?view=clusters", { phone: true }).win.__earlyList, start("?view=kanban").win.__earlyList]).toEqual([undefined, undefined]);
+  });
+
+  it("asks for each next page of the Clusters view's list as the one before names it, held for the view and the stream alike", async () => {
+    const bodies: Record<string, unknown> = { "/api/tasks?limit=250": { next: "TASK 2" }, "/api/tasks?limit=250&cursor=TASK%202": { next: null } };
+    const win: { location: { search: string }; __boot: object; __earlyList?: Record<string, Early>; __earlyRead?: { urls: Record<string, Early> } } = { location: { search: "?view=clusters" }, __boot: {} };
+    const asked: string[] = [];
+    new Function("window", "fetch", inline[0]!)(win, (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })));
+    await win.__earlyList!["/api/tasks?limit=250"];
+    await Promise.resolve();
+
+    const second = "/api/tasks?limit=250&cursor=TASK%202";
+    expect(Object.keys(win.__earlyList!)).toEqual(["/api/tasks?limit=250", second]);
+    expect(asked.filter((url) => url === second)).toEqual([second]);
+    expect(win.__earlyRead!.urls[second]).toBe(win.__earlyList![second]);
   });
 
   it("starts no early read of a page the server did not fill, such as the development server's", () => {
