@@ -6,8 +6,9 @@ from collections.abc import Callable
 from starpulse.contracts.stamps import epoch_of
 from starpulse.github.model.events import Fact, event_id
 from starpulse.github.model.records import new_head
+from starpulse.github.model.verdict import as_read, current, opened, told
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.verdict import verdict_of, verdict_said
+from starpulse.pulls.model.verdicts import Verdicts
 from starpulse.pulls.ports.forge import Record, Version
 
 __all__ = ["GitHubState"]
@@ -28,7 +29,7 @@ class GitHubState:
         """The time of the head's `PUSHED`. A head none reports (GitHub's opening of a pull request no task links yet, a
         bot's push, one a read found) takes the later of `headAt` and the pull request's `createdAt` in `pulls`."""
         repo, number = record["repo"], record["number"]
-        if at := time_of(event_id(Fact("PUSHED", repo, number, verdict_of(record)["head"]))):
+        if at := time_of(event_id(Fact("PUSHED", repo, number, record["verdict"]["head"]))):
             return at
         kept = self._pulls.find(repo=repo, number=number, detailed=True) if self._pulls else []
         detail = (kept[0]["detail"] if kept else None) or {}
@@ -53,7 +54,7 @@ class GitHubState:
         return (record.get("detail") or {}).get("mergeableAt") not in (None, list(version))
 
     def answered(self, record: Record, answer: str) -> Record:
-        return {**record, "mergeable": answer}
+        return current({**record, "mergeable": answer})
 
     def store_answer(self, record: Record, version: Version, answer: str) -> Record | None:
         detail = record.get("detail") or {}
@@ -70,10 +71,10 @@ class GitHubState:
     def moved_head(self, record: Record, head: str, at: float) -> Record:
         """No `PUSHED` follows a head found this way, so a record's verdict moves to it here, with nothing judged."""
         moved = new_head(record, head, at)
-        if not record.get("verdict"):  # its verdict is read off the fields above
+        if not record.get("said"):  # its verdict is read off the fields above
             return moved
         unjudged = {"head": head, "checks": "pending", "settled": False, "conflict": "unknown"}
-        return moved | verdict_said(record | moved, at, lambda _: unjudged)
+        return moved | told(record | moved, at, lambda _: unjudged)
 
     def checks(self, record: Record) -> tuple[tuple[str, str], ...]:
         return tuple(sorted((check["name"], check["result"]) for check in record.get("requiredChecks") or ()))
@@ -81,9 +82,19 @@ class GitHubState:
     def asked(self, record: Record) -> bool:
         return bool((record.get("detail") or {}).get("endRead"))
 
-    def mark_asked(self, record: Record) -> Record | None:
-        detail = record.get("detail")
-        return record | {"detail": detail | {"endRead": True}} if detail else None
-
     def undelivered(self, record: Record) -> bool:
         return not (record.get("detail") or {}).get("deliveredAt") and (record["isDraft"] or not record["headRefOid"])
+
+    def read_open(
+        self, held: Record | None, repo: str, number: int, found: Verdicts, asked: float
+    ) -> tuple[Record | None, bool]:
+        record = held or opened(repo, number, "", asked)
+        if record["state"] != "OPEN":
+            return None, False
+        if self.undelivered(record):
+            record = as_read(record, found, asked)
+        untimed = {"fetchedAt": None, "detail": None}  # a repeated answer moves only these
+        moved = held is None or record | untimed != held | untimed
+        detail = record.get("detail")  # one with none has no place to say the forge was asked
+        stored = record | {"detail": detail | {"endRead": True}} if detail else None
+        return (None if stored == held else stored), moved

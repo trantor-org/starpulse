@@ -25,10 +25,8 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.pulls.adapters.outbound.pull_events import as_read, opened
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.model.verdicts import Verdicts
 from starpulse.pulls.ports.forge import ForgeReads, ForgeState, PullMissing, Version
 
@@ -170,7 +168,7 @@ class PullReader:
 
     def _verdict_lapsed(self, url: str) -> bool:
         record = pull_record(self._store, url)
-        if not (record and record["state"] == "OPEN" and verdict_of(record)["conflict"] == "unknown"):
+        if not (record and record["state"] == "OPEN" and record["verdict"]["conflict"] == "unknown"):
             return False  # it ended, or the event arrived
         if (held := self._unheard.get(url)) is None or held[0] != self._stored_version(url):
             return False  # its answer for the new version arms its own bound
@@ -186,7 +184,7 @@ class PullReader:
             record
             and self._checks
             and (self._unsettled(record) or self._draft_passed(record))
-            and self._check_due((url, record["headRefOid"]), record)
+            and self._check_due((url, self._head(record)), record)
         ):
             self._read_checks(url, record)
         self._await_checks(url, record)
@@ -259,27 +257,29 @@ class PullReader:
         names, again = held
         return self._clock() >= again or (names is not None and names != self._required_names(record))
 
-    @staticmethod
-    def _unsettled(record: dict[str, Any]) -> bool:
+    def _head(self, record: dict[str, Any]) -> str:
+        """The head the record is on, which the forge may name ahead of the verdict."""
+        assert self._state is not None  # only a read the forge's state started asks
+        return self._state.version(record)[0]
+
+    def _unsettled(self, record: dict[str, Any]) -> bool:
         """Whether a ready head's checks are still to be waited on."""
-        if record["state"] != "OPEN" or record["isDraft"]:
+        if record["state"] != "OPEN" or record["verdict"]["draft"]:
             return False
-        return not record["headRefOid"] or not verdict_of(record)["settled"]
+        return not self._head(record) or not record["verdict"]["settled"]
 
     def _draft_passed(self, record: dict[str, Any]) -> bool:
         """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: a draft
         gets no head verdict and its ready event may never be applied, so only a live read says either."""
-        if record["state"] != "OPEN" or not record["isDraft"]:
+        if record["state"] != "OPEN" or not record["verdict"]["draft"]:
             return False
         listed = self._checks_of(record)
-        return (
-            verdict_of(record)["checks"] == "passed" or bool(listed) and all(result == "pass" for _, result in listed)
-        )
+        return record["verdict"]["checks"] == "passed" or bool(listed) and all(result == "pass" for _, result in listed)
 
     def _await_checks(self, url: str, record: dict[str, Any] | None) -> None:
         """Arm the bound of the pending head's result deliveries once; the end of the await cancels it."""
         if self._checks and record and self._unsettled(record):
-            if self._awaiting.get(url) != (head := record["headRefOid"]):
+            if self._awaiting.get(url) != (head := self._head(record)):
                 self._awaiting[url] = head
                 self._arm(CHECKS_AWAIT + url, self._wall() + CI_BOUND_S)
         elif self._awaiting.pop(url, None) is not None:
@@ -295,7 +295,7 @@ class PullReader:
         record = pull_record(self._store, url)
         if record and self._checks and self._unsettled(record):  # else the end event arrived
             self._missed("checks", f"the checks of {url}")
-            if self._checked.get((url, record["headRefOid"]), 0) is not None:
+            if self._checked.get((url, self._head(record)), 0) is not None:
                 self._read_checks(url, record)
         return False  # the read's own hand-in derives
 
@@ -308,7 +308,7 @@ class PullReader:
         return False
 
     def _read_checks(self, url: str, record: dict[str, Any]) -> None:
-        self._checked[url, record["headRefOid"]] = None
+        self._checked[url, self._head(record)] = None
         threading.Thread(target=self._settle_checks, args=(url, record), name="task-actor-checks", daemon=True).start()
 
     def _settle_checks(self, url: str, record: dict[str, Any]) -> None:
@@ -323,14 +323,14 @@ class PullReader:
 
         def settle() -> None:
             if failed:
-                self._checked[url, record["headRefOid"]] = None, self._clock() + RETRY_S
+                self._checked[url, self._head(record)] = None, self._clock() + RETRY_S
                 self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
                 moved = self._checks_of(read_back) != self._checks_of(record)
-                if read_back["isDraft"] and moved and verdict_of(read_back)["checks"] != "passed":
-                    self._checked.pop((url, read_back["headRefOid"]), None)  # a later posted pass reads the draft again
+                if read_back["verdict"]["draft"] and moved and read_back["verdict"]["checks"] != "passed":
+                    self._checked.pop((url, self._head(read_back)), None)  # a later posted pass reads the draft again
                     return
-                self._checked[url, read_back["headRefOid"]] = self._required_names(read_back), math.inf
+                self._checked[url, self._head(read_back)] = self._required_names(read_back), math.inf
 
         self._hand_in(url, "checks read", settle)
 
@@ -381,15 +381,8 @@ class PullReader:
 
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
             nonlocal moved
-            record = current or opened(repo, number, "", asked)
-            if record["state"] != "OPEN":
-                return None
-            if state.undelivered(record):
-                record = as_read(record, found, asked)
-            untimed = {"fetchedAt": None, "detail": None}  # a repeated answer moves only these
-            moved = current is None or record | untimed != current | untimed
-            stored = state.mark_asked(record)
-            return None if stored == current else stored
+            stored, moved = state.read_open(current, repo, number, found, asked)
+            return stored
 
         try:
             return self._store.amend(repo, number, change) and moved
@@ -473,7 +466,7 @@ class PullReader:
         assert (state := self._state) is not None  # only `record` reads a head, and only with its state
 
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
-            if current is None or current["state"] != "OPEN" or current["headRefOid"] != head:
+            if current is None or current["state"] != "OPEN" or state.version(current)[0] != head:
                 return None
             return current | state.moved_head(current, live, self._clock())
 
@@ -495,7 +488,7 @@ class PullReader:
 
         try:
             (record,) = self._store.find(repo, number, detailed=True) or [None]
-            if record and record["state"] == "OPEN" and record["headRefOid"] == version[0]:
+            if record and record["state"] == "OPEN" and state.version(record)[0] == version[0]:
                 self._heard(record, answer, version[1] or "")
         except Exception:  # the record keeps the old answer, so the read is asked again as an unanswered one is
             logger.exception("task actor: cannot post whether %s#%s merges", repo, number)

@@ -1,5 +1,6 @@
-"""What the machine events and CI jobs change in the forge fields of a pull request's record: its per-check results,
-rollup, required set, mergeability and CI trail. `RecordProjection` asks `GitHubFields` for them and writes the rest.
+"""GitHub's record of a pull request, as the machine events and CI jobs open and change it: its state, draft flag, head,
+threads, per-check results, rollup, required set, mergeability and CI trail. `RecordProjection` asks `GitHubFields` for
+all of it and itself says only what each event means for the verdict.
 
 A completed job of `ci:jobs` names the pull request it ran for, so it needs no task: it sets the head commit the job
 validated and its check's result on a record the store already holds. The same job also arrives as an event of the
@@ -13,7 +14,7 @@ from typing import Any
 
 from starpulse.contracts.stamps import iso_utc
 from starpulse.github.model.records import REPORT_RESULTS, unjudged
-from starpulse.pulls.model.verdict import bare_detail
+from starpulse.github.model.verdict import bare_detail, judgeable, opened
 from starpulse.pulls.ports.forge import Patch, Record
 
 __all__ = ["GitHubFields", "reopened"]
@@ -33,7 +34,7 @@ def _closed(state: str) -> Patch:
         detail = record["detail"] or bare_detail(at)
         closed = {"closed": state == "CLOSED", "closedAt": None if stamp else iso_utc(at)}
         ci = detail["ci"] | {"merged": state == "MERGED", "mergedAt": stamp} | closed
-        return {"detail": detail | {"mergedAt": stamp, "ci": ci}}
+        return {"state": state, "mergedAt": stamp, "detail": detail | {"mergedAt": stamp, "ci": ci}}
 
     return delta
 
@@ -83,13 +84,20 @@ def _mergeability(value: str) -> Patch:
     return delta
 
 
+def _threads(_record: Record, fields: Mapping[str, Any], _at: float) -> Record:
+    count = int(fields["unresolved"])
+    return {"threads": count} | ({"unresolvedThreads": []} if count == 0 else {})
+
+
 def _pushed(record: Record, fields: Mapping[str, Any], at: float) -> Record:
     data = fields.get("data")
     if isinstance(data, Mapping) and data.get("sha") and data["sha"] == record["headRefOid"]:
         return {}  # a push of the head the record holds replaced nothing, and no later check event would name it again
-    # the rollup forgets the replaced head's verdict, so a read of that head begun before the push and saved after it
+    # no head: `checks` pending until the delivery names the new one; the rollup forgets the replaced head's
+    # verdict, so a read of that head begun before the push and saved after it
     # never reads green again
     return {
+        "headRefOid": "",
         "detail": (record.get("detail") or bare_detail(at)) | {"headAt": at},  # a check can name the head first
         "requiredChecks": [],
         "mergeable": "UNKNOWN",
@@ -101,14 +109,32 @@ class GitHubFields:
     """GitHub's `ForgeFields`."""
 
     deltas: Mapping[tuple[str, str], Patch] = {
+        (PULL_MACHINE, "PR_OPENED"): lambda *_: {"state": "OPEN"},
         (PULL_MACHINE, "PR_REOPENED"): reopened,
+        (PULL_MACHINE, "PR_DRAFTED"): lambda *_: {"isDraft": True},
+        (PULL_MACHINE, "THREADS_CHANGED"): _threads,
         (PULL_MACHINE, "CONFLICTED"): _mergeability("CONFLICTING"),
         (PULL_MACHINE, "MERGEABLE"): _mergeability("MERGEABLE"),
         (PULL_MACHINE, "PR_MERGED"): _closed("MERGED"),
         (PULL_MACHINE, "PR_CLOSED"): _closed("CLOSED"),
         REPORTED: _reported,
     } | dict.fromkeys(ROLLUPS, _rollup)
-    task_deltas: Mapping[str, Patch] = {"PUSHED": _pushed}
+    task_deltas: Mapping[str, Patch] = {"PR_READY": lambda *_: {"isDraft": False}, "PUSHED": _pushed}
+
+    def opened(self, repo: str, number: int, body: str, at: float) -> Record:
+        return opened(repo, number, body, at)
+
+    def current(self, record: Record, at: float) -> Record:
+        return judgeable(record, at)
+
+    def read_at(self, record: Record) -> float:
+        return record["fetchedAt"]
+
+    def times(self, record: Record) -> Record:
+        return {name: record[name] for name in ("fetchedAt", "updatedAt")}
+
+    def stamped(self, read: float, at: float) -> Record:
+        return {"fetchedAt": read, "updatedAt": iso_utc(at)}
 
     def stale(self, record: Record, name: tuple[str, str], at: float) -> bool:
         if (

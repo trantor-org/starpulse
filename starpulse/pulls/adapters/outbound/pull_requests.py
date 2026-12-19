@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
-from starpulse.pulls.model.verdict import verdict_of
 
 if TYPE_CHECKING:  # annotation only: the pull store opens the database stack
     from starpulse.event_log.wake import StopEvent
@@ -40,10 +39,10 @@ def pull_record(store: PullStore, url: str, detailed: bool = False) -> dict[str,
 def landed(store: PullStore, record: dict[str, Any]) -> bool:
     """Whether a merged pull request's change is on `main`: it merged into `main`, or into a branch (a milestone's
     integration branch) that another merged pull request has since carried to `main`."""
-    base = verdict_of(record)["base"]
+    base = record["verdict"]["base"]
     if base == DEFAULT_BASE:
         return True
-    carriers = map(verdict_of, store.find(repo=record["repo"], state="MERGED"))
+    carriers = (found["verdict"] for found in store.find(repo=record["repo"], state="MERGED"))
     return any(carrier["base"] == DEFAULT_BASE and carrier["branch"] == base for carrier in carriers)
 
 
@@ -51,7 +50,7 @@ def merged(store: PullStore, agent: dict[str, Any]) -> bool:
     """Whether one of the task's delivered pull requests has merged and landed on `main`."""
     for url in agent["delivered"]:
         found = pull_record(store, url)
-        if found and found["state"] == "MERGED" and found["mergedAt"] and landed(store, found):
+        if found and found["state"] == "MERGED" and found["verdict"]["merged_at"] and landed(store, found):
             return True
     return False
 
@@ -150,7 +149,7 @@ class PullRequests:
 
     @staticmethod
     def _row(url: str, record: dict[str, Any]) -> dict[str, Any]:
-        verdict = verdict_of(record)
+        verdict = record["verdict"]
         return {
             "number": record["number"],
             "repo": record["repo"],

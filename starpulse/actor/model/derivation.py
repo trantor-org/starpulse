@@ -16,7 +16,6 @@ from starpulse.board.model.acceptance import open_criteria as unresolved
 from starpulse.board.model.markdown import attention_ask
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
-from starpulse.pulls.model.verdict import verdict_of
 
 #: The question that ends the `## Needs attention` reason of a task the actor moves there on a pull request fact.
 ATTENTION_QUESTION = "Fix it on the task branch and redeliver, or rescope?"
@@ -259,8 +258,8 @@ def latest_merge(facts: TaskFacts, agent: Agent) -> tuple[float, Mapping[str, An
         for url in proof_prs(facts, agent)
         if (record := facts.record(url))
         and record["state"] == "MERGED"
-        and record["mergedAt"]
-        and (at := epoch(record["mergedAt"])) is not None
+        and record["verdict"]["merged_at"]
+        and (at := epoch(record["verdict"]["merged_at"])) is not None
     )
     return max(merges, key=lambda merge: merge[0], default=None)
 
@@ -293,11 +292,11 @@ _UNREADY = {"pending": "pending", "failed": "failing", "passed": "passed"}
 def why_unready(record: dict[str, Any], held: bool, stale: bool = False) -> list[str]:
     """The conditions that keep a pull request record from being ready: draft, conflicting, a conflict verdict still
     unknown, checks that are not passed, a criterion the task still owes, or a head not pushed since the pushback."""
-    verdict = verdict_of(record)
+    verdict = record["verdict"]
     return [
         reason
         for reason, holds in (
-            ("draft", record["isDraft"]),
+            ("draft", verdict["draft"]),
             ("conflicting", verdict["conflict"] == "conflicted"),
             ("mergeability not settled", verdict["conflict"] == "unknown"),
             (f"checks {_UNREADY[verdict['checks']]}", verdict["checks"] != "passed"),
@@ -344,16 +343,16 @@ def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         record = facts.record(url)
         if record is None or record["state"] not in TERMINAL:
             return None
-        if record["state"] == "MERGED" and not record["mergedAt"]:
+        if record["state"] == "MERGED" and not record["verdict"]["merged_at"]:
             return None  # merged on an event's word alone: the next read of GitHub settles it
         link = f"PR #{record['number']}" if record["repo"] == facts.board_repo else url
         if record["state"] == "MERGED" and not facts.landed(record):
             # merged into an integration branch not yet on main: the work is not delivered
-            facts.note_hold(agent, (f"{link} merged into {verdict_of(record)['base']}, not main",), DONE_HELD)
+            facts.note_hold(agent, (f"{link} merged into {record['verdict']['base']}, not main",), DONE_HELD)
             return None
         part = f"{record['repo']}#{record['number']} {record['state'].lower()}"
-        if record["mergeSha"]:
-            part += f" as {record['mergeSha']}"
+        if record["verdict"]["merge_commit"]:
+            part += f" as {record['verdict']['merge_commit']}"
         parts.append(f"{part} ({link})")
     if not parts:
         return None
@@ -533,7 +532,7 @@ def criteria_checked(facts: TaskFacts, agent: Agent) -> tuple[int, str] | None:
     ships_pr = facts.delivery_phase in facts.sequence(agent)
     if any(
         (record := facts.record(url)) is None
-        or (record["state"] not in TERMINAL and (ships_pr or not record.get("isDraft")))
+        or (record["state"] not in TERMINAL and (ships_pr or not record["verdict"]["draft"]))
         for url in facts.own_prs(agent)
     ):
         # a pull request it cites that has not ended is not shipped nothing; a no-deliver task's open draft is a
@@ -620,8 +619,8 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         record = facts.record(url)
         if record is None:
             continue
-        merged = record["state"] == "MERGED" and record["mergedAt"]
-        if merged and (epoch(record["mergedAt"]) or 0.0) < floor:
+        merged = record["state"] == "MERGED" and record["verdict"]["merged_at"]
+        if merged and (epoch(record["verdict"]["merged_at"]) or 0.0) < floor:
             continue
         if merged:
             parts.append(f"{record['repo']}#{record['number']} merged")
@@ -644,7 +643,7 @@ def open_pulls(
     for url in facts.own_prs(agent):
         record = facts.record(url)
         if record is not None and record["state"] == "OPEN" and problem(record):
-            parts.append(f"{record['repo']}#{record['number']} at {verdict_of(record)['head'][:12]}")
+            parts.append(f"{record['repo']}#{record['number']} at {record['verdict']['head'][:12]}")
     if not parts:
         return None
     proof = "; ".join(parts)
@@ -657,7 +656,7 @@ def pr_checks_failed(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
         facts,
         agent,
         "Pull request checks failed",
-        lambda record: verdict_of(record)["checks"] == "failed",
+        lambda record: record["verdict"]["checks"] == "failed",
     )
 
 
@@ -677,11 +676,11 @@ def pr_failing(facts: TaskFacts, agent: Agent) -> tuple[str, OperatorAsk] | None
 
 def pr_draft(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The open pull requests that are drafts, else None."""
-    return open_pulls(facts, agent, "Pull request is a draft", lambda record: record["isDraft"])
+    return open_pulls(facts, agent, "Pull request is a draft", lambda record: record["verdict"]["draft"])
 
 
 def _conflicts(record: dict[str, Any]) -> bool:
-    return verdict_of(record)["conflict"] == "conflicted"
+    return record["verdict"]["conflict"] == "conflicted"
 
 
 def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
@@ -692,7 +691,7 @@ def pr_conflicting(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
 def rebase_target(facts: TaskFacts, agent: Agent) -> str:
     """The remote branch each conflicting open pull request of the task needs rebased on: its own base, not always main."""
     records = (facts.record(url) for url in facts.own_prs(agent))
-    bases = sorted({verdict_of(r)["base"] for r in records if r is not None and r["state"] == "OPEN" and _conflicts(r)})
+    bases = sorted({r["verdict"]["base"] for r in records if r is not None and r["state"] == "OPEN" and _conflicts(r)})
     return " and ".join(f"origin/{base}" for base in bases)
 
 
@@ -723,7 +722,7 @@ def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
         bool(urls)
         and unready(facts, agent) is None
         and all(
-            (record := facts.record(url)) and record["state"] == "OPEN" and seen.get(url) == verdict_of(record)["head"]
+            (record := facts.record(url)) and record["state"] == "OPEN" and seen.get(url) == record["verdict"]["head"]
             for url in urls
         )
     )
@@ -795,10 +794,10 @@ def landed_refused(facts: TaskFacts, agent: Agent) -> str | None:
         why = "the board holds no record of it"
     elif asked.reason in own:
         why = "it is the task's own pull request"
-    elif record["state"] != "MERGED" or not record["mergedAt"]:
+    elif record["state"] != "MERGED" or not record["verdict"]["merged_at"]:
         why = "it has not merged"
     elif not facts.landed(record):
-        why = f"it merged into {verdict_of(record)['base']}, not the default branch"
+        why = f"it merged into {record['verdict']['base']}, not the default branch"
     elif (states := _own_pull_states(facts, agent)) is None or "OPEN" in states:
         why = "the task's own pull request may be open or unread"
     elif unresolved(agent.get("criteria", ())):
@@ -816,7 +815,7 @@ def landed_requested(facts: TaskFacts, agent: Agent) -> Held:
     record = facts.record(asked.reason) or {}
     return f"landed:{asked.version}", (
         f"{MERGE_EVIDENCE} {asked.reason} landed the fix: {record['repo']}#{record['number']} merged as "
-        f"{record['mergeSha']}, and every criterion is checked."
+        f"{record['verdict']['merge_commit']}, and every criterion is checked."
     )
 
 

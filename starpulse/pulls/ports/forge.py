@@ -72,13 +72,33 @@ class Changes(Protocol):
 
 
 class ForgeFields(Protocol):
-    """The record fields only a forge adapter writes (its per-check results, rollup, required set and mergeability), as
-    the projection of the machine events and CI jobs patches them."""
+    """The records only a forge adapter shapes and writes, as the projection of the machine events and CI jobs opens,
+    patches and reads them."""
 
     #: What each event changes in those fields, by (machine, event).
     deltas: Mapping[tuple[str, str], Patch]
     #: What an event of a task's phase machines changes in them, by event.
     task_deltas: Mapping[str, Patch]
+
+    def opened(self, repo: str, number: int, body: str, at: float) -> Record:
+        """A record for a pull request the events open at `at`."""
+        ...
+
+    def current(self, record: Record, at: float) -> Record:
+        """`record` with its verdict as its fields read now, ready to be judged at `at`."""
+        ...
+
+    def read_at(self, record: Record) -> float:
+        """The time of the latest event or delivery the record holds."""
+        ...
+
+    def times(self, record: Record) -> Record:
+        """The record's read times, which alone moving is no change worth a save."""
+        ...
+
+    def stamped(self, read: float, at: float) -> Record:
+        """The read times of a record read at `read` and changed by an event of `at`."""
+        ...
 
     def stale(self, record: Record, name: tuple[str, str], at: float) -> bool:
         """Whether the record already holds something newer than the event `name` of `at` says of those fields."""
@@ -139,12 +159,15 @@ class ForgeState(Protocol):
         """Whether the record says the forge was asked how the pull request stands, and it was open."""
         ...
 
-    def mark_asked(self, record: Record) -> Record | None:
-        """`record` saying so, None for one that has no place to."""
-        ...
-
     def undelivered(self, record: Record) -> bool:
         """Whether no delivery has written the record and it still reads as the events open one."""
+        ...
+
+    def read_open(
+        self, held: Record | None, repo: str, number: int, found: Verdicts, asked: float
+    ) -> tuple[Record | None, bool]:
+        """What the forge's answer `found`, asked at `asked`, that the pull request is open leaves to save over `held`
+        (None for nothing), and whether it changes what the tasks citing it read."""
         ...
 
 

@@ -2,16 +2,16 @@
 set, rollup, mergeability, changed files, CI trail) in `github_pulls`, beside the verdict record the pull store keeps.
 
 A record read here is the whole one the adapter writes. Saving it keeps those values and publishes the verdict record
-they amount to (`verdict_of`) to the pull store, in one transaction. The record's own `verdict` is the one the events
-projected, null until one says something; the pull store's is what every reader judges."""
+they amount to (`translated`) to the pull store, in one transaction. A record's `said` is the verdict the events
+projected, None until one says something, and its `verdict` the one the pull store holds, which every reader judges."""
 
 from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import Engine, Select, select, tuple_
 
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.event_log.tables import github_pulls, pull_requests
+from starpulse.github.model.verdict import checks_verdict, current
 from starpulse.pulls.adapters.outbound.pulls import INSERTS, PullStore
 
 __all__ = ["GitHubPulls", "last_rollup", "rollups"]
@@ -30,7 +30,8 @@ _FIELDS = (
     "mergeSha",
     "fetchedAt",
 )
-_LATER = ("headRefName", "unresolvedThreads", "title", "rollup", "verdict")
+#: `said` is kept under the `verdict` key of `github_pulls.fields`.
+_LATER = ("headRefName", "unresolvedThreads", "title", "rollup", "said")
 
 
 def _of(repo: str, number: int) -> tuple[Any, Any]:
@@ -47,7 +48,9 @@ class GitHubPulls(PullStore):
 
     def _record(self, row: Any) -> dict[str, Any]:
         identity = {"repo": row["repo"], "number": row["number"], "state": row["state"], "updatedAt": row["updated_on"]}
-        return identity | row["fields"] | {"detail": row.get("detail")}
+        fields = dict(row["fields"])
+        said = fields.pop("verdict", None)
+        return current(identity | fields | {"said": said, "detail": row.get("detail")})
 
     def _stored_row(self, db: Any, record: Mapping[str, Any]) -> Any:
         """The stored `(state, fields, detail)` of the record's pull request, None when there is none."""
@@ -82,8 +85,8 @@ class GitHubPulls(PullStore):
     @staticmethod
     def _guarded(state: str, stored: Mapping[str, Any], row: dict[str, Any]) -> dict[str, Any] | None:
         fetched = stored["fetchedAt"]
-        if row["verdict"] is None:  # a writer that never saw the verdict leaves it as it was
-            row = row | {"verdict": stored.get("verdict")}
+        if row["said"] is None:  # a writer that never saw the verdict leaves it as it was
+            row = row | {"said": stored.get("verdict")}
         rollup = stored.get("rollup")
         if row["rollup"] is None or (rollup or {}).get("at", 0) > row["rollup"].get("at", 0):
             row = row | {"rollup": rollup}
@@ -110,8 +113,14 @@ class GitHubPulls(PullStore):
         return row
 
     @staticmethod
+    def _row(record: dict[str, Any]) -> dict[str, Any]:
+        return PullStore._row(current(record))
+
+    @staticmethod
     def _values(record: Mapping[str, Any]) -> dict[str, Any]:
-        return {name: record[name] for name in (*_FIELDS, *_LATER)}
+        values = {name: record[name] for name in (*_FIELDS, *_LATER)}
+        values["verdict"] = values.pop("said")
+        return values
 
     def _same(self, db: Any, record: dict[str, Any]) -> bool:
         held = self._stored_row(db, record)

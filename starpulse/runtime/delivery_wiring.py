@@ -326,6 +326,7 @@ def policy_actions(
         edit,
         machines={**GITHUB_MACHINES, **SESSION_MACHINES, **feed.machines},
         pulls=pulls,
+        state=GitHubState(pulls),
         cwd=base,
         forge=_forge(),
         sessions=_host(config, harness, base),

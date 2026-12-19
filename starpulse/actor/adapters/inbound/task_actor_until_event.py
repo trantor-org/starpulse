@@ -202,8 +202,8 @@ class UntilEventMixin:
         if agent is None:
             return commit
         records = [record for url in agent["prs"] if (record := pull_record(self._store, url))]
-        latest = sorted(records, key=lambda record: record.get("mergedAt") or "", reverse=True)
-        return next((record["mergeSha"] for record in latest if record["mergeSha"]), None)
+        latest = sorted(records, key=lambda record: record["verdict"]["merged_at"] or "", reverse=True)
+        return next((sha for record in latest if (sha := record["verdict"]["merge_commit"])), None)
 
     def _contains(self: TaskActor, sha: str | None, commit: str | None) -> bool:
         return bool(

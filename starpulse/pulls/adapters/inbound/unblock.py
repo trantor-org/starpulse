@@ -66,10 +66,11 @@ class PinGate:
                 child = records[0]
                 if child["state"] == "CLOSED":
                     continue
-                if child["state"] != "MERGED" or not child["mergeSha"] or not child["mergedAt"]:
+                merge, merged_at = child["verdict"]["merge_commit"], child["verdict"]["merged_at"]
+                if child["state"] != "MERGED" or not merge or not merged_at:
                     return f"{url} is not merged"
                 if path is None:
-                    if not self._built(found[1], child["mergeSha"]):
+                    if not self._built(found[1], merge):
                         return f"the running build does not contain {url}"
                     continue
                 owner = found[1].partition("/")[0]
@@ -79,7 +80,7 @@ class PinGate:
                 projected = {record["url"]: record for record in records}
                 linked = link(projected, self._repos, self._pins)
                 applied = linked[records[0]["url"]].get("applied_by")
-                if not applied and not self._at_head(found[1], child["mergeSha"], path):
+                if not applied and not self._at_head(found[1], merge, path):
                     if failing := self._pins.failing():
                         return f"{url} is merged; a GitHub read failed, so a pin at {path} is unknown: {', '.join(failing)}"
                     return f"{url} is merged but no merged bump pins it at {path} yet"

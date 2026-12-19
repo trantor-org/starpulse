@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "gen:types": "(cd ../.. && ${STARPULSE_PYTHON:-uv run --frozen python} -m starpulse.views.adapters.inbound.fastapi_document) && { [ -d codegen/node_modules ] || pnpm --dir codegen install; } && pnpm --dir codegen run gen:types",
+    "gen:types": "(cd ../.. && ${STARPULSE_PYTHON:-env UV_NO_SYNC=0 uv run --frozen python} -m starpulse.views.adapters.inbound.fastapi_document) && { [ -d codegen/node_modules ] || pnpm --dir codegen install; } && pnpm --dir codegen run gen:types",
     "typecheck": "pnpm run gen:types && tsc --noEmit -p .",
     "lint": "oxlint . --deny-warnings --report-unused-disable-directives",
     "test": "scripts/in-tests-slice.sh vitest run",
