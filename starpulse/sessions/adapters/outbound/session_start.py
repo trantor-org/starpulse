@@ -2,8 +2,9 @@
 
 The service opens a session on the task's model and effort for the named harness and mode, and
 answers `{"task", "url"}` once the session has its bridge, waiting up to a minute for it; a 502 or 504 says why
-it could not. A Resume
-of a task whose session another start is still booting answers `{"task", "deferred": true}`. Its address is the config's `session_start_url`.
+it could not. A start
+still running near that timeout, or a Resume of a task whose session another start is still booting, answers
+`{"task", "deferred": true}`. Its address is the config's `session_start_url`.
 """
 
 import urllib.parse
@@ -66,8 +67,8 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
                 board_fault=board_fault,
             )
         if not isinstance(session, str) or not session:
-            if answer.get("deferred"):  # another start's session is booting: transient, so sent again, nothing parked
-                raise StartFailedError(f"{task} was not started: its session is still starting")
+            if answer.get("deferred"):  # this or another start still runs: transient, so sent again, nothing parked
+                raise StartFailedError(f"{task}'s session is still starting")
             raise StartFailedError(f"the session-start service at {base} named no session for {task}")
         return session
 
