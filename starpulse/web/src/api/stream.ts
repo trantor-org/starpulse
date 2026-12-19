@@ -13,6 +13,9 @@ import { followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { foldTaskChange, levelRowsUrl, PROGRESS_URL, readOfModel, traceUrl, VIEW_MODEL_URL } from "./viewModel";
 
+/** One event of `GET /api/stream`, which holds one of the three. */
+type PageEvent = { health?: Health; task?: TaskChange; session?: HarnessSession };
+
 /** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. */
 export type Link = "live" | "restarting" | "retrying" | "offline" | "stale";
 
@@ -263,8 +266,9 @@ function takeEarlyRead(): EarlyRead | undefined {
 
 /**
  * One read of the board (the reads of the view shown), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
- * then the streams that follow them (the Tasks event stream of GET /api/tasks and the job runs' event stream of GET /api/jobs, from the positions the reads answered, and on the Kanban the sessions stream of GET /api/sessions) and one health subscription (`watch`)
- * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
+ * and, until the board is read, the health stream (`watch`), which the one stream of GET /api/stream then replaces: the health, the
+ * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/jobs. The health
+ * says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
  * a position the server no longer holds (a 410) is read again at once. A page holds what it drew through the drop; its link says so,
  * or that the server is restarting, only when it is not back to the server's whole Board within GRACE_MS.
@@ -399,7 +403,8 @@ export function openStream(
     };
     open = { close: () => ((over = true), streams.forEach((s) => s.close())) };
     [reading, connected, fresh] = [true, false, false];
-    streams.push(watch({ health: onHealth, end }));
+    const health = watch({ health: onHealth, end });
+    streams.push(health);
     readJobsNow = readProgressNow = null;
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
@@ -538,10 +543,15 @@ export function openStream(
       });
       waiting = next;
     };
-    const from = `/api/tasks?from=${read.tasks.position}`;
-    streams.push(followEvents<TaskChange>(kanban ? from : `${from}&view=${name}`, { change, end }, post));
-    // the stream sends each session as it stands, then each whose state changes
-    if (kanban) streams.push(followEvents<HarnessSession>(`${KANBAN_READS.sessions}?stream=true`, { change: (row) => fold(holdSession(held!, row)), end }, post));
+    // From here one stream carries the health, the task changes and, on the Kanban, the sessions: a browser opens six
+    // connections to a cleartext origin, which every tab of it shares. The sessions are sent as they stand, then as they change.
+    health.close();
+    const follow = (e: PageEvent) => {
+      if (e.health) onHealth(e.health);
+      else if (e.task) change(e.task);
+      else if (e.session) fold(holdSession(held!, e.session));
+    };
+    streams.push(followEvents<PageEvent>(`${KANBAN_READS.stream}?from=${read.tasks.position}${kanban ? "&sessions=true" : `&view=${name}`}`, { change: follow, end }, post));
     const everyMachine = async () => {
       if (!kanban) return;
       await kanban.every();

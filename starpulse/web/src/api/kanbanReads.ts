@@ -8,7 +8,7 @@ import { TRAIL, taskOfCard } from "./viewModel";
 export const KANBAN_READS = {
   board: "/api/board", health: "/api/health", tasks: "/api/tasks", task: "/api/tasks/{id}", taskRows: "/api/tasks/{id}/rows", taskMoves: "/api/tasks/{id}/moves", taskSpend: "/api/tasks/{id}/spend",
   milestones: "/api/milestones", machines: "/api/machines", machine: "/api/machines/{name}", rows: "/api/machines/{name}/rows",
-  sessions: "/api/sessions",
+  sessions: "/api/sessions", stream: "/api/stream",
 } as const;
 
 /** The most rows a page of a list read holds. */

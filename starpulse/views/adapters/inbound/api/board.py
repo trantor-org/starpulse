@@ -65,9 +65,13 @@ def harnesses(request: Request) -> HarnessConfig:
     return HarnessConfig.model_validate(kept.as_json())
 
 
+def rendered_health(state: dict) -> str:
+    """One health as a stream sends it."""
+    return encode("health_change", state).decode()
+
+
 def health_changes(request: Request) -> Response:
-    render = lambda state: encode("health_change", state).decode()  # noqa: E731
-    return seams(request).streams.health(request, render)
+    return seams(request).streams.health(request, rendered_health)
 
 
 def routes(api: Api) -> list[ApiRoute]:

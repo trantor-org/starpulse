@@ -77,15 +77,16 @@ function server(read: typeof READ = READ) {
   const holds: (() => void)[] = [];
   const models: string[] = [];
   const operations: string[] = [];
-  let rest = false; // whether the open tasks stream is GET /api/tasks, whose events are bare TaskChanges
+  let rest = false; // whether the open tasks stream is GET /api/stream, whose events each hold a health, a task or a session
+  let combined: ReadableStreamDefaultController<Uint8Array> | undefined;
   const post = async (url: string, init?: RequestInit) => {
     if (control.down) throw new Error("unreachable");
     const body = url === "/graphql" ? (JSON.parse(String(init?.body)) as { query: string; operationName?: string }) : null;
     if (body?.operationName) operations.push(body.operationName);
     // a view's document holds its query and its subscription both: the operation it names says which one runs
-    const events = url.startsWith("/api/tasks?from=");
+    const events = url.startsWith("/api/stream?");
     const jobsEvents = url.startsWith("/api/jobs?from=");
-    const field = url === "/api/health" ? "health" : url === "/api/sessions?stream=true" ? "sessions" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
+    const field = url === "/api/health" ? "health" : jobsEvents ? "jobs" : events ? "tasks" : body?.operationName ? (/Changes$/.test(body.operationName) ? "tasks" : undefined) : /subscription[^{]*{\s*(\w+)/.exec(body?.query ?? "")?.[1];
     // the one request each view's read starts with
     const model = url === "/api/board" || url === "/api/views/star-map/model";
     if (model) models.push(url);
@@ -109,6 +110,8 @@ function server(read: typeof READ = READ) {
       return new Response(new ReadableStream<Uint8Array>({
         start: (c) => {
           [open[field], pings[field], ping] = [c, quiet, setInterval(() => control.silent || c.enqueue(PING), PING_MS)];
+          // the one stream of a drawn Board carries its health and sessions beside its tasks
+          if (events) [combined, open.health, open.sessions, pings.health, pings.sessions] = [c, c, c, quiet, quiet];
           // as fetch errors an aborted body; one `end` already closed has nothing left to error
           init?.signal?.addEventListener("abort", () => {
             quiet();
@@ -120,8 +123,10 @@ function server(read: typeof READ = READ) {
     }
     return listed(url, read) ?? Response.json(model ? modelOf(read) : { data: read });
   };
-  const push = (field: string, data: unknown) =>
-    open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(field === "jobs" || field === "health" || (field === "tasks" && rest) ? data : { data: { [field]: data } })}\n\n`));
+  const push = (field: string, data: unknown) => {
+    const one = open[field] === combined && { [field === "tasks" ? "task" : field === "sessions" ? "session" : field]: data };
+    open[field].enqueue(new TextEncoder().encode(`event: next\ndata: ${JSON.stringify(one || (field === "jobs" || field === "health" || (field === "tasks" && rest) ? data : { data: { [field]: data } }))}\n\n`));
+  };
   const end = (field: string) => {
     pings[field]();
     open[field].close();
@@ -137,6 +142,43 @@ describe("openStream", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it.each([
+    ["kanban", ["/api/stream?from=7&sessions=true"]],
+    ["star-map", ["/api/stream?from=7&view=star-map", "/api/jobs?from=3"]],
+  ] as const)("holds open on the %s only %j once the Board is drawn, so a second tab has connections left to read with", async (view, held) => {
+    const s = server();
+    const opened: [string, AbortSignal][] = [];
+    const post = (url: string, init?: RequestInit) => {
+      if ((init?.headers as Record<string, string> | undefined)?.accept === "text/event-stream") opened.push([url, init!.signal!]);
+      return s.post(url, init);
+    };
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, view);
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(opened.filter(([, signal]) => !signal.aborted).map(([url]) => url)).toEqual(held);
+    stream.close();
+  });
+
+  it("takes the health, task changes and sessions off the Kanban's one stream", async () => {
+    const s = server();
+    const skies: Snapshot[] = [], builds: string[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {}, build: (id) => void builds.push(id) }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const session = { session: "s-1", harness: "claude-code", task: { uuid: "u-1", key: "TASK-1" }, state: "working" };
+    s.push("health", { ...HEALTH, build: "b2" });
+    s.push("tasks", { position: 8, id: "TASK-1", event: null, card: summary(task("TASK-1", "done")) });
+    s.push("sessions", session);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([builds, lanes(skies.at(-1)!), skies.at(-1)!.sessions]).toEqual([["b2"], ["TASK-1:done"], [session]]);
+    stream.close();
   });
 
   it("reads the times in the read index.html's head started as epoch seconds, as every later read does", async () => {

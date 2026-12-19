@@ -59,13 +59,12 @@ afterEach(() => {
 
 describe("the Admin page's scheduler and health", () => {
   it("draws the Autopilot card from /api/scheduler and follows /api/health, with no request to /graphql", async () => {
-    const health = events(), scheduler = events(), tasks = events(), sessions = events(), asked: string[] = [];
+    const health = events(), scheduler = events(), one = events(), asked: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       asked.push(String(url));
       if (url === "/api/health") return health.response;
       if (url in EMPTY) return Response.json(EMPTY[url]);
-      if (url === "/api/tasks?from=7") return tasks.response;
-      if (url === "/api/sessions?stream=true") return sessions.response;
+      if (url === "/api/stream?from=7&view=star-map" || url === "/api/stream?from=7&sessions=true") return one.response;
       if (url === "/api/scheduler?from=1") return scheduler.response;
       if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
       return new Response("{}", { status: 503 });
@@ -79,8 +78,10 @@ describe("the Admin page's scheduler and health", () => {
 
     await vi.waitFor(() => expect(document.querySelector('[role="switch"][aria-label="Autopilot"]')?.getAttribute("aria-checked")).toBe("true"));
     await vi.waitFor(() => expect(asked).toContain("/api/scheduler?from=1"));
-    health.send(HEALTH);
-    health.send({ ...HEALTH, build: "b2" });
+    // the health stream until the Board is drawn, then the page's one stream
+    await vi.waitFor(() => expect(asked.some((url) => url.startsWith("/api/stream?"))).toBe(true));
+    one.send({ health: HEALTH });
+    one.send({ health: { ...HEALTH, build: "b2" } });
     await vi.waitFor(() => expect(pageBuild.outdated()).toBe(true));
 
     scheduler.send({ ...STATUS, enabled: false });
