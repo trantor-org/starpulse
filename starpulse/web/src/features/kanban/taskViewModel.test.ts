@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, dependencyRows, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
 import { detailOf } from "../../tests/taskViewFixtures";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
@@ -9,6 +9,16 @@ const record = {
   description: "d", plan: "1. a", notes: "n", acceptanceCriteria: [{ n: 1, text: "a gate", checked: true }], definitionOfDone: [],
 };
 const reply = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+
+describe("dependencyRows", () => {
+  it("names the criterion a task waits on beside the title and lane of the task that holds it", () => {
+    const task = (id: string, dependencies: string[]) => ({ id, title: `title of ${id}`, lane: "ready", labels: [], dependencies }) as unknown as KanbanTask;
+
+    const { dependsOn } = dependencyRows([task("TASK-1", []), task("TASK-2", ["TASK-1#2"])], task("TASK-2", ["TASK-1#2"]));
+
+    expect(dependsOn).toMatchObject([{ id: "TASK-1#2", title: "title of TASK-1", lane: "ready" }]);
+  });
+});
 
 describe("taskActivity", () => {
   const step = (event: string, state: string, at: number) => ({ event, state, at });

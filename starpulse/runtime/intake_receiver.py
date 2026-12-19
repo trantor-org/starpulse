@@ -23,19 +23,19 @@ from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.head_rollups import last_rollup
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
+from starpulse.github.adapters.inbound.github_intake import GitHubAdapter
 from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACHINE
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code
 from starpulse.harness.adapters.outbound import step_seconds
 from starpulse.intake import core, otel
 from starpulse.intake.port import Adapter, Halted
-from starpulse.pulls.adapters.inbound.github_intake import GitHubAdapter
-from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 from starpulse.runs.adapters.inbound.ingest import tokens as ingest_tokens

@@ -1,4 +1,4 @@
-"""The Delivery context's start, from the collaborators `starpulse worker pulls` and `contexts` hand it."""
+"""The Pulls context's start, from the collaborators `starpulse worker pulls` and `contexts` hand it."""
 
 import os
 import threading
@@ -26,23 +26,23 @@ from starpulse.event_log.start_requests import follow_failed, follow_restarts, f
 from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge
+from starpulse.github.adapters.outbound.forge_reads import GitHubReads
+from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.github.adapters.outbound.head_reader import GitHubReader
 from starpulse.github.adapters.outbound.installation_token import installation_token
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
+from starpulse.github.adapters.outbound.main_green import MainGreen
+from starpulse.github.adapters.outbound.pin_reader import GitHub
+from starpulse.github.adapters.outbound.pull_conflicts import Conflicts
+from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
 from starpulse.harness.model.harness import SESSION_MACHINES
 from starpulse.machine_engine.model.state_roles import StateRoles
 from starpulse.pulls.adapters.outbound.card_prs import restate_all, restater, saved
-from starpulse.pulls.adapters.outbound.forge_reads import GitHubReads
-from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
 from starpulse.pulls.adapters.outbound.log_ingest import LogIngest
-from starpulse.pulls.adapters.outbound.main_green import MainGreen
-from starpulse.pulls.adapters.outbound.pin_reader import GitHub
-from starpulse.pulls.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.pulls.adapters.outbound.pull_links import PullLinks
-from starpulse.pulls.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
 from starpulse.pulls.adapters.outbound.pull_requests import PullRequests, coalesced
 from starpulse.pulls.adapters.outbound.unfinished import pushed_work, submodule_paths
 from starpulse.pulls.model.pins import LiveBuild, running_commit
@@ -69,7 +69,7 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.sessions.ports.harness import SessionHarness
 lazy from starpulse.event_log.store.policy_registry import follow_written
 lazy from starpulse.github.adapters.outbound.app_jwt import app_jwt
-lazy from starpulse.pulls.application.commands.ci_trail import CiTrail
+lazy from starpulse.github.application.commands.ci_trail import CiTrail
 lazy from starpulse.sessions import identity
 lazy from starpulse.views.application.commands.links import answer_link
 lazy from starpulse.views.application.commands.starts import answer_start
@@ -345,7 +345,7 @@ def start_delivery(
     after_project: Callable[[], None] | None = None,
     base: Path | None = None,
 ) -> tuple[TaskActor | None, Callable[[], None] | None]:
-    """Start the Delivery context: the task actor, the projection of the pull store to the Board,
+    """Start the Pulls context: the task actor, the projection of the pull store to the Board,
     and the unblock of dependents, as `config` asks. Returns the actor and the projection's ask (call it when the store
     changed), each None when not started.
 

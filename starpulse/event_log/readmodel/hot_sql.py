@@ -229,7 +229,12 @@ def _card_dependencies(shape: Shape) -> str:
     """The dependencies as the `dependencies` resolver draws them, one per `task_dependencies` row."""
     fixed = {
         "kind": "upper(dependency.kind)",
-        "criterion": "NULL",
+        "criterion": (
+            f"(SELECT CAST(substr(need.value, instr(need.value, '#') + 1) AS INTEGER) "
+            f"FROM json_each({_column('dependency_needs')}) AS need "
+            f"WHERE lower(substr(need.value, 1, instr(need.value, '#'))) = lower(dependency.value) || '#' "
+            f"ORDER BY need.key LIMIT 1)"
+        ),
         "question": "NULL",
         "source": "dependency.source",
         "done": """json(CASE WHEN dependency."done" THEN 'true' ELSE 'false' END)""",

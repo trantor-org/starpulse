@@ -25,10 +25,10 @@ from starpulse.github.model.checks import HeadRequired, no_head_checks, required
 from starpulse.github.model.cursor import Cursor
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.reconcile import epoch
+from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.github.ports.cursor import Cursors
 from starpulse.pulls.adapters.outbound.pull_events import REPORT_RESULTS, bare_detail
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.required import rollup_state, with_missing
 
 __all__ = [
     "PULL_READS",

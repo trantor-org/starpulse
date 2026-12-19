@@ -21,7 +21,7 @@ closed: it then applies to that one alone, and to none once the store holds it c
 whatever the record's age: the board reads a pull request as checks passed only when the rollup of its current head
 says so. A reopen
 (`PR_REOPENED`) is the reverse: it applies to a closed record, never a merged one, by the same naming. A record a webhook delivery
-(`starpulse.pulls.adapters.inbound.pull_deliveries`) writes carries what the events cannot: head branch, base, body,
+(`starpulse.github.adapters.inbound.pull_deliveries`) writes carries what the events cannot: head branch, base, body,
 merge commit and changed files.
 """
 

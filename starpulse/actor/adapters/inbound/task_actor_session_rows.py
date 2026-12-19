@@ -8,6 +8,7 @@ from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.derivation import SessionEvent
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, STARTED
+from starpulse.board.model import criteria
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.harness.model.harness import WOKE
 from starpulse.metrics.adapters.outbound import sieve
@@ -103,7 +104,7 @@ class SessionRowsMixin:
             or derivation.question(agent) != asked
         ):
             return
-        cleared: dict[str, Any] = {"ask": None}
+        cleared: dict[str, Any] = {"ask": None, criteria.WITHDRAW_ASK: True}
         comment = "The start that failed no longer matters: its holder is at work."
         if agent["state"] == working:
             written = self._apply(name, cleared, comment)

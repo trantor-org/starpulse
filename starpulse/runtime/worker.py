@@ -1,6 +1,6 @@
 """`starpulse worker <context>`: one bounded context as its own process, beside `serve`.
 
-`api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Delivery context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
+`api` is the Page API, run by `starpulse.views.bin.api_worker` on the socket `serve` hands it; `pulls` is the Pulls context (the pull request store's projection from the machine events and its manual refresh, the task actor and the release of
 dependents); `scheduler` is the Scheduler context, run by `starpulse.scheduler.bin.scheduler_worker`; `runs` is the
 Runs context, run by `starpulse.runs.bin.runs_worker`; `github-actions`, `systemd`, `temporal` and `woodpecker` are the run Adapters, each run by `serve`'s `contexts` child for the `[[runs]]` instances that name it, run by
 `starpulse.runs.bin.adapter_worker`; `board` is the Board context's writer (the Start Criteria dating), run by `starpulse.board.bin.board_worker`;
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.context == "api":
         gc.disable()  # what a boot allocates lives on, so collecting while it does only costs 0.5 s of a reload
         from starpulse.cli import doctor
-        from starpulse.pulls.adapters.outbound.github import GITHUB_MACHINES
+        from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
         from starpulse.runtime import buckets, listen, sched, wiring
         from starpulse.runtime.assembly import assemble, documents, intake_metrics
         from starpulse.runtime.config import discover
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> None:
             followers=followers, hold=hold, relay=event_relay.start,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
-    from starpulse.pulls.adapters.outbound.pin_reader import GitHub
+    from starpulse.github.adapters.outbound.pin_reader import GitHub
     from starpulse.pulls.bin import pulls_worker
     from starpulse.runtime import buckets
     from starpulse.runtime.delivery_wiring import start_delivery

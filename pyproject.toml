@@ -115,7 +115,8 @@ name = "entrypoints, producers, derived features and the core are layered, and s
 type = "layers"
 # Four tiers, each importing only the tiers below it and `contracts`. Features on one `|` line are independent; a line
 # of its own marks a named edge (the ADR "StarPulse Is Layered Around Its Event Log"): the `runtime` composition root
-# builds every context and starts its `bin` workers, `views` draws the contexts for people, `pulls` reads GitHub Actions runs from `runs`,
+# builds every context and starts its `bin` workers, `views` draws the contexts for people, `github` answers Pulls' forge
+# ports and writes its store, `pulls` reads GitHub Actions runs from `runs`,
 # `scheduler` samples the board feed and the harness machine, the Board (model, adapters and feed) sits under the
 # features that read it, and the
 # history store in `metrics` reads `machine_engine`.
@@ -126,6 +127,8 @@ layers = [
     "starpulse.cli",
     # the task actor reads the producers and no producer reads it
     "starpulse.actor",
+    # the forge adapter drives Pulls, and only the composition roots and Runs read it (contract `github-adapter-private`)
+    "starpulse.github",
     # producers
     "starpulse.pulls | starpulse.scheduler | starpulse.bridge",
     "starpulse.sessions",
@@ -135,11 +138,15 @@ layers = [
     "starpulse.board",
     # core
     "starpulse.event_log",
-    "starpulse.machine_engine | starpulse.github",
+    "starpulse.machine_engine",
     "starpulse.contracts",
 ]
-# The two composition roots share one root config loader, which sits in `runtime`.
-ignore_imports = ["starpulse.cli.** -> starpulse.runtime.config"]
+# The two composition roots share one root config loader, which sits in `runtime`. Runs' GitHub Actions reader shares
+# the forge adapter's REST transport.
+ignore_imports = [
+    "starpulse.cli.** -> starpulse.runtime.config",
+    "starpulse.runs.adapters.outbound.github_actions -> starpulse.github.adapters.outbound.rest",
+]
 
 [[tool.importlinter.contracts]]
 id = "page-contract"
@@ -159,13 +166,20 @@ forbidden_modules = ["starpulse.contracts.api"]
 
 [[tool.importlinter.contracts]]
 id = "github-adapter-private"
-name = "The task actor, the Board and Views do not import the GitHub adapter"
+name = "Only the runtime, the CLI and Runs import the GitHub adapter"
 type = "forbidden"
-# A forge's readers and models reach them as ports and values the composition roots hand in. Indirect imports are
-# allowed while adapter modules still sit in `pulls`, which the actor and Views read.
-source_modules = ["starpulse.actor", "starpulse.board", "starpulse.views"]
+# A forge's readers and models reach every other context as ports and values the composition roots hand in. The source
+# wildcard lists every top-level package, so a new one is held too; the ignores are the three that may import it. A
+# context reaching the adapter through a composition root is allowed.
+source_modules = ["starpulse.*"]
 forbidden_modules = ["starpulse.github"]
 allow_indirect_imports = true
+ignore_imports = [
+    "starpulse.runtime.** -> starpulse.github.**",
+    "starpulse.cli.** -> starpulse.github.**",
+    "starpulse.runs.** -> starpulse.github.**",
+]
+unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]
 id = "store-table-private"

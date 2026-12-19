@@ -1,4 +1,4 @@
-"""`starpulse worker pulls`: the Delivery context as its own process, beside `serve`.
+"""`starpulse worker pulls`: the Pulls context as its own process, beside `serve`.
 
 It is the pull request store's projection from the machine events and the webhook deliveries, the task actor and the
 release of dependents. It reads the config and the history database `serve` does and meets `serve` only in the event log
