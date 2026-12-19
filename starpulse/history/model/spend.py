@@ -32,11 +32,24 @@ from typing import Any
 
 from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 
-__all__ = ["CLASSES", "FLAG_RATIO", "PHASES", "Weight", "phases", "task_spend", "time_in_phases", "weight", "wte"]
+__all__ = [
+    "CLASSES",
+    "FLAG_RATIO",
+    "PEER_HOURS",
+    "PHASES",
+    "Weight",
+    "phases",
+    "task_spend",
+    "time_in_phases",
+    "weight",
+    "wte",
+]
 
 #: A peer's phase row, as the norms weigh it: (task, phase) to its (profile, wte).
 Peers = Mapping[tuple[str, str], tuple[str, float]]
 
+#: How far back a task's peers entered a board state, in hours, for its spend to be weighed against theirs.
+PEER_HOURS = 168.0
 #: How many times its cell's median a task's weighted tokens must reach to be flagged.
 FLAG_RATIO = 3
 #: The phases a task passes through, in order.
