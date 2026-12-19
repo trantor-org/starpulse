@@ -17,7 +17,7 @@ export { archiveDialogKey } from "../features/kanban/archive";
 export { postFreeze } from "../features/kanban/freeze";
 export {
   CLOSED, actorFault, applySuggestion, ciTone, clearFilters, filtersActive, hideMilestone, hideTask, offBoardTask, sessionChip, show, showAll,
-  stackStep, toggleFold, unstacked, withRecordPulls, workedTotal,
+  stackStep, toggleFold, unstacked, withRecordPulls, laneTotal,
   type KanbanTask, type PhaseAt, type Prefs, type Stack, type StackEvent, type StackOpen,
 } from "../features/kanban/kanbanModel";
 export { linkedTask, loadPrefs, savePrefs, withoutFilters } from "../features/kanban/kanbanPrefs";

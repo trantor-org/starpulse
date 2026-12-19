@@ -209,9 +209,16 @@ const span = (seconds: number) => {
   return h < 1 ? `${m}m` : h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 };
 
-/** A working card's time in its lane over every stay, the open one included, and how many stays; null for any other card. */
-export const workedTotal = (t: KanbanTask, now: number, working: string | null | undefined) =>
-  t.worked && t.entered && t.lane === working ? { text: span(t.worked.seconds + Math.max(0, now - t.entered)), stays: t.worked.stays + 1 } : null;
+/** From these many seconds in its lane, a card in Review or Needs attention draws its time in the warning colour and then in red. */
+const WARM_S = 15 * 60, LATE_S = 30 * 60;
+
+/** A card's time in its lane over every stay, the open one included, how many stays and the colour it has grown to; null when the server gave no time. */
+export const laneTotal = (t: KanbanTask, now: number, roles: Roles) => {
+  if (!t.worked || !t.entered) return null;
+  const seconds = t.worked.seconds + Math.max(0, now - t.entered);
+  const judged = t.lane === roles.review || t.lane === roles.attention;
+  return { text: span(seconds), stays: t.worked.stays + 1, tone: !judged || seconds < WARM_S ? "" : seconds < LATE_S ? "warm" : "late" };
+};
 
 export const sessionChip = (t: KanbanTask, now: number): SessionChip | null => {
   const a = t.sessionActivity;

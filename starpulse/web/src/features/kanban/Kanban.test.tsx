@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -17,12 +18,11 @@ const task: KanbanTask = {
 const draw = (compact: boolean) => renderToStaticMarkup(<Card task={task} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={compact} />);
 
 describe("a Kanban card's density", () => {
-  it("keeps the footer of dependencies, model and effort, and assignee, and no labels, when comfortable", () => {
+  it("keeps the footer of dependencies and assignee, and no labels, when comfortable", () => {
     const html = draw(false);
 
     expect(html).toContain('class="foot"');
     expect(html).not.toContain("needs-review");
-    expect(html).toContain("deep · high");
     expect(html).toContain("alice");
     expect(html).not.toContain("compact");
   });
@@ -37,6 +37,49 @@ describe("a Kanban card's density", () => {
     expect(html).toContain("A title long enough");
     expect(html).toContain("red proven");
     expect(html).toContain("1m");
+  });
+});
+
+describe("a Kanban card's time in its lane", () => {
+  const NAMES = { ready: "Ready", waiting: "Waiting", in_progress: "In Progress", review: "Review", verifying: "Verifying", needs_attention: "Needs attention" };
+  const drawIn = (lane: string, marks: Parameters<typeof Card>[0]["marks"] = {}, compact = false) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(<Card task={{ ...task, lane, entered: 100, worked: { seconds: 7200, stays: 2 } }} now={160} marks={marks} names={NAMES} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} compact={compact} />);
+    return host;
+  };
+
+  it.each(Object.entries(NAMES))("is the last item of a %s card's footer, over every stay, and not in its top row", (lane, name) => {
+    const host = drawIn(lane), total = [...host.querySelectorAll(".foot *")].at(-1)!;
+
+    expect([total.classList.contains("worked"), total.textContent, total.getAttribute("title")]).toEqual([true, "2h 1m", `${name} 2h 1m in total over 3 stays`]);
+    expect(host.querySelector(".top .worked")).toBeNull();
+  });
+
+  it.each([
+    ["compact", {}, true],
+    ["claiming", { claim: { from: "ready", phase: "waiting", at: null } }, false],
+    ["saving", { saving: true }, false],
+  ] as [string, Parameters<typeof Card>[0]["marks"], boolean][])("is not drawn on a %s card", (_, marks, compact) => {
+    expect(drawIn("in_progress", marks, compact).querySelector(".worked")).toBeNull();
+  });
+});
+
+describe("a Kanban task's model and effort", () => {
+  it.each(LIFECYCLE_ROLES.lanes!)("are not on its %s card, nor a model dot", (lane) => {
+    const html = renderToStaticMarkup(<Card task={{ ...task, lane }} now={160} marks={{}} names={{}} roles={LIFECYCLE_ROLES} onOpen={() => {}} dismiss={() => {}} />);
+
+    for (const gone of ["deep", "high", "<i style"]) expect(html).not.toContain(gone);
+  });
+
+  it("stay in the task modal's Details", () => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <TaskView task={task} tasks={[]} roles={LIFECYCLE_ROLES} record={null} lane="" now={0} open={() => {}} milestones={[]} refusal={null} startNote={null}
+        saving={false} claiming={false} close={() => {}} hide={() => {}} starMap={() => {}} move={() => {}} start={() => {}} />,
+    );
+    const rows = [...host.querySelectorAll(".props tr")].map((r) => r.textContent);
+
+    expect(rows).toEqual(expect.arrayContaining(["modeldeep", "efforthigh"]));
   });
 });
 
