@@ -94,7 +94,6 @@ def bare_detail(at: float) -> dict[str, Any]:
     return {
         "mergedAt": None,
         "mergeSha": None,
-        "behindMain": None,
         "files": None,
         "ci": ci | {"commits": {"nodes": []}, "timelineItems": {"nodes": []}},
     }

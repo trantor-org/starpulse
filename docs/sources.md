@@ -226,7 +226,7 @@ A consumer that is down delays its work only: the stream holds its messages.
    reset with no attempt spent, and no read is made before then.
 4. The `pulls` consumer applies deliveries in the stream's order and hands a merge to the task actor in the same process as it commits, so a Review task moves to Done with no wait on a poll.
    The `pull-reads` consumer takes only `push` and `repository_ruleset` deliveries and makes their GitHub reads on a
-   thread of its own, so a push's compare per open pull request never holds up a `pulls` write. A push to a base branch
+   thread of its own, so a push's mergeability read per open pull request never holds up a `pulls` write. A push to a base branch
    also asks GitHub whether each open pull request it may have moved still merges. GitHub sends no delivery for that, so
    when the answer differs from the record's for the same head, the consumer posts the `pull-request` machine's
    `CONFLICTED` or `MERGEABLE` for the task that holds the pull request; its event id names the head and the base tip.
