@@ -66,7 +66,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
   if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  if (path === "/api/tasks" && /^(doneWithinDays|completeTime)=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at })));
+  if (path === "/api/tasks" && /^(doneWithinDays|completeTime)=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at, completeTime: at })));
   if (path === "/api/tasks" && query.startsWith("archiveTime=")) return page(Array.from({ length: tasks.archivedToday }, (_, i) => ({ ...summary(task(`TASK-${900 + i}`, "ready")), archiveTime: Date.now() / 1000 })));
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
@@ -739,6 +739,80 @@ describe("openStream", () => {
       expect(reads()).toBe(1);
       s.push("tasks", changed("TASK-1", { state: "done" }, 9));
       await settle();
+      expect(reads()).toBe(2);
+      stream.close();
+    });
+
+    it("keeps the longer lane path when an older trace read answers last", async () => {
+      const s = server(BUILT);
+      const longer = { ...LANE_ROW, trail: [...LANE_ROW.trail, { state: "done", event: "to_done", at: 109 }] };
+      let answer = () => {};
+      const gate = new Promise<void>((go) => (answer = go));
+      let traces = 0;
+      const post = async (url: string, init?: RequestInit) => {
+        if (url !== TRACE) return s.post(url, init);
+        if (++traces > 1) return Response.json({ position: 9, items: [longer] });
+        await gate;
+        return Response.json({ position: 7, items: [LANE_ROW] });
+      };
+      const skies: Snapshot[] = [];
+      const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "star-map");
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantTrace("TASK-1");
+      s.push("tasks", changed("TASK-1", { state: "done" }, 9));
+      await settle();
+      answer();
+      await settle();
+
+      expect([traces, skies.at(-1)!.lanePaths?.["TASK-1"]]).toEqual([2, longer.trail]);
+      stream.close();
+    });
+
+    it("gives up on a trace read that never answers, so a later hover asks again", async () => {
+      // the native timeout signal ignores the fake clock
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const c = new AbortController();
+        setTimeout(() => c.abort(new DOMException("timed out", "TimeoutError")), ms);
+        return c.signal;
+      });
+      const s = server(BUILT);
+      let traces = 0;
+      const post = (url: string, init?: RequestInit) => {
+        if (url !== TRACE) return s.post(url, init);
+        traces++;
+        return new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(init.signal?.reason)));
+      };
+      const stream = openStream({ snapshot: () => {}, live: () => {} }, post, undefined, "star-map");
+      await settle();
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantTrace("TASK-1");
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      stream.wantTrace("TASK-1");
+      await settle();
+
+      expect(traces).toBe(2);
+      stream.close();
+    });
+
+    it("reads the In Progress level again on a step of the round machine, whatever its name", async () => {
+      const [board, level, round] = PHASED.board.machines;
+      const renamed = { ...level!, record: { ...(level as unknown as { record: object }).record, children: [{ machine: "critique", state: "qa" }] } };
+      const { s, stream } = await open({ ...PHASED, board: { ...PHASED.board, machines: [board!, renamed, { ...round!, name: "critique" }] } } as typeof PHASED);
+      s.push("health", HEALTH);
+      await settle();
+      const reads = () => s.seen.filter((q) => q === TRACE).length;
+      stream.wantProgress();
+      await settle();
+      expect(reads()).toBe(1);
+
+      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { id: "e8", machine: "critique", event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
+      await settle();
+
       expect(reads()).toBe(2);
       stream.close();
     });

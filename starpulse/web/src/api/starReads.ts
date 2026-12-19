@@ -33,8 +33,8 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
   if (!geometry) throw new Error("no answer: the board's machine");
   const listed = new Set(open.items.map((t) => t.id));
   const gone = new Map([...completed.items, ...archived.items].filter((t) => !listed.has(t.id) && t.state === board.roles.done).map((t) => [t.id, t]));
-  const settled: GqlSettled[] = [...gone.values()].map(({ id, state, updatedAt, title, model, effort, milestone, labels }) => ({
-    id, state, at: updatedAt ?? null, created: null, title, model: model ?? null, effort: effort ?? null, milestone: milestone ?? "", labels,
+  const settled: GqlSettled[] = [...gone.values()].map(({ id, state, completeTime, title, model, effort, milestone, labels }) => ({
+    id, state, at: completeTime ?? null, created: null, title, model: model ?? null, effort: effort ?? null, milestone: milestone ?? "", labels,
   }));
   const today = midnight();
   return {
