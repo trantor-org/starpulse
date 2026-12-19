@@ -5,7 +5,7 @@ fails when a table or a response DTO differs from its model. A field with a clos
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """
 
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
@@ -71,6 +71,8 @@ class LinkRow(_Row):
 class RequiredCheck(TypedDict):
     name: str
     result: str
+    #: When the run or report that set the result happened; absent from a result a read of the forge stored.
+    at: NotRequired[float]
 
 
 class UnresolvedThread(TypedDict):

@@ -401,6 +401,8 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
       if (!current || (!d && !adopt)) return;
       if (d) setDetail(d);
       if (d && adopt) { recordRead.current = attempt; setRecord(recordOf(d, { done, waiting })); }
+      // nothing edits the Start Criteria, so they follow the task's lane while the edit base stays
+      else if (d) setRecord((had) => had && { ...had, start_criteria: recordOf(d, { done, waiting }).start_criteria });
       setFailed(!d);
     });
     return () => { current = false; };

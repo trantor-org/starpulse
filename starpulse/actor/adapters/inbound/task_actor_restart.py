@@ -74,6 +74,9 @@ class RestartMixin:
         if not written.ok:
             logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
             return not written.transient
+        if (now := sessions.running(holder)) is not None and now.busy:  # woken while the checkpoint was written
+            self._not_restarted(name, holder, f"session {holder} is not idle: {now.busy}")
+            return True
         try:
             sessions.stop(running)
         except SessionRefused as refused:

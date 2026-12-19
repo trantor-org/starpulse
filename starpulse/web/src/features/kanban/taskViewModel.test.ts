@@ -416,6 +416,13 @@ describe("a task's rows read over those the stream held", () => {
     expect(mergeRows(read, held)).toEqual([{ machine: "ci", state: "s3", at: 3, steps: 3, trail: [step(1), step(2), step(3)] }]);
   });
 
+  it("keeps the held row's fields the read does not carry, when the held one has moved since", () => {
+    const read = [{ machine: "ci", state: "s2", at: 2, steps: 2, trail: [step(1), step(2)] }];
+    const held = [{ machine: "ci", state: "s3", at: 3, steps: 1, trail: [step(3)], source: "mapped" as const }];
+
+    expect(mergeRows(read, held)[0]).toMatchObject({ state: "s3", source: "mapped" });
+  });
+
 });
 
 describe("a task's machine rows", () => {

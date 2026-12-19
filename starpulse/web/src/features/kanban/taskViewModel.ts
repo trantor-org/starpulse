@@ -409,7 +409,7 @@ export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machin
     if (!had || r.at >= had.at) rows.set(r.machine, { ...had, ...r });
     else {
       const since = had.trail.filter((s) => s.at > r.at);
-      rows.set(r.machine, { ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...r.trail, ...since] });
+      rows.set(r.machine, { ...had, ...r, state: had.state, at: had.at, steps: (r.steps ?? 0) + since.length, trail: [...r.trail, ...since] });
     }
   }
   return [...rows.values()];
