@@ -34,12 +34,10 @@ from sqlalchemy import (
 from starpulse.contracts.doc_types import DocType
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import (
-    Checks,
     Effort,
     Harness,
     LinkRole,
     MachineStateRole,
-    Mergeable,
     PullState,
     RunStatus,
 )
@@ -261,12 +259,9 @@ adapter_config = Table(
     Column("updated_on", UtcDateTime, nullable=False),
 )
 
-#: Each pull request the PR store read from GitHub, one row per (repository, number), replaced by each read of an open
-#: one and never read again once `state` is MERGED or CLOSED (a MERGED row without `merge_sha` is read until it has one). `checks` is the required-check rollup (pass, failing,
-#: pending, none), `required` each required check as {name, result}, `updated_at` GitHub's own ISO 8601 UTC text
-#: (equal-width, so it sorts as time), `fetched_at` the epoch second this row was read and `detail` what the Board's
-#: per-task pull request state reads beside the served fields (merge commit and time, commits behind main, changed
-#: files and the CI history), null in a row saved before it was kept.
+#: Each pull request the pull store holds, one row per (repository, number): `verdict` the record its readers judge
+#: (`pulls.model.verdict`), `state` that record's state for the index, and `updated_at` the forge's ISO 8601 UTC time of
+#: its latest change (equal-width, so it sorts as time).
 pull_requests = Table(
     "pull_requests",
     metadata,
@@ -274,29 +269,22 @@ pull_requests = Table(
     Column("repo", String, nullable=False),
     Column("number", Integer, nullable=False),
     Column("state", String, nullable=False),
-    Column("is_draft", Boolean, nullable=False),
-    Column("mergeable", String, nullable=False),
-    Column("base", String, nullable=False),
-    Column("head", String, nullable=False),
-    Column("body", Text, nullable=False),
-    Column("checks", String, nullable=False),
-    Column("required", JSON, nullable=False),
-    Column("threads", Integer, nullable=False),
     Column("updated_at", String, nullable=False),
-    Column("merged_at", String),
-    Column("merge_sha", String),
-    Column("fetched_at", UtcDateTime, nullable=False),
-    Column("detail", JSON, nullable=True),
-    Column("head_ref", String),
-    Column("unresolved", JSON),
-    Column("title", String),
-    Column("rollup", JSON),
     Column("verdict", JSON),
     one_of("pull_requests", "state", get_args(PullState)),
-    one_of("pull_requests", "mergeable", get_args(Mergeable)),
-    one_of("pull_requests", "checks", get_args(Checks)),
     UniqueConstraint("repo", "number"),
     Index("ix_pull_requests_state", "state", "repo"),
+)
+
+#: The GitHub adapter's working values for each pull request it wrote, beside its pull store row and pruned with it:
+#: `fields` its per-check results, required set, rollup, mergeability and read time, and `detail` its changed files and CI
+#: trail. Only `github.adapters.outbound.pull_store` reads them.
+github_pulls = Table(
+    "github_pulls",
+    metadata,
+    Column("pull_request_id", String, ForeignKey("pull_requests.id", ondelete="CASCADE"), primary_key=True),
+    Column("fields", JSON, nullable=False),
+    Column("detail", JSON),
 )
 
 #: Every run event and workflow event the ingest took, in the order it took them: the Run History `runs` and `workflows`
@@ -481,7 +469,7 @@ machine_events = Table(
 BOARD_MACHINE = "board"
 
 #: The machines whose events keep no history: a harness session's or task's state stands on its `machine_tasks` row and a
-#: pull request's checks on its `pull_requests` row, and their moves are counted on `/metrics`.
+#: pull request's checks on its `github_pulls` row, and their moves are counted on `/metrics`.
 #: No machine-event row, Stay or Trajectory point is stored for them.
 STATE_ONLY_MACHINES = frozenset({"harness", "pr-checks"})
 

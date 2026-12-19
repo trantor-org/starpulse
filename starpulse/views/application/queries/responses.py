@@ -22,7 +22,7 @@ def _cited(links: list[str]) -> list[tuple[str, int]]:
 
 
 def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict[str, list[dict[str, Any]]]:
-    """By task, the stored pull requests its `links` name, without their bodies: each one's state and checks, so a task
+    """By task, the stored pull requests its `links` name, each one's state and checks, so a task
     record shows them as the pull requests page does. All the tasks' are read together."""
     if not pulls:
         return {}
@@ -36,9 +36,7 @@ def task_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]
     if not pulls:
         return []
     return [
-        full(record, pull_url(repo, number))
-        for repo, number in _cited(links)
-        for record in pulls.find(repo, number, bodies=False)
+        full(record, pull_url(repo, number)) for repo, number in _cited(links) for record in pulls.find(repo, number)
     ]
 
 

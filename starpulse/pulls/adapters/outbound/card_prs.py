@@ -13,11 +13,7 @@ from starpulse.pulls.model.verdict import card
 def card_prs(pulls: PullStore, links: list[str]) -> list[dict[str, Any]]:
     """The stored pull requests the pages `links` name, each as its card draws it; one the store holds none of is left out."""
     cited = [at for at in map(pull_at, links) if at]
-    return [
-        card(record, pull_url(at.repo, at.number))
-        for at in cited
-        for record in pulls.find(at.repo, at.number, bodies=False)
-    ]
+    return [card(record, pull_url(at.repo, at.number)) for at in cited for record in pulls.find(at.repo, at.number)]
 
 
 def restater(

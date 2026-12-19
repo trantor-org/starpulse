@@ -4,13 +4,11 @@ from enum import StrEnum
 from typing import Literal
 
 __all__ = [
-    "Checks",
     "CriterionKind",
     "Effort",
     "Harness",
     "LinkRole",
     "MachineStateRole",
-    "Mergeable",
     "PolicyEnd",
     "PullState",
     "RunStatus",
@@ -24,9 +22,6 @@ PolicyEnd = Literal["from", "to"]
 LinkRole = Literal["delivers", "cites", "holds"]
 CriterionKind = Literal["ac", "dod"]
 PullState = Literal["OPEN", "MERGED", "CLOSED"]
-Mergeable = Literal["MERGEABLE", "CONFLICTING", "UNKNOWN"]
-#: The required-check rollup of a pull request.
-Checks = Literal["pass", "pending", "failing", "none"]
 #: Every status a run or a step reports: an adapter maps its engine's states onto these and may keep the engine's own in `raw`.
 RunStatus = Literal["not_started", "queued", "running", "succeeded", "failed", "aborted", "skipped"]
 #: The effort a model step ran at (the five a task's effort takes); empty when the harness recorded none.

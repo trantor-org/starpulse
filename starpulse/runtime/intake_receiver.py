@@ -20,7 +20,6 @@ from typing import Any
 
 from starpulse.bridge.intake import Intake
 from starpulse.event_log.event_log import EventLog
-from starpulse.event_log.head_rollups import last_rollup
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.inbound.github_intake import GitHubAdapter
@@ -30,6 +29,7 @@ from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, rede
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
+from starpulse.github.adapters.outbound.pull_store import last_rollup
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code

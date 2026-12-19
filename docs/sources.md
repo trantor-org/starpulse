@@ -542,8 +542,9 @@ deliveries](#redeliver-failed-deliveries)).
 - **`pull-request` machine.** `PR_OPENED` and `PUSHED`, then `CHECKS_PENDING` until the required checks of the head
   finish, `CHECKS_PASSED` or `CHECKS_FAILED` (with `settled`), `MERGEABLE` or `CONFLICTED` for the head, then
   `PR_MERGED` or `PR_CLOSED`. The pull store keeps these as each pull request's verdict record (`pull_requests.verdict`,
-  the closed `Verdict` type of `starpulse.pulls.model.verdict`) beside its forge fields. Until a merge, the Board and
-  the task actor take the state and draft flag from the forge fields: a delivery or a read can move them with no event.
+  the closed `Verdict` type of `starpulse.pulls.model.verdict`) and nothing else of it. The GitHub adapter keeps its
+  forge fields in `github_pulls` and publishes the record at each save; until a merge, the record's state and draft flag
+  are those fields', since a delivery or a read can move them with no event.
 - **Keys.** Link the pull request's URL to the task as a reference. The consumer selects the unarchived task whose
   references hold that URL and keys the event by it; a branch name alone is not enough. With no task linked it retries,
   then skips the delivery as `no-task`.

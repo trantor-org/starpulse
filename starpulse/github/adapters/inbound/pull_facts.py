@@ -14,7 +14,7 @@ from starpulse.contracts.stamps import iso_utc
 from starpulse.github.model.delivery import Delivery
 from starpulse.github.model.required import rollup_state, with_missing
 from starpulse.pulls.adapters.outbound.pulls import PullStore
-from starpulse.pulls.model.verdict import bare_detail
+from starpulse.pulls.model.verdict import bare_detail, verdict_said
 from starpulse.pulls.ports.forge import Record
 
 __all__ = ["FACTS", "Handler", "Kept", "forced_push", "pushed_branch", "unkept"]
@@ -70,7 +70,7 @@ def _posted(name: str, result: str, kept: Kept) -> Edit:
             "requiredChecks": posted,
             "rollup": rollup,
             "fetchedAt": max(now, record["fetchedAt"]),
-        }  # `PullStore._guarded` reads these
+        }  # `GitHubPulls._guarded` reads these
 
     return edit
 
@@ -181,11 +181,16 @@ def forced_push(store: PullStore, delivery: Delivery, payload: Mapping[str, Any]
 
 
 def _thread_edit(change: Callable[[list[dict[str, Any]]], list[dict[str, Any]]]) -> Edit:
-    def edit(record: Record, _now: float) -> Record:
+    def edit(record: Record, now: float) -> Record:
         held = record["unresolvedThreads"] or []
         threads = change(list(held))
-        same = [thread["id"] for thread in threads] == [thread["id"] for thread in held]
-        return {} if same else {"threads": len(threads), "unresolvedThreads": threads}
+        if [thread["id"] for thread in threads] == [thread["id"] for thread in held]:
+            return {}
+        counted = {"threads": len(threads), "unresolvedThreads": threads}
+        if not record.get("verdict"):  # its verdict is read off the count above
+            return counted
+        # no event follows a resolve, so a record the events have judged is told the count here
+        return counted | verdict_said(record | counted, now, lambda _: {"unresolved": len(threads)})
 
     return edit
 

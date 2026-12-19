@@ -54,7 +54,6 @@ from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import entry, rules
 from starpulse.board.model.bindings import Policy, Watches, guards_of, waits_of
 from starpulse.board.model.guard import Guard
-from starpulse.board.model.rollup import held_verdict
 from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
@@ -166,32 +165,19 @@ def _settled_conflict(reads: PullReads | None, repo: str, number: int) -> str | 
 
 def _pull_of(store: _Store) -> Callable[[str, int], dict[str, Any] | None]:
     """A lookup of the verdict record of the stored pull request `(repository, number)` as `{number, state, draft, checks,
-    settled, conflict, threads}`, None when the store holds none. A row no event has judged yet reads the verdicts every
-    pull request starts with (checks pending, conflict unknown) beside the state, draft flag and thread count it holds.
-    A judged row reads the record's state and draft flag over its verdict's (`held_verdict`), as the task actor does.
+    settled, conflict, threads}`, None when the store holds none.
     An open pull request whose conflict verdict is still unknown reads the forge's answer instead: the event that carries it
     can trail the save of the pull request. A board that has not started has no store."""
 
     def read(repo: str, number: int) -> dict[str, Any] | None:
         if store.engine is None:
             return None
-        query = select(
-            pull_requests.c.state, pull_requests.c.is_draft, pull_requests.c.threads, pull_requests.c.verdict
-        )
+        query = select(pull_requests.c.verdict)
         query = query.where(pull_requests.c.repo == repo, pull_requests.c.number == number)
         with store.engine.connect() as db:
-            row = db.execute(query).first()
-        if row is None:
+            verdict = db.execute(query).scalar()
+        if verdict is None:
             return None
-        unjudged = {
-            "state": row.state.lower(),
-            "draft": row.is_draft,
-            "checks": "pending",
-            "settled": False,
-            "conflict": "unknown",
-            "unresolved": row.threads,
-        }
-        verdict = held_verdict(row.verdict or unjudged, row.state, row.is_draft)
         pull = {key: verdict[key] for key in ("state", "draft", "checks", "settled", "conflict")}
         if pull["state"] == "open" and pull["conflict"] == "unknown":
             pull["conflict"] = _settled_conflict(store.reads() if store.reads else None, repo, number) or "unknown"

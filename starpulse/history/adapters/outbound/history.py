@@ -10,7 +10,7 @@ log (`write_machine`), and a board adapter that reads a stream may record each l
 """
 
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import Any
 from uuid import uuid7
@@ -48,7 +48,6 @@ from starpulse.event_log.tables import (
     RUN_TRAIL_MACHINES,
     STATE_ONLY_MACHINES,
     epoch,
-    pull_requests,
 )
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
@@ -316,13 +315,21 @@ def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
 class HistoryStore:
     """The history in one database; consumer threads write and request threads read, each through its own connection.
 
-    `machines` are the machines the page draws, which place a task's events on its path.
+    `machines` are the machines the page draws, which place a task's events on its path. `rollups` answers the rollup
+    state and time of each pull request, (repository, number), a forge adapter holds one of; without it none has.
     """
 
-    def __init__(self, url: str, machines: Mapping[str, dict], engine: Engine | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        machines: Mapping[str, dict],
+        engine: Engine | None = None,
+        rollups: Callable[[Engine, tuple], dict[tuple[str, int], tuple[str, float]]] = lambda _engine, _prs: {},
+    ) -> None:
         self.engine = engine or store_engine(url, _SQLITE_BUSY_TIMEOUT)
         sa_event.listen(self.engine, "connect", _sqlite_tune)
         self._machines = machines
+        self._forge_rollups = rollups
         require_migrated(self.engine)
         with (
             self.engine.begin() as db
@@ -388,22 +395,13 @@ class HistoryStore:
 
     def _standing(self, machine: str, key: str, data: Mapping[str, Any] | None) -> tuple[str | None, float | None]:
         """The state `key` stands in on a state-only `machine` and since when: a harness task's or session's row in
-        `machine_tasks`, a pull request's rollup in `pull_requests` (named by the event's data), else None."""
+        `machine_tasks`, a pull request's rollup as `rollups` answers it (named by the event's data), else None."""
         if machine == "pr-checks":
             repository, number = (data or {}).get("repository"), (data or {}).get("pr")
-            standing = self._rollups((repository, number)) if repository and number else {}
+            standing = self._forge_rollups(self.engine, ((repository, number),)) if repository and number else {}
             return next(iter(standing.values()), (None, None))
         agent = self._board.machine_task(machine, key)
         return (None, None) if agent is None else (agent["state"], agent["active"])
-
-    def _rollups(self, *prs: tuple[str, int]) -> dict[tuple[str, int], tuple[str, float]]:
-        """The rollup state and time of each of `prs`, (repository, number), that has one."""
-        if not prs:
-            return {}
-        c = pull_requests.c
-        query = select(c.repo, c.number, c.rollup).where(tuple_(c.repo, c.number).in_(prs))
-        with self.engine.connect() as db:  # a row with no rollup holds JSON null, which SQL does not read as null
-            return {(r.repo, r.number): (r.rollup["state"], r.rollup["at"]) for r in db.execute(query) if r.rollup}
 
     def _moved(self, db: Connection, task: str | None, row: dict, before: str | None, depth: int) -> None:
         """Put the edge the event took, on a machine history draws, on the log's moves stream, with the `depth` of policy
@@ -692,7 +690,7 @@ class HistoryStore:
         if (agent := self._board.machine_task("harness", task)) is not None:  # a machine that keeps no history
             now["harness"] = {"machine": "harness", "state": agent["state"], "since": agent["active"]}
         prs = [(pr["repo"], pr["number"]) for pr in self._board.stored_prs([task]).get(task, [])]
-        if standing := self._rollups(*prs):  # stands where its newest rollup left it
+        if standing := self._forge_rollups(self.engine, tuple(prs)):  # stands where its newest rollup left it
             state, since = max(standing.values(), key=lambda held: held[1])
             now["pr-checks"] = {"machine": "pr-checks", "state": state, "since": since}
         return list(now.values())

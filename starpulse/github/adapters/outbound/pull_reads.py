@@ -284,7 +284,7 @@ def _requiring(store: PullStore, record: dict[str, Any], contexts: frozenset[str
         checks = sorted(added, key=lambda check: check["name"])
         if {check["name"] for check in checks} == {check["name"] for check in current["requiredChecks"]}:
             return {"requiredChecks": checks}
-        # the rollup counted the old contexts: a newer one of the new set outvotes it in `PullStore._guarded`
+        # the rollup counted the old contexts: a newer one of the new set outvotes it in `GitHubPulls._guarded`
         state = rollup_state(checks)
         return {
             "requiredChecks": checks,

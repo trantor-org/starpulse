@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
 from starpulse.board.model.board_feed import BoardFeed
@@ -147,6 +148,7 @@ def start(
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     pins_of: Callable[..., Pins],
+    pull_store: Callable[[Engine], PullStore],
     forge_fields: ForgeFields,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -179,7 +181,7 @@ def start(
             go.wait()
         if stop.is_set():
             return lambda: None
-    store = PullStore(log.engine)
+    store = pull_store(log.engine)
     pins = pins_of(lambda: feed.pull_answers().get("pins", {}), pulls=store)
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
@@ -216,6 +218,7 @@ def main(
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     pins_of: Callable[..., Pins],
+    pull_store: Callable[[Engine], PullStore],
     forge_fields: ForgeFields,
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
@@ -250,6 +253,7 @@ def main(
             history_store=history_store,
             start_delivery=start_delivery,
             pins_of=pins_of,
+            pull_store=pull_store,
             go=go,
             prepared=prepared,
             state=state,

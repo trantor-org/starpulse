@@ -17,6 +17,7 @@ from starpulse.board.model.writes import Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
+from starpulse.github.adapters.outbound.pull_store import rollups
 from starpulse.history.adapters.outbound.history import HistoryStore
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -131,7 +132,7 @@ def serve(
             served,
             snapshots,
             static,
-            history or HistoryStore(kept, machines),
+            history or HistoryStore(kept, machines, rollups=rollups),
             board,
             Services(display=DisplaySettings(log), **services),
             clock,
