@@ -52,13 +52,8 @@ describe("row cells", () => {
   it("gives a queued row a waiting elapsed cell and a queued progress cell", () => {
     expect(text(createElement(RunCells, { r: row({ phase: "queued", steps: { a: "not_started" } }), now: 0 }))).toBe("|waiting|queued|");
   });
-  it("gives an Idle row its last result, runs a week and p95 with its failure share", () => {
-    const facts = { runs: 12, p95Seconds: 90, failureShare: 0.25 } as Row["facts"];
-    const out = text(createElement(IdleCells, { r: row({ phase: "ok", finishedAt: 1000, facts }), now: 4000 }));
-    expect(out).toContain("50m ago");
-    expect(out).toContain("12");
-    expect(out).toContain("p95 1m 30s");
-    expect(out).toContain("25% fail");
+  it("gives an Idle row its last result and when it ended", () => {
+    expect(text(createElement(IdleCells, { r: row({ phase: "ok", finishedAt: 1000 }), now: 4000 }))).toBe("|succeeded| 50m ago|");
   });
 });
 

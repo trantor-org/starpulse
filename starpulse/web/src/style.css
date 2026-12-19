@@ -896,7 +896,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #ef-toast span { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { #ef-toast, #efa, #efa .box { animation: none; } }
 
-/* the navigator's cards (Queues, Run-hours) share the room below the DAG filter: a card gives up height before the navigator scrolls, and its body scrolls inside it */
+/* the navigator's Queues card takes the room below the DAG filter: a card gives up height before the navigator scrolls, and its body scrolls inside it */
 #nav .card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
 #nav .card h3 { flex: none; }
 /* a card keeps a few rows however little room is left */
@@ -943,7 +943,7 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #dg .drow[data-glide] .body { border-color: color-mix(in srgb, var(--gl) 55%, transparent); box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow) 45%, transparent); }
 @media (prefers-reduced-motion: reduce) { #dg :is(.drow, .phead, .phint) { transition: none; } }
 #dg [data-pane=processing] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(80px, calc(420px * var(--fs))) calc(76px * var(--fs)) calc(130px * var(--fs)) 0; }
-#dg [data-pane=idle] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(80px, calc(420px * var(--fs))) calc(128px * var(--fs)) calc(84px * var(--fs)) calc(140px * var(--fs)) 0; }
+#dg [data-pane=idle] { --grid: 20px minmax(calc(150px * var(--fs)), calc(240px * var(--fs))) minmax(80px, calc(420px * var(--fs))) calc(128px * var(--fs)) 0; }
 /* a pane's head: its title and count over its column labels, which sit on the row grid below (the row's border and left padding, and the room its ▶ strip takes on the right) */
 #dg .phead { height: calc(var(--H) - 10px * var(--fs)); display: flex; flex-wrap: wrap; align-content: space-between; align-items: center; gap: 8px; padding: 0 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--slate) 14%, transparent); font-size: calc(10px * var(--fs)); letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 #dg .phead .cols { flex: 1 0 100%; box-sizing: border-box; display: grid; grid-template-columns: var(--grid); column-gap: 10px; align-items: center; padding: 0 calc(var(--lw) + 10px) 0 13px; font-size: calc(9.5px * var(--fs)); letter-spacing: .16em; white-space: nowrap; }
@@ -971,7 +971,6 @@ html.still *, html.still *::before, html.still *::after { animation: none !impor
 #dg .last .bad { color: var(--fail-text); }
 #dg .drow :is(.last, .num) { min-width: 0; }
 #dg .num { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: calc(11.5px * var(--fs)); }
-#dg .num.bad { color: var(--fail-text); }
 #dg .k { color: var(--muted); }
 /* a phone's row keeps two lines, as on the Star Map: the name over the run's one line, the status indicator on the left and the steps on the right; the columns and their labels go */
 #dg .dstage.compact { --H: calc(44px * var(--fs)); }

@@ -1,11 +1,11 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, JobsViewModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Counts, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
 import { kanbanReads, type Ask } from "./kanbanReads";
-import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs } from "./jobs";
+import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
@@ -131,7 +131,7 @@ export interface Held {
   review: ReviewLevel | null;
   /** The In Progress level's View model; null until the page asked for it and it answered. */
   progress: ProgressModel | null;
-  /** The Jobs View model as the server built it; null until the jobs are read. */
+  /** The Jobs model the page built from the jobs read; null until they are read. */
   jobs: JobsModel | null;
   dags: Dag[];
   domains: Domain[];
@@ -142,7 +142,7 @@ export interface Held {
   jobsRead: boolean;
 }
 
-export const hold = (read: Read, jobs: JobsViewModel | null): Held => {
+export const hold = (read: Read, jobs: JobsRead | null): Held => {
   setTaskPrefix(read.board.taskPrefix);
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
@@ -191,7 +191,7 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
   return changed;
 }
 
-/** `held` with the Jobs View model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
+/** `held` with the Jobs model folded in, a row the model leaves as it was keeping its reference; whether anything differs. The Star Map's own parts (the jobs, domains, cues and pools) are read from it. */
 function foldJobs(held: Held, model: JobsModel): boolean {
   const first = !held.jobsRead;
   held.jobsRead = true;
@@ -242,7 +242,7 @@ function takeEarlyRead(): EarlyRead | undefined {
 }
 
 /**
- * One read of the board (the reads of the view shown), the Jobs View model of GET /api/views/jobs/model for the Star Map's view or once `wantJobs` asked,
+ * One read of the board (the reads of the view shown), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
  * then the streams that follow them (the Tasks event stream of GET /api/tasks and the job runs' event stream of GET /api/jobs, from the positions the reads answered) and one health subscription (`watch`)
  * that says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
  * is. Any of them ending ends the connection: the page reads again at once, then after 250 ms, 500 ms and so on up to RETRY_CAP_MS, and
@@ -386,7 +386,7 @@ export function openStream(
     let read: Read;
     /** What the Kanban's cards draw ahead of. */
     let later: Awaited<ReturnType<ReturnType<typeof kanbanReads>["first"]>>["later"] | null = null;
-    let jobs: JobsViewModel | null = null;
+    let jobs: JobsRead | null = null;
     /** The Kanban's reads on this connection; null while it reads the Star Map. */
     let kanban: ReturnType<typeof kanbanReads> | null = null;
     const early = takeEarlyRead();

@@ -89,9 +89,9 @@ describe("the navigator's DAGs entry", () => {
 describe("the DAGs view's navigator", () => {
   beforeEach(() => open(dagsNode()));
 
-  it("shows the DAG filter and the Queues and Run-hours cards, and not the Star Map's layers, DAG domains or search", () => {
+  it("shows the DAG filter and the Queues card, and not the Star Map's layers, DAG domains or search", () => {
     expect(q("#queues")!.textContent).toContain("main");
-    expect([...host.querySelectorAll("#nav section.card h3")].map((h) => h.textContent)).toEqual(["Queues", "Run-hours"]);
+    expect([...host.querySelectorAll("#nav section.card h3")].map((h) => h.textContent)).toEqual(["Queues"]);
     expect(q("#layers")).toBeNull();
     expect(q("#cons")).toBeNull();
     expect(q("#q")).toBeNull();
