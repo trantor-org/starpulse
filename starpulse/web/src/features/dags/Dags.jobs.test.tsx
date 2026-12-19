@@ -2,20 +2,23 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jobsData, type JobsSpec } from "../../tests/jobsFixtures";
+import { jobsData, serveJobs, type JobsSpec } from "../../tests/jobsFixtures";
 import { Dags } from "./Dags";
 import type { Dag, RunStatus } from "../../api";
 
 const job = (name: string, status: RunStatus, over: Partial<Dag> = {}): Dag => ({
   name, status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], ...over,
 });
-// the notes and runs below are what the server's list view query builds from the jobs
+// the notes and runs below are what the server's job reads build from the jobs
 const run = (key: string, status: RunStatus, line: string, startedAt: number, endedAt: number | null, url: string) => ({ key, status, line, url, live: endedAt === null, startedAt, endedAt });
 const spec: JobsSpec = {
   now: 3600,
   rows: {
     "temporal/task_lifecycle": { note: "TASK-9 · ci_head · attempt 2 · ci_head exited 2" },
-    "temporal/task_phases": { note: "failed TASK-8 · park_task · attempt 3 · park exited 4", runs: [run("r0", "failed", "TASK-8 · park_task · attempt 3 · park exited 4", 0, 1800, "http://t/r0")] },
+    "temporal/task_phases": { note: "failed TASK-8 · park_task · attempt 3 · park exited 4" },
+  },
+  detail: {
+    "temporal/task_phases": { runs: [run("r0", "failed", "TASK-8 · park_task · attempt 3 · park exited 4", 0, 1800, "http://t/r0")] },
     "woodpecker/pull_request": { runs: [
       run("31", "running", "TASK-13936 · #9052 · abcdef0 · tests", 3300, null, "http://ci/repos/1/pipeline/31"),
       run("30", "failed", "TASK-12440 · #9050 · 1152cc2 · tests · step tests exited 2", 1200, 1800, "http://ci/repos/1/pipeline/30"),
@@ -52,12 +55,14 @@ const row = (n: string) => [...host.querySelectorAll<HTMLElement>("#stage .drow"
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.stubGlobal("fetch", serveJobs(spec));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 

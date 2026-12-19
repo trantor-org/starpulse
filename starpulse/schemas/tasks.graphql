@@ -39,7 +39,7 @@ type Board {
   machines(only: String = null): [Machine!]!
 
   """
-  Every runs workflow, as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`.
+  Every runs workflow with its runs, whether `GET /api/jobs` lists it or not.
   """
   dags: [Job!]!
 
@@ -249,7 +249,7 @@ The `JSON` scalar type represents JSON values as specified by [ECMA-404](https:/
 scalar JSON @specifiedBy(url: "https://ecma-international.org/wp-content/uploads/ECMA-404_2nd_edition_december_2017.pdf")
 
 """
-A runs workflow as the page draws it: the latest run, the runs in flight and the pool it runs on.
+A runs workflow with its runs: the latest run, the runs in flight and the pool it runs on.
 """
 type Job {
   name: String!
@@ -277,6 +277,9 @@ type Job {
   """
   rerun: JobRerun
 
+  """The name of the pool the workflow runs on; empty when none."""
+  pool: String
+
   """
   Every running or queued run of the workflow, including concurrent ones.
   """
@@ -291,9 +294,6 @@ type Job {
   The newest closed runs of the workflow of any status, newest first; absent when none ran.
   """
   closed: [JobRecentRun!]
-
-  """The name of the pool the workflow runs on; empty when none."""
-  pool: String
 }
 
 """One run of a DAG that is running or queued now."""
@@ -353,7 +353,7 @@ type JobActiveRun {
 }
 
 """
-The jobs after one change: every job now, each as `GET /api/jobs` lists it less `phase`, `note`, `stepStatus` and `runs`, and the error a runs instance reported.
+The jobs after one change: every workflow now, with its runs, and the error a runs instance reported.
 """
 type JobChange {
   jobs: [Job!]!

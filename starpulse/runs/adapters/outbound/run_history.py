@@ -27,7 +27,16 @@ from starpulse.runs.model.run_fold import UNSETTLED, Rows
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import EventLog
 
-__all__ = ["import_report", "import_state", "record", "refold", "stored_jobs", "stored_week", "unsettled"]
+__all__ = [
+    "import_report",
+    "import_state",
+    "listed_jobs",
+    "record",
+    "refold",
+    "stored_job",
+    "stored_jobs",
+    "unsettled",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -155,30 +164,58 @@ def import_state(engine: Engine, bucket: Bucket, start_urls: Mapping[str, str], 
 
 
 def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None) -> list[dict[str, Any]]:
-    """Every workflow the Run read model holds as the page draws it at `now` (`job_rows.dags_of`), or only those named
+    """Every workflow the Run read model holds with its runs at `now` (`job_rows.dags_of`), or only those named
     `<instance>/<workflow>` in `names`: the rows are read in the order they were written, and of the runs only those
-    the page draws: each workflow's unsettled and newest, and of its last day the newest failed and newest closed. The
-    page reads this on each request, so each workflow's rows are sought by index (`ix_runs_history`, `ix_runs_unsettled`)
-    and the rest are never read or decoded. SQLite writes the workflows and their runs as one row each: a driver row
-    releases and retakes the GIL, so reads fetched row by row convoy and hold back every request of the worker."""
-    if names is not None and not names:
+    a job draws: each workflow's unsettled and newest, and of its last day the newest failed and newest closed."""
+    return job_rows.dags_of(_drawn(engine, now, names, job_rows.FAILED_SHOWN, job_rows.CLOSED_SHOWN), now)
+
+
+def listed_jobs(engine: Engine, now: float, names: Collection[str] | None = None) -> list[dict[str, Any]]:
+    """The workflows the jobs list holds at `now`, those with a run in flight or in the last day, or of them those named
+    in `names`: each as `stored_jobs` draws it, of its ended runs only the newest and the day's newest failed one, which
+    its row's note reads, with the day's `runCount` and `failureShare`."""
+    jobs = job_rows.dags_of(job_rows.recent_of(_drawn(engine, now, names, failed=1, closed=0), now), now)
+    day = _day(engine, now, names)
+    return [{**job, **day.get(job["name"], _NO_RUN)} for job in jobs]
+
+
+def stored_job(engine: Engine, now: float, name: str) -> list[dict[str, Any]]:
+    """The workflow `name` as `stored_jobs` draws it, with the day's `runCount`, `failureShare` and `p95Seconds`; none
+    when the model holds no such workflow."""
+    jobs = stored_jobs(engine, now, (name,))
+    if not jobs:
         return []
+    with engine.connect() as db:
+        lasted = from_json(db.exec_driver_sql(_LASTED, (_text_of(now - job_rows.WINDOW_S), name)).scalar_one())
+    day = _day(engine, now, (name,)).get(name, _NO_RUN)
+    return [{**jobs[0], **day, "p95Seconds": job_rows.p95_of(lasted)}]
+
+
+def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: int, closed: int) -> Rows:
+    """The workflows named in `names` (all when None) and, of each one's runs, its unsettled and newest and the newest
+    `failed` failed and `closed` closed ones of the last day. The page reads this on each request, so each workflow's rows
+    are sought by index (`ix_runs_history`, `ix_runs_unsettled`) and the rest are never read or decoded. SQLite writes
+    the workflows and their runs as one row each: a driver row releases and retakes the GIL, so reads fetched row by row
+    convoy and hold back every request of the worker."""
+    if names is not None and not names:
+        return Rows()
     floor = _text_of(now - job_rows.WINDOW_S)
-    live = ",".join(f"'{status}'" for status in sorted(UNSETTLED))  # spelled out, for the planner to match the index
     asked = tuple(names or ())
-    only = "" if names is None else f"AND w.instance || '/' || w.workflow IN ({','.join('?' * len(asked))})"
+    only = _named(names)
     seek = "SELECT rowid FROM runs AS s WHERE s.instance = w.instance AND s.workflow = w.workflow"
     newest = "ORDER BY started_at DESC, rowid DESC"
     fresh = "AND coalesce(finished_at, started_at, '') >= ?"
-    drawn = (
-        f"SELECT {_as_array('r', _RUN_COLUMNS, 'r.rowid')} FROM workflows AS w CROSS JOIN runs AS r WHERE r.rowid IN ("
+    picks = [
         # named, since the planner may take the covering history index and walk the workflow's whole history
         f"SELECT rowid FROM runs INDEXED BY ix_runs_unsettled "
-        f"WHERE instance = w.instance AND workflow = w.workflow AND status IN ({live}) "
-        f"UNION SELECT * FROM ({seek} {newest} LIMIT 1) "
-        f"UNION SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT {job_rows.FAILED_SHOWN}) "
-        f"UNION SELECT * FROM ({seek} AND status NOT IN ({live}) {fresh} {newest} LIMIT {job_rows.CLOSED_SHOWN})) "
-        f"{only}"
+        f"WHERE instance = w.instance AND workflow = w.workflow AND status IN ({_LIVE})",
+        f"SELECT * FROM ({seek} {newest} LIMIT 1)",
+        f"SELECT * FROM ({seek} AND status = 'failed' {fresh} {newest} LIMIT {failed})",
+        f"SELECT * FROM ({seek} AND status NOT IN ({_LIVE}) {fresh} {newest} LIMIT {closed})",
+    ]
+    drawn = (
+        f"SELECT {_as_array('r', _RUN_COLUMNS, 'r.rowid')} FROM workflows AS w CROSS JOIN runs AS r "
+        f"WHERE r.rowid IN ({' UNION '.join(picks)}) {only}"
     )
     with engine.connect() as db:
         flows = from_json(
@@ -187,13 +224,34 @@ def stored_jobs(engine: Engine, now: float, names: Collection[str] | None = None
             ).scalar_one()
         )
         held = from_json(db.exec_driver_sql(drawn, (floor, floor, *asked)).scalar_one())
-    return job_rows.dags_of(
-        Rows(
-            runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
-            workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
-        ),
-        now,
+    return Rows(
+        runs={(row[0], row[1], row[2]): _stored(row, _RUN_COLUMNS) for row in held},
+        workflows={(row[0], row[1]): _stored(row, _FLOW_COLUMNS) for row in flows},
     )
+
+
+def _day(engine: Engine, now: float, names: Collection[str] | None) -> dict[str, dict[str, Any]]:
+    """The `runCount` of each workflow with a run that began in the day to `now`, and the `failureShare` of those over,
+    by its name, or only of those named in `names`: counted in SQL, from the history index alone."""
+    if names is not None and not names:
+        return {}
+    sql = (
+        "SELECT json_group_array(json_array(instance, workflow, began, failed, settled)) FROM ("
+        "SELECT w.instance, w.workflow, count(*) AS began, count(*) FILTER (WHERE r.status = 'failed') AS failed, "
+        f"count(*) FILTER (WHERE r.status NOT IN ({_LIVE})) AS settled {_BEGAN} {_named(names)} "
+        "GROUP BY w.instance, w.workflow)"
+    )
+    with engine.connect() as db:
+        counted = from_json(db.exec_driver_sql(sql, (_text_of(now - job_rows.WINDOW_S), *(names or ()))).scalar_one())
+    return {
+        f"{instance}/{workflow}": {"runCount": began, "failureShare": failed / settled if settled else None}
+        for instance, workflow, began, failed, settled in counted
+    }
+
+
+def _named(names: Collection[str] | None) -> str:
+    """The SQL narrowing `workflows AS w` to `names`, one mark a name; empty for every workflow."""
+    return "" if names is None else f"AND w.instance || '/' || w.workflow IN ({','.join('?' * len(names))})"
 
 
 def stored_job_names(engine: Engine) -> list[str]:
@@ -215,27 +273,19 @@ def unsettled(engine: Engine, instance: str) -> set[str]:
         return {row[0] for row in found}
 
 
-def stored_week(engine: Engine, now: float, names: Collection[str] | None = None) -> dict[str, dict[str, Any]]:
-    """The statistics of the week to `now` (`job_rows.stats_of`) of each workflow with a run that began in it, by its
-    name `<instance>/<workflow>`, or only of those named in `names`: the Jobs view reads them, no adapter reports them."""
-    if names is not None and not names:
-        return {}
-    asked = tuple(names or ())
-    only = "" if names is None else f"AND instance || '/' || workflow IN ({','.join('?' * len(asked))})"
-    with engine.connect() as db:
-        week = from_json(
-            db.exec_driver_sql(f"{_SPANS} {only}", (_text_of(now - job_rows.STATS_WINDOW_S), *asked)).scalar_one()
-        )
-    return {f"{instance}/{workflow}": found for (instance, workflow), found in job_rows.stats_of(week).items()}
-
-
-#: What the statistics read of each run that began in the week: its workflow, its status and how long it lasted when it is over
-#: (a Julian day is a day to the microsecond; the seconds are rounded to the millisecond). One row holds them all: a week is
-#: thousands of runs, and each driver row would be a GIL handoff.
-_SPANS = (
-    "SELECT json_group_array(json_array("
-    "instance, workflow, status, round((julianday(finished_at) - julianday(started_at)) * 86400.0, 3))) "
-    "FROM runs WHERE started_at >= ?"
+#: The statuses of a run that is not over, spelled out for the planner to match `ix_runs_unsettled`.
+_LIVE = ",".join(f"'{status}'" for status in sorted(UNSETTLED))
+_NO_RUN = {"runCount": 0, "failureShare": None}
+#: Each workflow's runs that began since the one mark: a seek of `ix_runs_history` a workflow.
+_BEGAN = (
+    "FROM workflows AS w CROSS JOIN runs AS r INDEXED BY ix_runs_history "
+    "ON r.instance = w.instance AND r.workflow = w.workflow AND r.started_at >= ? WHERE 1"
+)
+#: How long each run of one workflow that began since the first mark and ended lasted (a Julian day is a day to the
+#: microsecond; the seconds are rounded to the millisecond).
+_LASTED = (
+    "SELECT json_group_array(round((julianday(r.finished_at) - julianday(r.started_at)) * 86400.0, 3)) "
+    f"{_BEGAN} AND r.finished_at IS NOT NULL AND w.instance || '/' || w.workflow = ?"
 )
 _RUN_COLUMNS = [
     "instance", "workflow", "run_id", "status", "started_at", "finished_at", "task", "pr", "commit_sha", "attempt",

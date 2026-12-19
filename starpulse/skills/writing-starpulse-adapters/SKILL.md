@@ -68,8 +68,8 @@ its scheduler with `RunEventsSink.set_error(error)`. `emit` answers false when t
 you last emitted, so the next reading emits the change again. StarPulse reads no whole-list report. A `Dag`, the record the adapter kit's `reported` returns (`name`, `status`, `runId`,
 `startedAt`, `finishedAt`, `steps`), lists its running and queued runs in `active`; an instance's workflows are drawn as
 `<name>/<workflow>`. A `Dag` also carries its `schedule` (cron expressions, empty when it is
-started by hand), no `stats` (a `Dag` that sends one is refused: StarPulse computes the runs, hours, median, p95 and failure share
-of the last seven days from the Run History), `rerun` (`key`, `repeats`, `step`: what the workflow declares about a rerun
+started by hand), no `stats` (a `Dag` that sends one is refused: StarPulse computes the run count, failure share and p95 duration
+of the last 24 hours from the Run History), `rerun` (`key`, `repeats`, `step`: what the workflow declares about a rerun
 repeating its effects; `None` when it declares nothing), and each `Step` its `precondition`, its `lock` and its `last` outcomes
 (up to five, newest first). The fields are required but nullable, so an adapter that has no value sends `None`, and the
 adapter kit fails one that leaves a field out.

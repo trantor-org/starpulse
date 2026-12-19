@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field, JsonValue
 from starpulse.contracts.adapters import Pool, Rerun, RunStatus
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
-from starpulse.contracts.api.dto.dag import Domain, JobBody, JobPhase, JobRun
+from starpulse.contracts.api.dto.dag import Domain, JobItem, JobPhase
 from starpulse.contracts.api.dto.snapshot import Roles
 from starpulse.contracts.api.dto.task_graph import (
     BoardLevel,
@@ -260,13 +260,10 @@ class RowsViewModel(_Api):
 
 
 class JobFacts(_Api):
-    """What a job's row says about its schedule and its past week; a figure the server left out stays none, never zero."""
+    """What a job's row says about its schedule and its last 24 hours; a failure share with no run over stays none."""
 
     schedule: str
-    runs: int | None
-    hours: float | None
-    medianSeconds: float | None
-    p95Seconds: float | None
+    runCount: int
     failureShare: float | None
     rerun: Rerun | None
 
@@ -288,8 +285,7 @@ class JobRow(_Api):
     finishedAt: float
     step: str
     facts: JobFacts
-    runs: list[JobRun]
-    job: JobBody
+    job: JobItem
 
 
 class JobPanes(_Api):
@@ -304,16 +300,10 @@ class DomainCount(_Api):
     count: int
 
 
-class RunHours(_Api):
-    name: str
-    hours: float
-
-
 class JobsModel(_Api):
     rows: list[JobRow]
     panes: JobPanes
     domainCounts: list[DomainCount]
-    runHours: list[RunHours]
     domains: list[Domain]
     cues: list[Cue]
     pools: list[Pool]

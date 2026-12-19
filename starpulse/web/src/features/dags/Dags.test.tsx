@@ -168,10 +168,29 @@ describe("the DAGs view's rows", () => {
     expect(link.getAttribute("stroke")).toMatch(/^url\(#/);
     expect(row.querySelector("i.orb.o-ok circle.ring")!.getAttribute("stroke")).toBe(DAG_COLOR.succeeded);
     expect(row.querySelector(".sub")!.textContent).toBe("manual · pool main");
-    expect([...row.querySelectorAll(".last, .num")].map((c) => c.textContent)).toEqual(["succeeded 50m ago"]);
+    expect([...row.querySelectorAll(".last, .num")].map((c) => c.textContent)).toEqual(["succeeded 50m ago", "0"]);
     expect(row.querySelector(".tie")).toBeNull();
     expect(row.querySelector(".pool")).toBeNull();
     expect(q("header .count").textContent).toBe("4 jobs · 2 domains");
+  });
+
+  it("states each idle job's runs and failure share over 24h, with no Duration column and no Run-hours card", async () => {
+    await draw(withDags(spec.dags, { rows: { "runs/pr-watch": { facts: { schedule: "manual", runCount: 1234, failureShare: 0.25, rerun: null } } } }));
+
+    expect(all(".phead[data-pane=idle] .cols span").map((c) => c.textContent).filter(Boolean)).toEqual(["DAG", "Steps", "Last run", "Runs/24h"]);
+    expect(rowOf("pr-watch").querySelector(".num")!.textContent).toBe(`${(1234).toLocaleString()} · 25% fail`);
+    expect(rowOf("pr-watch").querySelector(".num .bad")).not.toBeNull();
+    expect(host.textContent).not.toContain("Run-hours");
+  });
+
+  it("drops a job by its own clock a day after its last run, keeping one with a run in flight", async () => {
+    await draw(jobsData({ ...spec, now: 600 + 86_400 }));
+    expect(names().sort()).toEqual(["deploy", "never", "pr-watch", "triage"]);
+
+    await act(async () => { vi.advanceTimersByTime(1000); });
+
+    expect(names()).toEqual(["deploy"]);
+    expect(q("header .count").textContent).toBe("1 job · 1 domain");
   });
 
   it("shows a running DAG's progress and elapsed time, and an idle one's last result", async () => {
@@ -220,6 +239,19 @@ describe("the DAGs view's rows", () => {
 
     expect(q("header .count").textContent).toBe("no jobs read");
     expect(host.querySelector("#stage")).toBeNull();
+  });
+
+  it("says no job is running or ran in the last 24 hours when the read lists none", async () => {
+    await draw(withDags([]));
+
+    expect(q("#dg > .none").textContent).toBe("No job is running or ran in the last 24 hours.");
+  });
+
+  it("claims no quiet day when the jobs read holds an error", async () => {
+    const none = withDags([]);
+    await draw({ ...none, model: { ...none.model, error: "runs: unreachable" } });
+
+    expect(q("#dg > .none").textContent).toBe("No DAG matches the filters.");
   });
 });
 

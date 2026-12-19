@@ -6,14 +6,14 @@ import built from "../tests/jobsRows.json";
 import type { Dag, JobRow, JobsChange, Jobs } from ".";
 
 const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, steps: [], startUrl });
-const stateful = (name: string): Jobs["items"][number] => ({ ...job(name), phase: "ok", note: "", stepStatus: {}, runs: [] });
+const stateful = (name: string): Jobs["items"][number] => ({ ...job(name), phase: "ok", note: "", stepStatus: {}, step: "", runStartedAt: "", runCount: 0, failureShare: null });
 const modelOf = (...names: string[]) => jobsData({ now: 0, dags: names.map((n) => job(n)) }).model;
 
 const sse = (...frames: [string, unknown][]) =>
   new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 
 describe("the jobs read", () => {
-  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, error: null, domains: [], cues: [], pools: [], ...over });
+  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, workflows: ["temporal/nightly"], error: null, domains: [], cues: [], pools: [], ...over });
 
   it("is one GET of /api/jobs: the position, then each job's row", async () => {
     const get = vi.fn(async () => Response.json(listed()));
@@ -42,11 +42,10 @@ describe("the jobs read", () => {
   });
 
   it("draws each job's row from what the job states, placing it in its domain and the panes", async () => {
-    const stated = (name: string, over: object) => ({ ...job(name), phase: "idle", note: "", stepStatus: {}, runs: [], ...over }) as unknown as Jobs["items"][number];
-    const live = { key: "r2", status: "running" as const, line: "TASK-9 · build", url: "http://t/r2", live: true, startedAt: 2, endedAt: null };
+    const stated = (name: string, over: object) => ({ ...stateful(name), phase: "idle", ...over }) as Jobs["items"][number];
     const busy = stated("woodpecker/ci", {
-      phase: "running", note: "TASK-9 · build · attempt 2", stepStatus: { build: "running" }, runs: [live], schedule: ["0 * * * *"], startedAt: "2026-11-24T01:00:00Z",
-      active: [{ runId: "r2", task: "TASK-9", url: "", status: "running", startedAt: "2026-11-25T01:00:00", step: "build", stepStartedAt: "", steps: {}, attempt: 2 }],
+      phase: "running", note: "TASK-9 · build · attempt 2", stepStatus: { build: "running" }, schedule: ["0 * * * *"], startedAt: "2026-11-24T01:00:00Z",
+      step: "build", runStartedAt: "2026-11-25T01:00:00", runCount: 4, failureShare: 0.5,
     });
     const broke = stated("woodpecker/lint", { phase: "failed", finishedAt: "2026-11-24T01:05:00+00:00" });
     const domains = [{ name: "Delivery", dags: [{ name: "woodpecker/ci" }], processes: [{ name: "CI", dags: [{ name: "woodpecker/ci" }] }] }, { name: "Ops", dags: [{ name: "woodpecker/lint" }] }];
@@ -54,8 +53,8 @@ describe("the jobs read", () => {
     const { model } = (await readJobs(async () => Response.json(listed({ items: [busy, broke, stated("runs/never", {})], total: 3, domains }))))!;
 
     const [ci, lint, idle] = model.rows;
-    expect([ci.domain, ci.process, ci.group, ci.phase, ci.note, ci.steps, ci.runs]).toEqual(["Delivery", "CI", "woodpecker", "running", "TASK-9 · build · attempt 2", { build: "running" }, [live]]);
-    expect([ci.startedAt, ci.step, ci.facts.schedule]).toEqual([Date.parse("2026-11-25T01:00:00Z") / 1000, "build", "0 * * * *"]);
+    expect([ci.domain, ci.process, ci.group, ci.phase, ci.note, ci.steps]).toEqual(["Delivery", "CI", "woodpecker", "running", "TASK-9 · build · attempt 2", { build: "running" }]);
+    expect([ci.startedAt, ci.step, ci.facts.schedule, ci.facts.runCount, ci.facts.failureShare]).toEqual([Date.parse("2026-11-25T01:00:00Z") / 1000, "build", "0 * * * *", 4, 0.5]);
     expect([lint.domain, lint.process, lint.finishedAt, lint.facts.schedule]).toEqual(["Ops", null, Date.parse("2026-11-24T01:05:00Z") / 1000, "manual"]);
     expect([idle.domain, idle.startedAt, idle.finishedAt, idle.step]).toEqual(["Other", 0, 0, ""]);
     expect(model.panes).toEqual({ processing: ["woodpecker/ci"], idle: ["runs/never", "woodpecker/lint"] });

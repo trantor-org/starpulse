@@ -340,7 +340,7 @@ Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `doneWithinDays=1` part and `GET /api/machines/<name>`,
 then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for a row that moved in the last hour, `GET /api/tasks/<id>/rows`; the Star Map reads `GET /api/views/star-map/model`.
-A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
+A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours, and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
@@ -421,24 +421,26 @@ GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
 POST /graphql      the reads of `starpulse doctor` and of every client: they ask its
                    `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
-GET /api/jobs      {position, items, total, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
-                   any other parameter, or a value out of range, is 422). It answers a page of the runs workflows as jobs, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none), the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse runs list` reads every job, asking again with `limit` set to `total`
+GET /api/jobs      {position, items, total, workflows, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
+                   any other parameter, or a value out of range, is 422). It answers a page of the jobs, the runs workflows with a run in flight or in the last 24 hours, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none) and none of its runs; `workflows` names every workflow, listed or not, with the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page; `starpulse doctor` reads every listed job, asking again with `limit` set to `total`
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
                    `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for the job it names; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
                    position is no longer held, and 503 when the runs' changes are unavailable
                    Each job also holds `phase` (`running` for a job with a run in flight, `queued`, `failed`, an aborted job included, `idle`
                    before any run, else `ok`); `note`, the line of the run the job is in, else of its newest failed run, empty when neither has
-                   one to tell; `stepStatus`, each step's status in the first run in flight, else as the latest run left it; and `runs`, the
-                   runs in flight then the closed ones newest first, each `{key, status, line, url, live, startedAt, endedAt}` with epoch seconds.
-                   A stream row's `job` holds the same four
-GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
+                   one to tell; `stepStatus`, each step's status in the first run in flight, else as the latest run left it; `step`, the step
+                   that run is in; `runStartedAt`; `runCount`, the runs that began in the last 24 hours; and `failureShare`, of those
+                   over, the share that failed (null when none is). A stream row's `job` holds the same
+GET /api/jobs/<name>  one job, listed or not: the list item with its `active`, `failed` and `closed` runs, `runs`, the runs in flight
+                   then the closed ones newest first, each `{key, status, line, url, live, startedAt, endedAt}`, and `p95Seconds`, the
+                   95th percentile duration of the runs that began in the last 24 hours and ended; 404 for a name no instance serves
 GET /api/views/jobs/model
                    The Jobs View model, which the page no longer reads: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
-                   line `note`, `facts`, `runs` and `group` caption (the adapter instance that lists the job) already decided, and the job as the list holds it in `job`), the `panes` (the names of
-                   Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
+                   line `note`, `facts` (`schedule`, `runCount`, `failureShare`, `rerun`) and `group` caption (the adapter instance that lists the job) already decided, and the job as the list holds it in `job`), the `panes` (the names of
+                   Processing and of Idle in display order), `domainCounts` and the `domains`,
                    `cues`, `pools` and `error` the list carries. The page, which builds the same rows from `GET /api/jobs`, filters and lays them out by
-                   its search, its Domain and its width alone; a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a
-                   live run's from its own clock
+                   its search, its Domain, its width and its own clock, by which a job leaves the list 24 hours after its last run; a closed run's
+                   duration it reads from the run's `startedAt` and `endedAt`, and a live run's from that clock
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
 GET /api/views/kanban/model

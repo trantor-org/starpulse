@@ -1,9 +1,9 @@
 // A page test's stand-in for the server's `list` view query: the Jobs View model of raw jobs, each row holding the little a test reads of a job
 // (its phase, domain, group, steps, times and facts) and whatever the test names for the rest. The server's own derivation is tested in Python.
-import type { Cue, Dag, Domain, JobRow, JobsModel, Pool } from "../api";
+import type { Cue, Dag, Domain, JobBody, JobRow, JobsModel, Pool } from "../api";
 import type { DagData } from "../features/dags/dagsModel";
 
-/** The jobs a test draws and what rides beside them; `rows` overrides fields of the row of a job by its name, and `panes` the server's order. */
+/** The jobs a test draws and what rides beside them; `rows` overrides fields of the row of a job by its name, `detail` those of its one-job read, and `panes` the server's order. */
 export interface JobsSpec {
   now: number;
   dags: Dag[];
@@ -12,6 +12,7 @@ export interface JobsSpec {
   cues?: Cue[];
   flows?: DagData["flows"];
   rows?: Record<string, Partial<JobRow>>;
+  detail?: Record<string, Partial<JobBody>>;
   panes?: JobsModel["panes"];
 }
 
@@ -25,10 +26,15 @@ function rowOf(job: Dag, homes: Map<string, { domain: string; process: string | 
     name: job.name, domain: home?.domain ?? "Other", process: home?.process ?? null, phase, group: job.name.split("/")[0], note: "",
     steps: Object.fromEntries(job.steps.map((s) => [s.name, run?.steps[s.name] ?? s.status])),
     startedAt: epoch(run?.startedAt ?? job.startedAt), finishedAt: epoch(job.finishedAt), step: run?.step ?? "",
-    facts: { schedule: job.schedule.join(", ") || "manual", runs: null, hours: null, medianSeconds: null, p95Seconds: null, failureShare: null, rerun: job.rerun },
-    runs: [], job, ...over,
+    facts: { schedule: job.schedule.join(", ") || "manual", runCount: 0, failureShare: null, rerun: job.rerun },
+    ...over,
   };
-  return { ...row, job: { ...row.job, phase: row.phase, note: row.note, stepStatus: row.steps, runs: row.runs } };
+  const { active: _active, failed: _failed, closed: _closed, ...listed } = job;
+  const item = {
+    ...listed, phase: row.phase, note: row.note, stepStatus: row.steps, step: row.step, runStartedAt: run?.startedAt ?? job.startedAt,
+    runCount: row.facts.runCount, failureShare: row.facts.failureShare,
+  };
+  return { job: item, ...row };
 }
 
 /** The page's Jobs data for `spec`: Processing holds the jobs with a run in flight and Idle every other, each in the order given unless `panes` says otherwise. */
@@ -41,7 +47,16 @@ export function jobsData({ now, dags, domains = [], pools = [], cues = [], flows
   for (const r of rows) counts.set(r.domain, (counts.get(r.domain) ?? 0) + 1);
   const model: JobsModel = {
     rows, panes: panes ?? { processing: names(live), idle: names((r) => !live(r)) }, domainCounts: [...counts].map(([domain, count]) => ({ domain, count })),
-    runHours: [], domains, cues, pools, error: null,
+    domains, cues, pools, error: null,
   };
   return { model, flows, now };
 }
+
+/** The body the server answers for the one job `name` of `spec`: its list item, its runs and its p95 duration. */
+export function jobBody(spec: JobsSpec, name: string): JobBody {
+  const job = spec.dags.find((d) => d.name === name)!, row = jobsData(spec).model.rows.find((r) => r.name === name)!;
+  return { ...row.job, active: job.active, failed: job.failed, closed: job.closed, runs: [], p95Seconds: null, ...spec.detail?.[name] };
+}
+
+/** A `fetch` answering each one-job read of `spec`. */
+export const serveJobs = (spec: JobsSpec) => async (url: string) => Response.json(jobBody(spec, url.replace("/api/jobs/", "")));

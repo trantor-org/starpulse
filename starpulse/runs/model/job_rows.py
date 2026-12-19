@@ -5,8 +5,7 @@ latest, the unsettled ones its `active` runs, and its failed and closed ones the
 `report_entries` is the one-time import of a report's workflows: the entries that fold to those rows.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
-from statistics import median
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from starpulse.contracts.stamps import epoch_of, iso_utc
@@ -18,36 +17,28 @@ FAILED_SHOWN = 10
 #: How many of a workflow's newest closed runs, of any status, the page draws.
 CLOSED_SHOWN = 8
 
-__all__ = ["CLOSED_SHOWN", "FAILED_SHOWN", "STATS_WINDOW_S", "WINDOW_S", "dags_of", "report_entries", "stats_of"]
+__all__ = ["CLOSED_SHOWN", "FAILED_SHOWN", "WINDOW_S", "dags_of", "p95_of", "recent_of", "report_entries"]
 
-#: How far back a workflow's failed and closed runs reach.
+#: How far back a workflow's failed and closed runs, its run count and its durations reach.
 WINDOW_S = 24 * 3600.0
-#: How far back a workflow's statistics reach.
-STATS_WINDOW_S = 7 * 24 * 3600.0
 _P95 = 95
 _RUN_FACTS = ("task", "pr", "commit", "attempt", "failure")
 
 
-def stats_of(spans: Iterable[tuple[str, str, str, float | None]]) -> dict[tuple[str, str], dict[str, Any]]:
-    """The statistics of each `(instance, workflow)` over its runs in the window, each given as `(instance, workflow,
-    status, seconds)`: `seconds` is how long a run that is over lasted, none while it is not or when its times are not known.
-    The median is of those durations and the 95th percentile the nearest rank; the failure share is of the runs that are over."""
-    held: dict[tuple[str, str], list[tuple[str, float | None]]] = {}
-    for instance, workflow, status, seconds in spans:
-        held.setdefault((instance, workflow), []).append((status, seconds))
-    return {key: _stats(runs) for key, runs in held.items()}
+def p95_of(seconds: list[float]) -> float | None:
+    """The 95th percentile of `seconds` by nearest rank; None of none."""
+    return sorted(seconds)[-(-_P95 * len(seconds) // 100) - 1] if seconds else None
 
 
-def _stats(runs: list[tuple[str, float | None]]) -> dict[str, Any]:
-    lasted = sorted(seconds for _, seconds in runs if seconds is not None)
-    over = [status for status, _ in runs if status not in UNSETTLED]
-    return {
-        "runs": len(runs),
-        "hours": sum(lasted) / 3600,
-        "medianSeconds": median(lasted) if lasted else None,
-        "p95Seconds": lasted[-(-_P95 * len(lasted) // 100) - 1] if lasted else None,
-        "failureShare": over.count("failed") / len(over) if over else None,
+def recent_of(rows: Rows, now: float) -> Rows:
+    """`rows` without the workflows holding neither a run in flight nor one of the day to `now`."""
+    floor = now - WINDOW_S
+    held = {
+        (instance, workflow)
+        for (instance, workflow, _), run in rows.runs.items()
+        if run["status"] in UNSETTLED or (run["finished_at"] or run["started_at"] or 0.0) >= floor
     }
+    return Rows(rows.runs, {key: flow for key, flow in rows.workflows.items() if key in held})
 
 
 def dags_of(rows: Rows, now: float) -> list[dict[str, Any]]:

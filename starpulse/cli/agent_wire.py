@@ -154,7 +154,7 @@ def get_checked(base: str) -> dict[str, Any]:
     runs = get_runs(base)
     return {
         "flows": [{"name": "board", "open": counted["total"]}],
-        "dags": runs["items"],
+        "dags": [{"name": name} for name in runs["workflows"]],  # the list holds only the active and recent jobs
         "error": runs["error"],
         "cues": runs.get("cues", []),
     }
@@ -229,11 +229,12 @@ def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
 
 
 def get_runs(base: str) -> dict[str, Any]:
-    """The jobs the server at `base` answers: every runs workflow with its latest run, and what the adapter reported."""
+    """The jobs the server at `base` answers: the active and last-day ones, every workflow's name, and what the adapter
+    reported."""
     status, document = get(base, "/api/jobs")
     if status == 200 and isinstance(document, dict) and document.get("total", 0) > len(document.get("items", [])):
         status, document = get(base, f"/api/jobs?limit={document['total']}")  # every job on one page
-    if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "error"}:
+    if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "workflows", "error"}:
         raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
     return document
 

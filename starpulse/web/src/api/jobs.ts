@@ -1,8 +1,9 @@
-// The jobs the Jobs page lists: one GET /api/jobs read, the rows of its jobs and the panes built here, then the event stream of GET /api/jobs from the position it returned.
+// The jobs the Jobs page lists: one GET /api/jobs read, the rows of its jobs and the panes built here, then the event stream of GET /api/jobs from the position it returned,
+// and the one-job read of the job the page opens.
 
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Ended, type Post } from "./subscribe";
-import type { Domain, JobRow, JobsChange, JobsModel, Jobs } from ".";
+import type { Domain, JobBody, JobRow, JobsChange, JobsModel, Jobs } from ".";
 
 /** The read of the jobs: a page of up to 500, and a server that lists more is asked again for all of them. */
 export const JOBS_URL = "/api/jobs?limit=500";
@@ -29,16 +30,15 @@ function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
   return homes;
 }
 
-/** A job as its row: what the page draws of it. The week's figures are not on the job, so they stay null. */
+/** A job as its row: what the page draws of it. */
 function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | null]>): JobRow {
   const [domain, process] = homes.get(job.name) ?? ["Other", null];
-  const run = job.active?.[0];
   return {
     name: job.name, domain, process, group: job.name.split("/")[0],
     phase: job.phase, note: job.note, steps: job.stepStatus,
-    startedAt: epoch((run ?? job).startedAt), finishedAt: epoch(job.finishedAt), step: run?.step ?? "",
-    facts: { schedule: job.schedule.join(", ") || "manual", runs: null, hours: null, medianSeconds: null, p95Seconds: null, failureShare: null, rerun: job.rerun },
-    runs: job.runs, job,
+    startedAt: epoch(job.runStartedAt), finishedAt: epoch(job.finishedAt), step: job.step,
+    facts: { schedule: job.schedule.join(", ") || "manual", runCount: job.runCount, failureShare: job.failureShare, rerun: job.rerun },
+    job,
   };
 }
 
@@ -46,7 +46,7 @@ function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | 
 function jobsModel(read: Jobs): JobsModel {
   const homes = homesOf(read.domains);
   const rows = read.items.map((job) => rowOf(job, homes));
-  return { rows, ...jobsDerived(rows), runHours: [], domains: read.domains, cues: read.cues, pools: read.pools, error: read.error };
+  return { rows, ...jobsDerived(rows), domains: read.domains, cues: read.cues, pools: read.pools, error: read.error };
 }
 
 /** Every job with its stream position; null when the server refuses the read. `ahead` is a read already asked for, as index.html's head may have. */
@@ -61,6 +61,12 @@ export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Respon
     read = (await resp.json()) as Jobs;
   }
   return { position: read.position, model: jobsModel(read) };
+}
+
+/** The one job `name` with its runs and p95 duration; null when the server refuses the read. */
+export async function readJob(name: string, get: Post = apiFetch): Promise<JobBody | null> {
+  const resp = await get(`/api/jobs/${name.split("/").map(encodeURIComponent).join("/")}`, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  return resp.ok ? ((await resp.json()) as JobBody) : null;
 }
 
 /** Each change after `from` hands over the rows of the jobs it changed (`applyJobsChange` folds them into the model held); `end` says why the stream stopped, unless `close` stopped it. */

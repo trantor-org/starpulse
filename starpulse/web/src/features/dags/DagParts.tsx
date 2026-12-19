@@ -153,12 +153,17 @@ export function RunCells({ r, now }: { r: Row; now: number }) {
   );
 }
 
-/** An Idle row's Last run cell: how the last run ended and when. */
+/** An Idle row's Last run and Runs/24h cells: how the last run ended and when, and the last 24 hours' runs with their failure share (red from 10%). */
 export function IdleCells({ r, now }: { r: Row; now: number }) {
   const when = r.finishedAt ? ` ${ago(now, r.finishedAt)}` : "";
+  const { runCount, failureShare } = r.facts;
+  const fail = failureShare == null ? null : Math.round(failureShare * 100);
   return (
-    <span className="last">{r.phase === "idle" ? <span className="none">never run</span>
-      : r.phase === "failed" ? <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
+    <>
+      <span className="last">{r.phase === "idle" ? <span className="none">never run</span>
+        : r.phase === "failed" ? <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
+      <span className="num">{runCount.toLocaleString()}{fail !== null && <span className={fail >= 10 ? "bad" : "k"}> · {fail}% fail</span>}</span>
+    </>
   );
 }
 

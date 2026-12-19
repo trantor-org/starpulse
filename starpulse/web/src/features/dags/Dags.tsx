@@ -7,8 +7,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createPortal } from "react-dom";
 import { DAG_PREFS_KEY, NO_DAG_FILTERS, useFilters } from "../../shared/viewPrefs";
 import { DagModal } from "./DagModal";
+import { jobsDerived } from "../../api/jobs";
 import { IdleCells, Orb, RunCells, Strip } from "./DagParts";
-import { captions, filterRows, panesOf, places, runner, short, type DagData, type Row } from "./dagsModel";
+import { agedOut, captions, filterRows, panesOf, places, runner, short, type DagData, type Row } from "./dagsModel";
 import { ChoiceMenu } from "../../shared/ChoiceMenu";
 import { useViewActive } from "../../shared/Kept";
 import { SearchClear } from "../../shared/SearchClear";
@@ -93,7 +94,7 @@ const NO_ROWS: Row[] = [];
 const NO_PANES = { processing: NO_ROWS, idle: NO_ROWS };
 
 /** Each pane's column labels after the status and DAG columns, as the mockup heads them. */
-const COLUMNS: Record<Pane, string[]> = { processing: ["Steps", "Elapsed", "Progress"], idle: ["Steps", "Last run"] };
+const COLUMNS: Record<Pane, string[]> = { processing: ["Steps", "Elapsed", "Progress"], idle: ["Steps", "Last run", "Runs/24h"] };
 /** Which way a row glides: a finished DAG down into Idle, a starting one down to the bottom of Processing. */
 type Glide = "finish" | "start";
 /** How long a glide's marker holds, a little past its 640ms transition. */
@@ -143,8 +144,16 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
   }, [active]);
 
   const model = data?.model;
-  const all = model?.rows ?? NO_ROWS;
-  // each change of the jobs brings the server's panes again, so a DAG whose run ended with no event to say so leaves Processing with the next one
+  const held = model?.rows ?? NO_ROWS;
+  // a job ages out of the last 24 hours with no event to say so, so the view drops it by its own clock; the names keep the rows'
+  // reference until one does
+  const gone = held.filter((r) => agedOut(r, now)).map((r) => r.name).join("\n");
+  const all = useMemo(() => {
+    const out = new Set(gone.split("\n"));
+    return gone ? held.filter((r) => !out.has(r.name)) : held;
+  }, [held, gone]);
+  const domains = useMemo(() => jobsDerived(all).domainCounts, [all]);
+  // each change of the jobs brings the panes again, so a DAG whose run ended with no event to say so leaves Processing with the next one
   const rs = useMemo(() => filterRows(all, { q, dom }), [all, q, dom]);
   const split = useMemo(() => (model ? panesOf(model, rs) : NO_PANES), [model, rs]);
   const [page, setPage] = useState<HTMLElement | null>(null);
@@ -163,7 +172,8 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
   const openRow = useCallback((r: Row) => setOpened(r.name), []);
   if (!data) return <main id="dg" ref={setPage}><header><span className="title">Jobs</span><span className="count">no jobs read</span></header></main>;
 
-  const shown = opened ? all.find((r) => r.name === opened) : undefined;
+  // a modal left open stays when its job ages out of the list behind it
+  const shown = opened ? held.find((r) => r.name === opened) : undefined;
   const chip = (label: string, text: string | null) => (
     <span className={`fchip${text !== null ? " set" : ""}`} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={menu}
       onClick={() => setMenu((m) => !m)} onKeyDown={(e) => e.key === "Enter" && setMenu((m) => !m)}>
@@ -187,7 +197,7 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
     <main id="dg" ref={setPage}>
       <header>
         <span className="title">Jobs</span>
-        <span className="count">{plural(all.length, "job")} · {plural(data.model.domainCounts.length, "domain")}</span>
+        <span className="count">{plural(all.length, "job")} · {plural(domains.length, "domain")}</span>
       </header>
       {filterSlot && createPortal(
         <div className="fw">
@@ -201,7 +211,7 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
         <div className="fw">
           {chip("Domain", dom)}
           {menu && (
-            <ChoiceMenu title="Domain" options={data.model.domainCounts.map((c) => ({ value: c.domain, count: c.count }))} value={dom}
+            <ChoiceMenu title="Domain" options={domains.map((c) => ({ value: c.domain, count: c.count }))} value={dom}
               name={(v) => v} set={setDom} close={() => setMenu(false)} />
           )}
         </div>
@@ -221,7 +231,7 @@ export function Dags({ data, filterSlot = null }: { data: DagData | null; filter
             })}
           </div>
         </Viewport>
-      ) : <div className="none">No DAG matches the filters.</div>}
+      ) : <div className="none">{all.length || model?.error ? "No DAG matches the filters." : "No job is running or ran in the last 24 hours."}</div>}
       {shown && <DagModal data={data} r={shown} now={now} close={() => setOpened(null)} />}
     </main>
   );

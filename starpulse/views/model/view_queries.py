@@ -60,7 +60,6 @@ def group_by_state(tasks: Sequence[Card], states: Sequence[tuple[str, str]]) -> 
 
 _SHORT_COMMIT = 7
 _PHASES = {"queued": "queued", "failed": "failed", "aborted": "failed", "not_started": "idle"}
-_STATS = ("runs", "hours", "medianSeconds", "p95Seconds", "failureShare")
 _LIVE = ("running", "queued")
 
 
@@ -153,8 +152,8 @@ def _homes(domains: Sequence[Mapping[str, Any]]) -> dict[str, tuple[str, str | N
     return homes
 
 
-def job_body(job: Mapping[str, Any]) -> dict[str, Any]:
-    """`job` with its `phase`, `note`, `stepStatus` and `runs`, as `JobBody` holds them."""
+def job_item(job: Mapping[str, Any]) -> dict[str, Any]:
+    """`job` with what its row draws of its runs, as `JobItem` holds it."""
     run = (job.get("active") or [None])[0]
     return {
         **job,
@@ -163,75 +162,67 @@ def job_body(job: Mapping[str, Any]) -> dict[str, Any]:
         "stepStatus": {
             step["name"]: (run["steps"].get(step["name"]) if run else None) or step["status"] for step in job["steps"]
         },
-        "runs": _runs(job),
+        "step": run.get("step", "") if run else "",
+        "runStartedAt": (run or job)["startedAt"],
     }
 
 
-def _row(
-    job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]], week: Mapping[str, Any]
-) -> dict[str, Any]:
+def job_body(job: Mapping[str, Any]) -> dict[str, Any]:
+    """`job_item` with its `runs`, as `JobBody` holds them."""
+    return {**job_item(job), "runs": _runs(job)}
+
+
+def _row(job: Mapping[str, Any], homes: Mapping[str, tuple[str, str | None]]) -> dict[str, Any]:
     domain, process = homes.get(job["name"], ("Other", None))
-    run = (job.get("active") or [None])[0]
-    stats = week.get(job["name"]) or {}
-    body = job_body(job)
+    item = job_item(job)
     return {
         "name": job["name"],
         "domain": domain,
         "process": process,
         "group": job["name"].partition("/")[0],
-        "phase": body["phase"],
-        "note": body["note"],
-        "steps": body["stepStatus"],
-        "startedAt": _epoch((run or job)["startedAt"]) or 0,
+        "phase": item["phase"],
+        "note": item["note"],
+        "steps": item["stepStatus"],
+        "startedAt": _epoch(item["runStartedAt"]) or 0,
         "finishedAt": _epoch(job["finishedAt"]) or 0,
-        "step": run.get("step", "") if run else "",
+        "step": item["step"],
         "facts": {
             "schedule": ", ".join(job["schedule"]) or "manual",
-            **{name: stats.get(name) for name in _STATS},
+            "runCount": job["runCount"],
+            "failureShare": job["failureShare"],
             "rerun": job.get("rerun"),
         },
-        "runs": body["runs"],
-        "job": body,
+        "job": item,
     }
 
 
-def job_rows(
-    jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]], week: Mapping[str, Any]
-) -> list[dict[str, Any]]:
-    """`jobs` as one row each, in the order given, the facts of a row holding its job's statistics from `week`, by name. A
-    row holds only what its own job and its own week say, its group being the adapter instance that lists it (the name's
-    part before the `/`), so a change of one job changes no other row."""
+def job_rows(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """`jobs` as one row each, in the order given. A row holds only what its own job says, its group being the adapter
+    instance that lists it (the name's part before the `/`), so a change of one job changes no other row."""
     homes = _homes(domains)
-    return [_row(job, homes, week) for job in jobs]
+    return [_row(job, homes) for job in jobs]
 
 
 def jobs_derived(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """What the Jobs model derives from every row: the two panes, each ordered by group then name (Processing holds the
     jobs with a run in flight, the one that began first on top of its group and a queued job last, and Idle every other
-    job; a pane draws a caption for its group wherever it changes), the jobs in each domain in the order each first shows,
-    and the run hours, most first. The page derives them again from the rows a change leaves it (`jobsDerived`)."""
+    job; a pane draws a caption for its group wherever it changes) and the jobs in each domain in the order each first
+    shows. The page derives them again from the rows a change leaves it (`jobsDerived`)."""
     by_name = lambda row: (row["group"], row["name"].casefold(), row["name"])  # noqa: E731 - a sort key
     live = sorted(
         (row for row in rows if row["phase"] in _LIVE),
         key=lambda row: (row["group"], row["phase"] == "queued", row["startedAt"], row["name"].casefold(), row["name"]),
     )
     idle = sorted((row for row in rows if row["phase"] not in _LIVE), key=by_name)
-    hours = sorted(
-        ((row["name"], row["facts"]["hours"]) for row in rows if row["facts"]["hours"]),
-        key=lambda spent: (-spent[1], spent[0]),
-    )
     return {
         "panes": {"processing": [row["name"] for row in live], "idle": [row["name"] for row in idle]},
         "domainCounts": [
             {"domain": domain, "count": count} for domain, count in Counter(row["domain"] for row in rows).items()
         ],
-        "runHours": [{"name": name, "hours": spent} for name, spent in hours],
     }
 
 
-def list_jobs(
-    jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]], week: Mapping[str, Any]
-) -> dict[str, Any]:
-    """`jobs` as `job_rows` with their `week` and what `jobs_derived` makes of them."""
-    rows = job_rows(jobs, domains, week)
+def list_jobs(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """`jobs` as `job_rows` and what `jobs_derived` makes of them."""
+    rows = job_rows(jobs, domains)
     return {"rows": rows, **jobs_derived(rows)}

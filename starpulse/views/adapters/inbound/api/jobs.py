@@ -1,11 +1,11 @@
 """Jobs.
 
-- `GET /api/jobs?offset=&limit=`: a page of the workflows the runs adapters report, each with its runner's start page,
-  how many they report, and the stream position the Jobs View model and its stream follow from.
+- `GET /api/jobs?offset=&limit=`: a page of the jobs active or run in the last 24 hours, without their runs, each with
+  its runner's start page, how many there are, every workflow's name, and the stream position its stream follows from.
 - The same with `Accept: text/event-stream` and `from`: a `next` event for each change of the workflows after that
   position, holding only the rows of the jobs it changed, the pools and the error; 410 `REREAD` when the position is no
   longer held.
-- `GET /api/jobs/{name}`: one workflow, `name` being `<instance>/<workflow>`.
+- `GET /api/jobs/{name}`: one workflow with its runs and 24-hour p95 duration, `name` being `<instance>/<workflow>`.
 """
 
 from functools import partial
@@ -23,14 +23,14 @@ from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.jobs import job_record, jobs_list
-from starpulse.views.application.queries.jobs_read import read_jobs
+from starpulse.views.application.queries.jobs_read import read_job, read_job_list
 from starpulse.views.application.queries.view_model import job_change
 
 
 @answers("jobs")
 def listed(request: Request) -> Jobs:
     api = seams(request)
-    return jobs_list(query(request), partial(read_jobs, api.feed), api.snapshots.position)
+    return jobs_list(query(request), partial(read_job_list, api.feed), api.snapshots.position)
 
 
 def changes(request: Request) -> Response:
@@ -44,17 +44,17 @@ def changes(request: Request) -> Response:
 @answers("job")
 def job(request: Request) -> JobBody:
     name = request.path_params["name"]
-    return job_record(partial(read_jobs, seams(request).feed, names=(name,)), name)
+    return job_record(partial(read_job, seams(request).feed, name), name)
 
 
 routes: list[ApiRoute] = [
-    ReadRoute("/jobs/{name:path}", job, op=Op("One job, with its runner's start page", BODIES["job"])),
+    ReadRoute("/jobs/{name:path}", job, op=Op("One job, with its runs and 24-hour p95 duration", BODIES["job"])),
     ReadRoute(
         "/jobs",
         or_events(listed, changes),
         frozenset({"offset", "limit", "from"}),
         op=Op(
-            "A page of the jobs, at a stream position",
+            "A page of the jobs active or run in the last 24 hours, at a stream position",
             BODIES["jobs"],
             extra=(
                 (

@@ -13,7 +13,7 @@ from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.view_model import ClustersModel, JobsChange, JobsModel
 from starpulse.contracts.stamps import iso
 from starpulse.machine_engine.model.machine_ties import derive
-from starpulse.views.application.queries.jobs_read import read_jobs, read_week
+from starpulse.views.application.queries.jobs_read import read_listed_jobs
 from starpulse.views.application.queries.machine_rows import ROW as _ROW
 from starpulse.views.application.queries.task_list import selection_of
 from starpulse.views.model import star_map
@@ -68,9 +68,7 @@ def view_model(
     at = position()  # before the rows: a change after it is replayed, none is missed
     if query == "list":
         head = {"view": key, "template": template, "position": at}
-        return to_json(
-            {**head, "model": jobs_model({**read_jobs(feed, now), "week": read_week(feed, now)})}, by_alias=True
-        )
+        return to_json({**head, "model": jobs_model(read_listed_jobs(feed, now))}, by_alias=True)
     if query == "in-progress":  # lane-rule: the view query's name, no lane
         return _progress(key, template, at, feed, now)
     selection = selection_of(TaskListRequest(), feed, now)
@@ -210,9 +208,8 @@ def _done_by_milestone(finished: Mapping[str, Any]) -> dict[str, int]:
 
 
 def jobs_model(listed: Mapping[str, Any]) -> JobsModel:
-    """The Jobs View model of the `dags` of the Run read model and the `domains`, `cues`, `pools` and `error` beside them, and the `week`:
-    each job's statistics by name, which StarPulse computes from the runs."""
-    built = list_jobs(listed["dags"], listed["domains"], listed["week"])
+    """The Jobs View model of the listed `dags` and the `domains`, `cues`, `pools` and `error` beside them."""
+    built = list_jobs(listed["dags"], listed["domains"])
     beside = {name: listed[name] for name in ("domains", "cues", "pools", "error")}
     return JobsModel.model_validate({**built, **beside})
 
@@ -225,8 +222,8 @@ def job_change(feed: BoardFeed, at: int, name: str, data: Mapping[str, Any]) -> 
         return None
     if name == "runs":
         names = data.get("changed", ())
-        listed = read_jobs(feed, names=names)
-        rows, beside = job_rows(listed["dags"], listed["domains"], read_week(feed, names=names)), listed
+        listed = read_listed_jobs(feed, names=names)
+        rows, beside = job_rows(listed["dags"], listed["domains"]), listed
     else:
         rows, beside = [], {**feed.jobs_beside(), "error": data["error"]}
     change = JobsChange.model_validate(

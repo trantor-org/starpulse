@@ -13,14 +13,14 @@ export interface DagData {
   now: number;
 }
 
-/** What each job's row says about its schedule and its rerun. */
+/** What each job's row says about its schedule, its last 24 hours and its rerun. */
 export type DagFacts = JobFacts;
 /** One job as its row. */
 export type Row = JobRow;
 export type Phase = Row["phase"];
 
 /** The model of a page that has read no jobs. */
-const NO_JOBS: JobsModel = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
+const NO_JOBS: JobsModel = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], domains: [], cues: [], pools: [], error: null };
 
 /** The page's Jobs data: the sky's model of the jobs (an empty one before the jobs are read) and the machines the Board ties read from it; a machine's tasks stay behind, so a task move does not redraw the view. */
 export const dagData = (sky: Sky): DagData => ({
@@ -28,6 +28,9 @@ export const dagData = (sky: Sky): DagData => ({
   flows: Object.values(sky.flows).map((f) => ({ name: f.name, machine: f.machine })),
   now: sky.now,
 });
+
+/** Whether a job's last run has left the last 24 hours with none in flight: the list holds it no longer. */
+export const agedOut = (r: Row, now: number) => r.phase !== "running" && r.phase !== "queued" && now - (r.finishedAt || r.startedAt) > 86_400;
 
 export { runner };
 export const short = (n: string) => n.replace(/^[^/]+\//, "");

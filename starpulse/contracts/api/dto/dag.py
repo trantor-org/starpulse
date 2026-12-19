@@ -9,8 +9,8 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.cue import Cue
 
 
-class DagBody(_Api):
-    """A runs workflow as the page draws it: the latest run, the runs in flight and the pool it runs on."""
+class _Dag(_Api):
+    """A runs workflow's latest run, what it declares and the pool it runs on."""
 
     name: str
     status: RunStatus
@@ -26,6 +26,12 @@ class DagBody(_Api):
     rerun: Rerun | None = Field(
         description="What the workflow declares about a rerun repeating its effects; None when it declares nothing."
     )
+    pool: str | None = Field(default=None, description="The name of the pool the workflow runs on; empty when none.")
+
+
+class DagBody(_Dag):
+    """A runs workflow with its runs: the latest run, the runs in flight and the pool it runs on."""
+
     active: list[ActiveRun] | None = Field(
         default=None, description="Every running or queued run of the workflow, including concurrent ones."
     )
@@ -33,9 +39,9 @@ class DagBody(_Api):
         default=None, description="The newest failed runs of the workflow, newest first; absent when none failed."
     )
     closed: list[RecentRun] | None = Field(
-        default=None, description="The newest closed runs of the workflow of any status, newest first; absent when none ran."
+        default=None,
+        description="The newest closed runs of the workflow of any status, newest first; absent when none ran.",
     )
-    pool: str | None = Field(default=None, description="The name of the pool the workflow runs on; empty when none.")
 
 
 class JobRun(_Api):
@@ -53,9 +59,9 @@ class JobRun(_Api):
 JobPhase = Literal["running", "queued", "failed", "idle", "ok"]
 
 
-class JobBody(DagBody):
-    """A job: a runs workflow with what its runs say of it now. `phase` is `running` for a job with a run in flight,
-    `queued`, `failed`, `idle` before any run and `ok`."""
+class JobItem(_Dag):
+    """A job as the list holds it: a runs workflow with what its runs say of it now, without the runs. `phase` is
+    `running` for a job with a run in flight, `queued`, `failed`, `idle` before any run and `ok`."""
 
     phase: JobPhase
     note: str = Field(
@@ -64,7 +70,23 @@ class JobBody(DagBody):
     stepStatus: dict[str, RunStatus] = Field(
         description="Each step's status in the first run in flight, else as the job's latest run left it."
     )
+    step: str = Field(description="The step the first run in flight is in; empty when none.")
+    runStartedAt: str = Field(
+        description="When the first run in flight began, else the latest run; empty before any run."
+    )
+    runCount: int = Field(description="How many runs began in the last 24 hours.")
+    failureShare: float | None = Field(
+        description="Of the runs that began in the last 24 hours and are over, the share that failed; null when none is."
+    )
+
+
+class JobBody(JobItem, DagBody):
+    """One job with its runs."""
+
     runs: list[JobRun] = Field(description="The runs in flight first, then the closed ones, newest first.")
+    p95Seconds: float | None = Field(
+        description="The 95th percentile duration of the runs that began in the last 24 hours and ended; null when none did."
+    )
 
 
 class DomainDag(_Api):
@@ -87,13 +109,16 @@ class Domain(_Api):
 
 
 class Jobs(_Api):
-    """`GET /api/jobs`: one page of the runs workflows as the snapshot lists them and how many there are, with the
-    domains, cues, pools and the error a runs instance reported, and the stream position the list was read at: a
-    `jobs` subscription from it carries every change after."""
+    """`GET /api/jobs`: one page of the jobs that are active or ran in the last 24 hours and how many there are, with the
+    name of every workflow, the domains, cues, pools and the error a runs instance reported, and the stream position the
+    list was read at: the jobs stream from it carries every change after."""
 
     position: int
-    items: list[JobBody]
+    items: list[JobItem]
     total: int
+    workflows: list[str] = Field(
+        description="Every workflow the runs adapters report, listed or not, as `<instance>/<workflow>`."
+    )
     error: str | None
     domains: list[Domain] = Field(description="The DAG domains the config declares.")
     cues: list[Cue] = Field(description="The DAGs cued by a Board event.")
