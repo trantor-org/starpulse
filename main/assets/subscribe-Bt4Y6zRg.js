@@ -1,7 +1,0 @@
-import{i as e,n as t}from"./apiFetch-XpX6xeoT.js";var n=3e3,r=2e4,i=1e4,a=35e3,o=e=>e===0?0:Math.min(n,250*2**(e-1));function s(e){let t=new AbortController,n,r=()=>clearTimeout(n),i=()=>{r(),e.aborted||(n=setTimeout(()=>t.abort(new DOMException(`no byte for ${a} ms`,`TimeoutError`)),a))};return e.addEventListener(`abort`,r,{once:!0}),i(),{signal:AbortSignal.any([e,t.signal]),heard:i,done:r}}async function*c(t,n){let r=t.getReader(),i=new TextDecoder,a=``;try{for(;;){let{done:t,value:o}=await r.read();if(t)return;n(),a+=i.decode(o,{stream:!0});for(let t=a.indexOf(`
-
-`);t>=0;t=a.indexOf(`
-
-`)){let n=a.slice(0,t).split(`
-`);a=a.slice(t+2),n.some(e=>e===`event: next`)&&(yield e(JSON.parse(n.filter(e=>e.startsWith(`data:`)).map(e=>e.slice(5).trimStart()).join(`
-`))))}}}finally{await r.cancel().catch(()=>void 0),r.releaseLock()}}function l(e,n,r=t){let i=new AbortController,a=s(i.signal);return(async()=>{let t=await r(e,{headers:{accept:`text/event-stream`},signal:a.signal});if(t.status===410)return`reread`;if(!t.ok||!t.body)return`closed`;for await(let e of c(t.body,a.heard))i.signal.aborted||n.change(e);return`closed`})().finally(a.done).then(e=>i.signal.aborted||n.end(e),()=>i.signal.aborted||n.end(`closed`)),{close:()=>i.abort()}}export{o as i,i as n,r,l as t};
