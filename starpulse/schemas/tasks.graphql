@@ -990,7 +990,7 @@ type SpendPhase {
   task: String!
 
   """
-  `setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first `worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the board machine's; see `docs/sources.md`.
+  `setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first `worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the board machine's, with the fixes made after an `advised` qa round and before delivery's first gate; see `docs/sources.md`.
   """
   phase: String!
 

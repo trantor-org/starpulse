@@ -99,9 +99,8 @@ class JetStreamBucket(Publisher):
                     count = (await reader.consumer_info()).num_pending
                 messages = await reader.fetch(count, timeout=_TIMEOUT_S) if count else []
             finally:
-                name = (await reader.consumer_info()).name
                 await reader.unsubscribe()
-                await js.delete_consumer(stream, name)
+                await js.delete_consumer(stream, config.name)  # `pull_subscribe` names the config it was given
             return {
                 message.subject.removeprefix(prefix): message.data
                 for message in messages
