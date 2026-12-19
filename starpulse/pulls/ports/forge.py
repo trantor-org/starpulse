@@ -2,13 +2,33 @@
 repository and raises `OSError` when the forge refuses it or cannot be reached. `Commits` is declared beside the pin rule
 that asks it, since the model sits below the ports."""
 
-from typing import Protocol
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol
 
 from starpulse.contracts.adapters import ChangeRef
 from starpulse.pulls.model.pins import Commits
 from starpulse.pulls.model.verdicts import Verdicts
 
-__all__ = ["Branches", "Changes", "Commits", "Forge", "ForgeReads", "PullMissing"]
+__all__ = [
+    "Branches",
+    "Changes",
+    "Commits",
+    "Forge",
+    "ForgeFields",
+    "ForgeReads",
+    "ForgeState",
+    "Patch",
+    "PullMissing",
+    "Record",
+    "Version",
+]
+
+#: A pull request record as the store holds it.
+Record = dict[str, Any]
+#: What an event, with its fields and time, changes in a record.
+Patch = Callable[[Record, Mapping[str, Any], float], Record]
+#: What one mergeability answer judges: the head commit and the base tip.
+Version = tuple[str, str | None]
 
 
 class PullMissing(OSError):
@@ -48,6 +68,78 @@ class Changes(Protocol):
 
     def change_url(self, ref: ChangeRef) -> str:
         """The URL of the change `ref` names; raises `ValueError` for an id this forge does not own."""
+        ...
+
+
+class ForgeFields(Protocol):
+    """The record fields only a forge adapter writes (its per-check results, rollup, required set and mergeability), as
+    the projection of the machine events and CI jobs patches them."""
+
+    #: What each event changes in those fields, by (machine, event).
+    deltas: Mapping[tuple[str, str], Patch]
+    #: What an event of a task's phase machines changes in them, by event.
+    task_deltas: Mapping[str, Patch]
+
+    def stale(self, record: Record, name: tuple[str, str], at: float) -> bool:
+        """Whether the record already holds something newer than the event `name` of `at` says of those fields."""
+        ...
+
+    def job(self, fields: Mapping[str, Any]) -> tuple[str, int, Callable[[Record, float], Record | None]] | None:
+        """The pull request a CI job ran for, as (repository, number), and what it changes in that record given the time
+        of the record's latest event; None when it has nothing to record."""
+        ...
+
+
+class ForgeState(Protocol):
+    """The forge's working state behind the task actor's waits, which Pulls reaches only through these: what a stored
+    record holds of its checks and mergeability."""
+
+    def version(self, record: Record) -> Version:
+        """The head and base tip the record is on."""
+        ...
+
+    def mergeability(self, record: Record) -> str:
+        """The record's mergeability answer (`MERGEABLE` or `CONFLICTING`), "" while the forge has given none."""
+        ...
+
+    def judged(self, record: Record, version: Version) -> str:
+        """`mergeability` when the answer was read for `version`, else ""."""
+        ...
+
+    def judging(self, record: Record, version: Version) -> bool:
+        """Whether the adapter's own read of `version`'s mergeability is coming."""
+        ...
+
+    def stale(self, record: Record, version: Version) -> bool:
+        """Whether the stored answer was read for another version than `version`."""
+        ...
+
+    def answered(self, record: Record, answer: str) -> Record:
+        """`record` with `answer` as its mergeability; `UNKNOWN` for none."""
+        ...
+
+    def store_answer(self, record: Record, version: Version, answer: str) -> Record | None:
+        """`record` to save with `answer` read for `version`, None when it moved since or holds it already."""
+        ...
+
+    def moved_head(self, record: Record, head: str, at: float) -> Record:
+        """What a head `record` does not hold changes in it, named at `at`."""
+        ...
+
+    def checks(self, record: Record) -> tuple[tuple[str, str], ...]:
+        """Each required check of the record's head and its result, sorted by name."""
+        ...
+
+    def asked(self, record: Record) -> bool:
+        """Whether the record says the forge was asked how the pull request stands, and it was open."""
+        ...
+
+    def mark_asked(self, record: Record) -> Record | None:
+        """`record` saying so, None for one that has no place to."""
+        ...
+
+    def undelivered(self, record: Record) -> bool:
+        """Whether no delivery has written the record and it still reads as the events open one."""
         ...
 
 

@@ -38,7 +38,7 @@ from starpulse.harness.model.activity import (
 from starpulse.harness.model.intent_classification import intent_label
 
 if TYPE_CHECKING:  # annotation only: the ledger opens the database stack
-    from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
+    from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 lazy from sqlalchemy.exc import SQLAlchemyError
 
 lazy from starpulse.event_log.stream import Unavailable

@@ -17,9 +17,9 @@ from starpulse.board.model.writes import Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
+from starpulse.history.adapters.outbound.history import HistoryStore
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.metrics.adapters.outbound.history import HistoryStore
 from starpulse.runtime.config import Config
 from starpulse.runtime.placed import Placed
 from starpulse.runtime.placed import assembled as placed_assembled

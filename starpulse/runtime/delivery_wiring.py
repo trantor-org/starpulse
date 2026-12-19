@@ -35,6 +35,7 @@ from starpulse.github.adapters.outbound.main_green import MainGreen
 from starpulse.github.adapters.outbound.pin_reader import GitHub
 from starpulse.github.adapters.outbound.pull_conflicts import Conflicts
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, settle_checks
+from starpulse.github.adapters.outbound.pull_state import GitHubState
 from starpulse.github.adapters.outbound.rest import connect, connect_client, pull_mergeable
 from starpulse.github.model.checks import HeadRequired, no_head_checks
 from starpulse.github.ports.cursor import Cursors
@@ -442,6 +443,7 @@ def start_delivery(
                 LogIngest(log),
                 PullLinks(feed),
             ),
+            forge_state=GitHubState(),
             conflicts=Conflicts(LogIngest(log), PullLinks(feed)),
             checks=_stranded_checks(
                 pulls, reads_kept, config.github.required_of_head if config.github else no_head_checks

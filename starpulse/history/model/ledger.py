@@ -30,8 +30,8 @@ from dataclasses import asdict
 from typing import Any, NamedTuple
 
 from starpulse.contracts.signals import Signal, signal_of
-from starpulse.metrics.model.steps import NO_SKILL, owned_of, profile_totals, session_totals
-from starpulse.metrics.model.traces import cases_of
+from starpulse.history.model.steps import NO_SKILL, owned_of, profile_totals, session_totals
+from starpulse.history.model.traces import cases_of
 
 __all__ = ["Folded", "apply", "cost_of", "given", "steps_of"]
 

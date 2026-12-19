@@ -5,7 +5,7 @@ With no file the view runs as an individual-contributor view of its own
 Markdown board in `./.starpulse/board`, keeping its history in a SQLite file, with no runs adapter.
 
 The `[board]` table names the board by `type` (`native`, the only one); the rest of the table is that
-board's settings. `database_url` is the SQLAlchemy URL of the history store (`starpulse.metrics.adapters.outbound.history`).
+board's settings. `database_url` is the SQLAlchemy URL of the history store (`starpulse.history.adapters.outbound.history`).
 
 Each `[[runs]]` table is one instance of a runs adapter: its `name`, the adapter module `type` (a built-in name from
 `board.model.adapter_types`, or the dotted path of a module an installed package provides), the `url` it reads, where its runner starts a run (`start_url`) and the `domains` that

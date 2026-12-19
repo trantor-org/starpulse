@@ -74,7 +74,7 @@ package's data (machines and schemas, read at import or cached), and a seed with
 web, build and static checks by path. A test that reaches a file only from a subprocess can be missed; the nightly full
 run is what catches it, and its `escapes` step names the PRs behind each such failure.
 `uv run lint-imports` checks the tiers in `pyproject.toml`, top to bottom: the entrypoints (`runtime`, `views`, `cli`),
-the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `metrics` and `board`, then
+the producers (`pulls`, `scheduler`, `sessions`, `runs`, `harness`), the derived `history` and `board`, then
 the core (`event_log`, `machine_engine`, `github`, `contracts`). A package imports its own tier or one below,
 and siblings on one line never import each other. `runtime` and `cli` are the only composition roots: no context
 imports them, and `runtime` owns the root config loader (`starpulse/runtime/config.py`) that reads `starpulse.toml` and

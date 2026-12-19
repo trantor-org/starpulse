@@ -11,7 +11,7 @@ from starpulse.board.adapters.holder_idle import DISPATCHED, HARNESS_MACHINE, ST
 from starpulse.board.model import criteria
 from starpulse.contracts.signals import QUIETED, trails
 from starpulse.harness.model.harness import WOKE
-from starpulse.metrics.adapters.outbound import sieve
+from starpulse.history.adapters.outbound import sieve
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor

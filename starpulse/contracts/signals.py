@@ -1,6 +1,6 @@
 """The record session and slice health fold: one thing a harness session did, read from its telemetry export.
 
-`starpulse.harness.adapters.inbound.telemetry` reads the exports into these; `starpulse.metrics.model.session_health` folds them.
+`starpulse.harness.adapters.inbound.telemetry` reads the exports into these; `starpulse.history.model.session_health` folds them.
 """
 
 import re

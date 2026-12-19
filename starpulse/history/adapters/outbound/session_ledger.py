@@ -1,6 +1,6 @@
 """The sessions' ledgers, advanced one export at a time and kept in a JetStream key-value bucket.
 
-A session's key (`harness.session`) holds its `ledger` (`metrics.model.ledger`'s state, the one the next export
+A session's key (`harness.session`) holds its `ledger` (`history.model.ledger`'s state, the one the next export
 reads: the carry, the tail of signals not yet settled and what the settled stretch adds up to), and the `cost` and `calls`
 results the series have counted so far (`counted`, `counted_calls`). No per-step result is stored. The value is
 compressed JSON, so a long tail stays under the server's message limit, and the bucket expires a key 30 days after its
@@ -18,10 +18,10 @@ is not rewound.
 
 It also notes the session's last record time and open tool calls under its task (`event_log.session_activity`), once its key is put.
 
-The same write observes each case the export ended (`metrics.adapters.outbound.skill_cases`) once its key is put;
+The same write observes each case the export ended (`history.adapters.outbound.skill_cases`) once its key is put;
 an `ended` export settles the whole tail and observes the case still open, as unfinished. It also adds each Model step
 the export brought, and each compaction of a bound session, to its task's Trajectory points
-(`metrics.adapters.outbound.stays`), once: the ledger keeps under `given` the steps past its settle cut it already
+(`history.adapters.outbound.stays`), once: the ledger keeps under `given` the steps past its settle cut it already
 gave out, and under `pending` those no task took, so a later export that names one gives it once.
 """
 
@@ -40,9 +40,9 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep_entry, load_map, swap_entry
 from starpulse.event_log.session_activity import Activity
-from starpulse.metrics.adapters.outbound import skill_cases, stays
-from starpulse.metrics.model import ledger
-from starpulse.metrics.model.steps import profile_of_most, profile_totals, session_totals
+from starpulse.history.adapters.outbound import skill_cases, stays
+from starpulse.history.model import ledger
+from starpulse.history.model.steps import profile_of_most, profile_totals, session_totals
 
 __all__ = ["SPENT", "Counting", "SessionLedger", "decode", "encode", "key_of"]
 

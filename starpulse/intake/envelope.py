@@ -6,9 +6,9 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
+from starpulse.history.adapters.outbound import sieve
 from starpulse.intake.declaration import project
 from starpulse.intake.port import Delivery, Event
-from starpulse.metrics.adapters.outbound import sieve
 
 __all__ = ["decode", "encode"]
 

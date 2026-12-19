@@ -1,7 +1,7 @@
 """Which task each signal of a session belongs to, as a transcript reads it.
 
 A session's spend does not use this: the ledger bills a session to the task the board's task actor bound it to
-(`metrics.model.ledger`). A transcript read has no binding, so the task a signal belongs to is the one the
+(`history.model.ledger`). A transcript read has no binding, so the task a signal belongs to is the one the
 session's launch branch names under the board's `TaskKeys`, until a `claim` signal (a command or a `Skill` call the
 `[analytics]` `claims` patterns matched) or a `branch` signal (a shell's `git switch` or `git checkout`) names another.
 A launch branch that names no task leaves the session's first signals with none to hold, so they belong to the first

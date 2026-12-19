@@ -7,7 +7,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import _ONE_TRY, BOARD, 
 from starpulse.actor.model import derivation
 from starpulse.actor.model.derivation import TERMINAL
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
-from starpulse.metrics.adapters.outbound import sieve
+from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.ports.forge import ForgeReads

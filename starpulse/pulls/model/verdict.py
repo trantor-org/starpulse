@@ -4,15 +4,16 @@ It is a closed type: a key outside these fields (a per-check list, a rollup, a r
 reaches a reader through it. Each field is the fact a machine event of the `pull-request` machine reports.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from starpulse.board.model.rollup import checks_verdict, held_verdict
+from starpulse.contracts.stamps import iso_utc
 
-__all__ = ["CONFLICTS", "Verdict", "card", "full", "seeded", "verdict_of"]
+__all__ = ["CONFLICTS", "READ_CHECKS", "Verdict", "bare_detail", "card", "full", "seeded", "verdict_of", "verdict_said"]
 
 
 class Verdict(BaseModel):
@@ -37,6 +38,8 @@ _STATES = {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
 #: GitHub's `mergeable` answer as the verdict's `conflict`.
 CONFLICTS = {"MERGEABLE": "mergeable", "CONFLICTING": "conflicted"}
 _CHECKS = {"pass": "passed", "failing": "failed"}
+#: A forge's answer about a head's required checks (its rollup state) as the verdict's `checks`.
+READ_CHECKS = {"passed": "passed", "failing": "failed", "pending": "pending"}
 
 
 def verdict_of(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -77,6 +80,39 @@ def seeded(record: Mapping[str, Any]) -> dict[str, Any]:
             "merged_at": record["mergedAt"],
         }
     ).model_dump()
+
+
+def bare_detail(at: float) -> dict[str, Any]:
+    """What the Board reads of a record that no read of GitHub made: nothing known of files or the merge commit."""
+    stamp = iso_utc(at)
+    ci = {"createdAt": stamp, "mergeable": "UNKNOWN", "merged": False, "mergedAt": None}
+    return {
+        "mergedAt": None,
+        "mergeSha": None,
+        "behindMain": None,
+        "files": None,
+        "ci": ci | {"commits": {"nodes": []}, "timelineItems": {"nodes": []}},
+    }
+
+
+def verdict_said(
+    record: Mapping[str, Any], at: float, say: Callable[[dict[str, Any]], dict[str, Any]]
+) -> dict[str, Any]:
+    """The record's new verdict when what `say` says of it at `at` is news, else nothing. Each field keeps its own time,
+    so one older than the last that said something of it is already in it, as a replay of the log is."""
+    detail = record.get("detail") or bare_detail(at)
+    held = detail.get("verdictAt") or {}
+    # one time per field, so an event of one never discards the newer say of another; a record kept with one time for all fields has it for each
+    times = held if isinstance(held, Mapping) else dict.fromkeys(Verdict.model_fields, held)
+    current = verdict_of(record)
+    said = {field: value for field, value in say(current).items() if at >= times.get(field, 0)}
+    merged = Verdict.model_validate(current | said).model_dump()
+    stamped = times | dict.fromkeys(
+        said, at
+    )  # an answer of the value held still dates the field, so an older one cannot replace it
+    if merged == record.get("verdict") and stamped == times:
+        return {}
+    return {"verdict": merged, "detail": detail | {"verdictAt": stamped}}
 
 
 def card(record: Mapping[str, Any], url: str) -> dict[str, Any]:

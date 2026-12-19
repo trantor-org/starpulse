@@ -1,6 +1,9 @@
 """The live reads of a pull request's facts the saved deliveries leave open: its head's checks, whether it merges, its
-head and main's health. The task actor asks `record` and gets the stored record with GitHub's answer laid over it, or the
-stored one while a read is out; it never reads GitHub itself.
+head and main's health. The task actor asks `record` and gets the stored record with the forge's answer laid over it, or
+the stored one while a read is out; it never reads the forge itself.
+
+A head's checks are waited on until its verdict record settles them. What the forge holds of a pull request's per-check
+results and mergeability is its adapter's, reached through `ForgeState`; without one there is no live read.
 
 A record no `pull_request` delivery wrote, as a link made after the pull request opened leaves it, takes the forge's
 answer to the one ask of whether it ended (`_read_ended`): its draft flag, head and verdicts.
@@ -22,13 +25,12 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from starpulse.board.model.rollup import checks_verdict
-from starpulse.pulls.adapters.outbound.pull_events import as_read, new_head, opened, undelivered
+from starpulse.pulls.adapters.outbound.pull_events import as_read, opened
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL, pull_record
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.model.verdict import verdict_of
 from starpulse.pulls.model.verdicts import Verdicts
-from starpulse.pulls.ports.forge import ForgeReads, PullMissing
+from starpulse.pulls.ports.forge import ForgeReads, ForgeState, PullMissing, Version
 
 __all__ = ["AWAITS", "CHECKS_AWAIT", "CI_BOUND_S", "JUDGED", "JUDGE_AWAIT", "JUDGE_BOUND_S", "PullReader"]
 
@@ -52,10 +54,9 @@ CHECKS_AWAIT = "checks:"
 JUDGE_AWAIT = "judged:"
 VERDICT_AWAIT = "verdict:"
 AWAITS = (CHECKS_AWAIT, JUDGE_AWAIT, VERDICT_AWAIT)
-#: The `mergeable` answers that settle a pull request; any other value is GitHub still computing.
+#: The mergeability answers that settle a pull request; any other value is the forge still computing.
 JUDGED = ("MERGEABLE", "CONFLICTING")
 
-Version = tuple[str, str | None]
 HandIn = Callable[..., None]
 
 
@@ -78,6 +79,7 @@ class PullReader:
         later: Callable[..., None],
         derive_main: Callable[[], None],
         forge: ForgeReads | None = None,
+        state: ForgeState | None = None,
         read_failed: Callable[[str], None] = lambda _read: None,
         await_missed: Callable[[str], None] = lambda _await: None,
         heard: Callable[[dict[str, Any], str, str], None] = lambda _record, _answer, _tip: None,
@@ -85,6 +87,7 @@ class PullReader:
         #: Told each new answer before it is stored, as a push read tells `Conflicts`; a refusal raises and stores none.
         self._heard = heard
         self._forge = forge
+        self._state = state
         self._store, self._checks, self._mergeable, self._live_head = store, checks, mergeable, live_head
         self._main_green, self._clock, self._wall = main_green, clock, wall
         #: Runs a settle and derives the tasks citing a pull request once a read made off the actor's lock has its answer.
@@ -97,9 +100,9 @@ class PullReader:
         self._read_failed, self._await_missed = read_failed, await_missed
         self._counting = threading.Lock()
         #: per (url, head): None while a checks read is in flight, else the required names the read stored (None when it
-        #: failed) and the time the head is read again (never for a settled head). A head whose record holds no rollup or
-        #: a pending one is read once and again after a failed read or a required-set change: an event lost before it
-        #: was stored leaves none, and a rollup GitHub settled while its event was skipped stays pending.
+        #: failed) and the time the head is read again (never for a settled head). A head whose verdict has not settled
+        #: its checks is read once and again after a failed read or a required-set change: an event lost before it was
+        #: stored leaves it unsettled.
         self._checked: dict[tuple[str, str], tuple[tuple[str, ...] | None, float] | None] = {}
         #: The head each pull request's checks await has a bound armed for.
         self._awaiting: dict[str, str] = {}
@@ -152,19 +155,18 @@ class PullReader:
         """For a pull request whose verdict reads unknown whether it merges: GitHub's answer once it has stood for
         `JUDGE_BOUND_S`, as the event that moves the verdict never came, else "". The first call arms that bound."""
         record = self.record(url)
-        if not record or record["mergeable"] not in JUDGED:
+        if self._state is None or not record or not (answer := self._state.mergeability(record)):
             return ""
         version = self._stored_version(url)
         held = self._unheard.get(url)
         if held is None or held[0] != version:  # a push or a new base tip starts a bound of its own
             self._unheard[url] = held = (version, self._wall() + JUDGE_BOUND_S)
             self._arm(VERDICT_AWAIT + url, held[1])
-        return record["mergeable"] if self._wall() >= held[1] else ""
+        return answer if self._wall() >= held[1] else ""
 
     def _stored_version(self, url: str) -> Version:
-        record = pull_record(self._store, url, detailed=True) or {}
-        detail = record.get("detail") or {}
-        return record.get("headRefOid", ""), detail.get("mergeBase") or detail.get("baseOid")
+        assert self._state is not None  # only a wait the forge's state armed asks
+        return self._state.version(pull_record(self._store, url, detailed=True) or {})
 
     def _verdict_lapsed(self, url: str) -> bool:
         record = pull_record(self._store, url)
@@ -176,12 +178,14 @@ class PullReader:
         return True
 
     def record(self, url: str) -> dict[str, Any] | None:
-        """The pull request's stored record, its mergeability GitHub's answer for the head and base it is on."""
+        """The pull request's stored record, its mergeability the forge's answer for the head and base it is on."""
         record = pull_record(self._store, url)
+        if (state := self._state) is None:
+            return record
         if (
             record
             and self._checks
-            and (self._unrolled(record) or self._draft_passed(record))
+            and (self._unsettled(record) or self._draft_passed(record))
             and self._check_due((url, record["headRefOid"]), record)
         ):
             self._read_checks(url, record)
@@ -194,23 +198,19 @@ class PullReader:
                 self._settled[url] = (held[0], None, 0.0)
                 self._unanswered.pop((url, held[0]), None)
             return record
-        detail = (pull_record(self._store, url, detailed=True) or record).get("detail") or {}
-        if not detail.get("endRead") or undelivered(record | {"detail": detail}):
+        detailed = pull_record(self._store, url, detailed=True) or record
+        if not state.asked(detailed) or state.undelivered(detailed):
             self._read_ended(url, record["repo"], record["number"])
-        version = (record["headRefOid"], detail.get("mergeBase") or detail.get("baseOid"))
+        version = state.version(detailed)
         settled = self._settled.get(url, ((), None, 0.0))
-        if detail.get("mergeableAt") == list(version) and record["mergeable"] in JUDGED:
+        if answer := state.judged(detailed, version):
             self._stop_judging(url)
-            if self._live_head and record["mergeable"] == "CONFLICTING" and (url, version) not in self._head_read:
+            if self._live_head and answer == "CONFLICTING" and (url, version) not in self._head_read:
                 self._read_head(url, version, record["repo"], record["number"])  # its head may have moved unseen
-                return {**record, "mergeable": "UNKNOWN"}
-            self._settled[url] = (
-                version,
-                record["mergeable"],
-                settled[2],
-            )  # GitHub's answer for this version, read once
+                return state.answered(record, "UNKNOWN")
+            self._settled[url] = (version, answer, settled[2])  # the forge's answer for this version, read once
             return record
-        judging = detail.get("judgingAt") == list(version)  # a base push, whose answer `pull_deliveries` reads
+        judging = state.judging(detailed, version)  # a base push, whose answer the adapter reads
         if settled[0] != version:
             if judging:
                 self._settled[url] = (version, None, math.inf)
@@ -219,16 +219,14 @@ class PullReader:
             else:
                 self._stop_judging(url)
                 self._read_mergeable(url, version, record["repo"], record["number"])
-            return {
-                **record,
-                "mergeable": "UNKNOWN",
-            }  # a stored MERGEABLE may predate the base's tip: unsettled until GitHub answers
+            # a stored MERGEABLE may predate the base's tip: unsettled until the forge answers
+            return state.answered(record, "UNKNOWN")
         if settled[1] is None and self._clock() >= settled[2]:
             self._read_mergeable(url, version, record["repo"], record["number"])
         if settled[1] in JUDGED:
-            return {**record, "mergeable": settled[1]}
-        if judging or detail.get("mergeableAt") not in (None, list(version)):  # the stored label judged an older tip
-            return {**record, "mergeable": "UNKNOWN"}
+            return state.answered(record, settled[1])
+        if judging or state.stale(detailed, version):  # the stored label judged an older tip
+            return state.answered(record, "UNKNOWN")
         return record
 
     def _failed(self, kind: str, what: str, error: Exception) -> None:
@@ -243,9 +241,12 @@ class PullReader:
             self.misses[kind] += 1
         self._await_missed(kind)
 
-    @staticmethod
-    def _required_names(record: dict[str, Any]) -> tuple[str, ...]:
-        return tuple(sorted(check["name"] for check in record.get("requiredChecks") or ()))
+    def _checks_of(self, record: dict[str, Any]) -> tuple[tuple[str, str], ...]:
+        assert self._state is not None  # only a read the forge's state started asks
+        return self._state.checks(record)
+
+    def _required_names(self, record: dict[str, Any]) -> tuple[str, ...]:
+        return tuple(name for name, _ in self._checks_of(record))
 
     def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
         """Whether the head's checks are unread, the last read of them failed `RETRY_S` ago, or the base's required set
@@ -259,30 +260,25 @@ class PullReader:
         return self._clock() >= again or (names is not None and names != self._required_names(record))
 
     @staticmethod
-    def _unrolled(record: dict[str, Any]) -> bool:
-        return (
-            record["state"] == "OPEN"
-            and not record["isDraft"]
-            and (record["rollup"] is None or record["rollup"].get("state") == "pending" or not record["headRefOid"])
-        )
+    def _unsettled(record: dict[str, Any]) -> bool:
+        """Whether a ready head's checks are still to be waited on."""
+        if record["state"] != "OPEN" or record["isDraft"]:
+            return False
+        return not record["headRefOid"] or not verdict_of(record)["settled"]
 
-    @staticmethod
-    def _draft_passed(record: dict[str, Any]) -> bool:
+    def _draft_passed(self, record: dict[str, Any]) -> bool:
         """Whether the record is a draft whose head passed, by its verdict or by every required check it lists: a draft
-        gets no head rollup and its ready event may never be applied, so only a live read says either."""
-        passed = checks_verdict(
-            record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-        )
-        listed = record.get("requiredChecks")
+        gets no head verdict and its ready event may never be applied, so only a live read says either."""
+        if record["state"] != "OPEN" or not record["isDraft"]:
+            return False
+        listed = self._checks_of(record)
         return (
-            record["state"] == "OPEN"
-            and record["isDraft"]
-            and (passed == "pass" or bool(listed) and all(check["result"] == "pass" for check in listed))
+            verdict_of(record)["checks"] == "passed" or bool(listed) and all(result == "pass" for _, result in listed)
         )
 
     def _await_checks(self, url: str, record: dict[str, Any] | None) -> None:
         """Arm the bound of the pending head's result deliveries once; the end of the await cancels it."""
-        if self._checks and record and self._unrolled(record):
+        if self._checks and record and self._unsettled(record):
             if self._awaiting.get(url) != (head := record["headRefOid"]):
                 self._awaiting[url] = head
                 self._arm(CHECKS_AWAIT + url, self._wall() + CI_BOUND_S)
@@ -297,7 +293,7 @@ class PullReader:
 
     def _checks_lapsed(self, url: str) -> bool:
         record = pull_record(self._store, url)
-        if record and self._checks and self._unrolled(record):  # else the end event arrived
+        if record and self._checks and self._unsettled(record):  # else the end event arrived
             self._missed("checks", f"the checks of {url}")
             if self._checked.get((url, record["headRefOid"]), 0) is not None:
                 self._read_checks(url, record)
@@ -330,8 +326,8 @@ class PullReader:
                 self._checked[url, record["headRefOid"]] = None, self._clock() + RETRY_S
                 self._later(RETRY_S, self._hand_in, url, "checks retry")  # no PR event may follow to derive again
             elif read_back := pull_record(self._store, url):  # the head and required names the read stored
-                moved = read_back.get("requiredChecks") != record.get("requiredChecks")
-                if read_back["isDraft"] and moved and (read_back["rollup"] or {}).get("state") != "passed":
+                moved = self._checks_of(read_back) != self._checks_of(record)
+                if read_back["isDraft"] and moved and verdict_of(read_back)["checks"] != "passed":
                     self._checked.pop((url, read_back["headRefOid"]), None)  # a later posted pass reads the draft again
                     return
                 self._checked[url, read_back["headRefOid"]] = self._required_names(read_back), math.inf
@@ -381,18 +377,18 @@ class PullReader:
         what its tasks read. Stored, so a worker a restart or reload replaced does not ask about every one again."""
         moved = False
 
+        assert (state := self._state) is not None  # only `record` asks the forge, and only with its state
+
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
             nonlocal moved
             record = current or opened(repo, number, "", asked)
             if record["state"] != "OPEN":
                 return None
-            if undelivered(record):
+            if state.undelivered(record):
                 record = as_read(record, found, asked)
             untimed = {"fetchedAt": None, "detail": None}  # a repeated answer moves only these
             moved = current is None or record | untimed != current | untimed
-            if not (detail := record.get("detail")):
-                return None
-            stored = record | {"detail": detail | {"endRead": True}}
+            stored = state.mark_asked(record)
             return None if stored == current else stored
 
         try:
@@ -474,10 +470,12 @@ class PullReader:
         if live == head:
             return False
 
+        assert (state := self._state) is not None  # only `record` reads a head, and only with its state
+
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
             if current is None or current["state"] != "OPEN" or current["headRefOid"] != head:
                 return None
-            return current | new_head(current, live, self._clock())
+            return current | state.moved_head(current, live, self._clock())
 
         try:
             self._store.amend(repo, number, change)
@@ -488,23 +486,17 @@ class PullReader:
     def _store_mergeable(self, repo: str, number: int, version: Version, answer: str) -> bool:
         # GitHub sends no event when a base push turns a pull request conflicting, so the answer is the store's only update;
         # a record whose head or base tip moved since the read keeps its value for the next read to settle
+        assert (state := self._state) is not None  # only `record` reads mergeability, and only with its state
+
         def change(current: dict[str, Any] | None) -> dict[str, Any] | None:
             if current is None or current["state"] != "OPEN":
                 return None
-            detail = current.get("detail") or {}
-            if (current["headRefOid"], detail.get("mergeBase") or detail.get("baseOid")) != version:
-                return None
-            if (current["mergeable"], detail.get("mergeableAt")) == (answer, list(version)):
-                return None
-            judged = (
-                {"detail": detail | {"mergeableAt": list(version)}} if detail else {}
-            )  # a bare record gains no partial detail
-            return current | {"mergeable": answer} | judged
+            return state.store_answer(current, version, answer)
 
         try:
             (record,) = self._store.find(repo, number, detailed=True) or [None]
             if record and record["state"] == "OPEN" and record["headRefOid"] == version[0]:
-                self._heard(record | {"detail": record["detail"] or {}}, answer, version[1] or "")
+                self._heard(record, answer, version[1] or "")
         except Exception:  # the record keeps the old answer, so the read is asked again as an unanswered one is
             logger.exception("task actor: cannot post whether %s#%s merges", repo, number)
             return False

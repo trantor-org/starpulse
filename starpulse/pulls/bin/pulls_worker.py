@@ -36,6 +36,7 @@ from starpulse.pulls.adapters.outbound.pull_links import PullLinks
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 from starpulse.pulls.bin.blocks import PullsConfig, pulls_delivery_blocks, pulls_fixed_blocks
 from starpulse.pulls.model.pins import Pins
+from starpulse.pulls.ports.forge import ForgeFields
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -57,8 +58,10 @@ class Delivery:
         start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
         *,
         state: Bucket,
+        forge_fields: ForgeFields,
     ) -> None:
         self._config = config
+        self._forge_fields = forge_fields
         self._state = state
         self._built = (board, feed, log, pulls, pins)
         self._start_delivery = start_delivery
@@ -89,7 +92,7 @@ class Delivery:
             stop.set()
             raise
         if projected:
-            projection = RecordProjection(pulls, feed, projected, self._unsaved)
+            projection = RecordProjection(pulls, feed, projected, self._unsaved, forge=self._forge_fields)
             handlers = {MACHINE_STREAM: projection.handle, JOBS_STREAM: projection.handle_job}
             follow_events(log, feed, handlers, stop)
         self._actor = actor
@@ -144,6 +147,7 @@ def start(
     history_store: Callable[[PullsConfig, Path, Mapping[str, dict]], Any],
     start_delivery: Callable[..., tuple[Any, Callable[[], None] | None]],
     pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
+    forge_fields: ForgeFields,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
     state: Bucket,
@@ -180,7 +184,7 @@ def start(
     store.keep_lookups()  # this worker makes every save, so a lookup of an old record stays current until it is saved
     store.keep_listings()  # and so does the list of the old ones: the stored unfiltered list reads them once
     announce_saves(store, saved, stop)  # `serve` holds records in memory and takes each save from the database again
-    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state)
+    delivery = Delivery(config, board, feed, log, store, pins, start_delivery, state=state, forge_fields=forge_fields)
     if intake_receiver:  # a delivery writes the record of a pull request a task links and drops the rest; no `github` table retires its consumers
         intake_receiver(
             config,
@@ -212,6 +216,7 @@ def main(
     buckets: Callable[[PullsConfig], tuple[Bucket, Bucket]],
     hold: Callable[[threading.Event, Callable[[], None]], None],
     pins_of: Callable[[Callable[[], Mapping[str, Any]]], Pins],
+    forge_fields: ForgeFields,
     relay: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
@@ -250,6 +255,7 @@ def main(
             state=state,
             saved=saved,
             intake_receiver=intake_receiver,
+            forge_fields=forge_fields,
         )
     except ValueError as exc:
         stop.set()  # `worker_board` may have started its read model follower before the start refused

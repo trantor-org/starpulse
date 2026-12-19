@@ -119,7 +119,7 @@ type = "layers"
 # ports and writes its store, `pulls` reads GitHub Actions runs from `runs`,
 # `scheduler` samples the board feed and the harness machine, the Board (model, adapters and feed) sits under the
 # features that read it, and the
-# history store in `metrics` reads `machine_engine`.
+# history store in `history` reads `machine_engine`.
 layers = [
     # entrypoints
     "starpulse.runtime",
@@ -134,7 +134,7 @@ layers = [
     "starpulse.sessions",
     "starpulse.runs | starpulse.harness",
     # derived
-    "starpulse.metrics",
+    "starpulse.history",
     "starpulse.board",
     # core
     "starpulse.event_log",
@@ -158,7 +158,7 @@ source_modules = [
     "starpulse.cli",
     "starpulse.actor", "starpulse.pulls", "starpulse.scheduler",
     "starpulse.board", "starpulse.runs", "starpulse.harness",
-    "starpulse.metrics",
+    "starpulse.history",
     "starpulse.event_log",
     "starpulse.machine_engine", "starpulse.github",
 ]
@@ -211,7 +211,7 @@ type = "layers"
 # are independent of each other.
 containers = [
     "starpulse.board", "starpulse.runs", "starpulse.views", "starpulse.github", "starpulse.harness",
-    "starpulse.pulls", "starpulse.metrics", "starpulse.machine_engine", "starpulse.scheduler", "starpulse.sessions",
+    "starpulse.pulls", "starpulse.history", "starpulse.machine_engine", "starpulse.scheduler", "starpulse.sessions",
     "starpulse.actor",
 ]
 layers = ["(bin)", "(adapters)", "(application.commands) | (application.queries)", "(ports)", "(model)"]

@@ -61,8 +61,8 @@ from starpulse.event_log.kept import keep, load
 from starpulse.harness.adapters.inbound.telemetry import telemetry_log
 from starpulse.harness.adapters.outbound.session_exit import ExitWatch, watch_registered
 from starpulse.harness.model.harness import ended_id
+from starpulse.history.adapters.outbound.session_ledger import SessionLedger
 from starpulse.machine_engine.model.state_roles import StateRoles
-from starpulse.metrics.adapters.outbound.session_ledger import SessionLedger
 from starpulse.pulls.adapters.outbound.pull_requests import PULL_URL
 from starpulse.sessions.adapters.outbound.registry import Registry
 from starpulse.sessions.ports.harness import SessionHarness
