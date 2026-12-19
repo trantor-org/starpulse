@@ -101,10 +101,10 @@ class EffectsMixin:
         """Tell the live holder of `name` why a rule refused its move to `target`: comment the refusal on the task and wake
         the holder with it, once per refusal and pull request head. The move is tried again when the task's record or its
         pull request changes, so without the note and the wake a task whose move is refused sits in its lane with the reason
-        only in the service log, and without the memo of the note each retry would wake the holder with the same line
-        again. The note names the head, so a restart, a lane round trip or a refusal that returns does not repeat what the
-        task's comments already hold. False when no holder is alive and the note is not on the task: the caller moves
-        the task to Needs attention. A told refusal stays put though its holder stopped, as the note promises."""
+        only in the service log, and without a receipt of the wake each retry would wake the holder with the same line
+        again. The receipt is of the note, which names the head, so a restart, a lane round trip or a refusal that
+        returns does not repeat what the holder was told. False when no holder is alive and none was told: the caller
+        moves the task to Needs attention. A told refusal stays put though its holder stopped, as the note promises."""
         agent = self._feed.task(name, lean=True)
         if agent is None:
             return False
@@ -116,7 +116,7 @@ class EffectsMixin:
             f"{prefix} {reason}. The task actor tries the move again when the task or its pull request changes; "
             f"do not retry it{f' (head {heads})' if heads else ''}"
         )
-        told = note in self._comment_texts(name)
+        told = digest(note) in self._memory.of(name).get("refusals_told", [])
         if not told and self._port.alive(name) is False:
             return False
         self._memory.keep(
@@ -127,18 +127,11 @@ class EffectsMixin:
         # the head goes in the wake too: without it a new head's line repeats the last one byte for byte
         if not self._wake_holder(name, wake, reason, **({"head": heads} if heads else {})):
             return True  # the wake and the note are both tried again on the next change
+        self._memory.keep(name, refusals_told=[*self._memory.of(name).get("refusals_told", []), digest(note)])
         written = self._apply(name, {}, note)
         if not written.ok:
             logger.warning("task actor: the refusal of %s was not commented: %s", name, written.output)
         return True
-
-    def _comment_texts(self: TaskActor, name: str) -> set[str]:
-        try:
-            comments = (self._read(name) or {}).get("comments") or []
-        except Exception as error:  # an unread board comments again, which a repeat costs less than a lost refusal
-            logger.warning("task actor: cannot read the comments of %s: %s", name, error)
-            return set()
-        return {str(comment.get("text") or "").strip() for comment in comments}
 
     def _release(self: TaskActor, name: str) -> None:
         # The hook's return does not prove a session started (it may stop waiting on a start that later fails), and a
