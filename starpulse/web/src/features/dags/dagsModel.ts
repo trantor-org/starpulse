@@ -1,28 +1,28 @@
-// What the Jobs view keeps of a job's page: the View model the server built (its rows, panes, run lines and facts), the filters and the phone
-// layout laid over it, the Board ties of a job and where a step sits in its star map. The server decides each job's phase, its pane, its
-// group and its facts; a filter or a phone's width decides only which of those rows draw and where they sit.
+// What the Jobs view keeps of a job's page: the model of the jobs (`api/jobs` builds its rows and panes from what each job states), the filters
+// and the phone layout laid over it, the Board ties of a job and where a step sits in its star map. The server decides each job's phase and run
+// lines; a filter or a phone's width decides only which of the rows draw and where they sit.
 import { BOARD_COLOR } from "../../render/scene";
 import { runner } from "../../render/panels";
 import type { Sky } from "../../render/sky";
 import type { DagStep, JobFacts, JobRow, JobRun, JobsModel, Machine, Rerun } from "../../api";
 
-/** Everything the Jobs view reads: the View model of the jobs, each machine the Board ties read and the server's clock. */
+/** Everything the Jobs view reads: the model of the jobs, each machine the Board ties read and the server's clock. */
 export interface DagData {
   model: JobsModel;
   flows: { name: string; machine: Machine }[];
   now: number;
 }
 
-/** What each job says about its schedule and its past week. */
+/** What each job's row says about its schedule and its rerun. */
 export type DagFacts = JobFacts;
-/** One job as the View model sends its row. */
+/** One job as its row. */
 export type Row = JobRow;
 export type Phase = Row["phase"];
 
-/** The View model of a page that has read no jobs. */
+/** The model of a page that has read no jobs. */
 const NO_JOBS: JobsModel = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
 
-/** The page's Jobs data: the sky's View model of the jobs (an empty one before the jobs are read) and the machines the Board ties read from it; a machine's tasks stay behind, so a task move does not redraw the view. */
+/** The page's Jobs data: the sky's model of the jobs (an empty one before the jobs are read) and the machines the Board ties read from it; a machine's tasks stay behind, so a task move does not redraw the view. */
 export const dagData = (sky: Sky): DagData => ({
   model: sky.jobs ?? NO_JOBS,
   flows: Object.values(sky.flows).map((f) => ({ name: f.name, machine: f.machine })),

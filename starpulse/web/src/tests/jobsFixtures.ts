@@ -13,7 +13,6 @@ export interface JobsSpec {
   flows?: DagData["flows"];
   rows?: Record<string, Partial<JobRow>>;
   panes?: JobsModel["panes"];
-  runHours?: JobsModel["runHours"];
 }
 
 const epoch = (stamp: string) => (stamp ? Date.parse(stamp) / 1000 : 0);
@@ -33,7 +32,7 @@ function rowOf(job: Dag, homes: Map<string, { domain: string; process: string | 
 }
 
 /** The page's Jobs data for `spec`: Processing holds the jobs with a run in flight and Idle every other, each in the order given unless `panes` says otherwise. */
-export function jobsData({ now, dags, domains = [], pools = [], cues = [], flows = [], rows: over = {}, panes, runHours = [] }: JobsSpec): DagData {
+export function jobsData({ now, dags, domains = [], pools = [], cues = [], flows = [], rows: over = {}, panes }: JobsSpec): DagData {
   const homes = new Map(domains.flatMap((d) => d.dags.map((x) => [x.name, { domain: d.name, process: d.processes?.find((p) => p.dags.some((y) => y.name === x.name))?.name ?? null }] as const)));
   const rows = dags.map((d) => rowOf(d, homes, over[d.name]));
   const live = (r: JobRow) => r.phase === "running" || r.phase === "queued";
@@ -42,7 +41,7 @@ export function jobsData({ now, dags, domains = [], pools = [], cues = [], flows
   for (const r of rows) counts.set(r.domain, (counts.get(r.domain) ?? 0) + 1);
   const model: JobsModel = {
     rows, panes: panes ?? { processing: names(live), idle: names((r) => !live(r)) }, domainCounts: [...counts].map(([domain, count]) => ({ domain, count })),
-    runHours, domains, cues, pools, error: null,
+    runHours: [], domains, cues, pools, error: null,
   };
   return { model, flows, now };
 }

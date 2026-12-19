@@ -21,9 +21,8 @@ const READ = {
   tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
   board: { taskPrefix: "TASK", columns: MACHINE.states, roles: { initial: "ready", final: "done", startable: [], lanes: ["ready"] }, machines: [MACHINE], error: null },
 };
-const JOBS_MODEL = "/api/views/jobs/model";
-const NO_JOBS = { rows: [], panes: { processing: [], idle: [] }, domainCounts: [], runHours: [], domains: [], cues: [], pools: [], error: null };
-const JOBS = { view: "jobs", template: "jobs", position: 3, model: NO_JOBS };
+const JOBS_READ = "/api/jobs?limit=500";
+const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
 const PROGRESS = { layout: [], lenses: [], tasks: [] };
 /** A task's row on the build machine with a trail longer than the five steps a View model's row keeps. */
 const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
@@ -95,7 +94,7 @@ function server(read: typeof READ = READ) {
     if (url === "/api/views/in-progress/model" && control.badProgress) return new Response("not json");
     if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
     if (url === LEVEL_ROWS || url === TRACE) return Response.json({ view: "star-map", template: "star-map", position: 7, model: { rows: ROWS } });
-    if (url === JOBS_MODEL) return control.hangJobs ? never(init) : Response.json(JOBS);
+    if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
       if (control.failRead || control.hold) await new Promise<void>((go) => holds.push(go));
@@ -204,13 +203,13 @@ describe("openStream", () => {
   it("takes the jobs read index.html's head started for the Star Map's first snapshot, and asks for no second", async () => {
     const s = server();
     const skies: Snapshot[] = [];
-    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ))), jobs: Promise.resolve(Response.json({ ...JOBS, items: [{ name: "nightly", started: "1970-01-01T00:01:40Z" }] })) });
+    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ))), jobs: Promise.resolve(Response.json({ ...JOBS, total: 1, items: [{ name: "nightly", status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] }] })) });
     const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([s.seen.filter((q) => q === JOBS_MODEL).length, lanes(skies.at(-1)!)]).toEqual([0, ["TASK-1:ready"]]);
+    expect([s.seen.filter((q) => q === JOBS_READ).length, lanes(skies.at(-1)!)]).toEqual([0, ["TASK-1:ready"]]);
     stream.close();
     vi.unstubAllGlobals();
   });
@@ -221,7 +220,7 @@ describe("openStream", () => {
     const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "star-map");
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(s.seen).toEqual(expect.arrayContaining(["read", JOBS_MODEL]));
+    expect(s.seen).toEqual(expect.arrayContaining(["read", JOBS_READ]));
     s.control.hold = false;
     s.release();
     stream.close();
@@ -465,7 +464,7 @@ describe("openStream", () => {
   const health = (over: Partial<typeof HEALTH> = {}, ready = true) => ({ ...HEALTH, components: [{ name: "board", ready, detail: "" }], ...over });
 
   describe("what each view needs", () => {
-    const followed = (s: ReturnType<typeof server>) => [JOBS_MODEL, "jobs"].map((q) => s.seen.includes(q));
+    const followed = (s: ReturnType<typeof server>) => [JOBS_READ, "jobs"].map((q) => s.seen.includes(q));
 
     it("reads no jobs for the Kanban's view", async () => {
       const { s, last, stream } = await open(READ, {}, "kanban");
@@ -483,7 +482,7 @@ describe("openStream", () => {
       stream.wantJobs();
       await settle();
 
-      expect([s.seen.filter((q) => q === JOBS_MODEL).length, s.seen.includes("jobs"), last().jobsRead]).toEqual([1, true, true]);
+      expect([s.seen.filter((q) => q === JOBS_READ).length, s.seen.includes("jobs"), last().jobsRead]).toEqual([1, true, true]);
       stream.close();
     });
 
@@ -1000,7 +999,7 @@ describe("openStream", () => {
       s.end("jobs");
       await vi.advanceTimersByTimeAsync(GRACE_MS);
 
-      expect(s.seen.filter((q) => q === JOBS_MODEL).length).toBeGreaterThan(1);
+      expect(s.seen.filter((q) => q === JOBS_READ).length).toBeGreaterThan(1);
       stream.close();
     });
 

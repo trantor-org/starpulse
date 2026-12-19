@@ -1,18 +1,66 @@
-// The jobs the Jobs page lists: the Jobs View model of one GET /api/views/jobs/model read, then the event stream of GET /api/jobs from the position it returned.
+// The jobs the Jobs page lists: one GET /api/jobs read, the rows of its jobs and the panes built here, then the event stream of GET /api/jobs from the position it returned.
 
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Ended, type Post } from "./subscribe";
-import type { JobRow, JobsChange, JobsModel, JobsViewModel } from ".";
+import type { Domain, JobRow, JobsChange, JobsModel, Jobs } from ".";
 
-export const JOBS_MODEL_URL = "/api/views/jobs/model";
+/** The read of the jobs: a page of up to 500, and a server that lists more is asked again for all of them. */
+export const JOBS_URL = "/api/jobs?limit=500";
 
 /** How long the one read may take, its body included, before it rejects and the connection reads again. */
 export const READ_TIMEOUT_MS = 30_000;
 
-/** The Jobs View model with its stream position; null when the server refuses the read. `ahead` is a read already asked for, as index.html's head may have. */
-export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Response, "ok" | "json">>): Promise<JobsViewModel | null> {
-  const resp = await (ahead ?? get(JOBS_MODEL_URL, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) }));
-  return resp.ok ? ((await resp.json()) as JobsViewModel) : null;
+/** The Jobs model with the stream position it was read at. */
+export interface JobsRead { position: number; model: JobsModel }
+
+/** The epoch seconds of an ISO 8601 `stamp` (UTC when it names no offset); 0 for an empty or unreadable one. */
+function epoch(stamp: string): number {
+  return Date.parse(/(Z|[+-]\d\d(:?\d\d)?)$/.test(stamp) ? stamp : `${stamp}Z`) / 1000 || 0;
+}
+
+/** Each job's domain and the process package of its domain it belongs to (`Other` when the domain packages processes but omits it, null when it has none). */
+function homesOf(domains: Domain[]): Map<string, [string, string | null]> {
+  const homes = new Map<string, [string, string | null]>();
+  for (const d of domains) {
+    const processes = d.processes ?? [];
+    for (const p of processes) for (const j of p.dags) homes.set(j.name, [d.name, p.name]);
+    for (const j of d.dags) if (!processes.length || !homes.has(j.name)) homes.set(j.name, [d.name, processes.length ? "Other" : null]);
+  }
+  return homes;
+}
+
+/** A job as its row: what the page draws of it. The week's figures are not on the job, so they stay null. */
+function rowOf(job: Jobs["items"][number], homes: Map<string, [string, string | null]>): JobRow {
+  const [domain, process] = homes.get(job.name) ?? ["Other", null];
+  const run = job.active?.[0];
+  return {
+    name: job.name, domain, process, group: job.name.split("/")[0],
+    phase: job.phase, note: job.note, steps: job.stepStatus,
+    startedAt: epoch((run ?? job).startedAt), finishedAt: epoch(job.finishedAt), step: run?.step ?? "",
+    facts: { schedule: job.schedule.join(", ") || "manual", runs: null, hours: null, medianSeconds: null, p95Seconds: null, failureShare: null, rerun: job.rerun },
+    runs: job.runs, job,
+  };
+}
+
+/** The Jobs read as the model the page holds: the rows of its jobs and what is derived from them, the rest as read. */
+function jobsModel(read: Jobs): JobsModel {
+  const homes = homesOf(read.domains);
+  const rows = read.items.map((job) => rowOf(job, homes));
+  return { rows, ...jobsDerived(rows), runHours: [], domains: read.domains, cues: read.cues, pools: read.pools, error: read.error };
+}
+
+/** Every job with its stream position; null when the server refuses the read. `ahead` is a read already asked for, as index.html's head may have. */
+export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Response, "ok" | "json">>): Promise<JobsRead | null> {
+  const ask = (url: string) => get(url, { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+  let resp = await (ahead ?? ask(JOBS_URL));
+  if (!resp.ok) return null;
+  let read = (await resp.json()) as Jobs;
+  if (read.total > read.items.length) {
+    resp = await ask(`/api/jobs?limit=${read.total}`);
+    if (!resp.ok) return null;
+    read = (await resp.json()) as Jobs;
+  }
+  return { position: read.position, model: jobsModel(read) };
 }
 
 /** Each change after `from` hands over the rows of the jobs it changed (`applyJobsChange` folds them into the model held); `end` says why the stream stopped, unless `close` stopped it. */
@@ -20,7 +68,7 @@ export function followJobs(from: number, on: { jobs(change: JobsChange): void; e
   return followEvents<JobsChange>(`/api/jobs?from=${from}`, { change: on.jobs, end: on.end }, post);
 }
 
-type Derived = Pick<JobsModel, "panes" | "domainCounts" | "runHours">;
+type Derived = Pick<JobsModel, "panes" | "domainCounts">;
 
 /** Whether `a` sorts before `b` field by field, as the server's tuples order (`list_jobs`). */
 function order(a: (string | number | boolean)[], b: (string | number | boolean)[]): number {
@@ -30,17 +78,15 @@ function order(a: (string | number | boolean)[], b: (string | number | boolean)[
 const byName = (r: JobRow) => [r.group, r.name.toLowerCase(), r.name];
 const byStart = (r: JobRow) => [r.group, r.phase === "queued", r.startedAt, r.name.toLowerCase(), r.name];
 
-/** What the server derives from every row (`list_jobs`): the panes, ordered by group then name (Processing's by when its run began, a queued job last), the jobs per Domain in the order each first shows, and the run hours, most first. */
+/** What is derived from every row: the panes, ordered by group then name (Processing's by when its run began, a queued job last), and the jobs per Domain in the order each first shows. */
 export function jobsDerived(rows: JobRow[]): Derived {
   const live = (r: JobRow) => r.phase === "running" || r.phase === "queued";
   const names = (kept: JobRow[], key: (r: JobRow) => (string | number | boolean)[]) => kept.toSorted((a, b) => order(key(a), key(b))).map((r) => r.name);
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(r.domain, (counts.get(r.domain) ?? 0) + 1);
-  const spent = rows.flatMap((r) => (r.facts.hours ? [{ name: r.name, hours: r.facts.hours }] : []));
   return {
     panes: { processing: names(rows.filter(live), byStart), idle: names(rows.filter((r) => !live(r)), byName) },
     domainCounts: [...counts].map(([domain, count]) => ({ domain, count })),
-    runHours: spent.toSorted((a, b) => b.hours - a.hours || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
   };
 }
 

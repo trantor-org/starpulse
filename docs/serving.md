@@ -337,7 +337,7 @@ Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `doneWithinDays=1` part and `GET /api/machines/<name>`,
 then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for a row that moved in the last hour, `GET /api/tasks/<id>/rows`; the Star Map reads `GET /api/views/star-map/model`.
-A view that draws jobs also reads the Jobs View model at `GET /api/views/jobs/model`. The page then follows the `GET /api/tasks` and `GET /api/jobs` event streams from the positions those reads answered, and one `health` stream ({components, build, restarting, at}) that drives the link dot, the
+A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself. The page then follows the `GET /api/tasks` and `GET /api/jobs` event streams from the positions those reads answered, and one `health` stream ({components, build, restarting, at}) that drives the link dot, the
 build check and the clock. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
 still `reading` its board does not replace it. A position the server no longer holds answers `410` and is read again at once.
 
@@ -429,11 +429,12 @@ GET /api/jobs      {position, items, total, domains, cues, pools, error}; the qu
                    A stream row's `job` holds the same four
 GET /api/jobs/<name>  one job as the list holds it; 404 for a name no instance serves
 GET /api/views/jobs/model
-                   The Jobs view's first load: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
+                   The Jobs View model, which the page no longer reads: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
                    line `note`, `facts`, `runs` and `group` caption (the adapter instance that lists the job) already decided, and the job as the list holds it in `job`), the `panes` (the names of
                    Processing and of Idle in display order), `domainCounts`, `runHours` (the jobs by seven-day run-hours, most first) and the `domains`,
-                   `cues`, `pools` and `error` the list carries. The page filters and lays out the rows by its search, its Domain and its width alone;
-                   a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a live run's from its own clock
+                   `cues`, `pools` and `error` the list carries. The page, which builds the same rows from `GET /api/jobs`, filters and lays them out by
+                   its search, its Domain and its width alone; a closed run's duration it reads from the run's `startedAt` and `endedAt`, and a
+                   live run's from its own clock
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
 GET /api/views/kanban/model

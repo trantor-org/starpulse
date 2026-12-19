@@ -12,8 +12,6 @@ import { HudStore, type FeedLine, type HudState } from "./render/hud";
 import { BOARD, pathKey, type Path } from "./render/levels";
 import { Crumb } from "./features/level/Crumb";
 import { FeedLines, linesThatFit, Queues } from "./features/fanout/Fanout";
-import { DagPressure } from "./features/dags/DagPressure";
-import type { DagData } from "./features/dags/dagsModel";
 import { Kept, revealKept } from "./shared/Kept";
 import { SearchClear } from "./shared/SearchClear";
 import { useScrollRest } from "./shared/scrollRest";
@@ -202,7 +200,7 @@ export function App() {
   return (
     <>
       {!held && <canvas ref={canvas} id="c" />}
-      <Navigator shell={shell} hud={hud} jobsData={jobsData} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} blockersSlot={setBlockersSlot} choose={pickView} open={open}
+      <Navigator shell={shell} hud={hud} view={view} phone={phone} slot={setSearchSlot} dgSlot={setDgSlot} outlineSlot={setOutlineSlot} blockersSlot={setBlockersSlot} choose={pickView} open={open}
         spot={(t) => renderer.current?.spot(t)} selectTask={(id) => renderer.current?.selectTask(id)} />
       <Crumb path={hud.path} states={hud.states} sources={hud.tree?.sources} open={open} off={view !== "star-map"} />
       {/* dagData arrives with the cards, after the tree: until then an empty list is not an empty board */}
@@ -299,8 +297,8 @@ function Navigator({ shell, ...props }: { shell: boolean } & Parameters<typeof N
   );
 }
 
-function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, blockersSlot, choose, open, spot, selectTask }: {
-  hud: HudState; jobsData: DagData | null; view: ViewName; phone: boolean; slot: (el: HTMLElement | null) => void; dgSlot: (el: HTMLElement | null) => void; outlineSlot: (el: HTMLElement | null) => void; blockersSlot: (el: HTMLElement | null) => void; choose: (v: ViewName) => void; open: (p: Path) => void;
+function NavigatorBody({ hud, view, phone, slot, dgSlot, outlineSlot, blockersSlot, choose, open, spot, selectTask }: {
+  hud: HudState; view: ViewName; phone: boolean; slot: (el: HTMLElement | null) => void; dgSlot: (el: HTMLElement | null) => void; outlineSlot: (el: HTMLElement | null) => void; blockersSlot: (el: HTMLElement | null) => void; choose: (v: ViewName) => void; open: (p: Path) => void;
   spot: (target: Target | null) => void; selectTask: (id: string) => void;
 }) {
   const [{ query }, keep] = useFilters(STARMAP_PREFS_KEY, NO_STARMAP_FILTERS), setQuery = (v: string) => keep({ query: v });
@@ -393,7 +391,7 @@ function NavigatorBody({ hud, jobsData, view, phone, slot, dgSlot, outlineSlot, 
       )}
       {view === "kanban" && <section className="away outline" ref={outlineSlot} />}
       {view === "clusters" && <section className="away leaderboard" ref={blockersSlot} />}
-      {view === "jobs" && <><Queues pools={hud.pools} /><DagPressure data={jobsData} /></>}
+      {view === "jobs" && <Queues pools={hud.pools} />}
       {view === "star-map" && (body ?<section className="away matches">{body}</section> : <Leaderboard tasks={hud.cards} roles={hud.roles} now={now} open={selectTask} />)}
       <section className="views admin-sec">
         <button className={`node${view === "admin" ? " on here" : ""}`} title="Admin" onClick={() => choose("admin")}>

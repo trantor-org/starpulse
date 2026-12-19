@@ -168,7 +168,7 @@ describe("the DAGs view's rows", () => {
     expect(link.getAttribute("stroke")).toMatch(/^url\(#/);
     expect(row.querySelector("i.orb.o-ok circle.ring")!.getAttribute("stroke")).toBe(DAG_COLOR.succeeded);
     expect(row.querySelector(".sub")!.textContent).toBe("manual · pool main");
-    expect([...row.querySelectorAll(".last, .num")].map((c) => c.textContent)).toEqual(["succeeded 50m ago", "—", "—"]);
+    expect([...row.querySelectorAll(".last, .num")].map((c) => c.textContent)).toEqual(["succeeded 50m ago"]);
     expect(row.querySelector(".tie")).toBeNull();
     expect(row.querySelector(".pool")).toBeNull();
     expect(q("header .count").textContent).toBe("4 jobs · 2 domains");

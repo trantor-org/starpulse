@@ -95,14 +95,14 @@ describe("index.html's early reads", () => {
     const { win, asked } = start();
 
     expect(win.__earlyRead!.name).toBe("star-map");
-    expect(asked).toEqual([{ url: STAR_MODEL }, { url: "/api/views/jobs/model" }]);
+    expect(asked).toEqual([{ url: STAR_MODEL }, { url: "/api/jobs?limit=500" }]);
   });
 
   it("asks for the jobs beside the Star Map's read, parsed as it ends, and for none beside the Kanban's", async () => {
     const star = start(), kan = start("?view=kanban");
     const jobs = await star.win.__earlyRead!.jobs!;
 
-    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/views/jobs/model", [STAR_MODEL, "/api/views/jobs/model"], undefined]);
+    expect([jobs.ok, await jobs.json(), star.parsed, kan.win.__earlyRead!.jobs]).toEqual([true, "read /api/jobs?limit=500", [STAR_MODEL, "/api/jobs?limit=500"], undefined]);
   });
 
   it("gives the jobs read up at the limit a read of its own has, so one that never answers cannot hold the first draw", () => {
@@ -110,7 +110,7 @@ describe("index.html's early reads", () => {
 
     const { signals } = start();
 
-    expect([signals["/api/views/jobs/model"], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
+    expect([signals["/api/jobs?limit=500"], timeout.mock.calls]).toEqual([limit, [[READ_TIMEOUT_MS]]]);
     timeout.mockRestore();
   });
 
@@ -123,7 +123,7 @@ describe("index.html's early reads", () => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe(view);
-    expect(asked.filter((a) => a.url !== "/api/views/jobs/model").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : [STAR_MODEL]);
+    expect(asked.filter((a) => a.url !== "/api/jobs?limit=500").map((a) => a.url)).toEqual(view === "kanban" ? LISTS : [STAR_MODEL]);
   });
 
   it("asks for the Clusters view's first page of tasks while the bundle loads, parsed as it ends, on a desktop alone", async () => {

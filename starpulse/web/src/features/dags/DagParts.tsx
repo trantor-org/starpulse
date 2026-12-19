@@ -153,18 +153,12 @@ export function RunCells({ r, now }: { r: Row; now: number }) {
   );
 }
 
-/** An Idle row's Last run, Runs/week and Duration cells: how the last run ended and when, the week's runs, and the p95 run time with its failure share (red from 10%). */
+/** An Idle row's Last run cell: how the last run ended and when. */
 export function IdleCells({ r, now }: { r: Row; now: number }) {
-  const f = r.facts;
   const when = r.finishedAt ? ` ${ago(now, r.finishedAt)}` : "";
-  const fail = f.failureShare == null ? null : Math.round(f.failureShare * 100);
   return (
-    <>
-      <span className="last">{r.phase === "idle" ? <span className="none">never run</span>
-        : r.phase === "failed" ? <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
-      <span className="num">{f.runs == null ? "—" : f.runs.toLocaleString()}</span>
-      <span className={`num${fail !== null && fail >= 10 ? " bad" : ""}`}>{f.p95Seconds == null ? "—" : `p95 ${took(0, f.p95Seconds)}`}{fail !== null && <span className="k"> · {fail}% fail</span>}</span>
-    </>
+    <span className="last">{r.phase === "idle" ? <span className="none">never run</span>
+      : r.phase === "failed" ? <><span className="bad">{r.job.status === "aborted" ? "aborted" : "failed"}</span>{when}</> : <><b>succeeded</b>{when}</>}</span>
   );
 }
 

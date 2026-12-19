@@ -2,33 +2,70 @@ import { describe, expect, it, vi } from "vitest";
 import { jobsData } from "../tests/jobsFixtures";
 import { applyJobsChange, followJobs, jobsDerived, readJobs } from "./jobs";
 import golden from "../tests/jobsDerived.json";
-import type { Dag, JobRow, JobsChange, JobsViewModel } from ".";
+import built from "../tests/jobsRows.json";
+import type { Dag, JobRow, JobsChange, Jobs } from ".";
 
 const job = (name: string, startUrl = ""): Dag => ({ name, status: "succeeded", runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, steps: [], startUrl });
+const stateful = (name: string): Jobs["items"][number] => ({ ...job(name), phase: "ok", note: "", stepStatus: {}, runs: [] });
 const modelOf = (...names: string[]) => jobsData({ now: 0, dags: names.map((n) => job(n)) }).model;
 
 const sse = (...frames: [string, unknown][]) =>
   new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 
 describe("the jobs read", () => {
-  it("is one GET of the Jobs View model: the position, then each job's row", async () => {
-    const read: JobsViewModel = { view: "jobs", template: "jobs", position: 7, model: modelOf("temporal/nightly") };
-    const get = vi.fn(async () => Response.json(read));
+  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, error: null, domains: [], cues: [], pools: [], ...over });
+
+  it("is one GET of /api/jobs: the position, then each job's row", async () => {
+    const get = vi.fn(async () => Response.json(listed()));
     const jobs = await readJobs(get);
     expect(get).toHaveBeenCalledOnce();
-    expect(get.mock.calls[0]).toEqual(["/api/views/jobs/model", { signal: expect.any(AbortSignal) }]);
+    expect(get.mock.calls[0]).toEqual(["/api/jobs?limit=500", { signal: expect.any(AbortSignal) }]);
     expect(jobs).toMatchObject({ position: 7, model: { error: null, rows: [{ name: "temporal/nightly" }] } });
+  });
+
+  it("asks again for every job when the page held fewer than the server lists", async () => {
+    const get = vi.fn(async (url: string) => Response.json(url.endsWith("500") ? listed({ total: 2 }) : listed({ position: 9, items: [stateful("a/x"), stateful("a/y")], total: 2 })));
+    const jobs = await readJobs(get);
+    expect(get.mock.calls.map((c) => c[0])).toEqual(["/api/jobs?limit=500", "/api/jobs?limit=2"]);
+    expect(jobs).toMatchObject({ position: 9, model: { rows: [{ name: "a/x" }, { name: "a/y" }] } });
   });
 
   it("takes a read the page's head asked for ahead instead of asking again", async () => {
     const get = vi.fn();
-    const ahead = Promise.resolve({ ok: true, json: async () => ({ position: 3 }) });
-    expect(await readJobs(get, ahead)).toEqual({ position: 3 });
+    const ahead = Promise.resolve({ ok: true, json: async () => listed({ position: 3 }) });
+    expect(await readJobs(get, ahead)).toMatchObject({ position: 3, model: { rows: [{ name: "temporal/nightly" }] } });
     expect(get).not.toHaveBeenCalled();
   });
 
   it("is null when the server refuses the read", async () => {
     expect(await readJobs(async () => new Response("no", { status: 500 }))).toBeNull();
+  });
+
+  it("draws each job's row from what the job states, placing it in its domain and the panes", async () => {
+    const stated = (name: string, over: object) => ({ ...job(name), phase: "idle", note: "", stepStatus: {}, runs: [], ...over }) as unknown as Jobs["items"][number];
+    const live = { key: "r2", status: "running" as const, line: "TASK-9 · build", url: "http://t/r2", live: true, startedAt: 2, endedAt: null };
+    const busy = stated("woodpecker/ci", {
+      phase: "running", note: "TASK-9 · build · attempt 2", stepStatus: { build: "running" }, runs: [live], schedule: ["0 * * * *"], startedAt: "2026-11-24T01:00:00Z",
+      active: [{ runId: "r2", task: "TASK-9", url: "", status: "running", startedAt: "2026-11-25T01:00:00", step: "build", stepStartedAt: "", steps: {}, attempt: 2 }],
+    });
+    const broke = stated("woodpecker/lint", { phase: "failed", finishedAt: "2026-11-24T01:05:00+00:00" });
+    const domains = [{ name: "Delivery", dags: [{ name: "woodpecker/ci" }], processes: [{ name: "CI", dags: [{ name: "woodpecker/ci" }] }] }, { name: "Ops", dags: [{ name: "woodpecker/lint" }] }];
+
+    const { model } = (await readJobs(async () => Response.json(listed({ items: [busy, broke, stated("runs/never", {})], total: 3, domains }))))!;
+
+    const [ci, lint, idle] = model.rows;
+    expect([ci.domain, ci.process, ci.group, ci.phase, ci.note, ci.steps, ci.runs]).toEqual(["Delivery", "CI", "woodpecker", "running", "TASK-9 · build · attempt 2", { build: "running" }, [live]]);
+    expect([ci.startedAt, ci.step, ci.facts.schedule]).toEqual([Date.parse("2026-11-25T01:00:00Z") / 1000, "build", "0 * * * *"]);
+    expect([lint.domain, lint.process, lint.finishedAt, lint.facts.schedule]).toEqual(["Ops", null, Date.parse("2026-11-24T01:05:00Z") / 1000, "manual"]);
+    expect([idle.domain, idle.startedAt, idle.finishedAt, idle.step]).toEqual(["Other", 0, 0, ""]);
+    expect(model.panes).toEqual({ processing: ["woodpecker/ci"], idle: ["runs/never", "woodpecker/lint"] });
+    expect(model.domainCounts).toEqual([{ domain: "Delivery", count: 1 }, { domain: "Ops", count: 1 }, { domain: "Other", count: 1 }]);
+  });
+
+  it("builds from listed jobs the rows the server's stream sends for them", async () => {
+    const items = built.jobs as unknown as Jobs["items"];
+    const { model } = (await readJobs(async () => Response.json(listed({ items, total: items.length, domains: built.domains }))))!;
+    expect(model.rows.map((row) => ({ ...row, job: undefined }))).toEqual(built.rows);
   });
 });
 
@@ -68,8 +105,8 @@ describe("the jobs event stream", () => {
 describe("the Jobs model a change leaves", () => {
   const rows = golden.rows as unknown as JobRow[];
 
-  it("derives the panes, the counts of each domain and the run hours as the server does", () => {
-    expect(jobsDerived(rows)).toEqual(golden.derived);
+  it("derives the panes and the counts of each domain as the server does", () => {
+    expect(jobsDerived(rows)).toEqual({ panes: golden.derived.panes, domainCounts: golden.derived.domainCounts });
   });
 
   it("is the model a fresh read answers, after each change of a scripted run of changes is folded in", () => {
