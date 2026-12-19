@@ -58,8 +58,8 @@ class OperatorAsk(TypedDict):
 
 #: The resume prompt of a restart opens with this; words that open with it are no operator answer.
 AUTOMATED_NOTICE = "This is an automated message, not the operator, and it answers no ask."
-#: The comment a restart posts before it stops a holder to resume the same session opens with this; the task actor
-#: keeps the holder through that stop.
+#: The comment a restart posts before it stops a holder to resume the same session opens with this: the resumed
+#: session's handover, read by no program.
 RESTART_CHECKPOINT = "Restart checkpoint "
 
 

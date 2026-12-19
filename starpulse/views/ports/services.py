@@ -56,6 +56,8 @@ class Services:
     """Hands the task actor the restart of `(holder, task)`; False when one of that session is already asked."""
     restart_asked: Callable[[str], str | None] | None = None
     """The task the unended restart of a holder was asked on, None for none."""
+    restart_checkpoint: Callable[[str, str | None], None] | None = None
+    """Keeps `(task, checkpoint)` as the restart under way on the task, or with None withdraws it, for the task actor."""
     webhook: Callable[[str | None, bytes], tuple[int, dict]] | None = None
     """Answers one `POST /intake/grafana`: `(authorization, body)` to `(status, JSON body)`."""
     scheduler: Runtime | Remote | None = None

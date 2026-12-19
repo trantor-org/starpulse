@@ -17,8 +17,8 @@ from starpulse.sessions.ports.session import SessionRefused
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
+    from starpulse.event_log.bucket import Bucket
     from starpulse.sessions.ports.harness import SessionRestarts
-lazy from starpulse.contracts import operator_ask
 
 #: The `resumed` flag of a resume sent in Review: it spends Review's try alone, so a send-back is resumed even after a
 #: refused one.
@@ -40,7 +40,7 @@ class RestartMixin:
         if state is None or sessions is None or start_requests.restart_asked(state, holder) != name:
             return  # ended since this call was queued
         try:
-            done = self._hand_over(name, holder, sessions)
+            done = self._hand_over(name, holder, sessions, state)
         except Exception as error:
             if isinstance(error, shared.Raced) or locked(str(error)):
                 raise  # `queued` runs it again
@@ -50,7 +50,7 @@ class RestartMixin:
         if done:
             start_requests.restarted(state, holder)
 
-    def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts) -> bool:
+    def _hand_over(self: TaskActor, name: str, holder: str, sessions: SessionRestarts, state: Bucket) -> bool:
         """Checkpoint the task on a comment, stop its holder's session and resume it. A session that ended or turned busy
         since the request, or does not stop, is said on the task and left alone; one that does not resume parks the
         task. False while a locked database holds the checkpoint back, which asks again."""
@@ -60,7 +60,7 @@ class RestartMixin:
             return True
         running = sessions.running(holder)
         if running is None:
-            if not self._under_restart(name, agent):  # one cut short after its stop is resumed by its start bound
+            if not self._under_restart(name):  # one cut short after its stop is resumed by its start bound
                 self._not_restarted(name, holder, f"session {holder} is not running")
             return True
         if running.busy:
@@ -68,18 +68,18 @@ class RestartMixin:
             return True
         pulls = [found for url in self._feed.cited(name) if (found := pull_record(self._store, url))]
         checkpoint, text = checkpoint_comment(agent["state"], {**(self._read(name) or {}), "pulls": pulls})
+        start_requests.keep_checkpoint(state, name, checkpoint)
         written = self._apply(
             name, {}, text, again=lambda: self.queued(name, partial(self._restart_asked, name, holder)), session=holder
         )
         if not written.ok:
+            start_requests.keep_checkpoint(state, name, None)
             logger.warning("task actor: %s is not restarted, its checkpoint was not written: %s", name, written.output)
             return not written.transient
         running = sessions.running(holder)  # it may have turned busy or ended while the checkpoint was written
         if running is None or running.busy:
             why = f"not idle: {running.busy}" if running else "not running"
-            with self._lock:
-                self._memory.keep(name, restart_spent=text)  # an end heard from here on is no restart's stop
-            self._not_restarted(name, holder, f"session {holder} is {why}")
+            self._not_restarted(name, holder, f"session {holder} is {why}")  # an end heard from here on is a loss
             self._restart_unstarted(name)  # one already heard as that stop is a lost session now
             return True
         try:
@@ -88,18 +88,20 @@ class RestartMixin:
             self._not_restarted(name, holder, f"session {running.session} did not stop: {refused}")
             return True
         if not sessions.resume(running, resume_prompt(name, checkpoint)):
-            self._not_resumed(name, holder, running.session, text)
+            self._not_resumed(name, holder, running.session)
         return True
 
     def _not_restarted(self: TaskActor, name: str, holder: str, why: str) -> None:
+        self._withdraw_restart_checkpoint(name)  # no stop of this restart is left to hear
         self._apply(name, {}, f"Not restarted: {why}", session=holder)
 
-    def _not_resumed(self: TaskActor, name: str, holder: str, session: str, checkpoint: str) -> None:
+    def _not_resumed(self: TaskActor, name: str, holder: str, session: str) -> None:
         """Park the task whose stopped `session` did not resume; a lane that parks no failed start says it on the task."""
         why = f"session {session} was stopped for a restart and did not resume"
         with self._lock:
-            # the restart is over: its start bound resumes nothing past the park, and its checkpoint is spent
-            self._memory.keep(name, restarting=None, resumed=True, restart_spent=checkpoint)
+            # the restart is over: its start bound resumes nothing past the park, and no stop of it is left to hear
+            self._memory.keep(name, restarting=None, resumed=True)
+            self._withdraw_restart_checkpoint(name)
             agent = self._feed.task(name, lean=True)
             if agent is not None and "start_failed" in self._waits.get(agent["state"], {}):
                 self._fail_start(name, why, "could not be restarted", *shared.HAND_START_ASK)
@@ -178,17 +180,19 @@ class RestartMixin:
         _, resumes = self._port.phase_resumes(agent)
         self._memory.keep(name, phase_resumes=[self._phase_entry(agent)[1], resumes + 1])
 
-    def _restart_checkpoint(self: TaskActor, name: str, agent: dict[str, Any]) -> str | None:
-        """The restart checkpoint when the end heard is the stop of that restart: the task's latest comment, not yet spent
-        on an earlier stop. The client resumes the same session itself, so the end is no loss of the holder."""
-        latest = (self._comments(agent) or [""])[-1]
-        spent = self._memory.of(name).get("restart_spent")
-        return latest if latest.startswith(operator_ask.RESTART_CHECKPOINT) and latest != spent else None
+    def _restart_checkpoint(self: TaskActor, name: str) -> str | None:
+        """The restart checkpoint when the end heard is the stop of that restart: the one its route kept, withdrawn once
+        heard. The route resumes the same session itself, so the end is no loss of the holder."""
+        return None if self._state is None else start_requests.checkpoint_of(self._state, name)
 
-    def _under_restart(self: TaskActor, name: str, agent: dict[str, Any]) -> bool:
-        """Whether a client is stopping and resuming the task's holder: its checkpoint is posted and no stop heard yet,
+    def _withdraw_restart_checkpoint(self: TaskActor, name: str) -> None:
+        if self._state is not None:
+            start_requests.keep_checkpoint(self._state, name, None)
+
+    def _under_restart(self: TaskActor, name: str) -> bool:
+        """Whether a client is stopping and resuming the task's holder: its checkpoint is kept and no stop heard yet,
         or its stop is heard and no session started. The actor then starts no session of its own."""
-        return self._memory.has(name, "restarting") or self._restart_checkpoint(name, agent) is not None
+        return self._memory.has(name, "restarting") or self._restart_checkpoint(name) is not None
 
     def _resume(self: TaskActor, name: str, again: Callable[[], None], before: str = "", *, cause: str) -> bool | None:
         """Run the actor's `resume`, the session-start service's one start, and arm the bound on its start. A resume
@@ -268,10 +272,11 @@ class RestartMixin:
             self._memory.keep(name, restart=before)
         self._send_restart(name)
 
-    def _restart_began(self: TaskActor, name: str, session: str, checkpoint: str) -> None:
+    def _restart_began(self: TaskActor, name: str, session: str) -> None:
         """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
         lost."""
-        self._memory.keep(name, resumes=None, resumed=True, restarting=session, restart_spent=checkpoint)
+        self._memory.keep(name, resumes=None, resumed=True, restarting=session)
+        self._withdraw_restart_checkpoint(name)
         self._deadlines.arm(_RESTARTED + name, self._wall() + shared._START_BOUND_S)
 
     def _restart_unstarted(self: TaskActor, name: str) -> None:
