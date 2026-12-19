@@ -9,10 +9,11 @@ from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from sqlalchemy import select
-from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import Engine
 
 from starpulse.event_log.tables import adapter_config
+from starpulse.event_log.writer import client
+from starpulse.event_log.writer.writes import PutAdapterConfig
 from starpulse.intake.catalog import Kind
 
 __all__ = ["Adapters", "InvalidSettings", "Stored", "UnknownAdapter"]
@@ -55,13 +56,24 @@ class Adapters:
         kind = self._catalog.get(name)
         if kind is None:
             raise UnknownAdapter(name)
-        kept = dict(self.get(name).settings if settings is None else settings)
+        kept = self.get(name).settings if settings is None else settings
+        change = PutAdapterConfig(
+            adapter=name,
+            enabled=on,
+            settings=None if settings is None else dict(settings),
+            unreadable=kind.readable(kept),
+            updated_on=time.time(),
+        )
+
+        def judged() -> PutAdapterConfig:
+            try:
+                kind.parse(kept)
+            except ValueError as exc:
+                raise InvalidSettings(str(exc)) from exc
+            return change.model_copy(update={"settings": dict(kept)})
+
         try:
-            kind.parse(kept)
-        except ValueError as exc:
-            raise InvalidSettings(str(exc)) from exc
-        row = {"name": name, "enabled": on, "settings": kept, "updated_on": time.time()}
-        upsert = sqlite.insert(adapter_config).values(row)
-        with self._engine.begin() as db:
-            db.execute(upsert.on_conflict_do_update(index_elements=[adapter_config.c.name], set_=row))
-        return Stored(name, on, kept)
+            client.write(self._engine, change, judged)
+        except client.WriteInvalid as refused:
+            raise InvalidSettings(str(refused)) from refused
+        return self.get(name)

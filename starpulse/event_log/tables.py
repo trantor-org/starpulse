@@ -152,6 +152,12 @@ def uuid_id() -> Column:
     return Column("id", String, primary_key=True, default=lambda: str(uuid.uuid7()))
 
 
+def uuid_floor(at: float) -> str:
+    """The least UUIDv7 of the millisecond of `at`, epoch seconds: every UUIDv7 minted since sorts at or after it. A
+    stored id of another version carries no time, so it may sort either side."""
+    return str(uuid.UUID(int=int(at * 1000) << 80))
+
+
 def task_key() -> ForeignKey:
     """The key a table that holds a task's id declares: its rows go with the task's row. It is checked at the commit, so
     a Task that takes its UUID late moves its rows to it before the row under it is written."""
@@ -312,7 +318,7 @@ run_history = Table(
     Column("instance", String, nullable=False),
     Column("workflow", String, nullable=False),
     Column("run_id", String),
-    Column("occurred_at", UtcDateTime, nullable=False),
+    Column("occurred_on", UtcDateTime, nullable=False),
     Column("payload", JSON, nullable=False),
 )
 
@@ -326,8 +332,8 @@ runs = Table(
     Column("workflow", String, nullable=False),
     Column("run_id", String, nullable=False),
     Column("status", String, nullable=False),
-    Column("started_at", UtcDateTime),
-    Column("finished_at", UtcDateTime),
+    Column("started_on", UtcDateTime),
+    Column("finished_on", UtcDateTime),
     Column("task", String),
     Column("pr", Integer),
     Column("commit_sha", String),
@@ -344,7 +350,7 @@ runs = Table(
     one_of("runs", "status", get_args(RunStatus)),
     #: The jobs read seeks each workflow's newest, failed and closed runs by this index, which holds what it tests, so it
     #: ranks no run of the table and reads no table row it leaves out.
-    Index("ix_runs_history", "instance", "workflow", "started_at", "status", "finished_at"),
+    Index("ix_runs_history", "instance", "workflow", "started_on", "status", "finished_on"),
     #: Each workflow's unsettled runs; `run_fold.UNSETTLED` spelled out, which the planner needs to match a read to it.
     Index(
         "ix_runs_unsettled",

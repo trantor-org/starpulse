@@ -287,7 +287,11 @@ transaction under one write lock with a savepoint each, so a refused one leaves 
 `dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
 whose create was refused. Each `blocks` and `claim` runs after that commit. The patches then run as
 `PATCH /api/tasks/{id}` does, in a second write transaction under one write lock with a savepoint each, so a refused
-one leaves the others written and a later one reads what an earlier one wrote; a park's holder is told after it commits. A single `POST /api/tasks` is filed the same way, as a list of one. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
+one leaves the others written and a later one reads what an earlier one wrote; a park's holder is told after it commits. A single `POST /api/tasks` is filed the same way, as a list of one. A create sent again is known by what was
+stored, so a restart between the two sends files nothing: a task the same `session` filed under the same title in the last
+hour answers it, then its `blocks` and `claim` run, and a doc create (`POST /api/docs`) answers the doc of the same title
+and owner filed in the last hour, whoever filed it. One archived since is not answered (a Done task is), two creates of
+one batch are never matched to each other, and a task create naming no `session` is always filed. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
 `dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`

@@ -99,7 +99,7 @@ def checked[M: BaseModel](model: type[M], validate: Callable[[], M]) -> M:
     try:
         return validate()
     except ValidationError as error:
-        raise _invalid(error, model) from error
+        raise invalid(error, model) from error
 
 
 def batched[Op](ops: Iterable[Op], applied: Callable[[Op], BaseModel]) -> list[Any]:
@@ -173,7 +173,7 @@ def _stale() -> errors.StaleClient | None:
     return errors.StaleClient(client=client, served=served)
 
 
-def _invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
+def invalid(error: ValidationError, model: type[BaseModel]) -> Refusal:
     """The 422 for a body its request model refuses: every fault under `detail`, a key the route does not take before any
     other, with the model's name and the JSON schema a valid value of the first fault's field meets (none for a fault in
     no field: the whole request's schema would answer nothing it asked). A key the route does not take is an
@@ -226,7 +226,7 @@ def with_request[R: BaseModel, **P, T](
     model: type[R], what: str, context: Callable[..., dict[str, Any]] | None = None
 ) -> Callable[[Callable[Concatenate[R, P], T]], Callable[Concatenate[str, bytes, P], T]]:
     """Make a handler of a parsed `model` into a write route's: `what` is refused 403 from a source outside `writers`, a body
-    `model` refuses is the one 422 `_invalid` words, and the handler takes the parsed request in the body's place.
+    `model` refuses is the one 422 `invalid` words, and the handler takes the parsed request in the body's place.
     `context` reads the validation context (the board's task `keys`) from the handler's own arguments."""
 
     def decorate(handler: Callable[Concatenate[R, P], T]) -> Callable[Concatenate[str, bytes, P], T]:
@@ -238,7 +238,7 @@ def with_request[R: BaseModel, **P, T](
                 read = context(*args, **kwargs) if context is not None else None
                 request = model.model_validate_json(raw, strict=True, context=read)
             except ValidationError as error:
-                raise _invalid(error, model) from error
+                raise invalid(error, model) from error
             write_steps.step("parse")
             return handler(request, *args, **kwargs)
 

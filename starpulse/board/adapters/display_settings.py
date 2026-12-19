@@ -2,9 +2,9 @@
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.feed.keep import Keep
 from starpulse.contracts.settings import UiPreferences
@@ -32,8 +32,14 @@ class DisplaySettings:
             logger.warning("display settings: reading the preferences failed: %s", exc)
             return UiPreferences()
 
-    def write(self, value: UiPreferences) -> None:
-        self._log.put_ui_preferences(value)
+    def patch(self, patch: Mapping[str, Any], *, judge_only: bool = False) -> None:
+        """Keep `patch`, each a field of `UiPreferences`, over the row, or with `judge_only` keep nothing. A row the
+        model refuses raises a `ValueError`, the writer's or Pydantic's, and changes nothing."""
+        self._log.patch_ui_preferences(
+            patch,
+            lambda: UiPreferences.model_validate({**self.read().model_dump(), **patch}),
+            judge_only=judge_only,
+        )
 
 
 def board_keeps(settings: DisplaySettings, *, ttl: float = 2.0) -> Callable[[], tuple[Keep, ...]]:

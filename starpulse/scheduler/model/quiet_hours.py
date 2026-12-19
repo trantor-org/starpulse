@@ -82,8 +82,11 @@ class QuietHoursSetting:
 
     def set(self, raw: object) -> None:
         """Keep `raw` as the window, or with None clear it; a value `parse` refuses raises ValueError and changes nothing."""
-        new = None if raw is None else asdict(parse(raw))
         old = self.state()
-        window = new or {"start": None, "end": None, "timezone": None}
-        self.log.put_scheduler_settings(**{f"quiet_{name}": value for name, value in window.items()})
-        record(self.log, "quiet_hours", old, new)
+
+        def columns() -> dict[str, str | None]:
+            window = {"start": None, "end": None, "timezone": None} if raw is None else asdict(parse(raw))
+            return {f"quiet_{name}": value for name, value in window.items()}
+
+        self.log.set_quiet_hours(raw, columns)
+        record(self.log, "quiet_hours", old, self.state())

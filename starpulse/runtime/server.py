@@ -16,7 +16,7 @@ import tempfile
 from _thread import interrupt_main
 from pathlib import Path
 
-from starpulse.event_log.location import database_url
+from starpulse.event_log.location import database_url, sqlite_file, writer_socket_path
 from starpulse.runtime import mcp_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover, rehearsing
 from starpulse.runtime.control import state_file
@@ -25,10 +25,18 @@ from starpulse.runtime.hold import (
     GITHUB_FD_ENV,
     LISTEN_FD_ENV,
     RESTARTED_ENV,
+    WRITER_FD_ENV,
     adopted_from_env,
     boot_token,
 )
-from starpulse.runtime.listen import held_socket, inherited_socket, listen, listen_options, resolve_listen
+from starpulse.runtime.listen import (
+    held_socket,
+    inherited_socket,
+    listen,
+    listen_options,
+    resolve_listen,
+    writer_socket,
+)
 from starpulse.runtime.nats_server import CHILD, bridge_commands, runs_on
 from starpulse.runtime.nats_server import listening as nats_listening
 from starpulse.runtime.supervisor import Supervisor, worker_commands
@@ -127,6 +135,13 @@ def main(argv: list[str] | None = None) -> None:
     if address and (kept := held_socket(os.environ, GITHUB_FD_ENV, *address, "intake receiver")):
         held["pulls"] = {GITHUB_FD_ENV: kept}
     os.environ.pop(GITHUB_FD_ENV, None)
+    # the writer's socket is held here too, so a write sent while the writer is replaced waits in its backlog
+    store = database_url(config.database_url, path.parent if path else Path.cwd())
+    writer_path = writer_socket_path(sqlite_file(store))
+    writes = writer_socket(os.environ, WRITER_FD_ENV, writer_path)
+    writer_path = Path(writes.getsockname())  # its own path while another `serve` of this store holds the store's
+    held["writer"] = {WRITER_FD_ENV: writes}
+    os.environ.pop(WRITER_FD_ENV, None)
     refused: list[str] = []
 
     def refuse(name: str) -> None:
@@ -157,9 +172,7 @@ def main(argv: list[str] | None = None) -> None:
         holds_through={mcp_listen.CHILD},  # it reads no store, and a session never reopens a stream it drops
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
         # a rehearsal must not take the live state file, which `starpulse reload` finds serve by
-        control=None
-        if rehearsing()
-        else state_file(database_url(config.database_url, path.parent if path else Path.cwd())),
+        control=None if rehearsing() else state_file(store),
         limits=config.worker_memory,
         adopted=adopted or None,
         refuse=refuse,
@@ -170,6 +183,7 @@ def main(argv: list[str] | None = None) -> None:
         stay_until_stopped()
     finally:
         supervisor.stop()
+        writer_path.unlink(missing_ok=True)  # no writer now holds the store: a later caller writes it itself
         if owns_metrics:
             shutil.rmtree(os.environ.pop(METRICS_DIR_ENV), ignore_errors=True)
     if refused:  # the child printed the reason on the stderr it shares with this process

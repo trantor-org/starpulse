@@ -60,8 +60,8 @@ def _run(held: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str, Any
     engine's `raw` status goes with the status it explains: it is replaced whenever the status is, even by none."""
     row: dict[str, Any] = held or {
         "status": "not_started",
-        "started_at": None,
-        "finished_at": None,
+        "started_on": None,
+        "finished_on": None,
         **dict.fromkeys(_RUN_COLUMNS.values()),
         "raw": None,
         "steps": {},
@@ -70,12 +70,12 @@ def _run(held: dict[str, Any] | None, entry: Mapping[str, Any]) -> dict[str, Any
     row = row | {column: entry[fact] for fact, column in _RUN_COLUMNS.items() if fact in entry}
     if (step := entry.get("step")) is None:
         if not started:
-            return row | {"status": entry["status"], "raw": entry.get("raw"), "finished_at": at}
+            return row | {"status": entry["status"], "raw": entry.get("raw"), "finished_on": at}
         reopens = row["status"] in UNSETTLED
         return row | {
             "status": entry["status"] if reopens else row["status"],
             "raw": entry.get("raw") if reopens else row["raw"],
-            "started_at": row["started_at"] if row["started_at"] is not None else at,
+            "started_on": row["started_on"] if row["started_on"] is not None else at,
         }
     prior = row["steps"].get(step) or {"depends": [], "status": "not_started", "started_at": None, "finished_at": None}
     # an adapter times a step it no longer reads as current at its run's start, so a repeat of the status names no start

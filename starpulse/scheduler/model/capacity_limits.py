@@ -39,9 +39,13 @@ class CapacityLimitSetting:
     def set(self, changes: Mapping[str, object]) -> None:
         """Keep each `changes` value as that dimension's limit, or with None clear it; a dimension left out stays. A name
         but cpu or memory, or a value but a number above zero and at most 100, raises ValueError and changes nothing."""
-        for name, value in changes.items():
-            if name not in NAMES:
-                raise ValueError(f"{name} has no limit to set; only {' and '.join(NAMES)} do")
-            if value is not None and _limit(value) is None:
-                raise ValueError(f"{name} limit must be a percent above 0 and at most 100; got {value!r}")
-        self.log.put_scheduler_settings(**{f"{name}_limit": value for name, value in changes.items()})
+
+        def columns() -> dict[str, object]:
+            for name, value in changes.items():
+                if name not in NAMES:
+                    raise ValueError(f"{name} has no limit to set; only {' and '.join(NAMES)} do")
+                if value is not None and _limit(value) is None:
+                    raise ValueError(f"{name} limit must be a percent above 0 and at most 100; got {value!r}")
+            return {f"{name}_limit": value for name, value in changes.items()}
+
+        self.log.set_limits(changes, columns)

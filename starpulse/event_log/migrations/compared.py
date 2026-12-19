@@ -18,6 +18,9 @@ _LEGACY_COLUMNS = {
     ("policy_versions", "created_at"),
     ("scheduler_settings", "enabled_at"),
     ("session_tasks", "dispatched_at"),
+    ("run_history", "occurred_at"),
+    ("runs", "started_at"),
+    ("runs", "finished_at"),
 }
 
 

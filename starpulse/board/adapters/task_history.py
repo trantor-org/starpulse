@@ -31,7 +31,7 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
-from starpulse.event_log.pinned import writing
+from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
 from starpulse.event_log.readmodel.fold import Row
@@ -341,6 +341,13 @@ class TaskHistory:
         """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
         fields of the row it writes, with its Events."""
         self._store, self._engine, self._writer = EventStore(engine), engine, RowWriter(drawn)
+
+    def filed_again(self, title: str, created_by: str, *, since: float, besides: Collection[str] = ()) -> str | None:
+        """`rows.filed_again`, read in this thread's open write; None before the History is attached."""
+        if self._engine is None:
+            return None
+        with connected(self._engine) as db:
+            return rows.filed_again(db, created_by, title, since, besides)
 
     def recorded(
         self, write: Callable[..., Written], *, unstarted: Collection[str] | None = None, moves: bool = False

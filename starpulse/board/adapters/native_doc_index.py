@@ -17,9 +17,9 @@ from typing import NamedTuple
 
 from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
-from starpulse.event_log.pinned import connected
+from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.store.event_store import UUID
-from starpulse.event_log.tables import documents, milestones
+from starpulse.event_log.tables import documents, milestones, uuid_floor
 
 ARCHIVE = "archive/docs/"
 #: How many ids one statement matches: each id's `names` match is a term of one OR, and SQLite parses at most 1000 deep.
@@ -161,6 +161,26 @@ class DocIndex:
         with connected(self.engine) as db:
             return db.execute(found).scalar()
 
+    def filed_again(
+        self, title: str, owner: tuple[str | None, str | None], since: float, besides: Collection[str]
+    ) -> str | None:
+        """The id of the first open doc filed as `title` since `since` and owned by `owner`, a task's UUID or a
+        milestone's beside None, one `besides` names left out, or None. A row's UUIDv7 says when it was filed."""
+        if self.engine is None:
+            return None
+        task_id, milestone_id = owner
+        found = select(documents.c.key).where(
+            documents.c.id >= uuid_floor(since),
+            func.substr(documents.c.id, 15, 1) == "7",  # an imported doc's UUIDv5 carries no time, and may sort above
+            documents.c.title == title,
+            documents.c.task_id == task_id,
+            documents.c.milestone_id == milestone_id,
+            documents.c.path.like("docs/%"),
+            documents.c.key.not_in(list(besides)),
+        )
+        with connected(self.engine) as db:
+            return db.execute(found.order_by(documents.c.id).limit(1)).scalar()
+
     def set_names(self, entries: Iterable[Entry]) -> None:
         """Give each entry's path its `names`; a path with no row, its doc moved since the entry was read, gets none."""
         if self.engine is None:
@@ -176,7 +196,7 @@ class DocIndex:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
-        with self.engine.begin() as db:
+        with writing(self.engine) as db:
             held = dict(db.execute(select(documents.c.path, documents.c.id).where(documents.c.path.in_(gone))).all())
             db.execute(delete(documents).where(documents.c.path.in_(gone)))
             if rows:

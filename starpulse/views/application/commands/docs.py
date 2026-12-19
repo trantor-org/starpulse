@@ -1,7 +1,7 @@
 """The board's docs: list, read, create, patch, archive and batch."""
 
 import posixpath
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import write_steps
@@ -27,7 +27,7 @@ from starpulse.contracts.api.dto.requests import (
 from starpulse.contracts.api.dto.results import Accepted, DocsBatched
 from starpulse.views.application.commands.guard import PATCH_LOCK, batched, checked, current_base, taken
 from starpulse.views.application.commands.identity import accepted, served
-from starpulse.views.application.commands.replays import Replays
+from starpulse.views.application.commands.replays import Replays, again_since
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -57,10 +57,11 @@ def doc_record(board: NativeBoard, doc: str) -> DocRecord:
     return DocRecord.model_validate(served(_filed_as(board, doc)))
 
 
-def create_doc(request: DocCreateRequest, board: NativeBoard) -> Accepted:
+def create_doc(request: DocCreateRequest, board: NativeBoard, besides: Collection[str] = ()) -> Accepted:
     """File the doc `request` names through the board's `create_doc`. Only the title is required. A `request_key` an
-    earlier send carried answers that send's answer and files nothing."""
-    return _REPLAYS.run(request.request_key, lambda: _filed(request, board))
+    earlier send carried answers that send's answer and files nothing; with no such key held, a doc of this title and
+    owner filed within the last hour, and not one `besides` names, answers."""
+    return _REPLAYS.run(request.request_key, lambda: _filed(request, board, besides))
 
 
 def patch_doc(request: DocPatchRequest, doc: str, board: NativeBoard) -> Accepted:
@@ -112,12 +113,16 @@ def delete_doc(doc: str, board: NativeBoard) -> Accepted:
 
 
 def batch_docs(request: DocBatchRequest, board: NativeBoard) -> DocsBatched:
-    """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply."""
+    """Apply each op as its single route would, in order; an op refused answers its refusal and the rest still apply.
+    Two creates of one batch are never matched to each other."""
+    created: list[str] = []
 
     def applied(op: CreateDocOp | PatchDocOp | ArchiveDocOp) -> Accepted:
         match op:
             case CreateDocOp():
-                return create_doc(op.body, board)
+                made = create_doc(op.body, board, created)
+                created.extend(filter(None, [made.key]))
+                return made
             case PatchDocOp():
                 return patch_doc(op.body, op.id, board)
             case ArchiveDocOp():
@@ -132,10 +137,11 @@ def _filed_as(board: NativeBoard, doc: str) -> Mapping[str, Any]:
     return record
 
 
-def _filed(request: DocCreateRequest, board: NativeBoard) -> Accepted:
+def _filed(request: DocCreateRequest, board: NativeBoard, besides: Collection[str]) -> Accepted:
     if not request.title.strip():
         raise TitleMissing().refused()
-    written = board.create_doc(request.title, request.model_dump(exclude_unset=True, exclude={"title", "request_key"}))
+    details = request.model_dump(exclude_unset=True, exclude={"title", "request_key"})
+    written = board.create_doc(request.title, details, since=again_since(), besides=besides)
     write_steps.step("land")
     if not written.ok:  # the writer refuses a detail it cannot store, or a title it cannot file
         raise SkillBadRequest(error=written.output, skill=written.skill).refused()

@@ -35,9 +35,13 @@ class SessionCapSetting:
     def set(self, harness: str, value: object) -> None:
         """Keep `value` as `harness`'s cap, or with None clear it; anything but a whole number above zero raises
         ValueError and changes nothing."""
-        if value is not None and _cap(value) is None:
-            raise ValueError(f"session cap must be a whole number above zero; got {value!r}")
         harness = Harness(harness)
         old = self.get(harness)
-        self.log.put_scheduler_settings(**{_COLUMN.format(harness.name.lower()): value})
+
+        def columns() -> dict[str, object]:
+            if value is not None and _cap(value) is None:
+                raise ValueError(f"session cap must be a whole number above zero; got {value!r}")
+            return {_COLUMN.format(harness.name.lower()): value}
+
+        self.log.set_session_cap(harness, value, columns)
         record(self.log, "session_cap", old, value, harness=harness.value)

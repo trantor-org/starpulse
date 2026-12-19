@@ -34,9 +34,9 @@ from starpulse.views.model.writers import DEFAULT_WRITERS
 EnvName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")]
 
 #: The (soft, hard) memory limit in megabytes of each child `serve` supervises when `worker_memory` does not name one: the
-#: Page API, whose telemetry window grows with the signals it holds, the `pulls` worker that runs the task actor beside
+#: writer, the Page API, whose telemetry window grows with the signals it holds, the `pulls` worker that runs the task actor beside
 #: its own read-model replica, and the one `contexts` worker that runs every other background context as a thread.
-WORKER_MEMORY_MB = {"api": (4096, 8192), "contexts": (1536, 3072), "pulls": (1024, 2048)}
+WORKER_MEMORY_MB = {"writer": (512, 1024), "api": (4096, 8192), "contexts": (1536, 3072), "pulls": (1024, 2048)}
 
 #: The per-context `[worker_memory]` keys `serve` once took, one for each child it supervised.
 _RETIRED_MEMORY = frozenset({"scheduler", "runs", "flow-metrics", "search", "board", *ADAPTER_CONTEXTS, "temporal"})
@@ -426,12 +426,12 @@ class ConfigFile(_Table):
             "SQLite is the only store StarPulse supports."
         ),
     )
-    worker_memory: dict[Literal["api", "contexts"], MemoryFile] = Field(
+    worker_memory: dict[Literal["writer", "api", "contexts"], MemoryFile] = Field(
         default={},
         description=(
-            "The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its two worker "
-            "children to, in megabytes (see Worker processes), set as `[worker_memory.api]` and `[worker_memory.contexts]` "
-            "with either key left out. "
+            "The memory limits (proportional size on Linux, resident size on macOS) `serve` holds its worker "
+            "children to, in megabytes (see Worker processes), set as `[worker_memory.writer]`, `[worker_memory.api]` and "
+            "`[worker_memory.contexts]` with either key left out. "
             "Past `soft_mb` it replaces the child, past `hard_mb` it kills and restarts it. Defaults, soft/hard: "
             + ", ".join(f"`{context}` {soft}/{hard}" for context, (soft, hard) in WORKER_MEMORY_MB.items())
             + "."

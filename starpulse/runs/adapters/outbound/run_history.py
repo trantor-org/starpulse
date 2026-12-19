@@ -77,7 +77,7 @@ def append(db: Connection, event_id: str, entry: Mapping[str, Any]) -> None:
             "instance": entry["instance"],
             "workflow": entry["workflow"],
             "run_id": entry.get("run_id"),
-            "occurred_at": entry["time"],
+            "occurred_on": entry["time"],
             "payload": dict(entry),
         },
     )
@@ -203,8 +203,8 @@ def _drawn(engine: Engine, now: float, names: Collection[str] | None, failed: in
     asked = tuple(names or ())
     only = _named(names)
     seek = "SELECT rowid FROM runs AS s WHERE s.instance = w.instance AND s.workflow = w.workflow"
-    newest = "ORDER BY started_at DESC, rowid DESC"
-    fresh = "AND coalesce(finished_at, started_at, '') >= ?"
+    newest = "ORDER BY started_on DESC, rowid DESC"
+    fresh = "AND coalesce(finished_on, started_on, '') >= ?"
     picks = [
         # named, since the planner may take the covering history index and walk the workflow's whole history
         f"SELECT rowid FROM runs INDEXED BY ix_runs_unsettled "
@@ -279,21 +279,21 @@ _NO_RUN = {"runCount": 0, "failureShare": None}
 #: Each workflow's runs that began since the one mark: a seek of `ix_runs_history` a workflow.
 _BEGAN = (
     "FROM workflows AS w CROSS JOIN runs AS r INDEXED BY ix_runs_history "
-    "ON r.instance = w.instance AND r.workflow = w.workflow AND r.started_at >= ? WHERE 1"
+    "ON r.instance = w.instance AND r.workflow = w.workflow AND r.started_on >= ? WHERE 1"
 )
 #: How long each run of one workflow that began since the first mark and ended lasted (a Julian day is a day to the
 #: microsecond; the seconds are rounded to the millisecond).
 _LASTED = (
-    "SELECT json_group_array(round((julianday(r.finished_at) - julianday(r.started_at)) * 86400.0, 3)) "
-    f"{_BEGAN} AND r.finished_at IS NOT NULL AND w.instance || '/' || w.workflow = ?"
+    "SELECT json_group_array(round((julianday(r.finished_on) - julianday(r.started_on)) * 86400.0, 3)) "
+    f"{_BEGAN} AND r.finished_on IS NOT NULL AND w.instance || '/' || w.workflow = ?"
 )
 _RUN_COLUMNS = [
-    "instance", "workflow", "run_id", "status", "started_at", "finished_at", "task", "pr", "commit_sha", "attempt",
+    "instance", "workflow", "run_id", "status", "started_on", "finished_on", "task", "pr", "commit_sha", "attempt",
     "failure", "url", "raw", "params", "steps",
 ]  # fmt: skip
 _FLOW_COLUMNS = ["instance", "workflow", "schedule", "pool", "rerun", "start_url"]
 _JSON = frozenset({"params", "steps", "schedule", "rerun"})
-_TIMES = frozenset({"started_at", "finished_at"})
+_TIMES = frozenset({"started_on", "finished_on"})
 
 
 def _as_array(table: str, columns: Sequence[str], order: str) -> str:
@@ -323,7 +323,7 @@ def _stored(row: Sequence[Any], columns: Sequence[str]) -> dict[str, Any]:
 def _row(found: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
     """A stored row as the fold holds it: without its id and key, a time as epoch seconds."""
     return {
-        column: value.timestamp() if column in ("started_at", "finished_at") and value is not None else value
+        column: value.timestamp() if column in _TIMES and value is not None else value
         for column, value in found.items()
         if column not in ("id", *names)
     }

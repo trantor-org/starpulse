@@ -432,6 +432,7 @@ class NativeBoard:
         self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
         self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
         self._assign = history.recorded(assign)
+        self._filed_task = history.filed_again
         self._create = history.recorded(_creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))))
         self._edit = edit_recorded
         self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
@@ -586,6 +587,11 @@ class NativeBoard:
         unknown task is refused."""
         return self._retire(task)
 
+    def filed_task(self, title: str, created_by: str, *, since: float, besides: Collection[str] = ()) -> str | None:
+        """The id of the first task `created_by` filed as `title` since `since`, epoch seconds, one archived without
+        being Done and one `besides` names left out, or None; inside `one_write`, read in that write."""
+        return self._filed_task(title, created_by, since=since, besides=besides)
+
     def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled
         (`description`, `priority`, `impact`, `urgency`, `tier`, `labels`, `milestone`, `assignee`, `dependencies`,
@@ -666,11 +672,16 @@ class NativeBoard:
         before an archived one, each without its `body`, and how many docs have that type."""
         return self._docs(kind, offset, limit)
 
-    def create_doc(self, title: str, details: Mapping[str, Any]) -> Written:
+    def create_doc(
+        self, title: str, details: Mapping[str, Any], *, since: float | None = None, besides: Collection[str] = ()
+    ) -> Written:
         """File a doc with this title and details: `task` or `milestone`, exactly one, naming the existing owner; and
         optionally `type` (`specification`, `guide`, `readme`, `postmortem` or `other`, the default), `folder` under the
-        board's `docs/`, `extension` and `body`. A successful `Written.output` is the new doc's id."""
-        return self._create_doc(title, details)
+        board's `docs/`, `extension` and `body`. A successful `Written.output` is the new doc's id.
+
+        With `since`, epoch seconds, an open doc of this title and owner filed since, and not one `besides` names,
+        answers its id and files nothing."""
+        return self._create_doc(title, details, since=since, besides=besides)
 
     def edit_doc(self, doc: str, changes: Mapping[str, Any]) -> Written:
         """Replace the `title`, `type` or `body` a doc is given, keeping the rest."""

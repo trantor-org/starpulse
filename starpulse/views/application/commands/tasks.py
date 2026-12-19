@@ -1,7 +1,7 @@
 """The task records: read, edit, archive, restore, retire and create them."""
 
 import logging
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -91,7 +91,7 @@ from starpulse.views.application.commands.moves import (
     move_refusal,
     started_refusal,
 )
-from starpulse.views.application.commands.replays import Replays
+from starpulse.views.application.commands.replays import Replays, again_since
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -585,12 +585,23 @@ def _one_write(board: NativeBoard | None) -> AbstractContextManager[Any]:
     return nullcontext() if board is None else board.one_write()
 
 
-def _filed(spec: CreateRequest, into: _Into, new: list[str], reach: list[str], cohort: bool) -> str:
+def _filed(
+    spec: CreateRequest, into: _Into, new: list[str], reach: list[str], cohort: bool, besides: Collection[str]
+) -> str:
     """File the task `spec` names, in the lane its `status` names or else the board's starting lane, also waiting on the
     tasks `new` names, filed earlier in the same write, and return its id. `reach` is every task those new ones wait
-    on, through which a `blocks` must close no cycle."""
+    on, through which a `blocks` must close no cycle.
+
+    A task the same session filed under this title within the last hour is returned instead, one `besides` names (filed
+    by this write already) left out: a create sent again after a restart, which forgot its `request_key`."""
     who = who_of(spec)
     feed, board = into.feed, into.board
+    if (
+        board is not None
+        and who.session
+        and (held := board.filed_task(spec.title, who.created_by, since=again_since(), besides=besides))
+    ):
+        return held
     if spec.claim and (refused := _claim_refusal(who.session, spec.status, into)):
         raise refused
     details = _create_details(spec)
@@ -678,7 +689,7 @@ def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | Non
                         ran: list[bool] = ran,
                     ) -> str:
                         ran.append(True)
-                        return _filed(spec, into, new, through, cohort)
+                        return _filed(spec, into, new, through, cohort, [t for t in filed if isinstance(t, str)])
 
                     filed.append(file_one() if replays is None else replays.run(spec.request_key, file_one))
                 except Refusal as refused:
@@ -769,7 +780,8 @@ def create_task(
     that then fails is named in `unheld`.
 
     A `request_key` that an earlier send of the create carried answers that send's answer and files nothing, so a
-    client that timed out sends the same key again without filing a second task.
+    client that timed out sends the same key again without filing a second task. With no such key held, a task the same
+    `session` filed under this title within the last hour answers, and its `blocks` and `claim` are done as asked.
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """

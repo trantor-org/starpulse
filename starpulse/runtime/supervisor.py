@@ -1,4 +1,4 @@
-"""`serve` as a supervisor of `starpulse worker` children: `api` (the page), `contexts` (every background context but one as a thread), `pulls` (the Pulls context and its task actor).
+"""`serve` as a supervisor of `starpulse worker` children: `writer` (the store's writes), `api` (the page), `contexts` (every background context but one as a thread), `pulls` (the Pulls context and its task actor).
 
 A child is started by `spawn` (`spawn_child`: a `subprocess`) with a pipe it exits on when `serve` dies, restarted with a growing delay when it exits and stopped with
 `serve`. Past its soft memory limit a child is replaced (the Page API starts its replacement beside it; `contexts` and `pulls` start their replacement on standby, which prepares read-only and
@@ -49,8 +49,8 @@ from starpulse.runtime.memory import memory_reader
 logger = logging.getLogger(__name__)
 
 
-#: The `starpulse worker` children `serve` supervises, in start order.
-WORKER_CONTEXTS = ("api", "contexts", "pulls")
+#: The `starpulse worker` children `serve` supervises, in start order: the writer first, since the others write through it.
+WORKER_CONTEXTS = ("writer", "api", "contexts", "pulls")
 
 _MB = 1024 * 1024
 
@@ -68,7 +68,7 @@ def adapter_contexts(config: Config) -> list[str]:
 
 
 def worker_commands(config_path: Path | None) -> dict[str, list[str]]:
-    """The command of each child `serve` supervises (`WORKER_CONTEXTS`): the Page API, the one `contexts` process,
+    """The command of each child `serve` supervises (`WORKER_CONTEXTS`): the writer, the Page API, the one `contexts` process,
     which runs the contexts the config names (`starpulse.runtime.contexts.contexts_of`), the `pulls` process, which runs
     the Pulls context and its task actor alone so no other context's threads share its GIL. A rehearsal has no `pulls`."""
     tail = ["--config", str(config_path)] if config_path else []
@@ -589,7 +589,7 @@ class Supervisor:
             listening.set_inheritable(True)
             os.environ[LISTEN_FD_ENV] = str(listening.fileno())
             handed.append(name)
-        for held in self._held.values():  # the `contexts` child's: it is replaced, never started beside the old one
+        for held in self._held.values():  # each held child's (`pulls`, `writer`), so one it replaces finds its socket
             for env_name, listening in held.items():
                 listening.set_inheritable(True)
                 os.environ[env_name] = str(listening.fileno())

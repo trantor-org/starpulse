@@ -5,10 +5,11 @@ import logging
 import re
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
-from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, update
+from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, text, update
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.sql import Insert
 
@@ -20,7 +21,7 @@ from starpulse.event_log.readmodel.queries import dependency_keys, dependency_ma
 from starpulse.event_log.readmodel.tables import PLAIN_KIND, comments, criteria, dependencies, tasks
 from starpulse.event_log.store.board_tables import TASK_MACHINE, machine_states, machines
 from starpulse.event_log.store.event_store import UUID
-from starpulse.event_log.tables import milestones
+from starpulse.event_log.tables import milestones, uuid_floor
 from starpulse.event_log.tables import stored as stored_time
 
 log = logging.getLogger(__name__)
@@ -239,6 +240,23 @@ def filed(db: Connection, milestone: str, created_by: str) -> bool:
     held = select(tasks.c.id).join(milestones, tasks.c.milestone_id == milestones.c.id)
     found = held.where(milestones.c.key == milestone, tasks.c.created_by == created_by).limit(1)
     return db.execute(found).first() is not None
+
+
+def filed_again(db: Connection, created_by: str, title: str, since: float, besides: Collection[str]) -> str | None:
+    """The key of the first Task `created_by` filed as `title` since `since`, one archived without being Done and one
+    `besides` names left out, or None. The index on the UUID bounds the read to the Tasks minted since (and the imported
+    ones whose older UUID sorts above), and `created_on` decides."""
+    # an imported Task's UUID says nothing of when it was filed, so its creation time is asked too
+    filed_on = tasks.c.created_on >= datetime.fromtimestamp(since, UTC)
+    found = select(tasks.c.id).where(
+        tasks.c.uuid >= uuid_floor(since),
+        filed_on,
+        tasks.c.created_by == created_by,
+        tasks.c.title == title,
+        tasks.c.id.not_in(list(besides)),
+        text(f"NOT {ARCHIVED_SQL}"),
+    )
+    return db.execute(found.order_by(tasks.c.uuid).limit(1)).scalar()
 
 
 def swap_version(db: Connection, uuid: str, expected: int, version: int) -> bool:

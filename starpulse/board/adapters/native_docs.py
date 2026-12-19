@@ -8,13 +8,14 @@ it; a file of any other type holds the content alone, and its title and type liv
 matter lines and the body it is given, so any other line, and a doc nobody changes, stay byte for byte.
 """
 
+import contextlib
 import os
 import re
 import threading
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -28,6 +29,7 @@ from starpulse.board.adapters.native_doc_index import ARCHIVE, DocIndex, Entry
 from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import doc_id, doc_link, upcast
 from starpulse.contracts.doc_types import TYPES as _TYPES
+from starpulse.event_log.pinned import writing
 from starpulse.yaml_load import load_yaml
 
 _CREATE = {"type", "folder", "body", "extension", "task", "milestone"}
@@ -306,13 +308,16 @@ def _owner(index: DocIndex, details: Mapping[str, Any]) -> tuple[str | None, str
     return (owner, None) if field == "task" else (None, owner)
 
 
-def creator(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], Written]:
+def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
     """A board writer that files a doc: the next id, `<id> - <title as a slug>.<extension>`, in the folder it names under
-    `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone."""
+    `docs/`, and its index row. A Markdown doc (the default) holds front matter; any other extension holds the body alone.
+    With `since`, the doc `DocIndex.filed_again` finds is answered instead, looked for in the create's own write."""
     lock = threading.Lock()  # two creates must not both read the same highest id
     seen: dict[str, _Scan] = {}
 
-    def create(title: str, details: Mapping[str, Any], /) -> Written:
+    def create(
+        title: str, details: Mapping[str, Any], /, since: float | None = None, besides: Collection[str] = ()
+    ) -> Written:
         if not title.strip():
             return Written(False, "a doc needs a title")
         try:
@@ -330,22 +335,29 @@ def creator(root: Path, index: DocIndex) -> Callable[[str, Mapping[str, Any]], W
         except ValueError as refusal:
             return Written(False, str(refusal))
         with lock:
-            doc, now = f"doc-{max(index.highest(), _on_disk(root, seen)) + 1}", _stamp()
-            owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
-            path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
-            minted = item_uuid.mint()
-            names = minted if path.suffix == ".md" else ""  # a file that is not Markdown holds no UUID
-            head = (
-                f"id: {doc}\nuuid: {minted}\n{_line('title', title.strip())}type: {kind}\n"
-                f"created_date: '{now}'\nupdated_date: '{now}'\n"
-            )
+            path = None
             try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body)
-                index.put([Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)])
+                with contextlib.nullcontext() if index.engine is None else writing(index.engine):
+                    if since is not None and (
+                        held := index.filed_again(title.strip(), (task_id, milestone_id), since, besides)
+                    ):
+                        return Written(True, held)
+                    doc, now = f"doc-{max(index.highest(), _on_disk(root, seen)) + 1}", _stamp()
+                    owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
+                    path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
+                    minted = item_uuid.mint()
+                    names = minted if path.suffix == ".md" else ""  # a file that is not Markdown holds no UUID
+                    head = (
+                        f"id: {doc}\nuuid: {minted}\n{_line('title', title.strip())}type: {kind}\n"
+                        f"created_date: '{now}'\nupdated_date: '{now}'\n"
+                    )
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body)
+                    index.put([Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)])
             except _UNSTORED as error:
-                path.unlink(missing_ok=True)
-                return Written(False, f"{path}: {error}")
+                if path is not None:
+                    path.unlink(missing_ok=True)
+                return Written(False, f"{path or root}: {error}")
         return Written(True, doc)
 
     return create
