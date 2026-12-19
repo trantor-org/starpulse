@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
+from starpulse.event_log import write_timing
 from starpulse.event_log.location import WRITER_WAIT_S, writer_socket_path
 from starpulse.event_log.pinned import writing
 from starpulse.event_log.writer.writes import Write
@@ -101,6 +102,8 @@ def send(database: str | None, change: Write) -> bool:
                 continue
             raise WriteOutcomeUnknown("the writer went before answering") from exc
         if "resend" not in reply:
+            if lock := reply.get("lock"):  # what the writer timed, recorded here since it serves no metrics
+                write_timing.observe("writer", lock["waited"], lock.get("held"))
             return _answered(reply)
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
 

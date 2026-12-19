@@ -73,6 +73,7 @@ from starpulse.event_log.tables import (
 )
 from starpulse.event_log.wake import FALLBACK_WAKE_S, RETRY_DELAY, StopEvent
 from starpulse.event_log.watch import open_watch
+from starpulse.event_log.write_timing import TimedConnection
 from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.writes import (
     PatchHarnessConfig,
@@ -154,6 +155,14 @@ _pool_role: str | None = None
 def pool_role() -> str:
     """The worker role this process runs as (`use_pool_role`), `contexts` when none was set."""
     return _pool_role or "contexts"
+
+
+def _writing_process() -> str:
+    """The name this process's writes are timed under: its worker role, `other` for a process with none."""
+    return _pool_role or "other"
+
+
+_TIMED = functools.partial(TimedConnection, process=_writing_process)
 
 
 def use_pool_role(role: str) -> None:
@@ -855,7 +864,7 @@ def queue_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str
 def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     """An engine on the store at `url` that waits on a locked SQLite database `busy_timeout` seconds, by default as long
     as the server does."""
-    connect_args = {"timeout": _SQLITE_BUSY_TIMEOUT if busy_timeout is None else busy_timeout}
+    connect_args = {"timeout": _SQLITE_BUSY_TIMEOUT if busy_timeout is None else busy_timeout, "factory": _TIMED}
     if make_url(url).database in (None, "", ":memory:"):  # one in-memory database per connection: no pool to size
         engine = create_engine(url, connect_args=connect_args)
     else:
@@ -945,7 +954,8 @@ def unpooled_engine(engine: Engine) -> Engine:
     connection already: `engine` itself."""
     if engine.url.database in (None, "", ":memory:"):
         return engine
-    unpooled = create_engine(engine.url, connect_args={"timeout": _SQLITE_BUSY_TIMEOUT}, poolclass=NullPool)
+    connect_args = {"timeout": _SQLITE_BUSY_TIMEOUT, "factory": _TIMED}
+    unpooled = create_engine(engine.url, connect_args=connect_args, poolclass=NullPool)
     event.listen(unpooled, "connect", _sqlite_pragmas)
     log_holders_on_lock(unpooled)
     return unpooled
