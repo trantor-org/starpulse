@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, TiedJob, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -145,6 +145,8 @@ export interface Held {
   /** The Jobs model the page built from the jobs read; null until they are read. */
   jobs: JobsModel | null;
   dags: Dag[];
+  /** The jobs tied to the Board that the jobs read did not list. */
+  tied: TiedJob[];
   domains: Domain[];
   cues: Cue[];
   pools: Pool[];
@@ -158,7 +160,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
   const held: Held = {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
-    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
+    roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], tied: [], domains: [], cues: [], pools: [], error: null,
     jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null, recent: read.recent ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
@@ -167,7 +169,10 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     if (t.prs.length) held.pulls[t.id] = t.prs.map(pullOf);
   }
   holdRows(held, read.tasks.machineTasks ?? []);
-  if (jobs) foldJobs(held, jobs.model);
+  if (jobs) {
+    held.tied = jobs.tied;
+    foldJobs(held, jobs.model);
+  }
   return held;
 };
 
@@ -249,7 +254,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     layout: held.layout,
     review: held.review,
     progress: held.progress,
-    jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
+    jobs: held.jobs, dags: held.dags, tied: held.tied, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     lanePaths: held.lanePaths, settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts, recent: held.recent,
   };
@@ -577,6 +582,7 @@ export function openStream(
       const list = await readJobs(post).catch(() => null);
       if (over) return;
       if (!list) return end();
+      held!.tied = list.tied;
       fold(foldJobs(held!, list.model));
       followJobsFrom(list.position);
     };

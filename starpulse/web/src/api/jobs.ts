@@ -3,7 +3,7 @@
 
 import { apiFetch } from "./apiFetch";
 import { followEvents, type Ended, type Post } from "./subscribe";
-import type { Domain, JobBody, JobRow, JobsChange, JobsModel, Jobs } from ".";
+import type { Domain, JobBody, JobRow, JobsChange, JobsModel, Jobs, TiedJob } from ".";
 
 /** The read of the jobs: a page of up to 500, and a server that lists more is asked again for all of them. */
 export const JOBS_URL = "/api/jobs?limit=500";
@@ -11,8 +11,8 @@ export const JOBS_URL = "/api/jobs?limit=500";
 /** How long the one read may take, its body included, before it rejects and the connection reads again. */
 export const READ_TIMEOUT_MS = 30_000;
 
-/** The Jobs model with the stream position it was read at. */
-export interface JobsRead { position: number; model: JobsModel }
+/** The Jobs model with the stream position it was read at, and the tied jobs it does not list. */
+export interface JobsRead { position: number; model: JobsModel; tied: TiedJob[] }
 
 /** The epoch seconds of an ISO 8601 `stamp` (UTC when it names no offset); 0 for an empty or unreadable one. */
 function epoch(stamp: string): number {
@@ -60,7 +60,7 @@ export async function readJobs(get: Post = apiFetch, ahead?: Promise<Pick<Respon
     if (!resp.ok) return null;
     read = (await resp.json()) as Jobs;
   }
-  return { position: read.position, model: jobsModel(read) };
+  return { position: read.position, model: jobsModel(read), tied: read.tied };
 }
 
 /** The one job `name` with its runs and p95 duration; null when the server refuses the read. */

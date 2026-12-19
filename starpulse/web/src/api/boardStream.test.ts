@@ -259,6 +259,38 @@ describe("openStream", () => {
     vi.unstubAllGlobals();
   });
 
+  it("hands the Star Map the tied jobs the jobs list leaves out, beside the jobs it lists", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
+    vi.stubGlobal("__earlyRead", { name: "star-map", read: Promise.resolve(Response.json(modelOf(READ))), jobs: Promise.resolve(Response.json({ ...JOBS, tied })) });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "star-map");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const sky = skies.at(-1)!;
+    expect([sky.tied, sky.dags, sky.jobs?.rows]).toEqual([tied, [], []]);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
+  it("hands over the tied jobs of a jobs read asked for after the Board is drawn", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const tied = [{ name: "temporal/weekly", status: "succeeded", finishedAt: "2026-10-01T00:00:00Z" }];
+    const post = async (url: string, init?: RequestInit) => (url === JOBS_READ ? Response.json({ ...JOBS, tied }) : s.post(url, init));
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+    stream.wantJobs();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect([skies.at(-1)!.jobsRead, skies.at(-1)!.tied]).toEqual([true, tied]);
+    stream.close();
+  });
+
   it("asks for the jobs while the tasks read is still unanswered, when the view draws them", async () => {
     const s = server();
     s.control.hold = true;

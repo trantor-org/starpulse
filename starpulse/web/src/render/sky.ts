@@ -4,7 +4,7 @@
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, Writer } from "../api";
+import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, StarMove, TiedJob, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -40,7 +40,8 @@ export interface Sky {
   jobsRead: boolean;
   /** The concurrency pools the DAGs run on; empty when the adapter reports none. */
   pools: Pool[];
-  dagBy: Record<string, Dag>;
+  /** Every job the map can name, by name: the listed `dags` and the tied ones the list leaves out. */
+  dagBy: Record<string, TiedJob>;
   writers: Record<string, Writer[]>;
   launches: Launch[];
   cues: Cue[];
@@ -217,7 +218,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     jobs: snap.jobs ?? null,
     jobsRead: snap.jobsRead !== false,
     pools: snap.pools ?? [],
-    dagBy: Object.fromEntries(snap.dags.map((d) => [d.name, d])),
+    dagBy: Object.fromEntries([...(snap.tied ?? []), ...snap.dags].map((d) => [d.name, d])),
     writers: Object.fromEntries(Object.entries(board.machine.writers ?? {}).map(([event, ws]) => [event, ws.filter((w) => !actors.has(w.actor))])),
     launches: Object.entries(board.machine.launches ?? {}).map(([dag, l]) => ({ dag, skill: l.skill, machine: l.machine })),
     cues: snap.cues ?? [],
@@ -277,7 +278,7 @@ export interface Move {
   from: string | null;
 }
 
-const finished = (d: Dag) => (d.finishedAt ? Date.parse(d.finishedAt) / 1000 : NaN);
+const finished = (d: TiedJob) => (d.finishedAt ? Date.parse(d.finishedAt) / 1000 : NaN);
 
 /**
  * The moves the page plays, on the page's clock: only a step taken while the page is open, played when the stream delivers it, and a

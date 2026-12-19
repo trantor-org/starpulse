@@ -25,8 +25,15 @@ def read_listed_jobs(feed: BoardFeed, now: float | None = None, names: Collectio
 
 
 def read_job_list(feed: BoardFeed) -> dict[str, Any]:
-    """`read_listed_jobs` with the name of every workflow, listed or not."""
-    return {**read_listed_jobs(feed), "workflows": stored_job_names(feed.engine)}
+    """`read_listed_jobs` with the name of every workflow, listed or not, and in `tied` each unlisted one the Board's
+    writers or cues name: a launch draws from its machine alone, so it needs no job."""
+    now = time.time()
+    listed, names = read_listed_jobs(feed, now), stored_job_names(feed.engine)
+    board = feed.machines["board"]
+    tied = {writer["actor"] for writers in board.get("writers", {}).values() for writer in writers}
+    tied |= {cue["dag"] for cue in listed["cues"]}
+    quiet = tied.intersection(names).difference(dag["name"] for dag in listed["dags"])
+    return {**listed, "workflows": names, "tied": stored_jobs(feed.engine, now, quiet)}
 
 
 def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:

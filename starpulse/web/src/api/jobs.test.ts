@@ -13,7 +13,7 @@ const sse = (...frames: [string, unknown][]) =>
   new Response(new ReadableStream({ start(c) { for (const [event, data] of frames) c.enqueue(new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 
 describe("the jobs read", () => {
-  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, workflows: ["temporal/nightly"], error: null, domains: [], cues: [], pools: [], ...over });
+  const listed = (over: Partial<Jobs> = {}): Jobs => ({ position: 7, items: [stateful("temporal/nightly")], total: 1, workflows: ["temporal/nightly"], tied: [], error: null, domains: [], cues: [], pools: [], ...over });
 
   it("is one GET of /api/jobs: the position, then each job's row", async () => {
     const get = vi.fn(async () => Response.json(listed()));

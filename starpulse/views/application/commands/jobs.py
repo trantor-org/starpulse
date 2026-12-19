@@ -24,6 +24,7 @@ def jobs_list(query: Mapping[str, list[str]], read: Callable[[], dict[str, Any]]
             "position": at,
             "items": [job_item(dag) for dag in listed["dags"][asked.offset : asked.offset + asked.limit]],
             "total": len(listed["dags"]),
+            "tied": [{key: dag[key] for key in ("name", "status", "finishedAt")} for dag in listed["tied"]],
             "error": listed["error"],
             **{key: listed[key] for key in ("workflows", "domains", "cues", "pools")},
         }
