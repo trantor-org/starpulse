@@ -430,7 +430,10 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     paintTable(); // a move the pinned task's run holds reaches its table
     // an opened task's whole trail, read for the hover or click, lands in a later snapshot than its panel; a hovered one's card redraws with the scene
     if (trailPanel) redrawTrail(trailPanel);
-    if (resynced) [resynced, replace] = [false, true];
+    if (resynced) {
+      [resynced, replace] = [false, true];
+      if (pin?.kind === "task") stream?.wantTrace(pin.id); // the new connection holds no lane path: the pinned task's is read again
+    }
     if (first) {
       // A retired per-graph address opens its level; the page's one address is the root.
       const at = levelParams(location.search);
@@ -668,11 +671,19 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const path = rows.flatMap((a) => (a.trail ?? []).map(({ at, event, state }) => ({ at, event, state }))).sort((a, b) => a.at - b.at);
     return { path, steps: rows.reduce((n, a) => n + (a.steps ?? 0), 0) };
   }
-  /** The lane change that brought a task to its lane, the one the sky holds of it: its card's, or the entry of a task that settled. */
+  /** A task's lane changes: its lane path once a trace read brought it, else the one that brought it to its lane, its card's or its settled entry's. */
   function laneStepsOf(task: string): LaneStep[] {
     const card = S!.board.agents.find((a) => a.id === task), done = S!.settled[task];
-    if (card?.entered) return [{ at: card.entered, from: card.previous ?? null, to: card.state }];
-    return done?.at ? [{ at: done.at, from: null, to: done.state }] : [];
+    const latest: LaneStep | null = card?.entered ? { at: card.entered, from: card.previous ?? null, to: card.state }
+      : done?.at ? { at: done.at, from: null, to: done.state } : null;
+    const trail = S!.lanePaths?.[task];
+    if (!trail?.length) return latest ? [latest] : [];
+    // the first lane it entered starts the run: a step that stays in its lane draws no hop
+    const path = trail.map((r, i): LaneStep => ({ at: r.at, from: (trail[i - 1] ?? r).state, to: r.state }));
+    // a move since the path was read is on the card or the settled entry before it is on the path
+    const end = path.at(-1)!;
+    if (latest && latest.at > end.at && latest.to !== end.to) path.push({ ...latest, from: end.to });
+    return path;
   }
   /** A task's run. */
   function runFor(s: Subject): Run | "unavailable" {

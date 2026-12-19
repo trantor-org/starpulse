@@ -110,6 +110,70 @@ describe("the Star Map's later reads", () => {
     r.stop();
   });
 
+  const BOARD_LANES = ["new", "ready", "in_progress", "needs_attention", "review", "done"];
+  const flows = (agents: RawTask[]) => {
+    const board = machine(BOARD_LANES);
+    return [{ name: "board", agents, machine: { ...board, states: board.states.map((s) => ({ ...s, final: s.id === "done" })) } }];
+  };
+  /** A Board of six lanes holding `agents` and `settled`, with the lane path of each task in `lanePaths`. */
+  const lanes = (over: object) => ({
+    ...SNAP,
+    flows: flows([]),
+    layout: [{ ...SNAP.layout![0], states: BOARD_LANES.map((id, i) => place(id, 100 + 160 * i)) }],
+    ...over,
+  }) as unknown as Snapshot;
+  const step = (state: string, at: number) => ({ state, event: `to_${state}`, at });
+  const hopsIn = (panel: HTMLElement) => [...panel.querySelectorAll("#trace-slot table.trace tr")].map((row) => row.querySelectorAll("td")[2].textContent);
+
+  /** Hovers the dot of `id`, hands over `after` as the trace read's snapshot, and answers the tip's text before clicking the dot. */
+  async function trace(before: Snapshot, after: Snapshot, id: string) {
+    const r = await open(before);
+    const cv = document.getElementById("c") as HTMLCanvasElement, tip = document.getElementById("tip")!;
+    const dot = (window as unknown as { flowProbe: () => { tasks: { id: string; x: number; y: number }[] } }).flowProbe().tasks.find((t) => t.id === id)!;
+    const pointer = { clientX: dot.x + cv.getBoundingClientRect().left, clientY: dot.y, bubbles: true };
+    cv.dispatchEvent(new MouseEvent("mousemove", pointer));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(push.wantTrace).toHaveBeenCalledWith(id);
+    push.handlers!.snapshot(after);
+    await vi.advanceTimersByTimeAsync(500);
+    const card = tip.textContent;
+    cv.dispatchEvent(new MouseEvent("mousedown", pointer));
+    cv.dispatchEvent(new MouseEvent("mouseup", pointer));
+    await vi.advanceTimersByTimeAsync(500);
+    return { r, card, panel: document.getElementById("panel")! };
+  }
+
+  it("traces every lane change of a settled task's lane path once it is read", async () => {
+    const at = Math.floor(Date.now() / 1000);
+    const sky = lanes({ settled: { "TASK-9": { state: "done", at, created: at - 500, title: "Finished" } } });
+    const path = ["ready", "in_progress", "needs_attention", "in_progress", "review", "done"].map((state, i) => step(state, at - 500 + 100 * i));
+    const { r, card, panel } = await trace(sky, { ...sky, lanePaths: { "TASK-9": path } }, "TASK-9");
+
+    expect(card).toContain("5 steps");
+    expect(card).toContain("1 loop");
+    expect(hopsIn(panel)).toEqual(["ready → in_progress", "in_progress → needs_attention", "needs_attention → in_progress", "in_progress → review", "review → done"]);
+    r.stop();
+  });
+
+  it("traces every lane change of an open card, and a move the card holds past the path it read", async () => {
+    const card = (state: string, previous: string, entered: number) => ({ ...task("TASK-2", state), previous, entered });
+    const path = ["ready", "in_progress", "needs_attention", "in_progress"].map((state, i) => step(state, 1_699_999_000 + 100 * i));
+    const sky = lanes({ flows: flows([card("in_progress", "needs_attention", 1_699_999_300)]) });
+    const { r, panel } = await trace(sky, { ...sky, lanePaths: { "TASK-2": path } }, "TASK-2");
+    expect(hopsIn(panel)).toEqual(["ready → in_progress", "in_progress → needs_attention", "needs_attention → in_progress"]);
+
+    push.handlers!.snapshot({ ...sky, flows: flows([card("review", "in_progress", 1_699_999_400)]), lanePaths: { "TASK-2": path } } as unknown as Snapshot);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(hopsIn(panel).slice(3)).toEqual(["in_progress → review"]);
+
+    // a dropped connection holds no lane path: the pinned task's is asked of the next one
+    vi.mocked(push.wantTrace).mockClear();
+    push.handlers!.live(false);
+    push.handlers!.snapshot(sky);
+    expect(push.wantTrace).toHaveBeenCalledWith("TASK-2");
+    r.stop();
+  });
+
   it("reads a clicked task's Detail and lists the machines it holds from it", async () => {
     const r = await open();
     r.openTask("TASK-1");

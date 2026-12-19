@@ -27,7 +27,8 @@ const PROGRESS = { layout: [], lenses: [], tasks: [] };
 /** A task's row on the build machine with a trail longer than the five steps a View model's row keeps. */
 const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
 const LEVEL_ROWS = "/api/views/star-map/machines/build/model";
-const TRACE = "/api/views/star-map/tasks/TASK-1/model";
+const TRACE = "/api/tasks/TASK-1/rows";
+const LANE_ROW = { machine: "board", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "ready", steps: 1, active: 100, trail: [{ state: "ready", event: "to_ready", at: 100 }] };
 /** A board whose rows a build machine holds. */
 const BUILT = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "build" }] } };
 const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
@@ -95,7 +96,8 @@ function server(read: typeof READ = READ) {
     else if (field === "tasks") rest = false;
     if (url === "/api/views/in-progress/model" && control.badProgress) return new Response("not json");
     if (url === "/api/views/in-progress/model") return Response.json({ view: "in-progress", template: "star-map", position: 7, model: PROGRESS });
-    if (url === LEVEL_ROWS || url === TRACE) return Response.json({ view: "star-map", template: "star-map", position: 7, model: { rows: ROWS } });
+    if (url === TRACE) return Response.json({ position: 7, items: [LANE_ROW, ...ROWS] });
+    if (url === LEVEL_ROWS) return Response.json({ view: "star-map", template: "star-map", position: 7, model: { rows: ROWS } });
     if (url === JOBS_READ) return control.hangJobs ? never(init) : Response.json(JOBS);
     if (!field && (url === "/graphql" || model)) {
       if (control.hang) return never(init);
@@ -642,6 +644,26 @@ describe("openStream", () => {
 
       const row = last().flows.find((f) => f.name === "build")!.agents[0];
       expect([row.trail?.map((t) => t.event), s.seen.filter((q) => q === TRACE).length]).toEqual([[...ROWS[0].trail.map((t) => t.event), "E7"], 1]);
+      stream.close();
+    });
+
+    it("holds a traced task's lane path apart from its card, and reads it again when the task changes lane", async () => {
+      const { s, last, stream } = await open(BUILT);
+      s.push("health", HEALTH);
+      await settle();
+      const reads = () => s.seen.filter((q) => q === TRACE).length;
+
+      stream.wantTrace("TASK-1");
+      await settle();
+      expect(last().lanePaths?.["TASK-1"]).toEqual(LANE_ROW.trail);
+      expect(last().flows.find((f) => f.name === "board")!.agents.map((a) => a.state)).toEqual(["ready"]);
+
+      s.push("tasks", changed("TASK-1", {}));
+      await settle();
+      expect(reads()).toBe(1);
+      s.push("tasks", changed("TASK-1", { state: "done" }, 9));
+      await settle();
+      expect(reads()).toBe(2);
       stream.close();
     });
 

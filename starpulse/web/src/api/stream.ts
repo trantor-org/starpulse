@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, HarnessSession, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
+import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, StarMove, ProgressModel, ProgressViewModel, ReviewLevel, RowsViewModel, TaskChange, ViewModel, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -138,6 +138,8 @@ export interface Held {
   machines: GraphMachine[];
   layout: BoardLevel[];
   review: ReviewLevel | null;
+  /** Each traced task's lane path as its trace read brought it: every lane it entered, oldest first. */
+  lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
   /** The In Progress level's View model; null until the page asked for it and it answered. */
   progress: ProgressModel | null;
   /** The Jobs model the page built from the jobs read; null until they are read. */
@@ -157,7 +159,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null, recent: read.recent ?? [],
+    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null, recent: read.recent ?? [],
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -194,6 +196,12 @@ function upsertOther(held: Held, machine: string, t: GqlMachineTask): boolean {
 function holdRows(held: Held, rows: GqlRow[]): boolean {
   let changed = false;
   for (const { machine, ...t } of rows) {
+    // the Board's row is the task's lane path; its cards hold where each task sits
+    if (machine === "board") {
+      const path = keep(held.lanePaths[t.id], t.trail ?? [])!;
+      if (path !== held.lanePaths[t.id]) [held.lanePaths, changed] = [{ ...held.lanePaths, [t.id]: path }, true];
+      continue;
+    }
     const row = held.others.get(machine)?.get(t.id), before = row?.trail ?? [], read = t.trail ?? [];
     // a change that landed while the rows were read is newer than they are: it stays, behind the trail they bring
     const next = row && (row.active ?? 0) > (t.active ?? 0)
@@ -242,7 +250,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     review: held.review,
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
-    settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
+    lanePaths: held.lanePaths, settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
     jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts, recent: held.recent,
   };
 }
@@ -520,7 +528,10 @@ export function openStream(
       const phase = held!.cards.get(c.id)?.stored?.phase, before = counted(c.id);
       if (kanban) held!.machines = keep(held!.machines, kanban.machines(), (m) => m.name);
       const was = held!.cards.get(c.id)?.state;
-      fold(foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c));
+      const moved = foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c);
+      // a lane change lengthens the lane path of a Task already traced: read it again
+      if (held!.cards.get(c.id)?.state !== was && rowsAsked.delete(traceUrl(c.id))) readRowsNow!(traceUrl(c.id));
+      fold(moved);
       // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
       if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state) void kanban.entered(c.id).then((rows) => {
         if (over) return;
@@ -581,8 +592,8 @@ export function openStream(
       // a read that fails is asked again by the next hover or level that wants it
       const forget = () => void rowsAsked.delete(url);
       void post(url, { signal: stop.signal })
-        .then(async (resp) => (resp.ok ? ((await resp.json()) as RowsViewModel) : null))
-        .then((read) => (read && !over ? fold(holdRows(held!, read.model.rows as GqlRow[])) : forget()), forget);
+        .then(async (resp) => (resp.ok ? ((await resp.json()) as RowsViewModel | MachineTaskPage) : null))
+        .then((read) => (read && !over ? fold(holdRows(held!, ("items" in read ? read.items : read.model.rows) as GqlRow[])) : forget()), forget);
     };
     hand();
     if (jobsWanted) void readJobsNow();

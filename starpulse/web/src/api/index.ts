@@ -35,4 +35,4 @@ export type Counts = Record<string, Record<string, Record<string, number>>>;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
 export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
-export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; review?: ReviewLevel | null; progress?: ProgressModel | null; milestones?: OutlineRow[] | null; counts?: Counts | null; recent?: StarMove[]; sessions?: HarnessSession[] | null };
+export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; review?: ReviewLevel | null; progress?: ProgressModel | null; milestones?: OutlineRow[] | null; counts?: Counts | null; recent?: StarMove[]; sessions?: HarnessSession[] | null; lanePaths?: Record<string, NonNullable<RawTask["trail"]>> };

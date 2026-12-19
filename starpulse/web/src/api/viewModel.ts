@@ -15,7 +15,7 @@ export const PROGRESS_URL = "/api/views/in-progress/model";
 export const levelRowsUrl = (machine: string) => `/api/views/star-map/machines/${encodeURIComponent(machine)}/model`;
 
 /** Where the Star Map reads one task's rows with their whole trails, when the task is hovered or clicked. */
-export const traceUrl = (task: string) => `/api/views/star-map/tasks/${encodeURIComponent(task)}/model`;
+export const traceUrl = (task: string) => `/api/tasks/${encodeURIComponent(task)}/rows`;
 
 /** The newest steps a row's trail keeps. */
 export const TRAIL = 5;
