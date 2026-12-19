@@ -69,7 +69,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeRead
     request) answers, and the forge is read once only for one the store lacks, as every pull request is before a task
     links it."""
     repo, _, number = named.id.rpartition(":")
-    if records := pulls.find(repo=repo, number=int(number), bodies=False):
+    if records := pulls.find(repo=repo, number=int(number)):
         merged = records[0]["state"] == "MERGED"
     else:
         try:
@@ -91,7 +91,7 @@ def _require_open(named: ChangeRef, ref: str, pulls: PullStore, reads: ForgeRead
 def _head_branch(named: ChangeRef, pulls: PullStore, reads: ForgeReads) -> str:
     """The head branch of the pull request `named`, from the store, else read from the forge; empty when neither says."""
     repo, _, number = named.id.rpartition(":")
-    if (records := pulls.find(repo=repo, number=int(number), bodies=False)) and (branch := records[0]["headRefName"]):
+    if (records := pulls.find(repo=repo, number=int(number))) and (branch := records[0]["headRefName"]):
         return str(branch)
     try:
         return reads.verdicts(repo, int(number)).head_branch

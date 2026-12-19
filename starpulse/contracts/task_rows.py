@@ -5,22 +5,18 @@ fails when a table or a response DTO differs from its model. A field with a clos
 and a `<column> IN (<values>)` CHECK in the table, built from the same values.
 """
 
-from typing import NotRequired, TypedDict
-
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.harness import Harness, SessionId
-from starpulse.contracts.store_values import Checks, CriterionKind, Effort, LinkRole, Mergeable, PullState
+from starpulse.contracts.store_values import CriterionKind, Effort, LinkRole, PullState
 
 __all__ = [
-    "Checks",
     "CommentRow",
     "CriterionKind",
     "CriterionRow",
     "Effort",
     "LinkRole",
     "LinkRow",
-    "Mergeable",
     "PullRequestRow",
     "PullState",
     "SessionTaskRow",
@@ -68,42 +64,15 @@ class LinkRow(_Row):
     pull_request_id: str | None
 
 
-class RequiredCheck(TypedDict):
-    name: str
-    result: str
-    #: When the run or report that set the result happened; absent from a result a read of the forge stored.
-    at: NotRequired[float]
-
-
-class UnresolvedThread(TypedDict):
-    id: str
-    author: str | None
-
-
 class PullRequestRow(_Row):
-    """`pull_requests`: a pull request the PR store read from GitHub, one row per repository and number."""
+    """`pull_requests`: a pull request's verdict record, one row per repository and number. Every forge value behind it is
+    its forge adapter's to keep."""
 
     id: str
     repo: str
     number: int
     state: PullState
-    is_draft: bool
-    mergeable: Mergeable
-    base: str
-    head: str
-    body: str
-    checks: Checks
-    required: list[RequiredCheck]
-    threads: int
     updated_at: str
-    merged_at: str | None
-    merge_sha: str | None
-    fetched_at: AwareDatetime
-    detail: dict[str, JsonValue] | None
-    head_ref: str | None
-    unresolved: list[UnresolvedThread] | None
-    title: str | None
-    rollup: dict[str, JsonValue] | None
     verdict: dict[str, JsonValue] | None
 
 

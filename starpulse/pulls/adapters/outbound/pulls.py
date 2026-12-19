@@ -1,4 +1,6 @@
-"""The pull requests StarPulse keeps in its own store, projected from lifecycle events, and serves through the GraphQL `task.prs` and `pull` queries."""
+"""The pull requests StarPulse keeps in its own store: one verdict record (`pulls.model.verdict`) each, under its
+repository, number and state. A forge adapter that keeps working values of its own extends `PullStore` with them; the
+verdict record is all a reader of this store gets."""
 
 import threading
 from collections.abc import Callable, Collection, Iterable
@@ -7,54 +9,21 @@ from itertools import batched
 from typing import Any
 
 from prometheus_client import CollectorRegistry, Histogram, generate_latest
-from sqlalchemy import Engine, or_, select, tuple_
+from sqlalchemy import Engine, Select, or_, select, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.event_log import changes
 from starpulse.event_log.migrate import require_migrated
 from starpulse.event_log.pull_links import attach
 from starpulse.event_log.tables import pull_requests
+from starpulse.pulls.model.verdict import verdict_of
 
 __all__ = ["HOLD_WINDOW", "WRITE_METRIC", "PullStore", "stored_head", "stored_updated_at"]
 
 #: The dialect's `INSERT` that takes an `ON CONFLICT` clause.
 INSERTS = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
-#: The GraphQL names a record is served under, by column.
-_FIELDS = {
-    "repo": "repo",
-    "number": "number",
-    "state": "state",
-    "is_draft": "isDraft",
-    "mergeable": "mergeable",
-    "base": "baseRefName",
-    "head": "headRefOid",
-    "body": "body",
-    "checks": "checks",
-    "required": "requiredChecks",
-    "threads": "threads",
-    "updated_at": "updatedAt",
-    "merged_at": "mergedAt",
-    "merge_sha": "mergeSha",
-    "fetched_at": "fetchedAt",
-}
-#: The names of columns an older refresh did not fill: a record may lack them, and is served with them null.
-_LATER = {
-    "head_ref": "headRefName",
-    "unresolved": "unresolvedThreads",
-    "title": "title",
-    "rollup": "rollup",
-    "verdict": "verdict",
-}
-
-
 #: How long after its last update a closed or merged pull request stays in memory: about 250 a day, 12 KB each.
 HOLD_WINDOW = timedelta(hours=24)
-
-
-def _plain(value: Any) -> Any:
-    """A stored time as the epoch seconds a record keeps it as."""
-    return value.timestamp() if isinstance(value, datetime) else value
 
 
 WRITE_METRIC = "starpulse_pulls_write_seconds"
@@ -89,8 +58,6 @@ class Timings:
 #: How many listings of the records only the database holds a store keeps, and the most records one may hold.
 LISTINGS_KEPT = 4
 LISTING_ROWS = 2000
-#: The most records a listing without bodies may hold and still be kept: a body is most of a record's size.
-BODILESS_ROWS = 10 * LISTING_ROWS
 #: The most records (or absences) of point lookups of what only the database holds that a store keeps.
 LOOKUPS_KEPT = 1000
 MERGE_WEBHOOKS_KEPT = 1000
@@ -126,31 +93,47 @@ class PullStore:
         #: The records only the database held that a listing of a repository (or all) in a state found, without their
         #: `detail`, once `keep_listings` says every save reaches this store: a record saved or refreshed since is
         #: held, which the listing leaves out, so a save needs no re-read. At most `LISTINGS_KEPT` listings of at most
-        #: `LISTING_ROWS` records each (`BODILESS_ROWS` without bodies), the oldest dropped first, so a long history or
+        #: `LISTING_ROWS` records each, the oldest dropped first, so a long history or
         #: a stream of distinct `?repo=` values never grows it.
-        self._listed: dict[tuple[str | None, str | None, bool], list[dict[str, Any]]] = {}
+        self._listed: dict[tuple[str | None, str | None], list[dict[str, Any]]] = {}
         self._keep_listings = False
-        #: The answer of each point lookup (repository, number, bodies) of a record only the database holds, an empty
+        #: The answer of each point lookup (repository, number) of a record only the database holds, an empty
         #: one for a record it lacks, once `keep_lookups` says every write reaches this store: a save or refresh holds
         #: the record, which then shadows the answer, so a derivation that cites an old pull request reads it once, not
         #: at every derivation. At most `LOOKUPS_KEPT`, the oldest dropped first.
         self._keep_lookups = False
-        self._looked: dict[tuple[str, int, bool], list[dict[str, Any]]] = {}
+        self._looked: dict[tuple[str, int], list[dict[str, Any]]] = {}
         #: When the first merge webhook of each pull request arrived, for the newest `MERGE_WEBHOOKS_KEPT` of them.
         self._merge_webhooks: dict[tuple[str, int], float] = {}
         since = (datetime.now(UTC) - window).strftime("%Y-%m-%dT%H:%M:%SZ")
-        self._hold(
-            select(pull_requests).where(or_(pull_requests.c.state == "OPEN", pull_requests.c.updated_at >= since))
-        )
+        self._hold(self._query(True).where(or_(pull_requests.c.state == "OPEN", pull_requests.c.updated_at >= since)))
+
+    def _query(self, detailed: bool) -> Select:
+        """The rows records are read from; an extending store joins its own, and leaves its bulk out unless `detailed`."""
+        return select(pull_requests)
+
+    def _record(self, row: Any) -> dict[str, Any]:
+        """A row as a record: the verdict record, and its fields again under the names the readers take."""
+        verdict = row["verdict"]
+        return {
+            "repo": row["repo"],
+            "number": row["number"],
+            "state": row["state"],
+            "updatedAt": row["updated_at"],
+            "isDraft": verdict["draft"],
+            "headRefOid": verdict["head"],
+            "headRefName": verdict["branch"],
+            "baseRefName": verdict["base"],
+            "threads": verdict["unresolved"],
+            "mergedAt": verdict["merged_at"],
+            "mergeSha": verdict["merge_commit"] or None,
+            "verdict": verdict,
+            "detail": None,
+        }
 
     def _read(self, query: Any) -> list[dict[str, Any]]:
-        """The records of the rows `query` selects, with their `detail` when the query selects it (None otherwise)."""
         with self._engine.connect() as db:
-            return [
-                {name: _plain(row[column]) for column, name in (_FIELDS | _LATER).items() if column in row}
-                | {"detail": row["detail"] if "detail" in row else None}
-                for row in db.execute(query).mappings()
-            ]
+            return [self._record(row) for row in db.execute(query).mappings()]
 
     def _hold(self, query: Any) -> None:
         """Take the rows `query` selects into memory, replacing each held record of the same repository and number."""
@@ -160,42 +143,21 @@ class PullStore:
                 self._held.update({(row["repo"], row["number"]): row for row in rows})
 
     def save(self, records: Iterable[dict[str, Any]]) -> None:
-        """Replace each record (served names, as `find` returns them, and a `detail` when it has one) by its repository
-        and number, except one that would take a merged pull request back from MERGED or a closed one back to OPEN
-        from before the close (`_takes_back`). An open record's `checks` are its head's rollup (`checks_verdict`),
-        whatever the record says. A record the database already holds as it is writes and announces nothing."""
-        rows = [
-            {
-                **{column: record[name] for column, name in _FIELDS.items()},
-                **{column: record.get(name) for column, name in _LATER.items()},
-                "detail": record.get("detail"),
-            }
-            for record in records
-        ]
-        if not rows:
+        """Replace each record (as `find` returns them) by its repository and number, except one `_admitted` refuses. A
+        record the database already holds as it is writes and announces nothing."""
+        records = list(records)
+        if not records:
             return
         with self._saving:
             with self.timings.time("save"), self._engine.begin() as db:
-                rows = [self._guarded(db, row) for row in rows]
-                rows = [
-                    row
-                    | {
-                        "checks": checks_verdict(
-                            row["state"], row["checks"], row["head"], row["rollup"], row["required"]
-                        )
-                    }
-                    for row in rows
-                    if row
-                ]
-                rows = [row for row in rows if not self._same(db, row)]
-                if rows:
-                    upsert = INSERTS[db.dialect.name](pull_requests)
-                    values = {name: upsert.excluded[name] for name in rows[0] if name not in ("repo", "number")}
+                records = [admitted for record in records if (admitted := self._admitted(db, record))]
+                records = [record for record in records if not self._same(db, record)]
+                keys = [(record["repo"], record["number"]) for record in records]
+                if records:
                     with self.timings.time("lock"):
-                        db.execute(upsert.on_conflict_do_update(index_elements=["repo", "number"], set_=values), rows)
-                        attach(db, [(row["repo"], row["number"]) for row in rows])
-                    changes.raise_change(db, changes.PULLS, {"pulls": [[row["repo"], row["number"]] for row in rows]})
-            keys = [(row["repo"], row["number"]) for row in rows]
+                        self._write(db, records)
+                        attach(db, keys)
+                    changes.raise_change(db, changes.PULLS, {"pulls": [list(key) for key in keys]})
             if keys:
                 self._take(keys)  # inside the lock, so `amend` never reads the record from before this save
         if keys:
@@ -225,61 +187,35 @@ class PullStore:
                 self.save([record])
             return record is not None
 
+    def _admitted(self, db: Any, record: dict[str, Any]) -> dict[str, Any] | None:
+        """`record` as it may be saved, None when it may not: an extending store guards what its writers race on."""
+        return record
+
     @staticmethod
-    def _same(db: Any, row: dict[str, Any]) -> bool:
-        """Whether the database already holds `row` as it is: a save of it would change no served field."""
+    def _row(record: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "repo": record["repo"],
+            "number": record["number"],
+            "state": record["state"],
+            "updated_at": record["updatedAt"],
+            "verdict": verdict_of(record),
+        }
+
+    def _same(self, db: Any, record: dict[str, Any]) -> bool:
+        """Whether the database already holds `record` as it is: a save of it would change nothing."""
+        row = self._row(record)
         stored = (
             db.execute(select(pull_requests).where(*(pull_requests.c[key] == row[key] for key in ("repo", "number"))))
             .mappings()
             .first()
         )
-        return stored is not None and all(_plain(stored[column]) == value for column, value in row.items())
+        return stored is not None and all(stored[column] == value for column, value in row.items())
 
-    @staticmethod
-    def _guarded(db: Any, row: dict[str, Any]) -> dict[str, Any] | None:
-        """`row` as it may be saved, or None when it would undo a pull request's end. A merged record never changes
-        state, whichever writer saves: a read begun before the merge, or an event or job entry built from the record
-        before it, lands after it. A closed one goes back to open only for a write no older than the close (a reopen).
-        A ready one goes back to draft only for a write no older than the ready event. A write older than the stored
-        record of the same head keeps its required checks and `fetched_at`: a read begun while Validate ran, saved after
-        the job result event, must not put the check back to pending. A row with no rollup, or an older one than the stored, keeps
-        the stored one: a `pr-checks` rollup event writes it, and so does a read that sees every required check of its
-        head pass (a `passed` rollup at the read's start), which a stored `pending` or other-head rollup, or an older
-        `failing` one, never outvotes a second time; a snapshot taken before a rollup never does. A read of the rollup's head begun before the rollup
-        passed it never leaves a required check unposted: the push's read can land after the rollup, which names the new
-        head before the record holds it, and no later rollup event comes to settle them."""
-        stored = db.execute(
-            select(
-                *(
-                    pull_requests.c[name]
-                    for name in ("state", "fetched_at", "is_draft", "head", "required", "rollup", "verdict")
-                )
-            ).where(*(pull_requests.c[key] == row[key] for key in ("repo", "number")))
-        ).first()
-        if stored is None:
-            return row
-        fetched = stored.fetched_at.timestamp()
-        if row["verdict"] is None:  # a writer that never saw the verdict record leaves it as it was
-            row = row | {"verdict": stored.verdict}
-        if row["rollup"] is None or (stored.rollup or {}).get("at", 0) > row["rollup"].get("at", 0):
-            row = row | {"rollup": stored.rollup}
-        rolled = row["rollup"] or {}
-
-        def settled(checks: list[dict[str, Any]], fetched_at: float) -> list[dict[str, Any]]:
-            if rolled.get("state") != "passed" or rolled.get("sha") != row["head"] or fetched_at >= rolled.get("at", 0):
-                return checks
-            return [{**c, "result": "pass"} if c["result"] in {"pending", "missing"} else c for c in checks]
-
-        row = row | {"required": settled(row["required"], row["fetched_at"])}
-        if stored.state == "MERGED":
-            return row if row["state"] == "MERGED" else None
-        if stored.state == "OPEN" and not stored.is_draft and row["is_draft"] and row["fetched_at"] < fetched:
-            return None  # a read begun while the PR was draft, saved after the ready event
-        if stored.state == "CLOSED" and row["state"] == "OPEN" and row["fetched_at"] < fetched:
-            return None
-        if stored.head == row["head"] and row["fetched_at"] < fetched:
-            return row | {"required": settled(stored.required, fetched), "fetched_at": fetched}
-        return row
+    def _write(self, db: Any, records: list[dict[str, Any]]) -> None:
+        rows = [self._row(record) for record in records]
+        upsert = INSERTS[db.dialect.name](pull_requests)
+        values = {name: upsert.excluded[name] for name in rows[0] if name not in ("repo", "number")}
+        db.execute(upsert.on_conflict_do_update(index_elements=["repo", "number"], set_=values), rows)
 
     def refresh(self, keys: Iterable[tuple[str, int]]) -> None:
         """Take the database's rows of `keys` (repository, number) into memory, as after a save: the way a process that
@@ -288,7 +224,7 @@ class PullStore:
         self._notify()
 
     def _take(self, keys: Iterable[tuple[str, int]]) -> None:
-        self._hold(select(pull_requests).where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(list(keys))))
+        self._hold(self._query(True).where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(list(keys))))
 
     def _notify(self) -> None:
         self.rev += 1
@@ -325,15 +261,11 @@ class PullStore:
         repo: str | None = None,
         number: int | None = None,
         state: str | None = None,
-        body_contains: str | None = None,
         detailed: bool = False,
-        bodies: bool = True,
     ) -> list[dict[str, Any]]:
-        """The records matching every given filter, by repository then number; `body_contains` is a body substring.
+        """The records matching every given filter, by repository then number.
 
-        `detailed` adds each record's `detail`, which is not served: None for a record saved before it was kept.
-        `bodies=False` leaves out each record's `body`, and the database never selects it, though `body_contains` still filters on it."""
-        needle = body_contains.lower() if body_contains else None  # SQLite's LIKE ignores ASCII case
+        `detailed` adds each record's `detail`, which only an extending store holds."""
         with self._lock:
             if repo is not None and number is not None:  # a point lookup by key, never a walk of every held record
                 point = self._held.get((repo, number))
@@ -346,16 +278,11 @@ class PullStore:
             if repo in (None, record["repo"])
             and number in (None, record["number"])
             and state in (None, record["state"])
-            and (needle is None or needle in record["body"].lower())
         ]
         if state != "OPEN" and (repo is None or number is None or (repo, number) not in held):
-            found += self._stored(held, repo, number, state, needle, detailed, bodies)
+            found += self._stored(held, repo, number, state, detailed)
         return [
-            {
-                name: value
-                for name, value in record.items()
-                if (detailed or name != "detail") and (bodies or name != "body")
-            }
+            {name: value for name, value in record.items() if detailed or name != "detail"}
             for record in sorted(found, key=lambda record: (record["repo"], record["number"]))
         ]
 
@@ -364,9 +291,8 @@ class PullStore:
         lacks are read together."""
         with self._lock:
             found = {key: self._held[key] for key in keys if key in self._held}
-        columns = [column for column in pull_requests.c if column.name not in ("body", "detail")]
         for missing in batched(set(keys) - found.keys(), _KEYS_A_READ, strict=False):
-            query = select(*columns).where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(missing))
+            query = self._query(False).where(tuple_(pull_requests.c.repo, pull_requests.c.number).in_(missing))
             found |= {(record["repo"], record["number"]): record for record in self._read(query)}
         return {
             key: {name: value for name, value in record.items() if name not in ("body", "detail")}
@@ -379,52 +305,44 @@ class PullStore:
         repo: str | None,
         number: int | None,
         state: str | None,
-        needle: str | None,
         detailed: bool,
-        bodies: bool,
     ) -> list[dict[str, Any]]:
         """The records in the database matching the filters that are not in `held`; a pull request is read by its key,
-        an indexed lookup, and a listing without `detail` or a body filter is kept (see `_listed`): a save or refresh
-        holds each record it changes. Only a read of `detail` pays to decode it."""
-        listing = self._keep_listings and number is None and not needle and not detailed
-        rows = self._listed.get((repo, state, bodies)) if listing else None
+        an indexed lookup, and a listing without `detail` is kept (see `_listed`): a save or refresh holds each record it
+        changes. Only a read of `detail` pays to decode it."""
+        listing = self._keep_listings and number is None and not detailed
+        rows = self._listed.get((repo, state)) if listing else None
         point = (
-            (repo, number, bodies)
-            if self._keep_lookups and repo and number is not None and state is None and not needle and not detailed
+            (repo, number)
+            if self._keep_lookups and repo and number is not None and state is None and not detailed
             else None
         )
         if point and (looked := self._looked.get(point)) is not None:
             return looked
         if rows is None:
             filters = {"repo": repo, "number": number, "state": state}
-            columns = [
-                column
-                for column in pull_requests.c
-                if (detailed or column.name != "detail") and (bodies or column.name != "body")
-            ]
-            query = select(*columns).where(
+            query = self._query(detailed).where(
                 *(pull_requests.c[name] == value for name, value in filters.items() if value is not None)
             )
-            if needle:
-                query = query.where(pull_requests.c.body.contains(needle, autoescape=True))
             rows = self._read(query)
             if point:
                 with self._lock:
                     while len(self._looked) >= LOOKUPS_KEPT:
                         del self._looked[next(iter(self._looked))]
                     self._looked[point] = rows
-            if listing and len(rows) <= (LISTING_ROWS if bodies else BODILESS_ROWS):
+            if listing and len(rows) <= LISTING_ROWS:
                 with self._lock:
                     while len(self._listed) >= LISTINGS_KEPT:
                         del self._listed[next(iter(self._listed))]
-                    self._listed[(repo, state, bodies)] = rows
+                    self._listed[(repo, state)] = rows
         return [record for record in rows if (record["repo"], record["number"]) not in held]
 
 
 def stored_head(engine: Engine, repo: str, number: int) -> str | None:
     """The head the database holds for `repo`'s pull request `number`, None when it holds none: read from the database,
     not a `PullStore`'s memory, which a save in another process leaves behind."""
-    return _stored(engine, pull_requests.c.head, repo, number)
+    verdict = _stored(engine, pull_requests.c.verdict, repo, number)
+    return None if verdict is None else verdict["head"]
 
 
 def stored_updated_at(engine: Engine, repo: str, number: int) -> str | None:
@@ -433,7 +351,7 @@ def stored_updated_at(engine: Engine, repo: str, number: int) -> str | None:
     return _stored(engine, pull_requests.c.updated_at, repo, number)
 
 
-def _stored(engine: Engine, column: Any, repo: str, number: int) -> str | None:
+def _stored(engine: Engine, column: Any, repo: str, number: int) -> Any:
     with engine.connect() as db:
         query = select(column).where(pull_requests.c.repo == repo, pull_requests.c.number == number)
         return db.execute(query).scalar()

@@ -42,6 +42,7 @@ lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
+lazy from starpulse.github.adapters.outbound.pull_store import rollups
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
 
@@ -245,6 +246,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
             **{name: GITHUB_MACHINES[name] for name in ("pull-request", "pr-checks")},
             **MILESTONE_MACHINES,
         },
+        rollups=rollups,
     )
 
 

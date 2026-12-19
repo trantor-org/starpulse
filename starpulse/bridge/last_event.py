@@ -45,13 +45,11 @@ def _pull(engine: Engine, number: str) -> tuple[str, str | None] | None:
     last read it, None when it holds none, or when two repositories hold one of that number: a subject names no repository,
     so no row is the one it means. The checks are its verdict record's: `pending` for a pull request no event has judged."""
     c = pull_requests.c
-    newest = select(c.state, c.verdict).where(c.number == int(number)).order_by(c.fetched_at.desc()).limit(1)
-    with engine.connect() as db:
-        if len(db.execute(select(c.repo).where(c.number == int(number)).distinct().limit(2)).all()) > 1:
-            return None
-        row = db.execute(newest).first()
-    if row is None:
+    with engine.connect() as db:  # (repo, number) is unique, so a second row is a second repository's
+        rows = db.execute(select(c.state, c.verdict).where(c.number == int(number)).limit(2)).all()
+    if len(rows) != 1:
         return None
+    [row] = rows
     checks = (row.verdict or {}).get("checks", "pending")
     return row.state, "failing" if checks == "failed" else checks
 

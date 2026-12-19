@@ -15,7 +15,6 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.rollup import checks_verdict
 from starpulse.pulls.model.pins import Pins, Repo, UnreadPins, link
 from starpulse.pulls.model.verdict import verdict_of
 
@@ -27,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 PULL_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)/?")
 DEFAULT_BASE = "main"
+#: A verdict's `checks` as a row says them.
+_CHECKS = {"passed": "pass", "failed": "failing", "pending": "pending"}
 
 
 def pull_record(store: PullStore, url: str, detailed: bool = False) -> dict[str, Any] | None:
@@ -149,20 +150,19 @@ class PullRequests:
 
     @staticmethod
     def _row(url: str, record: dict[str, Any]) -> dict[str, Any]:
+        verdict = verdict_of(record)
         return {
             "number": record["number"],
             "repo": record["repo"],
             "url": url,
-            "checks": checks_verdict(
-                record["state"], record["checks"], record["headRefOid"], record["rollup"], record["requiredChecks"]
-            ),
-            "merged": record["state"] == "MERGED",
-            "closed": record["state"] == "CLOSED",
-            "conflicting": record["state"] == "OPEN" and record["mergeable"] == "CONFLICTING",
-            "draft": record["state"] == "OPEN" and bool(record["isDraft"]),
-            "merge_sha": record["mergeSha"],
-            "merged_at": record["mergedAt"],
-            "threads": record["threads"],
+            "checks": _CHECKS[verdict["checks"]],
+            "merged": verdict["state"] == "merged",
+            "closed": verdict["state"] == "closed",
+            "conflicting": verdict["state"] == "open" and verdict["conflict"] == "conflicted",
+            "draft": verdict["state"] == "open" and verdict["draft"],
+            "merge_sha": verdict["merge_commit"] or None,
+            "merged_at": verdict["merged_at"],
+            "threads": verdict["unresolved"],
             "stale": False,
         }
 
