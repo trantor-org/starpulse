@@ -4,10 +4,13 @@ import hashlib
 import os
 from pathlib import Path
 
-__all__ = ["DEFAULT_FILE", "database_url", "sqlite_file", "writer_socket_path"]
+__all__ = ["DEFAULT_FILE", "WRITER_WAIT_S", "database_url", "sqlite_file", "writer_socket_path"]
 
 #: The file a config without `database_url` keeps its history in, beside the config.
 DEFAULT_FILE = "starpulse-history.sqlite"
+
+#: The most a caller waits for the store's writer, the wait a write has for the store's lock, in seconds.
+WRITER_WAIT_S = 30.0
 
 #: The longest path of a Unix socket every platform binds, with room to spare.
 _LONGEST_SOCKET_PATH = 100
