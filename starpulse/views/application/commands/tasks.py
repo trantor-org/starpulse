@@ -596,6 +596,17 @@ def _one_write(board: NativeBoard | None) -> AbstractContextManager[Any]:
     return nullcontext() if board is None else board.one_write()
 
 
+def _sent_before(
+    board: NativeBoard, title: str, created_by: str, new: list[str], besides: Collection[str]
+) -> str | None:
+    since, passed = again_since(), list(besides)
+    while held := board.filed_task(title, created_by, since=since, besides=passed):
+        if not new or set(new) <= set((board.read_archived(held) or {}).get("dependencies") or ()):
+            return held
+        passed.append(held)  # only the oldest match is answered, so the next one is asked for without it
+    return None
+
+
 def _filed(
     spec: CreateRequest,
     into: _Into,
@@ -609,15 +620,12 @@ def _filed(
     tasks `new` names, filed earlier in the same write, and return its id. `reach` is every task those new ones wait
     on, through which a `blocks` must close no cycle. `claim` is what `_claim_check` left to ask of a claimed one.
 
-    A task the same session filed under this title within the last hour is returned instead, one `besides` names (filed
-    by this write already) left out: a create sent again after a restart, which forgot its `request_key`."""
+    A task the same session filed under this title within the last hour and that waits on every task `new` names is
+    returned instead, one `besides` names (filed by this write already) left out: a create sent again after a restart,
+    which forgot its `request_key`."""
     who = who_of(spec)
     feed, board = into.feed, into.board
-    if (
-        board is not None
-        and who.session
-        and (held := board.filed_task(spec.title, who.created_by, since=again_since(), besides=besides))
-    ):
+    if board is not None and who.session and (held := _sent_before(board, spec.title, who.created_by, new, besides)):
         return held
     if claim is not None and (refused := claim()):
         raise refused
