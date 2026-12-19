@@ -94,7 +94,9 @@ when the window is longer than the folded history or the instance receives no te
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `setup`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is the build machine's first `worktree_ready`
   Stay, the orientation before the first test; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of
-  those states; `implement` is the rest of what the board machine's Stays hold, rework after review included. A phase with
+  those states; `implement` is the rest of what the board machine's Stays hold, rework after review included, and the
+  fixes a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine
+  first moves to a state after `start`, its first gate. A phase with
   no step and no compaction is not reported.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them

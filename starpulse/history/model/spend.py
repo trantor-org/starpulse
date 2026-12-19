@@ -3,8 +3,9 @@
 A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the running totals of the Trajectory points
 inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is the
 first `worktree_ready` Stay of the build machine, the orientation before the first test; `qa`, `deliver` and `review_fix`
-are the in-progress machine's Stays of those states; `implement` is the rest of what the board machine's Stays hold. A
-phase with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
+are the in-progress machine's Stays of those states, less, in `deliver`, the fixes made after an `advised` qa round and
+before delivery's first gate; `implement` is the rest of what the board machine's Stays hold, those fixes with it. A phase
+with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token: a cache write 1.25, a
 cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
@@ -24,6 +25,8 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
+from math import inf
 from statistics import median
 from typing import Any
 
@@ -74,10 +77,55 @@ def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], d
     return sums
 
 
+def _subtract(
+    sums: dict[tuple[str, str | None], dict[str, float]], taken: Mapping[tuple[str, str | None], Mapping[str, float]]
+) -> None:
+    """Take `taken` out of `sums`, pair by pair."""
+    for pair, row in taken.items():
+        for name in _COUNTED:
+            sums[pair][name] -= row[name]
+
+
+def _fixes(
+    known: list[dict[str, Any]], delivering: list[dict[str, Any]]
+) -> dict[tuple[str, str | None], dict[str, float]]:
+    """The totals, within `delivering` (the phase machine's `deliver` Stays), of the fixes an `advised` qa round asked
+    for: from its end until the deliver machine next moves to a state after `start`, its first gate. A self-loop, which
+    repeats the state, and a move back to `start` are no gate."""
+    advised = [s["enteredAt"] for s in known if s["machine"] == "qa" and s["state"] == "advised"]
+    steps = [s for s in known if s["machine"] == "deliver"]
+    gates = [
+        float(stay["enteredAt"])
+        for held, stay in pairwise([{"state": "start", "enteredAt": 0.0}, *steps])
+        if stay["state"] not in (held["state"], "start")
+    ]
+    taken: list[dict[str, Any]] = []
+    returned: list[dict[str, Any]] = []
+    for stay in delivering:
+        ended = max((at for at in advised if at <= stay["enteredAt"]), default=None)
+        if ended is None:
+            continue
+        gate = min((at for at in gates if at >= ended), default=inf)
+        if stay["enteredAt"] >= gate:
+            continue
+        taken.append(stay)
+        # The Stay ends where its machine's next one starts: `enteredAt + seconds` can round past that start.
+        same = [s for s in known if s["machine"] == stay["machine"]]
+        later = same[same.index(stay) + 1 :]
+        if gate < (later[0]["enteredAt"] if later else inf):
+            # A Stay holds no time of its steps, so what it holds from the gate on is what the deliver machine's Stays
+            # hold from then, less what the phase machine's hold from its end.
+            returned += [s for s in steps if s["enteredAt"] >= gate]
+            taken += later
+    found = _totals(taken)
+    _subtract(found, _totals(returned))
+    return found
+
+
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the build machine's
     first `worktree_ready`, `qa`, `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
-    board machine's, which hold every point. A Stay of unknown spend counts for nothing; a phase with no step and no
+    board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a phase with no step and no
     compaction is left out."""
     known = [stay for stay in held if stay["spend"] is not None]
     first = next((s for s in held if s["machine"] == "build" and s["state"] == "worktree_ready"), None)
@@ -86,10 +134,9 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
     }
     rest = _totals(s for s in known if s["machine"] == "board")
     sums = {name: _totals(stays) for name, stays in own.items()}
+    _subtract(sums["deliver"], _fixes(known, own["deliver"]))
     for taken in sums.values():
-        for pair, row in taken.items():
-            for name in _COUNTED:
-                rest[pair][name] -= row[name]
+        _subtract(rest, taken)
     found = {"setup": sums["setup"], "implement": rest, **{name: sums[name] for name in _OWN_PHASES}}
     rows = {}
     for name, pairs in found.items():

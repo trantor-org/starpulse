@@ -24,8 +24,8 @@ import queue
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Container, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Container, Generator, Hashable, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
@@ -214,6 +214,7 @@ class Loop:
         self._refusals_logged: dict[
             str, str | None
         ] = {}  # the Ready tasks whose refusal is already logged, with its cause
+        self._pass = threading.local()  # `reads`: what this thread's pass already asked for (`reads_held`)
         self._blocked = False  # the last pass was refused for capacity: only a capacity event retries it
         self._sampled_at: float | None = None  # the sample of the last `scheduler` status the loop was offered
         self._restore()
@@ -268,13 +269,11 @@ class Loop:
 
     def _session(self, task: str) -> Mapping[str, Any] | None:
         """The harness row of `task`'s session, read with its last OTel record (`_overlaid`)."""
-        return _overlaid(
-            self._feed.machine_task(HARNESS.name, task), session_activity.entry(self._bucket, task)["at"], self._clock()
-        )
+        return _overlaid(self._feed.machine_task(HARNESS.name, task), self._heard_at(task), self._clock())
 
     def _heard(self, task: str, seen: Mapping[str, Any] | None) -> float:
         """When `task`'s session last moved the harness machine (`seen` is its row) or sent an OTel record."""
-        return max(seen["active"] if seen else 0.0, session_activity.entry(self._bucket, task)["at"])
+        return max(seen["active"] if seen else 0.0, self._heard_at(task))
 
     def _gone(
         self, task: str, run: _Run, agents: Mapping[str, Mapping[str, Any]], now: float, waiting: Container[str]
@@ -289,7 +288,7 @@ class Loop:
         is still a resident process, so a stalled downstream fills the sessions cap instead of piling up In Progress. A
         task sent back with no live session is Ready work (`_candidate`) or waits for its start, not a held one."""
         live = self._live()
-        ended = self._feed.ended_in(HARNESS.name, self._working)
+        ended = self._once("ended", lambda: self._feed.ended_in(HARNESS.name, self._working))
         return {
             agent["id"]
             for agent in self._feed.scheduled_tasks()
@@ -301,7 +300,7 @@ class Loop:
 
     def _waiting(self) -> set[str]:
         """The tasks whose start Sessions keeps waiting for room; the task actor sends each."""
-        return set(start_requests.waiting(self._bucket))
+        return self._once("waiting", lambda: set(start_requests.waiting(self._bucket)))
 
     def _outside(self, states: tuple[str, ...] = ("active", "stopped")) -> dict[str, dict[str, Any]]:
         """The In Progress tasks a live session holds that `_running` does not: one a board start or the operator opened.
@@ -317,7 +316,7 @@ class Loop:
             task = agent["id"]
             if agent["state"] != self._working or task in self._running:
                 continue
-            at = session_activity.entry(self._bucket, task)["at"]
+            at = self._heard_at(task)
             seen = recent.get(task) or (
                 self._feed.machine_task(HARNESS.name, task) if at and now - at <= STALE_S else None
             )
@@ -383,14 +382,34 @@ class Loop:
         if self._events is not None:
             self._events.put(("wake", {}))
 
-    def settings_held(self) -> AbstractContextManager[None]:
-        """Within the block each setting the loop reads comes from one read of them all."""
-        return self._log.holding()
+    @contextmanager
+    def reads_held(self) -> Generator[None]:
+        """Within the block each setting the loop reads comes from one read of them all, and each waiting start, session
+        record and ended session is asked for once: each is a server round trip that one pass wants many times over. A
+        block inside another shares its reads."""
+        held = getattr(self._pass, "reads", None)
+        self._pass.reads = {} if held is None else held
+        try:
+            with self._log.holding():
+                yield
+        finally:
+            self._pass.reads = held
+
+    def _once[T](self, key: Hashable, read: Callable[[], T]) -> T:
+        reads = getattr(self._pass, "reads", None)
+        if reads is None:
+            return read()
+        if key not in reads:
+            reads[key] = read()
+        return reads[key]
+
+    def _heard_at(self, task: str) -> float:
+        return self._once(("heard", task), lambda: session_activity.entry(self._bucket, task)["at"])
 
     def tick(self, admit: bool = True) -> list[str]:
         """Finish and settle runs, then (with `admit` and the switch on) start every task capacity allows; the ids started.
         The tick reads the open tasks once, as the feed's index stood when it began."""
-        with self._feed.one_read(), self.settings_held():
+        with self._feed.one_read(), self.reads_held():
             return self._tick(admit)
 
     def _tick(self, admit: bool) -> list[str]:
@@ -895,6 +914,8 @@ class Loop:
                 if not start_requests.transient(str(exc)):
                     start_requests.fail(self._bucket, picked.task, str(exc), exc.board_fault)
                 continue
+            finally:  # a start writes the task's waiting row, which the rest of this pass counts no slot for
+                self._pass.reads.pop("waiting", None)
             self._began(picked, agent, session, harness, now)
             started.append(picked.task)
         if last is not None:
