@@ -69,6 +69,8 @@ export interface Sky {
   pulls: Record<string, Pull[]>;
   /** The tasks created or settled recently, which the day's arrivals and the task titles are read from. */
   settled: Record<string, Settled>;
+  /** Each traced task's lane path, every lane it entered oldest first; none for a task not yet traced. */
+  lanePaths?: Snapshot["lanePaths"];
   /** How many tasks each milestone has completed, over every settled task, not only the recent ones in `settled`. */
   milestoneDone: Record<string, number>;
   /** How many tasks were archived since local midnight: archived tasks leave the board, so the final state's day count reads this, not a dot. */
@@ -234,6 +236,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     recent: snap.recent ?? [],
     pulls: snap.pulls ?? {},
     settled: snap.settled,
+    lanePaths: snap.lanePaths,
     milestoneDone: snap.milestone_done ?? {},
     archivedToday: snap.archived_today ?? 0,
     today: arrivals(board, snap.settled, since),
