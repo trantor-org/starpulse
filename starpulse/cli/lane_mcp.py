@@ -452,7 +452,7 @@ class _Step(BaseModel):
 
 class _Run(_Step):
     task: str | SkipJsonSchema[None] = Field(None, description="fills {task} (default: the task the session holds)")
-    args: dict[str, str] | SkipJsonSchema[None] = Field(None, description="fills each {NAME}")
+    args: dict[str, str | int | float | bool] | SkipJsonSchema[None] = Field(None, description="fills each {NAME}")
     extra: list[str] | SkipJsonSchema[None] = Field(None, description="spliced where the argv has {args}")
 
 
@@ -501,7 +501,7 @@ def command_tools(
                 directory,
                 arguments["name"],
                 task=arguments.get("task") or task,
-                values=arguments.get("args", {}),
+                values={k: v if isinstance(v, str) else json.dumps(v) for k, v in arguments.get("args", {}).items()},
                 extra=arguments.get("extra", []),
                 env={**(os.environ if environ is None else environ), "WORKSPACE": str(directory)},
             ),
