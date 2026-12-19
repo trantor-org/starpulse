@@ -24,7 +24,7 @@ import { openStream, type BoardView } from "../api/stream";
 import { sizes } from "./grow";
 import { hostRun, laneRun, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type Run, type Subject } from "../features/level/trace";
 import { boardTies, type Ties } from "./dagTies";
-import { pivotTip, tieTip } from "./dagTieTips";
+import { lastRunText, pivotTip, tieTip } from "./dagTieTips";
 import type { Machine, RawTask, Snapshot, Writer } from "../api";
 import { esc, machinesLine, taskPanel } from "./panels";
 import { fetchDetail } from "../features/kanban/taskViewModel";
@@ -763,7 +763,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       case "pivot":
         return pivotTip(h.o, { sky, stateName });
       case "tie":
-        return tieTip(h.o, { sky, stateName, last: (d) => `last run ${hhmm(finished(d.finishedAt))} MST` });
+        return tieTip(h.o, { sky, stateName, last: (d) => lastRunText(finished(d.finishedAt), T, prefs().clock) });
       case "bedge":
         if (scene!.progress && !h.o.events.length) return `<div class="k">phase flow</div><div class="n">${esc(scene!.galaxies[h.o.source]?.name ?? h.o.source)} → ${esc(scene!.galaxies[h.o.target]?.name ?? h.o.target)}</div>`;
         return `<div class="k">Board transition${h.o.events.length > 1 ? `s (${h.o.events.length})` : ""} · ${esc(h.o.source)} → ${esc(h.o.target)}</div><div class="n">${h.o.events.map(esc).join("<br>")}</div>${h.o.writers.length ? h.o.writers.map(writerLine).join("<br>") : '<span class="k">no writer declared</span>'}`;
