@@ -307,7 +307,8 @@ any id the harness knows it by (its session id, bridge id or Remote Control URL)
 empty object and restarts the session holding the task: it comments a `Restart checkpoint` as the holder, ends the session's
 process and runs `[bridge] resume` under the same session id, with `{why}` reading `restart`. It answers
 `{task, session, checkpoint, cwd}`; 409 before anything is written when no running session holds the task, the session is
-mid-turn or running a background shell, or `start_sessions` is false; 502 when the process does not stop or resume. Only
+mid-turn or running a background shell, or `start_sessions` is false. It checks the session again after the checkpoint: one that
+ended or turned busy since is left alone, with a 409 and a `Not restarted:` comment. 502 when the process does not stop or resume. Only
 Claude Code sessions are restarted: Cursor Agent keeps no process registry.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
