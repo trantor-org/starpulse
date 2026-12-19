@@ -19,6 +19,19 @@ the hand-off left out, read with `command_run` `name: pr-status`, `args: {pr: <n
 
 Done when you can name each failing check and the run that failed it.
 
+A holder late in a task re-reads its whole session on every step, so each round of steps 2 to 5, the fix and the
+redelivery included, runs in one fresh subagent, never two at once. Write a commit message file for the round and a PR
+body file (the existing one, or a copy of the PR's body) under the worktree's `.tmp/`, never the session scratchpad,
+which deliver cannot read, then brief it with the task key, worktree path, PR number,
+branch, base branch, failing check names, run link, message and body files, this file's absolute path with "you are the
+round's subagent: follow steps 2 to 5 and update both files to match your fix", and the verdict contract. When it runs
+in the background, end the turn: its completion wakes you. A harness with no subagents does the round itself.
+
+Verdict contract: the report starts with exactly one of these, and the holder acts only on it, reading no log or diff
+first: `ready <PR number>` or `pending <PR number>` (end the turn; step 6), `red <check names> <run link>` (start the
+next round with a new subagent), `refused <reason>` (settle it, or park with `board_ask` when it waits on a person),
+`parked <task or event>` (end the turn).
+
 ## 2. Read each failing check's log
 
 Call `command_run` with `name: check-logs`, `args: {pr: <number>}` and `extra: [<check name or run link>]` for each failing check and
@@ -44,8 +57,8 @@ Done when each failure carries one of those three labels and the run that shows 
    only a deliberate broad run takes the project's whole-run
    option (such as `--whole`), with the reason stated.
 2. Call `command_run` with `name: check` and `extra: [<changed paths>]`; once it passes, the change goes back to delivery, which
-   pushes it and waits for green checks again. Never wait on it with a sleep, a poll, a loop on a file or `pgrep`, or a
-   `Monitor`: the delivery's exit is the wake, so end the turn. Return to step 1 after it.
+   pushes it and waits for green checks again. Run it yourself: call the `deliver` tool once with the round's two files and
+   report its verdict. Never wait on it with a sleep, a poll, a loop on a file or `pgrep`, or a `Monitor`.
 
 Done when the PR's head holds every fix and its checks are green.
 
