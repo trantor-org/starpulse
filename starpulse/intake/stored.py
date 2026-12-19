@@ -69,6 +69,7 @@ STORED: dict[str, dict[str, Kept]] = {
             "commonAnnotations": "alert investigation: the annotations the alerts share",
             "externalURL": "alert investigation: the Grafana the notice came from",
             "version": "alert investigation: the webhook's version",
+            "appVersion": "unread: Grafana 13 sends it, and an undeclared field refuses the whole notice",
             "groupKey": "alert investigation: the notice's group",
             "truncatedAlerts": "alert investigation: how many alerts the notice left out",
             "orgId": "alert investigation: the Grafana organisation",
