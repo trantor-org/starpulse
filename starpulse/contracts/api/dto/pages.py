@@ -19,7 +19,7 @@ class MachineRow(_Api):
 
 
 class MachinePage(_Api):
-    """`GET /api/machines`: one page of the declared machines by name, and how many the filter keeps."""
+    """`GET /api/machines`: one page of the machines by name, and how many the filter keeps."""
 
     items: list[MachineRow]
     total: int

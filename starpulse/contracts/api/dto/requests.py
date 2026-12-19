@@ -350,8 +350,8 @@ class MilestoneListRequest(_Request):
 
 
 class MachineListRequest(_Request):
-    """The query of `GET /api/machines`: the page of the declared machines, by name, from `offset`, at most `limit` of
-    them; `name` keeps the one machine of that name."""
+    """The query of `GET /api/machines`: the page of the machines, by name, from `offset`, at most `limit` of them;
+    `name` keeps the one machine of that name."""
 
     offset: Annotated[int, Field(ge=0)] = 0
     limit: Annotated[int, Field(ge=1)] = 50

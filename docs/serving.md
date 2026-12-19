@@ -525,10 +525,18 @@ GET /api/health     {ready, components}: 200 when the event log opened at the sc
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
                    `starpulse rehearse` read it. With `Accept: text/event-stream`: `next` events holding
                    `{components: [{name, ready, detail}], build, restarting, at}`, as the `health` subscription sends them
-GET /api/machines  {items, total}: a page of the store's active machines by name (it reads no machine file), each `{name, type, parents}`. The query is
+GET /api/machines  {items, total}: a page of machines by name, each `{name, type, parents}`: the store's active ones and
+                   the ones the server serves that the store holds none of (`ci`, the session table, the task actor's
+                   failures), each of those read from its machine document. The query is
                    `offset`, `limit` (default 50) and `name`, which keeps one machine; any other parameter, or a value
                    out of range, is 422. `type` is `machine`, `phase machine` or `sub-machine`;
                    `parents` the links that run it, each `{machine, state, exits, routes, when, skill}`
+GET /api/machines/{name}/rows
+                   `{position, items}`: the rows a machine other than the Board holds, none with a trail, `task`
+                   (repeatable) naming the tasks, each a row in the order named, in the machine's initial state where it
+                   places none. A `name` of `-` reads every such machine's rows in one answer (AIP-159), one machine after
+                   another; a run that is no Board task then has a row only where a machine places it. A machine the server
+                   does not serve, or a task it does not hold, is 404
 GET /api/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, parents, children, layout, next, hash}`, each state, event
