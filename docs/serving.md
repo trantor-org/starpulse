@@ -305,7 +305,7 @@ A resumed process has a new socket and token: it registers again by running `boa
 
 ### Browser timings
 
-With [`faro_url`](#settings) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings
+With [`faro_url`](#settings-reference) set, the page loads the Grafana Faro SDK after its Board has drawn and sends the web vitals and its own timings
 (`board_drawn`, `view_switch`, `task_modal`, `fly_to`, in ms, as measurements of type `board`) to that collector, every page load. It captures no console
 output, errors or requests; each line it sends does carry the page's address (its `?task=` with it), the browser's user agent and, as the page id, one
 id per load. The URL is a Faro collector's, such as Grafana Alloy's `faro.receiver`: either absolute, with the page's origin allowed by
@@ -1589,7 +1589,7 @@ later finds the lane recorded. The same holds for every write `serve` makes on t
 actor. A change no such write recorded (a file edited by hand, a write that does not say the lane it
 set) is recorded at its placement as `external`.
 
-With [`alert_owner_prefix`](#settings) set, `GET /metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
+With [`alert_owner_prefix`](#settings-reference) set, `GET /metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
 seconds since each open task was created, one series per label `<prefix><alert>` the task carries. A task in the done lane or archived has no series, so the
 `task` label is bounded by what is open now.
 

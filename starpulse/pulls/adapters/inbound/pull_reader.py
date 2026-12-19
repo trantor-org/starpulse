@@ -351,7 +351,7 @@ class PullReader:
         """Once per pull request, ask the forge on a thread of its own how it stands: a pull request linked after it
         opened or ended gets no delivery of that, and its record would wait on checks that never come. The forge posts
         an end it finds as its event, which stores it and derives the tasks citing it; an open one is stored over a
-        record no delivery wrote. A failed read is tried again after `RETRY_S`."""
+        record no delivery wrote. A failed read or store is tried again after `RETRY_S`."""
         if self._forge is None or url in self._ended_read:
             return
         self._ended_read.add(url)
@@ -371,12 +371,12 @@ class PullReader:
                 self._retry_ended(url)
             return False
         if found.state == "open":
-            if self._store_open(repo, number, found, asked):
+            if self._store_open(url, repo, number, found, asked):
                 self._hand_in(url, "open read")
             return False
         return True
 
-    def _store_open(self, repo: str, number: int, found: Verdicts, asked: float) -> bool:
+    def _store_open(self, url: str, repo: str, number: int, found: Verdicts, asked: float) -> bool:
         """Store that the pull request is open, with `found` on a record no delivery wrote; say whether that changed
         what its tasks read. Stored, so a worker a restart or reload replaced does not ask about every one again."""
         moved = False
@@ -388,7 +388,8 @@ class PullReader:
                 return None
             if undelivered(record):
                 record = as_read(record, found, asked)
-            moved = record != current
+            untimed = {"fetchedAt": None, "detail": None}  # a repeated answer moves only these
+            moved = current is None or record | untimed != current | untimed
             if not (detail := record.get("detail")):
                 return None
             stored = record | {"detail": detail | {"endRead": True}}
@@ -398,6 +399,7 @@ class PullReader:
             return self._store.amend(repo, number, change) and moved
         except Exception:
             logger.exception("task actor: cannot store that %s#%s is open", repo, number)
+            self._retry_ended(url)
             return False
 
     def _retry_ended(self, url: str) -> None:

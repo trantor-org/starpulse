@@ -158,8 +158,6 @@ def as_read(record: Record, found: Verdicts, at: float) -> Record:
         "headRefName": verdict["branch"],
         "threads": verdict["unresolved"],
     }
-    if verdict == record.get("verdict") and fields.items() <= record.items():
-        return record
     return record | patch | fields | {"fetchedAt": max(at, record["fetchedAt"])}
 
 
