@@ -280,10 +280,6 @@ class ReadMethods:
         """The pages of the pull requests the task has a `delivers` or `cites` link to, open or settled; none for a task the Board does not hold."""
         return [url for _, url in self._links(task_id)]
 
-    def cited_each(self, ids: Collection[str]) -> dict[str, list[str]]:
-        """`cited` of each of `ids`, their links read together."""
-        return {task_id: [url for _, url in links] for task_id, links in self._links_of(ids).items()}
-
     def stored_prs(self, ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """The pull requests each task's row holds: the scalar fields its card draws, as the pull store held them when its saves or the task's links last moved them."""
         return self._read_model.stored_prs(ids)
@@ -298,17 +294,12 @@ class ReadMethods:
         return [] if row is None else self._read_model.links(row["uuid"])
 
     def _links(self, task_id: str) -> list[tuple[str, str]]:
-        return self._links_of([task_id])[task_id]
-
-    def _links_of(self, ids: Collection[str]) -> dict[str, list[tuple[str, str]]]:
         held = getattr(self._rows, "held", None)
         read = {} if held is None else held[3]  # within `pinned_rows`, each task's links are read once
-        if asked := [task_id for task_id in ids if task_id not in read]:
-            found = {task_id: row for task_id in asked if (row := self._found(task_id, self._lean)[1]) is not None}
-            links = self._pull_links(list(found.values())) if found else {}
-            for task_id in asked:
-                read[task_id] = links.get(str(found[task_id]["id"]), []) if task_id in found else []
-        return {task_id: read[task_id] for task_id in ids}
+        if task_id not in read:
+            row = self._found(task_id, self._lean)[1]
+            read[task_id] = [] if row is None else self._pull_links([row]).get(str(row["id"]), [])
+        return read[task_id]
 
     def turned(self, task_id: str) -> None:
         """Tell the feed the session holding the task moved, which moves no task row: the page gets the task again when

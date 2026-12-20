@@ -31,7 +31,7 @@ class TaskView:
         self._rows: dict[str, Row] = {}
         self._aliases: dict[str, str] = {}
         self._lock = threading.Lock()
-        #: The rows this thread's `reading` holds, by the name asked for.
+        #: The row this thread's `one_row` holds, by the name asked for.
         self._block = threading.local()
 
     def attach(self, engine: Engine) -> None:
@@ -111,16 +111,6 @@ class TaskView:
             return rows.place(db, key)
 
     @contextmanager
-    def reading(self, tasks: Collection[str]) -> Generator[None]:
-        """Within the block this thread's `row` answers each of `tasks` stored under that name from one read of them all,
-        made on entry; any other name is read as `row` reads it."""
-        self._block.rows = self._rows_of(tasks) if tasks else {}
-        try:
-            yield
-        finally:
-            self._block.rows = {}
-
-    @contextmanager
     def one_row(self, task: str) -> Generator[Row | None]:
         """`task`'s row read now, which this thread's `row` then answers without reading the History again, until a write
         `release`s it or the block ends."""
@@ -135,16 +125,6 @@ class TaskView:
     def release(self) -> None:
         """Drop the rows this thread holds, so its next `row` reads the History: a write calls it."""
         self._block.rows = {}
-
-    def _rows_of(self, tasks: Collection[str]) -> dict[str, Row]:
-        engine = self._engine
-        if engine is None:
-            return {}
-        with self._lock:  # an alias another task answers to is left to `row`, which resolves it
-            unread = [task for task in tasks if task.casefold() not in self._aliases]
-        with connected(engine) as db:
-            stored = rows.load_many(db, unread)
-        return {task: self._remembered(task, row) for task, row in stored.items()}
 
     def _remembered(self, key: str, row: Row) -> Row:
         with self._lock:

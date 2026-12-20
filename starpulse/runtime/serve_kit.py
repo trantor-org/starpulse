@@ -3,7 +3,7 @@
 import json
 import threading
 import time
-from collections.abc import Callable, Collection, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
@@ -87,9 +87,6 @@ class NullBoard(NativeBoard):
         return nullcontext()
 
     def one_write(self) -> AbstractContextManager[Any]:
-        return nullcontext()
-
-    def reading(self, tasks: Collection[str]) -> AbstractContextManager[Any]:
         return nullcontext()
 
     def readable(self, front: Mapping[str, Any], body: str) -> str:

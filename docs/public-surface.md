@@ -86,6 +86,9 @@ records were not all noted observes no split.
 `qa` and `deliver` phases per `step`, a state of the machine named as the phase, as its definition names it. A state's
 stays are clipped to the time the task held the working lane in that phase, and a `deliver` stay opened during `build` (a
 mid-build lint) is booked to none.
+`starpulse_task_lens_seconds{lens}` is a histogram observed with it: the seconds each lens of the `qa` machine ran, from
+its `<LENS>_STARTED` event to its own `<LENS>_ENDED`. Lenses run in parallel, so they can sum to more than the `qa`
+phase, and a lens with no end recorded observes nothing.
 `starpulse_in_progress_idle_seconds{event}` is a histogram observed when an In Progress stay moves to Review: each silence over 60 s
 between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` machines (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.

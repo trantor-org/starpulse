@@ -12,7 +12,7 @@
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -81,22 +81,15 @@ _DETAIL = tuple(name for _, name, _ in OTHER_FIELDS)
 
 def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
     """The task `name` as the board stores it, with the pull requests its links name attached, as a status and body."""
-    return _stored(api, [name], together=())[name]  # one task read as a batch costs more than read on its own
-
-
-def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
-    found: dict[str, tuple[int, dict[str, Any]]] = {}
-    with api.feed.pinned_rows(together), api.board.reading(together):
-        for name in names:
-            try:
-                found[name] = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
-            except Refusal as refused:  # a read answers a refusal as its status and body
-                found[name] = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
-        links = api.feed.cited_each([name for name, (status, _) in found.items() if status == 200])
-    for name, pulls in cited_pulls(api.services.pulls, links).items():
-        if pulls:
-            found[name][1]["record"]["pulls"] = pulls
-    return found
+    with api.feed.pinned_rows():
+        try:
+            answer = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
+        except Refusal as refused:  # a read answers a refusal as its status and body
+            answer = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
+        links = api.feed.cited(name) if answer[0] == 200 else []
+    if pulls := cited_pulls(api.services.pulls, links):
+        answer[1]["record"]["pulls"] = pulls
+    return answer
 
 
 def stream_position(api: Api) -> int:

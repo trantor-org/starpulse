@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.feed.views import ViewMethods, _project, assigned
-from starpulse.event_log.readmodel.hot_sql import CARD_JSON, SUMMARY_ONLY, Selection, Shape
+from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.entry import Budgets, Cells
@@ -92,7 +92,7 @@ class SummaryMethods(ViewMethods):
             rows = self._read_model.page(
                 self._roles.done or "",
                 self.done_since(),
-                tuple(f for f in fields if f[1] in CARD_JSON | SUMMARY_ONLY),
+                tuple(f for f in fields if f[1] in CARD_JSON),
                 selection,
                 limit=limit + 1,  # one past the page says whether another follows
                 after=after,

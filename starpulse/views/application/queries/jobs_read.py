@@ -12,19 +12,15 @@ from starpulse.runs.adapters.outbound.run_history import listed_jobs, stored_job
 from starpulse.views.model.job_rows import job_rows
 
 
-def read_jobs(feed: BoardFeed, now: float | None = None) -> dict[str, Any]:
-    """The `dags`, `domains`, `cues`, `pools` and `error` of the jobs at `now` (the clock's when none); with `names`,
-    only the `dags` they name (`<instance>/<workflow>`)."""
-    return {"dags": stored_jobs(feed.engine, time.time() if now is None else now), **feed.jobs_beside()}
-
-
 def read_job_names(feed: BoardFeed) -> dict[str, Any]:
-    """`read_jobs` with each of the `dags` holding only its `name`, for a read that needs no run."""
+    """The `dags`, `domains`, `cues`, `pools` and `error` of the jobs, each of the `dags` holding only its `name`, for a
+    read that needs no run."""
     return {"dags": [{"name": name} for name in stored_job_names(feed.engine)], **feed.jobs_beside()}
 
 
 def read_listed_jobs(feed: BoardFeed, now: float | None = None, names: Collection[str] | None = None) -> dict[str, Any]:
-    """`read_jobs` with the `dags` the jobs list holds: those active or run in the last day, without their ended runs."""
+    """What `read_job_names` answers, its `dags` those the jobs list holds at `now` (the clock's when none): active or run
+    in the last day, without their ended runs; with `names`, only those it names (`<instance>/<workflow>`)."""
     return {"dags": listed_jobs(feed.engine, time.time() if now is None else now, names), **feed.jobs_beside()}
 
 
@@ -41,7 +37,7 @@ def read_job_list(feed: BoardFeed) -> dict[str, Any]:
 
 
 def read_job(feed: BoardFeed, name: str) -> dict[str, Any]:
-    """`read_jobs` of the one job `name`, listed or not, with its last day's figures."""
+    """What `read_job_names` answers, its `dags` the one job `name`, listed or not, with its last day's figures."""
     return {"dags": stored_job(feed.engine, time.time(), name), **feed.jobs_beside()}
 
 

@@ -11,7 +11,8 @@ running to the session's next settle, end or replacement, are kept in the `state
 `starpulse_task_budget_total` counts each task at the move that first takes it from the working lane to review or done,
 `within` or `over` its kind and size's time budget by all its working-lane seconds till then, or `none` for a cell
 with no budget.
-`starpulse_task_step_seconds` is the seconds of the `qa` and `deliver` phases per state of the phase's machine.
+`starpulse_task_step_seconds` is the seconds of the `qa` and `deliver` phases per state of the phase's machine, and
+`starpulse_task_lens_seconds` those each qa lens ran, from its own start to its own end.
 `starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
 `GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
 `starpulse_in_progress_review_seconds_total` those stays' seconds; a replaced worker drops the stays it had open.
@@ -47,8 +48,10 @@ from starpulse.machine_engine.model.transitions import Table, tables
 logger = logging.getLogger(__name__)
 
 BOARD = "board"
-#: A done task's labels, its seconds per phase, the silent ones of each (None when not known) and per (phase, step).
-PhaseTime = tuple[dict[str, str], dict[str, float], dict[str, float] | None, dict[tuple[str, str], float]]
+#: A done task's labels, its seconds per phase, the silent ones of each (None when not known), per (phase, step) and per qa lens.
+PhaseTime = tuple[
+    dict[str, str], dict[str, float], dict[str, float] | None, dict[tuple[str, str], float], dict[str, float]
+]
 #: The key of the `state` bucket keeping the last activity `active` reads, for the no-event gauge.
 ACTIVE = "flows.active"
 #: The map of the `state` bucket keeping each task's background job intervals, as `[from, to]`, `to` null while one runs.
@@ -81,6 +84,11 @@ STEP_SECONDS_METRIC = "starpulse_task_step_seconds"
 STEP_SECONDS_HELP = (
     "In Progress seconds of a task per step of its qa and deliver phases, the states of each phase's machine, "
     "observed when it reaches done."
+)
+LENS_SECONDS_METRIC = "starpulse_task_lens_seconds"
+LENS_SECONDS_HELP = (
+    "Seconds each qa lens of a task ran, from its start to its own end, observed once when the task reaches done; lenses "
+    "run in parallel, so they can sum to more than the qa phase."
 )
 IDLE_METRIC = "starpulse_in_progress_idle_seconds"
 IDLE_HELP = (
@@ -137,9 +145,9 @@ class FlowAggregates:
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
     for the move recorded at a time and when it had entered that lane, both None for its creation. `phase_time` answers,
     for a task that reached done at a time, its labels, its seconds per phase, the silent ones of each (None when not
-    known) and its seconds per (phase, step), or None. `finished` answers, for the move at a time that first takes a task
-    from the working lane to review or done, its kind, size and working-lane seconds, else None, and `time_budget` the
-    seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
+    known), its seconds per (phase, step) and per qa lens, or None. `finished` answers, for the move at a time that
+    first takes a task from the working lane to review or done, its kind, size and working-lane seconds, else None,
+    and `time_budget` the seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
     dropped at `done` or `final`."""
 
     def __init__(
@@ -192,6 +200,9 @@ class FlowAggregates:
         )
         self._step_hist = Histogram(
             STEP_SECONDS_METRIC, STEP_SECONDS_HELP, ["phase", "step"], buckets=PHASE_BOUNDS_S, registry=self.registry
+        )
+        self._lens_hist = Histogram(
+            LENS_SECONDS_METRIC, LENS_SECONDS_HELP, ["lens"], buckets=PHASE_BOUNDS_S, registry=self.registry
         )
         idle_hist = Histogram(IDLE_METRIC, IDLE_HELP, ["event"], buckets=IDLE_BOUNDS_S, registry=self.registry)
         self._stay_seconds = Counter(STAY_METRIC, STAY_HELP, registry=self.registry)
@@ -258,7 +269,7 @@ class FlowAggregates:
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
-                labels, seconds, silent, stepped = timed or ({}, {}, None, {})
+                labels, seconds, silent, stepped, lenses = timed or ({}, {}, None, {}, {})
                 for phase, spent in seconds.items():
                     self._phase_hist.labels(phase=phase, **labels).observe(spent)
                     if silent is not None:
@@ -266,6 +277,8 @@ class FlowAggregates:
                             self._split_hist.labels(phase=phase, time=split, **labels).observe(part)
                 for (phase, step), spent in stepped.items():
                     self._step_hist.labels(phase, step).observe(spent)
+                for lens, spent in lenses.items():
+                    self._lens_hist.labels(lens).observe(spent)
             if lane in self._over:
                 self._background.pop(task, None)
 

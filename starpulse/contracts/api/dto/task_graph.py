@@ -1,7 +1,7 @@
 """The models more than one API response draws, so a field is declared once, here, in the order they depend on each
 other."""
 
-from typing import Annotated, Literal, NewType
+from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, ConfigDict, Field, WithJsonSchema
 
@@ -23,9 +23,6 @@ from starpulse.contracts.api.dto.scheduler import (
 )
 from starpulse.contracts.harness import Harness
 from starpulse.contracts.task_rows import PullState
-
-#: An item's id: its UUID, or its key while it has none.
-ID = NewType("ID", str)
 
 
 class PullRequestCard(_Api):
@@ -136,7 +133,7 @@ class TaskSkill(_Api):
 class Ref(_Api):
     """A reference to another board item: stored by `id`, its `key` filled in on read."""
 
-    id: ID = Field(..., description="The item's UUID, its key for an item never stamped with one.")
+    id: str = Field(..., description="The item's UUID, its key for an item never stamped with one.")
     key: str
 
 
@@ -188,7 +185,7 @@ class MachineRow(_Api):
     """One task of a machine other than the board, as the stored body draws it under `machine`, less its trail."""
 
     machine: str
-    id: ID
+    id: str
     title: str
     model: str
     task: str | None = Field(None, description="The board task it is tied to, null when none.")

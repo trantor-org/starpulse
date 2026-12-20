@@ -1,7 +1,7 @@
 """The read routes' bodies and statuses: each takes the stores it reads and answers `(bytes, status)`."""
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 from starpulse.contracts.pull_urls import pull_at, pull_url
@@ -21,14 +21,14 @@ def _cited(links: list[str]) -> list[tuple[str, int]]:
     return [(pull.repo, pull.number) for pull in map(pull_at, links) if pull]
 
 
-def cited_pulls(pulls: PullStore | None, links: Mapping[str, list[str]]) -> dict[str, list[dict[str, Any]]]:
-    """By task, the stored pull requests its `links` name, each one's state and checks, so a task
-    record shows them as the pull requests page does. All the tasks' are read together."""
+def cited_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
+    """The stored pull requests `links` name, each one's state and checks, so a task record shows them as the pull
+    requests page does."""
     if not pulls:
-        return {}
-    named = {task: _cited(urls) for task, urls in links.items()}
-    stored = pulls.cited([key for keys in named.values() for key in keys])
-    return {task: [stored[key] for key in keys if key in stored] for task, keys in named.items()}
+        return []
+    keys = _cited(links)
+    stored = pulls.cited(keys)
+    return [stored[key] for key in keys if key in stored]
 
 
 def task_pulls(pulls: PullStore | None, links: list[str], delivered: list[str] | None = None) -> list[dict[str, Any]]:

@@ -5,10 +5,9 @@ import queue
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from pydantic_core import from_json, to_json
+from pydantic_core import from_json
 
 from starpulse.board.model.entry import Cells, default_cell
 from starpulse.board.model.feed.keep import local_midnight
@@ -22,7 +21,7 @@ from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
 from starpulse.contracts.tiers import derived_tier
-from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Shape
+from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.machine_engine.model.machine_ties import derive
 
 if TYPE_CHECKING:  # annotation only: the event log opens the database stack
@@ -89,17 +88,6 @@ _VERBATIM = frozenset(
         "actor_memory",
     }
 )
-
-#: Every card field `cards` draws: those SQL writes, and those only the feed holds.
-CARD_FIELDS = CARD_JSON | {
-    "model",
-    "effort",
-    "skill",
-    "sessionActivity",
-    "awaiting",
-    "pauseReason",
-    "waitingForRoom",
-}
 
 
 def _project(value: Any, shape: Shape | None) -> Any:
@@ -342,44 +330,9 @@ class ViewMethods:
         ]
         return [self._active(agent) for agent in agents] if "active" in reads else agents
 
-    def cards(
-        self,
-        shape: Shape,
-        only: Collection[str] | None = None,
-        listed: Mapping[str, Callable[[list[str]], Mapping[str, str]]] = MappingProxyType({}),
-    ) -> tuple[str, int]:
-        """The live Tasks' cards (with `only`, just those ids) of `shape` (`CARD_FIELDS`) as one JSON array, in id order, and how many: SQL writes
-        each card's JSON, and the feed adds only the fields it alone holds, so no card is decoded, built or encoded.
-        `listed` answers a field by its response key for all the ids at once: each id's JSON, written as it stands."""
-        written = tuple(field for field in shape if field[1] in CARD_JSON)
-        added = [field for field in shape if field[1] not in CARD_JSON]
-        drawn = [field for field in added if field[0] not in listed]
-        roles = self._roles
-        attention = roles.attention or ""
-        rows = self._read_model.cards(
-            roles.done, self.done_since(), written, parts=bool(added), attention=attention, only=only
-        )
-        if not added:
-            return "[" + ",".join(row.card for row in rows) + "]", len(rows)
-        # each card's object less its `}`, then the added fields' object less its `{`
-        joint, working = ("," if written else ""), roles.working
-        ids = [row.id for row in rows]
-        read = {f"{to_json(key).decode()}:": answer(ids) for key, answer in listed.items()}
-        items = []
-        for row in rows:
-            held = row.lane == working and bool(row.assignee)
-            fields = {key: _project(self._card_field(name, row, held), sub) for key, name, sub in drawn}
-            members = [to_json(fields).decode()[1:-1], *(key + found[row.id] for key, found in read.items())]
-            body = ",".join(filter(None, members))
-            items.append(row.card[:-1] + (joint if body else "") + body + "}")
-        return "[" + ",".join(items) + "]", len(rows)
-
     def _card_field(self, name: str, row: Any, held: bool) -> Any:
-        """A card field `cards` leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
+        """A card field SQL leaves to the feed, as `summary_agent`, `_active` and the `Task` resolvers draw it;
         `held` says a session works the card's task."""
-        if name in ("model", "effort"):
-            model, effort = assigned(row._asdict(), self._default_profiles)
-            return model if name == "model" else effort
         if name == "skill":
             machine = self.machines.get(row.skill) if row.skill else None
             return None if machine is None else skill_of(row.substate, {"name": row.skill, "machine": machine})

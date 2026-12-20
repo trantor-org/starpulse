@@ -55,6 +55,7 @@ from sqlalchemy.engine import Connection, ExceptionContext, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
+from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.harness import Harness
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
 from starpulse.event_log import held as held_reads
@@ -76,6 +77,7 @@ from starpulse.event_log.watch import open_watch
 from starpulse.event_log.write_timing import TimedConnection
 from starpulse.event_log.writer import client as writer_client
 from starpulse.event_log.writer.writes import (
+    AppendEvent,
     PatchHarnessConfig,
     PatchUiPreferences,
     PutHarnessConfig,
@@ -398,13 +400,34 @@ def _command(pid: int) -> str:
 #: What an entry also writes in the transaction that appends it, given `(db, event_id, fields)`.
 Writer = Callable[[Connection, str, Mapping[str, Any]], None]
 
+
+class Sent(NamedTuple):
+    """What a process tells the store's writer beside an event it sends, and `after(new)`, run once the writer answers
+    that it committed, `new` when that write queued the event."""
+
+    keys: TaskKeys | None = None
+    edge: tuple[str, str] | None = None
+    after: Callable[[bool], None] = lambda new: None
+
+
+class Followed(NamedTuple):
+    """An in-append writer that also names this process's share of an append the store's writer makes."""
+
+    write: Callable[..., None]
+    sent: Callable[[Mapping[str, Any]], Sent]
+
+    def __call__(self, db: Connection, event_id: str, fields: Mapping[str, Any]) -> None:
+        self.write(db, event_id, fields)
+
+
 #: Each such stream's writer, built once; process-wide, so every `EventLog` of the process writes it.
 IN_APPEND: dict[str, Callable[[], Writer]] = {}
 
 
 def write_in_append(stream: str, build: Callable[[], Writer]) -> None:
     """Have every entry this process appends to `stream` also run the writer `build` returns, in the append's
-    transaction. `build` runs at the first such append (or at `warm_in_append`), before its transaction, and again after it raised."""
+    transaction; where the store's writer makes the append, the writer keeps those rows and the built writer's
+    `sent(fields)`, a `Sent`, names this process's share (`Followed`). One without it keeps its appends in this process. `build` runs at the first such append (or at `warm_in_append`), before its transaction, and again after it raised."""
     IN_APPEND[stream] = functools.cache(build)
 
 
@@ -578,6 +601,30 @@ class EventLog:
         """Keep the config in force as `patch`, a `PatchHarnessConfig`, changes it; `direct` answers the rows it leaves."""
         writer_client.write(self.engine, PatchHarnessConfig(**patch), lambda: PutHarnessConfig(rows=direct()))
 
+    def _sent_to_writer(self, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None] | None:
+        """The cursor of the append the store's writer made, in a tuple; None when this process makes it itself."""
+        if not writer_client.routes(self.engine.url.database):
+            return None
+        sent = Sent()
+        if build := IN_APPEND.get(stream):
+            try:
+                if (told := getattr(build(), "sent", None)) is None:
+                    return None
+                sent = told(fields)
+            except Exception:  # the append made here reports it, and writes nothing beside the event
+                logger.warning("EventLog: what follows %s was not read", key, exc_info=True)
+                return None
+        change = AppendEvent.of(stream, key, dict(fields), sent.keys, sent.edge)
+        if (answer := writer_client.send(self.engine.url.database, change)) is None:
+            return None
+        held_reads.drop(self.engine)
+        cursor, new = answer
+        try:
+            sent.after(new)
+        except Exception:
+            logger.warning("EventLog: what follows %s was not done", key, exc_info=True)
+        return (cursor,)
+
     def publish(
         self,
         stream: str,
@@ -597,17 +644,23 @@ class EventLog:
         rolled back and the event is still appended, unless SQLite rolled back the whole transaction, which fails the
         append. With `atomic`, a `then` that raises fails the append too, so its writes and the event land together or
         neither does. Neither runs for an event still in the outbox: its transaction holds no write lock to write under.
+
+        A process that routes to the store's writer has it make the append, except one with a `then`, which is part of
+        a board write made here.
         """
         try:
             key = event_id or str(fields.get("event_id") or "") or uuid.uuid4().hex
-            write = None
-            if build := IN_APPEND.get(stream):
-                try:
-                    write = build()  # before the transaction: building it may read other stores
-                except Exception:
-                    logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
             while True:
                 try:
+                    if then is None and (made := self._sent_to_writer(stream, fields, key)) is not None:
+                        cursor = made[0]
+                        break
+                    write = None
+                    if build := IN_APPEND.get(stream):
+                        try:
+                            write = build()  # before the transaction: building it may read other stores
+                        except Exception:
+                            logger.warning("EventLog: what follows %s was not written", key, exc_info=True)
                     with self.engine.begin() as db:
                         cursor, inserted = insert_event(db, stream, fields, key)
                         if write is not None and inserted:
