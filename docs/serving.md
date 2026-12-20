@@ -460,7 +460,7 @@ GET /api/sessions  {position, items}: each harness's sessions bound to an open T
                    `stream=true`: a `next` event holding each session as it stands, then one for each whose state a harness
                    event changes; turns send nothing. It takes no `from`: a reconnect is sent the sessions as they stand. A
                    Cursor session publishes no turn event, so the stream hears it only when its Task's harness machine moves
-GET /api/stream    the page's one event stream: `from=<position>` is required, `view=star-map` is as on `GET /api/tasks` and
+GET /api/stream    the page's one event stream: `from=<position>` is required and
                    `sessions=true` adds the sessions. Each `next` event holds one of `health` (as `GET /api/health` streams it, on
                    connect and on each change), `task` (the change `GET /api/tasks` streams past `from`) or `session` (as
                    `GET /api/sessions?stream=true` sends it). It replays the changes past `from`, then the sessions, then a ping.
@@ -484,7 +484,7 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    read. A Task an edit takes out of a filter is sent nothing, so a filtered reader keeps its old card until it
                    reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
-GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `record`, the fields the
+GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `sessionActivity`, `record`, the fields the
                    Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
                    `documentation`, `criteria` and `definitionOfDone` numbered, `mode`), `model` and `effort` as the Task itself names
                    them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
@@ -1429,6 +1429,8 @@ move the machine declares. For a task in a state with `waits`, the first fact th
   holds it, with the error as the work left: a task is not closed on a board that cannot say what is unfinished.
 - `pr_ready`: the task cites a pull request and any cited one is merged (with a merge time) or open and not a draft.
   After a `pushback` Start Criterion with `needsCommit`, an open one counts only with a head pushed since.
+  A delivery run not yet finished (`DELIVER_STARTED` with no `DELIVER_FINISHED`, for at most four hours) holds the
+  fact, and so does a `COMMITTED` with no later `PUSHED` or green run: green checks can be an older head's.
   The edit's comment names the ready and merged pull requests as the evidence. In the working lane a pull request
   merged before the task's latest entry to that lane (a post-merge send back) is the shipped work and does not hold
   the fact. A state may declare `waits: {pr_ready: REVIEW}` to move its tasks to Review once a pull request is ready.

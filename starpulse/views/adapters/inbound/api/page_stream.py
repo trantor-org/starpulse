@@ -4,7 +4,7 @@ A browser opens six HTTP/1.1 connections to an origin, so tabs that each hold a 
 and the sessions soon leave none to read with on a cleartext port.
 
 - `GET /api/stream?from=<position>`: each `next` event holds a `health` (on connect, then each time it changes), a
-  `task` (the `TaskChange` of each change past `from`, with `view` as on `GET /api/tasks`) or, with `sessions=true`, a
+  `task` (the `TaskChange` of each change past `from`) or, with `sessions=true`, a
   `session` (each as it stands, then each whose state changes); 410 `REREAD` when the position is no longer held.
 """
 
@@ -26,7 +26,7 @@ from starpulse.views.application.commands.guard import checked_query
 def changes(request: Request) -> Response:
     api = seams(request)
     asked = checked_query(StreamRequest, query(request))
-    of_tasks = TaskStreamRequest.model_validate({"from": asked.from_, "view": asked.view})
+    of_tasks = TaskStreamRequest.model_validate({"from": asked.from_})
     return api.streams.combined(
         request,
         asked.from_,

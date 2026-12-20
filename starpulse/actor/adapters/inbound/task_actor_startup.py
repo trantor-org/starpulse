@@ -186,8 +186,9 @@ class StartupMixin:
             self.policy_written()
         elif task := fields.get("task"):
             with self._lock:
-                if "phase_resumed" in self._waits.get(self._open.seen.get(task, ("",))[0], {}):
-                    self.touch([TaskTouched(task, Trigger.ON_SUBSTATE_CHANGE, "phase_resumed")], observed)
+                state = self._open.seen.get(task, ("",))[0]
+                if fact := self._raised_fact(state, fields.get("machine")):
+                    self.touch([TaskTouched(task, Trigger.ON_SUBSTATE_CHANGE, fact)], observed)
 
     def _read_pulls_of(self: TaskActor, keys: Sequence[tuple[str, int]], missed: bool, observed: float) -> None:
         with self._lock:

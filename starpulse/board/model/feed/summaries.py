@@ -35,18 +35,20 @@ def _fields(names: str, **nested: Shape) -> Shape:
 SUMMARY_FIELDS = _fields(
     "id uuid key title state previousLane phase substate assignee milestone tier type kind size source impact urgency model "
     "effort labels dependencies finishedDependencies created entered updatedAt workable waitingForRoom "
-    "sessionActivity awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime "
+    "awaiting frozen skill startCriteria pauseReason worked criteria rel stateTime completeTime archiveTime "
     "timeBudget",
     dependencies=_fields("kind task criterion question source done", task=_fields("id key")),
     frozen=_fields("by at reason"),
     skill=_fields("name states current next", next=_fields("kind name")),
-    sessionActivity=_fields("state last_turn_at"),
     awaiting=_fields("event pr"),
     criteria=_fields("text checked"),
 ) + (("follows", "followsKey", None),)  # null when unset: the Task's `follows` card field answers an empty string
 #: Those SQL writes: the rest only the feed holds, in `SummaryMethods._held_fields`.
 _WRITTEN = tuple(field for field in SUMMARY_FIELDS if field[1] in CARD_JSON | SUMMARY_ONLY)
-_SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS}
+#: Those of `_WRITTEN`'s rest that every list item carries.
+_HELD = ("skill", "awaiting", "waitingForRoom", "pauseReason")
+#: With `sessionActivity`, which the Detail alone asks for.
+_SHAPES = {name: shape for _, name, shape in SUMMARY_FIELDS} | {"sessionActivity": _fields("state last_turn_at")}
 
 
 class SummaryMethods(ViewMethods):
@@ -59,11 +61,9 @@ class SummaryMethods(ViewMethods):
 
         def done_since(self, now: float | None = None) -> float: ...
 
-    def places(self, task: str | None = None) -> list[tuple[str, str, str, float]]:
+    def places(self) -> list[tuple[str, str, str, float]]:
         """Each row's machine, subject, state and the epoch it last moved (`ReadModel.places`): the rows a machine level
-        draws, a live task's and those that moved since the done keep; `task` keeps every row of that task alone."""
-        if task is not None:
-            return self._read_model.places(task=task)
+        draws, a live task's and those that moved since the done keep."""
         since = self.done_since()
         return self._read_model.places(since, self._roles.done, since)
 
@@ -74,11 +74,13 @@ class SummaryMethods(ViewMethods):
         worked: Worked,
         after: tuple[float, str] | None = None,
         skip: Collection[str] = (),
+        also: tuple[str, ...] = (),
     ) -> tuple[str, tuple[float, str] | None]:
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
         `after` of the following page, None when this is the last. `worked` reads the closed stays of those in the working
-        lane. `skip` names fields the caller does not read, which SQL then does not write."""
-        items, following = self.summary_rows(selection, limit, worked, after, skip)
+        lane. `skip` names fields the caller does not read, which SQL then does not write; `also` names feed-held fields
+        past the Summary's."""
+        items, following = self.summary_rows(selection, limit, worked, after, skip, also=also)
         return f"[{','.join(items)}]", following
 
     def summary_rows(
@@ -89,6 +91,7 @@ class SummaryMethods(ViewMethods):
         after: tuple[float, str] | None = None,
         skip: Collection[str] = (),
         phase: Phase = _unphased,
+        also: tuple[str, ...] = (),
     ) -> tuple[list[str], tuple[float, str] | None]:
         """`summaries`, each Task's object apart, for a caller that counts them; `phase` runs the page's SQL (`page`) and the
         fields only the feed holds (`held_fields`)."""
@@ -110,7 +113,8 @@ class SummaryMethods(ViewMethods):
             working = [row.id for row in rows if row.lane == self._roles.working]
             stays = worked(working, self._roles.working) if working else {}
             # each row's object less its `}`, then the held fields' object less its `{`
-            return [row.card[:-1] + "," + self._held_fields(row, stays) for row in rows], following
+            held = _HELD + also
+            return [row.card[:-1] + "," + self._held_fields(row, stays, held) for row in rows], following
 
     def assignees(self) -> list[str]:
         """Every id a task is held under."""
@@ -120,7 +124,7 @@ class SummaryMethods(ViewMethods):
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
 
-    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]]) -> str:
+    def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]], names: tuple[str, ...]) -> str:
         """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
         held = row.lane == self._roles.working and bool(row.assignee)
@@ -129,6 +133,6 @@ class SummaryMethods(ViewMethods):
         )
         minutes = self._time_budgets.get(row.kind, {}).get(str(row.size))
         fields = {"model": model, "effort": effort, "worked": stays.get(row.id), "timeBudget": minutes and minutes * 60}
-        for name in ("skill", "sessionActivity", "awaiting", "waitingForRoom", "pauseReason"):
+        for name in names:
             fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
         return to_json(fields).decode()[1:]

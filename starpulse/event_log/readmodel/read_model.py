@@ -675,14 +675,13 @@ class ReadModel:
         since: float | None = None,
         keep_open: str | None = None,
         live_since: float | None = None,
-        task: str | None = None,
     ) -> list[tuple[str, str, str, float]]:
         """Each row `_placed` selects and the `latest` bucket holds as its machine, subject, state and the epoch it last
         moved: no trail, so the Star Map's first read counts and places its Tasks from them in a few milliseconds."""
-        placed = self._placed(None, since, keep_open, live_since, task).subquery()
+        placed = self._placed(None, since, keep_open, live_since, None).subquery()
         with self._reading() as db:
             found = db.execute(select(placed.c.machine, placed.c.task, placed.c.state, epoch(placed.c.active_on))).all()
-        kept = self._latest_rows(None, since, keep_open, live_since, task, None)
+        kept = self._latest_rows(None, since, keep_open, live_since, None, None)
         return [tuple(row) for row in found] + [
             (name, agent["id"], agent["state"], agent["active"]) for name, agent in kept
         ]

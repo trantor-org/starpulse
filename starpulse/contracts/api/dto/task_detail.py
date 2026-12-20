@@ -12,6 +12,7 @@ from starpulse.contracts.api.dto.task import TaskCriterion
 from starpulse.contracts.api.dto.task_graph import (
     Creation,
     GraphMove,
+    GraphSessionActivity,
     Incident,
     LaneStep,
     MachineRow,
@@ -111,6 +112,7 @@ class DetailMachineTask(MachineRow):
 class TaskDetail(TaskFields):
     """A Task with everything it owns."""
 
+    sessionActivity: GraphSessionActivity | None
     record: dict[str, JsonValue] = Field(
         ..., description="Every field the board stores, with the pull requests it cites as `pulls`: an edit's base."
     )

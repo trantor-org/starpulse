@@ -1,8 +1,13 @@
 // The wire types are generated (types.gen.ts); this file only names what the page derives from them.
-import type { BoardLevel, Column as WireColumn, ProgressModel, ReviewLevel, DagBody, JobsModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, TaskSummary, Worked } from "./types.gen";
-import type { HarnessSession, OutlineRow, StarStep, TiedJob } from "./types.gen";
+import type { BoardLevel, Column as WireColumn, ProgressModel, ReviewLevel, DagBody, JobsModel, KanbanModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, TaskSummary, Worked } from "./types.gen";
+import type { HarnessSession, OutlineRow, TiedJob } from "./types.gen";
 
 export * from "./types.gen";
+
+/** The Kanban's derived values, which the page works out from the tasks it holds (`features/kanban/kanbanDerived`). */
+export type KanbanDerived = Pick<KanbanModel, "stacks" | "holds" | "holders" | "outline" | "options" | "cross">;
+/** A Task's step: the deepest machine linked down from its Board state that the Task has a row in, and that row's state and time. */
+export type StarStep = { machine: string; state: string; at: number };
 
 /** The closed set of statuses a run or a step reports. */
 export type RunStatus = Step["status"];

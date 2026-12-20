@@ -1,6 +1,5 @@
 """`GET /api/views/{key}/model`: the View model of a built-in View, built by the view query its Template names."""
 
-import threading
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -110,31 +109,6 @@ def view_model(
     return b'%s,"model":%s,"rows":%s}}' % (head[:-1], to_json(model)[:-1], rows)
 
 
-def task_step(task: str, lane: str, feed: BoardFeed) -> bytes:
-    """`task`'s step (`star_map.steps`) on the Board state `lane` as JSON, null when it has none: what a change of the
-    Star Map's stream carries for the Task it moved."""
-    machines = {machine["name"]: machine for machine in drawn(feed.machines)}
-    return to_json(_step(star_map.steps(feed.places(task=task), machines, {task: lane}).get(task)))
-
-
-def star_map_counts(feed: BoardFeed, worked: Worked, now: float) -> bytes:
-    """The Star Map's `counts` of the Board as it is now, as JSON: what each change of its stream carries, whole."""
-    listed, _ = feed.summaries(selection_of(TaskListRequest(), feed, now), _EVERY, worked, skip=_UNREAD)
-    lanes = {task["id"]: task["state"] for task in from_json(listed)}
-    return to_json(star_map.counts(feed.places(), lanes))
-
-
-def star_map_change(counts: Callable[[int], bytes], feed: BoardFeed) -> Callable[[int, str], bytes]:
-    """What each change of the Star Map's stream carries besides its Task: the `counts` as of the change (`counts`, which
-    every viewer shares) and the changed Task's `step`."""
-
-    def beside(position: int, task: str) -> bytes:
-        lane = (feed.task(task, lean=True) or {}).get("state", "")
-        return b',"counts":%s,"step":%s' % (counts(position), task_step(task, lane, feed))
-
-    return beside
-
-
 def _step(found: dict | None) -> dict | None:
     return found and {**found, "at": iso(found["at"])}
 
@@ -177,30 +151,6 @@ def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> 
     return to_json(
         {"view": key, "template": template, "position": at, "model": progress_model(feed, cards)}, by_alias=True
     )
-
-
-class KanbanDerivedValues:
-    """The Kanban's derived values as JSON, rebuilt once for every change up to the stream position it was built at: the
-    changes of every viewer between two rebuilds share one, and none keeps a value of its own."""
-
-    def __init__(self, build: Callable[[], bytes], position: Callable[[], int]) -> None:
-        self._build, self._position, self._lock = build, position, threading.Lock()
-        self._at, self._body = -1, b""
-
-    def after(self, position: int) -> bytes:
-        """The values as of change `position` or later, each whole."""
-        with self._lock:
-            if self._at < position:
-                at = self._position()  # before the rows: a change after it finds the values stale and builds again
-                self._body, self._at = self._build(), max(at, position)
-            return self._body
-
-
-def kanban_derived_body(feed: BoardFeed, worked: Worked, now: float) -> bytes:
-    """The Kanban's derived values of the Board as it is now, as JSON."""
-    listed, _ = feed.summaries(selection_of(TaskListRequest(), feed, now), _EVERY, worked, skip=_SKIPPED)
-    cards = [_card(task) for task in from_json(listed)]
-    return to_json(kanban_derived(cards, feed.roles.wire(), _done_by_milestone(_done(feed, now))), by_alias=True)
 
 
 def _done_by_milestone(finished: Mapping[str, Any]) -> dict[str, int]:

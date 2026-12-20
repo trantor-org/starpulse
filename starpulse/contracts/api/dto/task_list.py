@@ -7,13 +7,11 @@ from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
 from starpulse.contracts.api.dto.task_graph import (
     Dependency,
-    GraphSessionActivity,
     PullRequestCard,
     StateTime,
     TaskSkill,
     Worked,
 )
-from starpulse.contracts.api.dto.view_model import KanbanDerived, StarStep
 
 
 class SummaryDependency(Dependency):
@@ -60,7 +58,6 @@ class TaskFields(_Api):
     updatedAt: AwareDatetime
     workable: bool
     waitingForRoom: bool | None
-    sessionActivity: GraphSessionActivity | None
     awaiting: Awaiting | None
     frozen: Frozen | None
     startCriteria: list[JsonValue]
@@ -113,17 +110,6 @@ class TaskChange(_Api):
     card: TaskSummary | None = Field(
         ...,
         description="The Task as the list draws it now; null when `event` is set, or when the Task left the list.",
-    )
-    derived: KanbanDerived | None = Field(
-        None,
-        description="With `view=kanban`: the Kanban's derived values after this change, every one whole; absent for a stream of any other kind.",
-    )
-    counts: dict[str, dict[str, dict[str, int]]] | None = Field(
-        None,
-        description="With `view=star-map`: the Star Map's counts after this change, whole; absent for a stream of any other kind.",
-    )
-    step: StarStep | None = Field(
-        None, description="With `view=star-map`: the Task's step after this change, null when it has none."
     )
 
 
