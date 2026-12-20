@@ -13,7 +13,16 @@ from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
 from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
-from starpulse.board.model.writes import AGENT, OPERATOR, TASK_ACTOR, LaneRequest, Written, requesting, seeding
+from starpulse.board.model.writes import (
+    AGENT,
+    ANONYMOUS,
+    OPERATOR,
+    TASK_ACTOR,
+    LaneRequest,
+    Written,
+    requesting,
+    seeding,
+)
 from starpulse.contracts.api.dto.errors import (
     DatabaseLocked,
     EmptyPatch,
@@ -196,6 +205,12 @@ def _move_refused(
         return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
     if lane == agent["state"] or resume:
         return None
+    if lane == feed.roles.waiting and agent["state"] in feed.roles.lanes and who.actor in (AGENT, ANONYMOUS):
+        return SkillConflict(
+            error=f"the task actor moves {task} to Waiting, not an edit: send `dependencies` as the only change, with no"
+            " `base`, or park it on an event with `board_park`",
+            skill="",
+        ).refused()
     # a status written beside other fields is a move: the machine offers it to `who` or it is refused
     refused = (
         started_refusal(feed, task, lane, started)

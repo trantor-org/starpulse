@@ -28,7 +28,6 @@ from starpulse.contracts.api.dto.errors import (
     NoParkLane,
     NoRecord,
     NotBlockable,
-    NotMoved,
     NotParkable,
     Refusal,
     SelfWait,
@@ -49,7 +48,6 @@ from starpulse.views.application.commands.guard import (
     record_written,
     taken,
 )
-from starpulse.views.application.commands.moves import column_status
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
     pass
@@ -67,32 +65,23 @@ def _lifecycle_edit(
     edit: Callable[..., Written],
     plan: Callable[[dict[str, Any]], dict[str, Any]],
     *,
-    moves: bool = True,
     request: LaneRequest | None = None,
     afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
 ) -> Parked:
-    """Move `task` to `column` in one `edit` of the fields `plan` draws from its current record, as `who`.
+    """Ask for `task` in `column` in one `edit` of the fields `plan` draws from its current record, as `who`.
 
-    With `moves` false the edit writes no lane: it is a request, and `column` is the lane the task actor is asked for.
-    The `request` an edit makes is recorded with it as one typed event.
+    The edit writes no lane: the task actor moves the task. The `request` an edit makes is recorded with it as one typed
+    event.
 
     The board's rules judge the record the edit makes, so a refusal raises their reason and skill with nothing written;
-    a `plan` that refuses raises its own. An edit the board accepts that leaves the task out of `column` is a 409
-    naming the lane it is in, so no caller reports a move that did not happen.
+    a `plan` that refuses raises its own.
     """
     with EDIT_LOCK, afresh(task):  # `plan` builds whole fields, so it draws them from the record as it is now
         if (current := read(task)) is None:
             raise NoRecord(task=task).refused()
-        changes = {**({"status": column_status(column)} if moves else {}), **plan(dict(current))}
+        changes = plan(dict(current))
         with requesting(request) if request else nullcontext():
             written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
-        if (
-            moves
-            and written.ok
-            and (after := read(task)) is not None
-            and feed.roles.key_of(after.get("status")) != column
-        ):
-            raise NotMoved(task=task, state=after.get("status"), to=changes["status"]).refused()
     taken(written)
     return Parked(task=task, to=column)
 
@@ -183,8 +172,7 @@ def block_tasks(
     """Add `task` to the dependencies of each task `blocks` names, after the ones it has: the error of each write the
     board refused, by task.
 
-    A Ready task moves to Waiting in the same write, as the board's rules require of an open dependency; any other gets
-    the write `park --until-task` makes, so the task actor moves a started one to Waiting."""
+    Each gets the write `park --until-task` makes, so the task actor moves it to Waiting."""
     column = feed.roles.waiting or ""
     unblocked = {}
 
@@ -194,9 +182,8 @@ def block_tasks(
     for name in dict.fromkeys(blocks):
         if task in (read(name) or {}).get("dependencies", ()):
             continue  # a create sent again: the task waits on it already, so it takes no second write or comment
-        ready = bool(column) and (held_task(feed, name) or {}).get("state") == feed.roles.ready
         try:
-            _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, plan, moves=ready)
+            _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, plan)
         except Refusal as refused:
             unblocked[name] = refused.model.error
     return unblocked
@@ -328,9 +315,7 @@ def _withdraw_ask(
     if (working := feed.roles.working) is None:
         raise NoParkLane(task=task, reason="operator").refused()
     request = LaneRequest("move", who.created_by, said, working)
-    return _lifecycle_edit(
-        feed, task, working, who, said, read, edit, plan, moves=False, request=request, afresh=afresh
-    )
+    return _lifecycle_edit(feed, task, working, who, said, read, edit, plan, request=request, afresh=afresh)
 
 
 def _nonblank(value: Any) -> bool:
@@ -374,8 +359,8 @@ def park_task(
     A Review or Needs attention task is parked on a task or an event the same way, as a request. Its holder's own
     `operator` park of a task the actor already put in Needs attention makes the holder's question its
     `## Needs attention` section, in place of the actor's reason. A Ready task waiting
-    on tasks and a Waiting task waiting on events are gated by the edit with no request, and the park itself moves a
-    Ready one to Waiting. A wait on one criterion parks In Progress work only, and an ask the task already records
+    on tasks and a Waiting task waiting on events are gated by the edit with no request: the open
+    dependency is what the task actor moves a Ready one on. A wait on one criterion parks In Progress work only, and an ask the task already records
     with an operator answer is refused, as is a park of an In Progress task by an agent session that does not hold it.
 
     An `operator` park with no ask (`None`) of a Needs attention task withdraws its open ask (`_withdraw_ask`): only its
@@ -425,7 +410,4 @@ def park_task(
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _operators_ask(current, value),
     }
-    moves = state == roles.ready
-    return _lifecycle_edit(
-        feed, task, column, who, asked, read, edit, plans[reason], moves=moves, request=request, afresh=afresh
-    )
+    return _lifecycle_edit(feed, task, column, who, asked, read, edit, plans[reason], request=request, afresh=afresh)

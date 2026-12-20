@@ -448,6 +448,8 @@ class EventLog:
         self.relay: Callable[[list[Entry]], None] | None = None
         #: The name the outbox rows of this log's engine carry while its relay lives (`outbox.relay` sets it).
         self.claim: str | None = None
+        #: The stream that relay publishes on, a connection no reader pumps.
+        self.relayed_on: Stream | None = None
         self._wakes_child: str | None = None
         self._watching = False
         self._unwatch: Callable[[], object] | None = None
