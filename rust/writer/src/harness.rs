@@ -1,0 +1,258 @@
+//! The harness config, one row per harness: the twin of `parse_harnesses` in `starpulse/harness/model/harnesses.py` and
+//! of `HarnessSettings` beside it.
+
+use rusqlite::Transaction;
+use serde_json::{Map, Value, json};
+
+use crate::refusal::{Invalid, quoted, truthy};
+use crate::scheduler::{self, HARNESSES};
+use crate::writes::{Stop, from_text, to_text};
+
+/// One harness of a config that parses.
+struct Row {
+    harness: String,
+    label: String,
+    sessions: bool,
+    reason: Option<String>,
+    /// Each tier in order, as the column keeps it.
+    tiers: Map<String, Value>,
+}
+
+/// The names `value` lists, `None` when it is no list of non-empty strings.
+fn names(value: &Value) -> Option<Vec<&str>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|each| each.as_str().filter(|name| !name.is_empty()))
+        .collect()
+}
+
+fn listed(names: &[&str]) -> String {
+    if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
+}
+
+/// A per-effort table (`models` or `run_efforts`) in the order of `efforts`, null when the tier declares none.
+fn per_effort(at: &str, raw: Option<&Value>, efforts: &[&str]) -> Result<Value, String> {
+    let table = match raw {
+        None | Some(Value::Null) => return Ok(Value::Null),
+        Some(value) => value
+            .as_object()
+            .filter(|table| {
+                table.iter().all(|(effort, name)| {
+                    !effort.is_empty() && name.as_str().is_some_and(|name| !name.is_empty())
+                })
+            })
+            .ok_or_else(|| format!("{at} must be a table of effort = name"))?,
+    };
+    let named: Vec<&str> = table.keys().map(String::as_str).collect();
+    if !named.iter().all(|effort| efforts.contains(effort))
+        || !efforts.iter().all(|effort| table.contains_key(*effort))
+    {
+        return Err(format!(
+            "{at} must name each effort {}, not {}",
+            listed(efforts),
+            listed(&named)
+        ));
+    }
+    let ordered: Map<String, Value> = efforts
+        .iter()
+        .map(|effort| ((*effort).to_owned(), table[*effort].clone()))
+        .collect();
+    Ok(if ordered.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(ordered)
+    })
+}
+
+fn row(name: &str, raw: &Value, tiers: &[&str]) -> Result<Row, String> {
+    let sessions = raw.get("sessions").is_some_and(truthy);
+    let reason = raw.get("reason").and_then(Value::as_str);
+    if !sessions && reason.is_none_or(str::is_empty) {
+        return Err(format!(
+            "harness {name} cannot start a session, so it needs a reason"
+        ));
+    }
+    let none = Map::new();
+    let declared = raw.get("tiers").and_then(Value::as_object).unwrap_or(&none);
+    let defined: Vec<&str> = declared.keys().map(String::as_str).collect();
+    if defined != tiers {
+        return Err(format!(
+            "harness {name} must define the tiers {}, not {}",
+            tiers.join(", "),
+            listed(&defined)
+        ));
+    }
+    let mut parsed = Map::new();
+    for (tier, spec) in declared {
+        let at = format!("harness {name} tier {tier}");
+        let model = spec
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|model| !model.is_empty())
+            .ok_or_else(|| format!("{at} needs a model"))?;
+        let empty = json!([]);
+        let efforts = names(spec.get("efforts").unwrap_or(&empty))
+            .ok_or_else(|| format!("{at} efforts must be a list of names"))?;
+        let models = per_effort(&format!("{at} models"), spec.get("models"), &efforts)?;
+        let run_efforts = per_effort(
+            &format!("{at} run_efforts"),
+            spec.get("run_efforts"),
+            &efforts,
+        )?;
+        parsed.insert(
+            tier.clone(),
+            json!({"model": model, "efforts": efforts, "models": models, "run_efforts": run_efforts}),
+        );
+    }
+    Ok(Row {
+        harness: name.to_owned(),
+        label: raw
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or(name)
+            .to_owned(),
+        sessions,
+        reason: reason.map(str::to_owned),
+        tiers: parsed,
+    })
+}
+
+/// The rows a config in the harness file's shape declares, or what is wrong with it.
+fn parse(raw: &Value) -> Result<Vec<Row>, String> {
+    let tiers = raw
+        .get("tiers")
+        .and_then(names)
+        .filter(|tiers| !tiers.is_empty())
+        .ok_or("tiers must be a non-empty list of names")?;
+    let none = Map::new();
+    let harnesses = raw
+        .get("harnesses")
+        .and_then(Value::as_object)
+        .unwrap_or(&none);
+    harnesses
+        .iter()
+        .map(|(name, spec)| {
+            if !HARNESSES.contains(&name.as_str()) {
+                return Err(format!(
+                    "harness {} is not one of {}",
+                    quoted(name),
+                    HARNESSES.join(", ")
+                ));
+            }
+            row(name, spec, &tiers)
+        })
+        .collect()
+}
+
+/// The rows kept, in the harness file's shape; `None` while none is.
+fn stored(transaction: &Transaction) -> rusqlite::Result<Option<Value>> {
+    let mut statement = transaction.prepare(
+        "SELECT harness, label, sessions, reason, tiers FROM harness_config ORDER BY rowid",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut tiers = None;
+    let mut harnesses = Map::new();
+    while let Some(row) = rows.next()? {
+        let kept: String = row.get(4)?;
+        let mut specs: Map<String, Value> = from_text(4, &kept)?;
+        for spec in specs.values_mut() {
+            if let Some(spec) = spec.as_object_mut() {
+                spec.retain(|_, value| !value.is_null());
+            }
+        }
+        tiers.get_or_insert_with(|| specs.keys().cloned().collect::<Vec<_>>());
+        harnesses.insert(
+            row.get(0)?,
+            json!({
+                "label": row.get::<_, String>(1)?,
+                "sessions": row.get::<_, bool>(2)?,
+                "reason": row.get::<_, Option<String>>(3)?,
+                "tiers": specs,
+            }),
+        );
+    }
+    Ok(tiers.map(|tiers| json!({"tiers": tiers, "harnesses": harnesses})))
+}
+
+/// The kept config, or `declared` while none is kept or the kept one no longer parses.
+fn current(transaction: &Transaction, declared: &Value) -> rusqlite::Result<Value> {
+    Ok(stored(transaction)?
+        .filter(|kept| parse(kept).is_ok())
+        .unwrap_or_else(|| declared.clone()))
+}
+
+fn starts(rows: &[Row], name: &str) -> bool {
+    rows.iter().any(|row| row.harness == name && row.sessions)
+}
+
+/// Whether a session can start on `name` under the config in force.
+pub(crate) fn can_start(
+    transaction: &Transaction,
+    declared: &Value,
+    name: &str,
+) -> rusqlite::Result<bool> {
+    let current = current(transaction, declared)?;
+    Ok(parse(&current).is_ok_and(|rows| starts(&rows, name)))
+}
+
+/// A change of the config in force: the tiers and each harness named replace its own, and the rest stand.
+pub(crate) struct Patch<'a> {
+    pub tiers: Option<&'a Vec<Value>>,
+    pub harnesses: &'a [Map<String, Value>],
+    pub selected: Option<&'a str>,
+    /// Whether the harness the scheduler is left on must be one that can start sessions.
+    pub judge_selected: bool,
+    /// The config the file declares, which holds while none is kept.
+    pub declared: &'a Value,
+}
+
+/// Keep the config `patch` leaves, when it parses and leaves the scheduler on a harness that starts sessions.
+pub(crate) fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop> {
+    let mut config = current(transaction, patch.declared)?;
+    if let Some(tiers) = patch.tiers {
+        config["tiers"] = Value::from(tiers.clone());
+    }
+    for harness in patch.harnesses {
+        let mut body = harness.clone();
+        let name = body
+            .remove("name")
+            .and_then(|name| name.as_str().map(str::to_owned))
+            .ok_or_else(|| Stop::Malformed("a harness has no name".to_owned()))?;
+        config["harnesses"][name] = Value::Object(body);
+    }
+    let rows = parse(&config).map_err(Invalid::setting)?;
+    if patch.judge_selected {
+        let chosen = match patch.selected {
+            Some(chosen) => chosen.to_owned(),
+            None => scheduler::selected(transaction)?,
+        };
+        if !starts(&rows, &chosen) {
+            let error = format!(
+                "the selected harness must be one that can start sessions, not {}",
+                quoted(&chosen)
+            );
+            let mut invalid = Invalid::new("selected_cannot_start", error);
+            invalid.chosen = Some(chosen);
+            return Err(invalid.into());
+        }
+    }
+    transaction.execute("DELETE FROM harness_config", [])?;
+    let mut insert = transaction.prepare(
+        "INSERT INTO harness_config (harness, label, sessions, reason, tiers) VALUES (?, ?, ?, ?, ?)",
+    )?;
+    for row in &rows {
+        insert.execute((
+            &row.harness,
+            &row.label,
+            row.sessions,
+            &row.reason,
+            to_text(&row.tiers),
+        ))?;
+    }
+    Ok(())
+}
