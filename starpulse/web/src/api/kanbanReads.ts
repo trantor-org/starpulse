@@ -13,13 +13,16 @@ export const KANBAN_READS = {
 
 /** The most rows a page of a list read holds. */
 export const PAGE = 250;
-/** How far back the finished Tasks are read: the Done column's and the header's day. */
-const DONE_DAYS = 1;
+/** How far back the finished and archived Tasks are read, in seconds: the Done column's and the header's day. */
+const DAY = 86_400;
 /** The status-line machines of a board whose config declares no Kanban View. */
 const STATUS_MACHINES = ["harness", "ci"];
 
 /** A read's JSON body; undefined when the server refused it. */
 export type Ask = <T>(url: string) => Promise<T | undefined>;
+
+/** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
+export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
 
 export const one = (path: string, key: string) => path.replace(/\{\w+\}/, encodeURIComponent(key));
 
@@ -83,7 +86,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
 }
 
 /** A listed Task as the Kanban holds it: its closed time in the lane it is in from `stateTime`. */
-export const kanbanCard = (t: TaskSummary): TaskSummary => ({ ...t, worked: t.stateTime });
+export const kanbanCard = (t: TaskSummary) => ({ ...t, worked: t.stateTime });
 
 /** One connection's Kanban reads over `ask`, holding the machines it has read. */
 export function kanbanReads(ask: Ask) {
@@ -192,14 +195,14 @@ export function kanbanReads(ask: Ask) {
    * The Board as the Kanban draws it; throws when a read it cannot draw without is refused. The cards draw from
    * `read` alone; `later` adds the board's submachines and the phases' machines and rows, the status lines, the harness sessions and the milestones' counts, which fill in behind them.
    */
-  async function first(): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
+  async function first(since: string): Promise<{ read: Read; later: Promise<Pick<Read, "milestones" | "sessions"> & { rows: GqlRow[] }> }> {
     const board = await need<BoardRead>(ask, KANBAN_READS.board);
     const view = board.views.kanban, path = view?.list.path ?? KANBAN_READS.tasks, done = board.roles.done;
     status = view?.machines ?? STATUS_MACHINES;
-    const [open, finished] = await Promise.all([every(ask, path), every(ask, path, `doneWithinDays=${DONE_DAYS}&`), load(["board", "ci", ...status])]);
+    const [open, finished] = await Promise.all([every(ask, path), every(ask, path, `completeTime=${since}&`), load(["board", "ci", ...status])]);
     // without its machine the page would draw no card and call the Board live
     if (!drawn.has("board")) throw new Error("no answer: the board's machine");
-    const listed = new Set(open.items.map((t) => t.id)), gone = finished.items.filter((t) => !listed.has(t.id));
+    const listed = new Set(open.items.map((t) => t.id)), gone = finished.items.filter((t) => !listed.has(t.id) && t.state === done);
     const working = open.items.filter((t) => t.state === board.roles.working).map((t) => t.id);
     const later = Promise.all([milestones(open.items, done), rows([...listed], working), need<HarnessSessions>(ask, KANBAN_READS.sessions)])
       .then(([outline, lines, sessions]) => ({ milestones: outline ?? [], rows: lines, sessions: sessions.items }));

@@ -2,7 +2,7 @@
 // tall as its meta column or its machine, whichever is taller, plus the band that shows its nesting (machineChain.ts), and a lane with few rows
 // stretches them to fill it.
 import { chainBand, chainOf, type Chain, type Nest } from "./machineChain";
-import { extent, hits, slot, sizes, type Block, type LedgerMachine } from "./machineLedger";
+import { extent, hits, reach, sizes, type Block, type LedgerMachine } from "./machineLedger";
 import type { MachineState } from "../../api";
 
 export interface LaneMachine {
@@ -54,7 +54,7 @@ export const PAGE = 20;
 export const STRETCH = 3.2;
 
 export function laneRows(machines: LaneMachine[], span: { x0: number; x1: number }, f: { scale: number; laneH: number; total?: number; measure?: (s: string, px: number) => number }): { rows: LaneRow[]; k: number } {
-  const { fs, gs, dot } = sizes(f.scale), meta = 12 * fs * 1.4 + 2 * 10 * fs * 1.5;
+  const { fs, gs } = sizes(f.scale), meta = 12 * fs * 1.4 + 2 * 10 * fs * 1.5;
   // a phase's row is taller than a sub-machine's: its branches stand farther apart, with more padding and meta column
   const rgOf = (m: LaneMachine) => (m.phase ? 38 : 32) * fs, padOf = (m: LaneMachine) => (m.phase ? 40 : 26) * fs + 10.5 * fs * 1.3, metaOf = (m: LaneMachine) => meta + (m.phase ? 56 : 34) * fs;
   const gl = machines.map((m) => extent(m.states, m.ledger));
@@ -70,7 +70,7 @@ export function laneRows(machines: LaneMachine[], span: { x0: number; x1: number
       const c = m.tasks[s.id] ?? 0;
       return {
         id: s.id, name: s.name, x: xOf(i)(s.id), oy: m.ledger[s.id].row * rg * k, r,
-        orbit: c ? slot(r, c - 1, f.scale).R + dot : r, u: m.states.length > 1 ? j / (m.states.length - 1) : 0, initial: s.initial, final: s.final, n: c,
+        orbit: reach(r, c, f.scale), u: m.states.length > 1 ? j / (m.states.length - 1) : 0, initial: s.initial, final: s.final, n: c,
         up: m.ledger[s.id].row < 0 || (m.ledger[s.id].row === 0 && m.ledger[s.id].column % 2 === 1), beside: m.ledger[s.id].inColumn >= 3,
       };
     });

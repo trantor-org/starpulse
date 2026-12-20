@@ -32,7 +32,7 @@ internal and can change in any release.
   deprecation warning until release 0.7.0.
 - The `spend` field of `GET /api/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task list's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task list's `completeTime` filter keeps the tasks completed at or after an instant; the `doneWithinDays` filter is removed, as are `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`, `criteria` and `sessionActivity` from a listed task, each still on `GET /api/tasks/{id}`.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
@@ -306,7 +306,7 @@ one leaves the others written and a later one reads what an earlier one wrote; a
 stored, so a restart between the two sends files nothing: a task the same `session` filed under the same title in the last
 hour that already waits on every task its `dependsOnNew` names answers it, then its `blocks` and `claim` run, and a doc create (`POST /api/docs`) answers the doc of the same title
 and owner filed in the last hour, whoever filed it. One archived since is not answered (a Done task is), two creates of
-one batch are never matched to each other, and a task create naming no `session` is always filed. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
+one batch are never matched to each other. Any other task create, with a `session` or none, alone or in a batch, whose `title` and `description` equal those of a task neither Done nor archived answers 409 `open_twin`, naming that task. A `PATCH` sends only the changed fields, each with the value read in `base`, and what it does follows from the field:
 `dependencies`, `ask` or `startCriteria` alone with no `base` parks; `status` of the working or ready lane with `reason`
 reopens a Done task (into the ready lane when a pull request of it is open, else the working lane, whichever the patch
 names); `frozen` (`{reason}` or `null`) freezes or unfreezes; `archived: false` restores; `completed: true`

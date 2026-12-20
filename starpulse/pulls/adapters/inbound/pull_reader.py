@@ -248,7 +248,7 @@ class PullReader:
 
     def _check_due(self, key: tuple[str, str], record: dict[str, Any]) -> bool:
         """Whether the head's checks are unread, the last read of them failed `RETRY_S` ago, or the base's required set
-        changed since they were read (a ruleset edit rewrites the rollup pending); a read in flight is not."""
+        changed since they were read (a ruleset edit rewrites the head verdict to pending); a read in flight is not."""
         if key not in self._checked:
             return True
         held = self._checked[key]

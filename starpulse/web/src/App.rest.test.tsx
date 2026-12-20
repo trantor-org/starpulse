@@ -20,7 +20,7 @@ const STATUS = { enabled: true, harness: "claude-code", sampledAt: null, dimensi
 const EMPTY: Record<string, unknown> = {
   "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: {} },
   "/api/tasks?limit=250": { position: 7, items: [], next: null },
-  "/api/tasks?doneWithinDays=1&limit=250": { position: 7, items: [], next: null },
+  "/api/tasks?completeTime=&limit=250": { position: 7, items: [], next: null },
   "/api/machines/board": { name: "board", states: [], transitions: [], children: [], parents: [] },
   "/api/sessions": { position: 7, items: [] },
 };
@@ -63,7 +63,8 @@ describe("the Admin page's scheduler and health", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       asked.push(String(url));
       if (url === "/api/health") return health.response;
-      if (url in EMPTY) return Response.json(EMPTY[url]);
+      const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
+      if (read in EMPTY) return Response.json(EMPTY[read]);
       if (url === "/api/stream?from=7" || url === "/api/stream?from=7&sessions=true") return one.response;
       if (url === "/api/scheduler?from=1") return scheduler.response;
       if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));

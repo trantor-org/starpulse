@@ -90,14 +90,6 @@ def review_after_push(
                 "repo": "acme/app",
                 "number": 5,
                 "state": "OPEN",
-                "is_draft": False,
-                "mergeable": "UNKNOWN",  # the column is still kept; no rule reads it
-                "base": "main",
-                "head": "abc",
-                "body": "",
-                "checks": "pass",
-                "required": [],
-                "threads": 0,
                 "updated_on": "2026-11-02T00:00:00Z",
                 "verdict": {
                     "state": "open",

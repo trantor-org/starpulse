@@ -14,15 +14,18 @@ const REFUSAL = { code: "unknown_field", field: "view", accepts: ["from", "sessi
 /** A server whose reads answer and whose stream connect is refused with `refusal`. */
 function server(refusal: object) {
   const seen: string[] = [];
+  const connects: number[] = [];
   const post = async (url: string) => {
     seen.push(url);
-    if (url.startsWith("/api/stream?")) return Response.json(refusal, { status: 422 });
+    if (url.startsWith("/api/stream?")) return (connects.push(Date.now()), Response.json(refusal, { status: 422 }));
     if (url === "/api/board") return Response.json({ taskPrefix: "TASK", roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] }, views: {} });
     const [, name] = /^\/api\/machines\/([^/]+)$/.exec(url) ?? [];
     if (name) return Response.json({ ...MACHINE, name });
     return Response.json({ position: 7, items: url === "/api/machines" ? [{ name: "board" }] : [], total: 0, next: null });
   };
-  return { post, streams: () => seen.filter((u) => u.startsWith("/api/stream?")).length, reads: () => seen.filter((u) => u === "/api/board").length };
+  /** The fake time between each stream connect and the one before it. */
+  const gaps = () => connects.slice(1).map((at, i) => at - connects[i]);
+  return { post, gaps, streams: () => seen.filter((u) => u.startsWith("/api/stream?")).length, reads: () => seen.filter((u) => u === "/api/board").length };
 }
 
 function open(refusal: object) {
@@ -39,11 +42,20 @@ describe("openStream on a page older than the served release", () => {
 
   it("keeps reconnecting after a 422 that does not call the client stale", async () => {
     const s = open({ ...REFUSAL, client_stale: null });
-    // Good reads reset the backoff, so reconnects come 1 ms apart: a long advance runs thousands of them.
     await vi.advanceTimersByTimeAsync(10);
 
     expect(s.streams()).toBeGreaterThan(1);
     expect(pageBuild.outdated()).toBe(false);
+    s.stream.close();
+  });
+
+  it("spaces reconnects by a growing delay up to RETRY_CAP_MS while its reads succeed and its stream is refused", async () => {
+    const s = open({ ...REFUSAL, client_stale: null });
+    await vi.advanceTimersByTimeAsync(5 * RETRY_CAP_MS);
+
+    // the first gap is the immediate reconnect of a single drop
+    expect(s.gaps()[0]).toBeLessThan(10);
+    expect(s.gaps().slice(1, 7)).toEqual([250, 500, 1000, 2000, RETRY_CAP_MS, RETRY_CAP_MS]);
     s.stream.close();
   });
 

@@ -141,11 +141,17 @@ const newestIn = new WeakMap<FlowSnapshot, Map<string, RawTask>>();
 function newestRows(flow: FlowSnapshot): Map<string, RawTask> {
   let rows = newestIn.get(flow);
   if (!rows) {
-    newestIn.set(flow, (rows = new Map()));
-    for (const a of flow.agents) {
-      const n = a.task == null ? undefined : rows.get(a.task);
-      if (a.task != null && (!n || (a.active ?? 0) > (n.active ?? 0))) rows.set(a.task, a);
-    }
+    newestIn.set(flow, (rows = newestByTask(flow.agents)));
+  }
+  return rows;
+}
+
+/** The newest of `agents` for each task they name. */
+export function newestByTask(agents: Iterable<RawTask>): Map<string, RawTask> {
+  const rows = new Map<string, RawTask>();
+  for (const a of agents) {
+    const n = a.task == null ? undefined : rows.get(a.task);
+    if (a.task != null && (!n || (a.active ?? 0) > (n.active ?? 0))) rows.set(a.task, a);
   }
   return rows;
 }

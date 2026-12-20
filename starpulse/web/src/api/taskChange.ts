@@ -7,7 +7,7 @@ import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./strea
 export const TRAIL = 5;
 
 /** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */
-const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, finishedDependencies: undefined, profile: undefined, kind: undefined, size: undefined, follows: undefined, criteria: undefined };
+const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, profile: undefined, size: undefined, follows: undefined };
 
 /** A Summary as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
 export function taskOfSummary(summary: TaskSummary): GqlTask {

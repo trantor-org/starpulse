@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glideStarts, ledgerTop, type LedgerFrame, type LedgerLabel, type LedgerMachine, type LedgerTop } from "./machineLedger";
+import { glideStarts, hits, ledgerTop, reach, type LedgerFrame, type LedgerLabel, type LedgerMachine, type LedgerTop } from "./machineLedger";
 import { held } from "../../tests/ledgerOf";
 
 // The live In Progress machine: one spine, Checkpointed reachable straight from Worktree ready or through Red proven.
@@ -9,7 +9,7 @@ const edges = [
   "start>worktree_ready", "worktree_ready>red_proven", "worktree_ready>checkpointed", "red_proven>green", "green>checkpointed", "checkpointed>docs_reconciled", "docs_reconciled>lint_green",
   "lint_green>committed", "committed>pushed", "pushed>pr_opened", "pr_opened>ci_green", "pr_opened>needs_attention", "ci_green>needs_attention", "ci_green>pr_ready", "pr_ready>review_recorded",
 ];
-const TASKS = { worktree_ready: 9, checkpointed: 27, docs_reconciled: 9, lint_green: 2, pushed: 6, pr_opened: 32 };
+const TASKS = { worktree_ready: 9, checkpointed: 27, docs_reconciled: 9, lint_green: 2, pushed: 6, pr_opened: 29 };
 
 /** The machine, with `fan` states on one level after Worktree ready (the live shape at 2, a wider branch beyond it), each rejoining at Checkpointed. */
 function machine(fan = 2): LedgerMachine {
@@ -61,14 +61,14 @@ describe("the machine ledger's top", () => {
     }
   });
 
-  it("lays every state and name in the same place whatever tasks sit on it, so a moving task never shifts the machine", () => {
-    const f = frame(125, 1600), still = ledgerTop(machine(6), f);
-    const moves: Record<string, number>[] = [{}, { start: 1 }, { ...TASKS, pr_opened: 31, ci_green: 1 }, { spike_run: 4, checkpointed: 40 }];
+  it("lays every state in the same place whatever tasks sit on it, and every name too while the orbits keep to their room", () => {
+    const f = frame(125, 1600), still = ledgerTop({ ...machine(6), tasks: {} }, f);
+    const moves: Record<string, number>[] = [{ start: 29 }, { start: 1 }, { ...TASKS, pr_opened: 28, ci_green: 1 }, { spike_run: 4, checkpointed: 40 }];
     for (const tasks of moves) {
       const moved = ledgerTop({ ...machine(6), tasks }, f);
       expect(moved.hdrB).toBe(still.hdrB);
       expect(moved.nodes.map(({ id, x, y, r }) => ({ id, x, y, r }))).toEqual(still.nodes.map(({ id, x, y, r }) => ({ id, x, y, r })));
-      expect(moved.labels).toEqual(still.labels);
+      if (Object.values(tasks).every((n) => n <= 29)) expect(moved.labels).toEqual(still.labels);
     }
   });
 
@@ -120,6 +120,12 @@ describe("the machine ledger's state names", () => {
     named(top, f, false);
   });
 
+  it("leaves a name with no spot clear of a large orbit to the hover, rather than print it over dots", () => {
+    const f = frame(100, 1100, 1000), top = ledgerTop({ ...machine(), tasks: { ...TASKS, checkpointed: 247 } }, f);
+    expect(top.labels.map((l) => l.id)).not.toContain("docs_reconciled");
+    named(top, f, false);
+  });
+
   it("names a column of three or more states beside it, each on its own side of its state", () => {
     const f = frame(100), top = ledgerTop(machine(6), f), col = top.nodes.filter((n) => top.nodes.filter((o) => o.x === n.x).length >= 3);
     expect(col.length).toBeGreaterThanOrEqual(3);
@@ -135,6 +141,21 @@ describe("the machine ledger's state names", () => {
     const f = frame(150), top = ledgerTop(machine(2), f), tiered = top.labels.filter((l) => l.tier > 0);
     expect(tiered.length).toBeGreaterThan(0);
     for (const l of tiered) expect(l.lead).not.toBeNull();
+  });
+});
+
+describe("the machine ledger's state names beside a large orbit", () => {
+  it.each(ids.flatMap((busy) => [100, 247].map((n) => [busy, n] as const)))("keeps the name of %s holding %i tasks, and its neighbors', off every task dot", (busy, count) => {
+    const f = frame(100, 1600, 1000), m = { ...machine(), tasks: { ...TASKS, [busy]: count } }, top = ledgerTop(m, f);
+    const near = edges.map((e) => e.split(">")).filter((e) => e.includes(busy)).flat();
+    for (const id of new Set([busy, ...near])) {
+      const l = top.labels.find((q) => q.id === id)!;
+      expect(l, `${id} has a name`).toBeDefined();
+      for (const n of top.nodes) {
+        const dots = { x: n.x, y: n.y, r: reach(n.r, m.tasks[n.id as keyof typeof m.tasks] ?? 0, f.scale) };
+        expect(hits(box(l), dots), `${id} over the dots of ${n.id}`).toBe(false);
+      }
+    }
   });
 });
 

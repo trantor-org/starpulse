@@ -65,11 +65,11 @@
       };
       page(first);
     }
+    var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
     if (name === "kanban") {
       // the reads that name no task or milestone
-      ["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
+      ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"].forEach(early);
     } else {
-      var since = (window.__earlyRead.since = new Date(Date.now() - 864e5).toISOString());
       ["/api/board", "/api/tasks?limit=250", "/api/tasks?completeTime=" + since + "&limit=250", "/api/tasks?archiveTime=" + since + "&limit=250", "/api/machines/-/rows"].forEach(early);
       // a machine's record is asked as soon as the list names it; a refused list is the stream's to report
       early("/api/machines?limit=250").then(function (read) { return read.json(); }).then(function (page) {

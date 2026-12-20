@@ -313,7 +313,7 @@ def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
 class HistoryStore:
     """The history in one database; consumer threads write and request threads read, each through its own connection.
 
-    `machines` are the machines the page draws, which place a task's events on its path. `rollups` answers the rollup
+    `machines` are the machines the page draws, which place a task's events on its path. `check_standings` answers the checks verdict
     state and time of each pull request, (repository, number), a forge adapter holds one of; without it none has.
     """
 
@@ -322,12 +322,12 @@ class HistoryStore:
         url: str,
         machines: Mapping[str, dict],
         engine: Engine | None = None,
-        rollups: Callable[[Engine, tuple], dict[tuple[str, int], tuple[str, float]]] = lambda _engine, _prs: {},
+        check_standings: Callable[[Engine, tuple], dict[tuple[str, int], tuple[str, float]]] = lambda _engine, _prs: {},
     ) -> None:
         self.engine = engine or store_engine(url, _SQLITE_BUSY_TIMEOUT)
         sa_event.listen(self.engine, "connect", _sqlite_tune)
         self._machines = machines
-        self._forge_rollups = rollups
+        self._check_standings = check_standings
         require_migrated(self.engine)
         with (
             self.engine.begin() as db
@@ -393,10 +393,10 @@ class HistoryStore:
 
     def _standing(self, machine: str, key: str, data: Mapping[str, Any] | None) -> tuple[str | None, float | None]:
         """The state `key` stands in on a state-only `machine` and since when: a harness task's or session's row in
-        `machine_tasks`, a pull request's rollup as `rollups` answers it (named by the event's data), else None."""
+        `machine_tasks`, a pull request's checks verdict as `check_standings` answers it (named by the event's data), else None."""
         if machine == "pr-checks":
             repository, number = (data or {}).get("repository"), (data or {}).get("pr")
-            standing = self._forge_rollups(self.engine, ((repository, number),)) if repository and number else {}
+            standing = self._check_standings(self.engine, ((repository, number),)) if repository and number else {}
             return next(iter(standing.values()), (None, None))
         agent = self._board.machine_task(machine, key)
         return (None, None) if agent is None else (agent["state"], agent["active"])
@@ -692,7 +692,7 @@ class HistoryStore:
         if (agent := self._board.machine_task("harness", task)) is not None:  # a machine that keeps no history
             now["harness"] = {"machine": "harness", "state": agent["state"], "since": agent["active"]}
         prs = [(pr["repo"], pr["number"]) for pr in self._board.stored_prs([task]).get(task, [])]
-        if standing := self._forge_rollups(self.engine, tuple(prs)):  # stands where its newest rollup left it
+        if standing := self._check_standings(self.engine, tuple(prs)):  # stands where its newest checks verdict left it
             state, since = max(standing.values(), key=lambda held: held[1])
             now["pr-checks"] = {"machine": "pr-checks", "state": state, "since": since}
         return list(now.values())

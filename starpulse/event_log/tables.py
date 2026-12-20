@@ -285,7 +285,7 @@ pull_requests = Table(
 )
 
 #: The GitHub adapter's working values for each pull request it wrote, beside its pull store row and pruned with it:
-#: `fields` its per-check results, required set, rollup, mergeability and read time, and `detail` its changed files and CI
+#: `fields` its per-check results, required set, head verdict, mergeability and read time, and `detail` its changed files and CI
 #: trail. Only `github.adapters.outbound.pull_store` reads them.
 github_pulls = Table(
     "github_pulls",

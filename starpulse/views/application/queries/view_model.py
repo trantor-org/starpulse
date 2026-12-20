@@ -48,13 +48,14 @@ _MOVE = (
 #: More Tasks than a Board holds: a view draws every Task the list keeps.
 _EVERY = 1_000_000
 #: The Summary's fields the In Progress level reads of a Task.
-_READ = frozenset({"id", "state", "phase", "substate", "skill"})
+_READ = frozenset({"id", "state"})
+#: The fields past the Summary's the In Progress level reads, and those a Card draws.
+_PHASE = ("phase", "substate", "skill")
+_DRAWN = (*_PHASE, "impact", "urgency", "waitingForRoom", "worked")
 #: The Summary's fields it does not, which SQL then does not write.
 _UNREAD = frozenset(name for _, name, _ in SUMMARY_FIELDS) - _READ
 #: The Summary's fields no Card draws.
-_UNDRAWN = frozenset({"uuid", "key", "updatedAt", "finishedDependencies", "profile", "kind", "size", "follows"})
-#: The fields SQL reads for each row, a view that draws none of them skips.
-_SKIPPED = frozenset({"finishedDependencies", "criteria"})
+_UNDRAWN = frozenset({"uuid", "key", "updatedAt", "profile", "size", "follows"})
 
 
 def view_model(
@@ -71,7 +72,7 @@ def view_model(
     if query == "in-progress":  # lane-rule: the view query's name, no lane
         return _progress(key, template, at, feed, now)
     selection = selection_of(TaskListRequest(), feed, now)
-    listed, _ = feed.summaries(selection, _EVERY, worked, skip=_SKIPPED)
+    listed, _ = feed.summaries(selection, _EVERY, also=_DRAWN, worked=worked)
     machines = drawn(feed.machines)
     names = {state["id"]: state["name"] for state in machines[0]["states"]}
     if query == "clusters":
@@ -146,7 +147,7 @@ def _progress(key: str, template: str, at: int, feed: BoardFeed, now: float) -> 
     cards = []
     if working:
         selection = selection_of(TaskListRequest(state=working), feed, now)
-        listed, _ = feed.summaries(selection, _EVERY, lambda *_: {}, skip=_UNREAD)
+        listed, _ = feed.summaries(selection, _EVERY, skip=_UNREAD, also=_PHASE)
         cards = from_json(listed)
     return to_json(
         {"view": key, "template": template, "position": at, "model": progress_model(feed, cards)}, by_alias=True

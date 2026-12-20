@@ -25,6 +25,7 @@ from starpulse.contracts.api.dto.errors import (
     NoRecord,
     NotEditable,
     OnlyDoneReopens,
+    OpenTwin,
     ReasonWithoutDone,
     Refusal,
     RefusedPosition,
@@ -622,11 +623,13 @@ def _filed(
 
     A task the same session filed under this title within the last hour and that waits on every task `new` names is
     returned instead, one `besides` names (filed by this write already) left out: a create sent again after a restart,
-    which forgot its `request_key`."""
+    which forgot its `request_key`. Any other create whose title and description an open task holds is refused."""
     who = who_of(spec)
     feed, board = into.feed, into.board
     if board is not None and who.session and (held := _sent_before(board, spec.title, who.created_by, new, besides)):
         return held
+    if board is not None and (twin := board.open_twin(spec.title, spec.description)):
+        raise OpenTwin(task=twin[0], lane=twin[1]).refused()
     if claim is not None and (refused := claim()):
         raise refused
     details = _create_details(spec)
@@ -813,6 +816,7 @@ def create_task(
     A `request_key` that an earlier send of the create carried answers that send's answer and files nothing, so a
     client that timed out sends the same key again without filing a second task. With no such key held, a task the same
     `session` filed under this title within the last hour answers, and its `blocks` and `claim` are done as asked.
+    Otherwise a `title` and `description` an open task already holds refuse the create, naming that task.
 
     The card appears in its column when the board adapter next reports the task, not on this answer.
     """

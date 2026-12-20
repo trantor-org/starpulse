@@ -14,7 +14,7 @@ from starpulse.event_log.tables import github_pulls, pull_requests
 from starpulse.github.model.verdict import checks_verdict, current
 from starpulse.pulls.adapters.outbound.pulls import INSERTS, PullStore
 
-__all__ = ["GitHubPulls", "last_rollup", "rollups"]
+__all__ = ["GitHubPulls", "check_standings", "last_standing"]
 
 #: The working values a record always holds, and those one saved before they were kept may lack.
 _FIELDS = (
@@ -149,7 +149,7 @@ class GitHubPulls(PullStore):
         db.execute(upsert.on_conflict_do_update(index_elements=["pull_request_id"], set_=values), rows)
 
 
-def rollups(engine: Engine, prs: tuple[tuple[str, int], ...]) -> dict[tuple[str, int], tuple[str, float]]:
+def check_standings(engine: Engine, prs: tuple[tuple[str, int], ...]) -> dict[tuple[str, int], tuple[str, float]]:
     """The rollup state and time of each of `prs`, (repository, number), that has one."""
     if not prs:
         return {}
@@ -162,7 +162,7 @@ def rollups(engine: Engine, prs: tuple[tuple[str, int], ...]) -> dict[tuple[str,
         return {(repo, number): (rollup["state"], rollup["at"]) for repo, number, rollup in held if rollup}
 
 
-def last_rollup(engine: Engine, _task: str, repository: str, number: int) -> Mapping[str, Any] | None:
+def last_standing(engine: Engine, _task: str, repository: str, number: int) -> Mapping[str, Any] | None:
     """The `{sha, state, check, at}` of the pull request's last rollup, `check` and `at` naming the required check that
     failed it again, else None."""
     query = select(github_pulls.c.fields).join_from(pull_requests, github_pulls).where(*_of(repository, number))

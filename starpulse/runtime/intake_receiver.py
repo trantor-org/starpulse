@@ -29,7 +29,7 @@ from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
-from starpulse.github.adapters.outbound.pull_store import last_rollup
+from starpulse.github.adapters.outbound.pull_store import last_standing
 from starpulse.github.adapters.outbound.rest import Client, Reply, connect, connect_client
 from starpulse.github.ports.events import Ingest, Links
 from starpulse.harness.adapters.inbound import claude_code
@@ -233,7 +233,7 @@ def _github(
                 PullReads(connect_client(lambda: token, caller="consumer"), cursors),
                 fresh=True,
             ),
-            published=partial(last_rollup, events.engine),
+            published=partial(last_standing, events.engine),
             head_required=settings.required_of_head,
         )
         if publishes_checks

@@ -89,10 +89,12 @@ export function slot(r: number, i: number, scale: number): { R: number; a: numbe
     R += 7.5 * gs;
   }
 }
+/** How far a state of radius `r` reaches with `count` tasks orbiting it, its own edge when none do. */
+export const reach = (r: number, count: number, scale: number) => (count ? slot(r, count - 1, scale).R + sizes(scale).dot : r);
 /** A state's radius: one size for every state, so a task arriving or leaving never moves the machine; its orbit shows the load. */
 const stateRadius = (scale: number) => 15 * sizes(scale).gs;
 /** The room kept round every state for its orbiting tasks, whatever sits on it: two full rings (`slot` puts the first 12 just past the state, the
- * next 17 past that). A state holding more spills a ring past it rather than shift the machine. */
+ * next 17 past that). A state holding more spills a ring past it, moving names but never the machine. */
 const orbitRoom = (scale: number) => stateRadius(scale) + 13 * sizes(scale).gs + sizes(scale).dot;
 
 /** A machine's states by column, in declared order, and how far its rows reach above and below the main line. */
@@ -146,7 +148,7 @@ export function ledgerTop(m: LedgerMachine, f: LedgerFrame): LedgerTop {
   if (!m.states.length) return { nodes: [], labels: [], hdrB: 0, natural: 0, metaT: 0, metaX: 0, metaW: 0, x0: 0, x1: 0, xEnd: 0 };
   const at = m.ledger, { cols, rmin, rmax } = extent(m.states, at), n = cols.length;
   const metaX = 22, metaW = Math.round(clamp(186 * fs, 170, 290)), x0 = metaX + metaW + 34 * fs, x1 = W - 34;
-  // nothing here reads the tasks: every state keeps the same radius and the same room for its orbit, so tasks moving through never shift it
+  // no state's place reads the tasks: every state keeps the same radius and the same room for its orbit, so tasks moving through never shift it
   const r = stateRadius(scale), o = orbitRoom(scale), count = (id: string) => m.tasks[id] ?? 0, px = sizes(scale).main;
   // a column of three or more states names them beside it, so the gap after it widens to hold its longest name; every gap gets at least what it
   // needs (no closer than two states), the slack lifts the narrowest first so the columns spread evenly, and only then does everything shrink to fit
@@ -180,8 +182,9 @@ export function ledgerTop(m: LedgerMachine, f: LedgerFrame): LedgerTop {
     const rs = c.map((id) => at[id].row), lo = Math.min(...rs), hi = Math.max(...rs);
     return c.length < 3 ? spread : Math.max(spread, Math.min(rowGap, lo < 0 ? (yMain - top) / -lo : Infinity, hi > 0 ? (bot - yMain) / hi : Infinity));
   });
+  // only the names read `orbit`: rings past the kept room push names out, never the states
   const nodes = m.states.map((s): LedgerNode => ({
-    id: s.id, name: s.name, x: xs[at[s.id].column], y: yMain + at[s.id].row * step[at[s.id].column], r, orbit: o, u: n > 1 ? at[s.id].column / (n - 1) : 0,
+    id: s.id, name: s.name, x: xs[at[s.id].column], y: yMain + at[s.id].row * step[at[s.id].column], r, orbit: Math.max(o, reach(r, count(s.id), scale)), u: n > 1 ? at[s.id].column / (n - 1) : 0,
     initial: s.initial, final: s.final, n: count(s.id),
   }));
   return { nodes, labels: placeLabels(nodes, at, f, { hdrB, metaX, metaW }), hdrB, natural, metaT: f.inset ?? 0, metaX, metaW, x0, x1, xEnd };

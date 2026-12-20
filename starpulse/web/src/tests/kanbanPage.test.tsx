@@ -49,9 +49,9 @@ const record = (name: string, states: string[], more: object = {}) => ({
 const page = (items: unknown[]) => ({ position: 7, items, next: null });
 /** What the server answers each read of a board holding `cards` with, `done` finished today, its CI row passing for PROJ-1. */
 const served = (cards: ReturnType<typeof summary>[], done: ReturnType<typeof summary>[] = []): Record<string, unknown> => ({
-  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: { kanban: { template: "kanban", machines: ["harness", "ci"], detail: "/api/tasks/{id}", list: { path: "/api/tasks", filters: { doneWithinDays: null } } } } },
+  "/api/board": { taskPrefix: "PROJ", roles: LIFECYCLE_ROLES, views: { kanban: { template: "kanban", machines: ["harness", "ci"], detail: "/api/tasks/{id}", list: { path: "/api/tasks", filters: { completeTime: null } } } } },
   "/api/tasks?limit=250": page(cards),
-  "/api/tasks?doneWithinDays=1&limit=250": page(done),
+  "/api/tasks?completeTime=&limit=250": page(done),
   "/api/machines/board": record("board", [...LIFECYCLE_ROLES.lanes!, "done"]),
   "/api/machines/harness": record("harness", ["running"]),
   "/api/machines/ci": record("ci", ["running", "passing"], { source: "GitHub" }),
@@ -74,7 +74,8 @@ function server(reads: Record<string, unknown>) {
     if (url === "/api/tasks/PROJ-1/rows") return answer({ position: 7, items: [{ ...ciRow, trail: [{ state: "passing", event: "CI_PASSED", at: AT - 60 }] }, phaseRow("in-progress", "build"), phaseRow("build", "red_proven")] });
     // a phase machine no step of PROJ-4's leads to, so its row places no phase
     if (url === "/api/tasks/PROJ-4/rows") return answer({ position: 7, items: [{ ...phaseRow("review-triage", "replies_posted"), id: "PROJ-4", task: "PROJ-4" }] });
-    return url in reads && !ROWS.test(url) ? answer(reads[url]) : { ok: false, status: 404, json: async () => ({}) };
+    const read = url.replace(/completeTime=[^&]*/, "completeTime="); // the day's instant differs by run
+    return read in reads && !ROWS.test(url) ? answer(reads[read]) : { ok: false, status: 404, json: async () => ({}) };
   }));
   return { tasks, health, sessions, asked };
 }

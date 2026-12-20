@@ -349,6 +349,14 @@ class TaskHistory:
         with connected(self._engine) as db:
             return rows.filed_again(db, created_by, title, since, besides)
 
+    def open_twin(self, title: str, description: str) -> tuple[str, str] | None:
+        """The key and lane of the open task holding this `title` and `description`, or None, as before any history is
+        attached."""
+        if self._engine is None:
+            return None
+        with connected(self._engine) as db:
+            return rows.open_twin(db, title, description)
+
     def recorded(
         self, write: Callable[..., Written], *, unstarted: Collection[str] | None = None, moves: bool = False
     ) -> Callable[..., Written]:
