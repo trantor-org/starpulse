@@ -288,7 +288,7 @@ def _editor(
     review: str | None = None,
 ) -> Callable[..., Written]:
     """A board writer that applies every change to a task in one History append, or refuses the whole edit. With `audit` it
-    writes nothing and answers, for the task actor, what the board's rules say of the edit (`NativeBoard.judge`).
+    writes nothing and answers what the board's rules say of the edit by `actor` (`NativeBoard.judge`).
 
     `changes` holds the new value of each field `read` names except `comments`, which `comment` appends to: one text, or a
     list appended in order, each blank one skipped; `appendNotes` is one more, text added to the end of the notes. An
@@ -379,7 +379,7 @@ def _editor(
         asked = (request := lane_request()) is not None and request.kind == "archive"
         judged = guard if changes or asked else replace(guard, rules=())
         if audit:
-            judged, actor = replace(judged, types=()), TASK_ACTOR
+            judged = replace(judged, types=())
         try:
             written = _update(shelf, task, apply, judged, actor, audit=audit, over=over)
         except ValueError as refusal:  # raised before the History is appended to, so a refusal writes nothing

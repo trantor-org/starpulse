@@ -710,11 +710,11 @@ export const unlistedPulls = (task: KanbanTask, history: CiHistory | null): CiPu
 export interface SessionView { url: string; line: string; id: string }
 
 /**
- * The session that holds `task`, or null when none does. A startable task is held by no one, so the link an earlier
+ * The session that holds `task`, or null when none does. A task in an `unheld` lane is held by no one, so the link an earlier
  * session left on it is ignored; the line (model, state, age, steps) is whatever the in-progress machine reports.
  */
-export function sessionOf(task: KanbanTask, record: TaskRecord | null, now: number, startLane: boolean): SessionView | null {
-  const url = startLane ? "" : record?.session ?? "";
+export function sessionOf(task: KanbanTask, record: TaskRecord | null, now: number, unheld: boolean): SessionView | null {
+  const url = unheld ? "" : record?.session ?? "";
   if (!url) return null;
   const machine = task.machines.find((m) => m.machine === "in-progress" && m.at > 0);
   const steps = machine?.steps ?? 0;

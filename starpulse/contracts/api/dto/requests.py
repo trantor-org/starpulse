@@ -117,7 +117,8 @@ class TaskPatchRequest(_Writer):
 
     A move to Done takes `reason` when the machine's `policy.close_with_reason` names the writer's role (`operator`,
     `actor`, `holder`, `non_holder` or `anyone`; naming none refuses): it skips the writers, records
-    `Closed with a reason: <reason>` and `Requested by:`; the Done guard still judges it.
+    `Closed with a reason: <reason>` and `Requested by:`; the Done guard still judges it. An agent session's is a request
+    the task actor carries out.
     """
 
     base: EditBase = Field(default_factory=EditBase)

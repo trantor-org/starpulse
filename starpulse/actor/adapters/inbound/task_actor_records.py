@@ -36,6 +36,7 @@ _COMMENTED = frozenset(
         "ask_requested",
         "archive_requested",
         "landed_requested",
+        "close_requested",
         "move_requested",
         "freeze_requested",
         "unfreeze_requested",

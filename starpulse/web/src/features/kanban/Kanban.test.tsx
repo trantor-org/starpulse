@@ -281,8 +281,22 @@ describe("a Kanban card's start control", () => {
     expect(strip!.props.title).toBe("needs an Implementation Plan");
   });
 
-  it("draws no strip on a card in a lane a session does not start from", () => {
-    expect(play(drawCard({ ...ready(), lane: "in_progress" }))).toBeUndefined();
+  it.each(["in_progress", "waiting", "needs_attention"])("draws no strip on a %s card, which no session starts from", (lane) => {
+    const root = drawCard({ ...ready(), lane });
+
+    expect(play(root)).toBeUndefined();
+    expect(root.props.className).not.toContain("startable");
+  });
+
+  it.each([["ready", true], ["waiting", false], ["needs_attention", false]] as const)("offers Start session in the view of a %s task: %s", (lane, offered) => {
+    const html = renderToStaticMarkup(
+      <TaskView task={{ ...ready(), lane }} tasks={[]} roles={LIFECYCLE_ROLES} record={null} lane="" now={0} open={() => {}} milestones={[]} refusal={null} startNote={null}
+        saving={false} claiming={false} close={() => {}} hide={() => {}} starMap={() => {}} move={() => {}} start={() => {}} />,
+    );
+
+    expect(html.includes('class="startbtn"')).toBe(offered);
+    expect(html.includes("▶ Start session opens one")).toBe(offered);
+    expect(html).toContain("No session holds this task");
   });
 });
 

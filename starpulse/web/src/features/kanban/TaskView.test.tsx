@@ -120,9 +120,9 @@ describe("the task view's header", () => {
     expect(draw()).not.toMatch(/<header/);
   });
 
-  it("offers Start session only from Ready, Waiting and Needs attention while no start is in flight", () => {
-    for (const lane of ["ready", "waiting", "needs_attention"]) expect(headOf(draw(lanes(lane)))).toContain("▶ Start session");
-    for (const lane of ["in_progress", "review", "done"]) expect(headOf(draw(lanes(lane)))).not.toContain("▶ Start session");
+  it("offers Start session only from Ready while no start is in flight", () => {
+    expect(headOf(draw(lanes("ready")))).toContain("▶ Start session");
+    for (const lane of ["waiting", "needs_attention", "in_progress", "review", "done"]) expect(headOf(draw(lanes(lane)))).not.toContain("▶ Start session");
     expect(headOf(draw({ claiming: true }))).not.toContain("▶ Start session");
   });
 
@@ -276,8 +276,9 @@ describe("the task view's right rail", () => {
       expect(none({}, "ready")).not.toContain("Open the claiming session");
     });
 
-    it("ignores the link a startable task keeps from a session that no longer holds it, and a record that is not read yet", () => {
+    it("ignores the link a task no session holds keeps from an earlier one, and a record that is not read yet", () => {
       expect(session({ ...lanes("ready") })).toContain("No session holds this task. ▶ Start session");
+      for (const lane of ["waiting", "needs_attention"]) expect(session({ ...lanes(lane) })).toContain("No session holds this task</");
       expect(rows(draw({ record: null, task: working }), "Session")).toContain("worked by hand");
     });
   });

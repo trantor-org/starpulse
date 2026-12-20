@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 import type { KanbanTask } from "./kanbanModel";
+import { RENAMED_ROLES } from "./rolesFixtures";
 import { MoveStore, type Post, type Reply } from "./move";
 import {
-  StartStore, canDrag, choose, defaultPick, dropAsks, fetchHarnesses, placeClaims, postStart, runsOn, startable,
+  StartStore, canDrag, choose, defaultPick, dropAsks, fetchHarnesses, placeClaims, postStart, runsOn, startLane, startable,
   type Harnesses, type PostStart, type StartReply,
 } from "./start";
 
@@ -38,8 +39,16 @@ const stores = () => {
 const flush = () => new Promise((r) => setTimeout(r));
 
 describe("the start question", () => {
-  it.each(["ready", "waiting", "needs_attention"])("is asked when a %s card is dropped on In progress", (lane) => {
-    expect(dropAsks(task("TASK-D1", lane), "in_progress", LIFECYCLE_ROLES)).toBe(true);
+  it("is asked when a Ready card is dropped on In progress", () => {
+    expect(dropAsks(task("TASK-D1", "ready"), "in_progress", LIFECYCLE_ROLES)).toBe(true);
+  });
+
+  it.each([
+    ["waiting", LIFECYCLE_ROLES], ["needs_attention", LIFECYCLE_ROLES], ["parked", RENAMED_ROLES], ["on_me", RENAMED_ROLES],
+  ] as const)("is never asked for a %s card, whose lane holds the waiting or the attention role", (lane, roles) => {
+    const t = task("TASK-D1", lane, "", { [roles.working!]: OK });
+
+    expect([startLane(t, roles), startable(t, roles), dropAsks(t, roles.working!, roles)]).toEqual([false, false, false]);
   });
 
   it("starts a listed card, whose moves the list leaves unjudged, and leaves the refusal to the start", () => {
@@ -54,8 +63,8 @@ describe("the start question", () => {
   it("is not asked for another column, for Review's send-back, or for a move a guard refuses", () => {
     expect(dropAsks(task("TASK-D1", "ready", "", { waiting: OK, in_progress: OK }), "waiting", LIFECYCLE_ROLES)).toBe(false);
     expect(dropAsks(task("TASK-D1", "review"), "in_progress", LIFECYCLE_ROLES)).toBe(false);
-    expect(dropAsks(task("TASK-D1", "waiting", "", { in_progress: GUARD }), "in_progress", LIFECYCLE_ROLES)).toBe(false);
-    expect(startable(task("TASK-D1", "waiting", "", { in_progress: GUARD }), LIFECYCLE_ROLES)).toBe(false);
+    expect(dropAsks(task("TASK-D1", "ready", "", { in_progress: GUARD }), "in_progress", LIFECYCLE_ROLES)).toBe(false);
+    expect(startable(task("TASK-D1", "ready", "", { in_progress: GUARD }), LIFECYCLE_ROLES)).toBe(false);
   });
 
   it.each(["drop", "modal", "play"] as const)("opens from a %s on the task with its pick", (via) => {
@@ -83,11 +92,11 @@ describe("the start question", () => {
     expect(post).toHaveBeenCalledWith("TASK-D1", { harness: "claude-code", tier: "deep", effort: "high" });
     expect(starts.get().asking).toBeNull();
 
-    starts.ask(task("TASK-D2", "waiting"), "drop", LIFECYCLE_ROLES);
+    starts.ask(task("TASK-D2", "ready"), "drop", LIFECYCLE_ROLES);
     expect(starts.key("2")).toBe(true);
     await flush();
-    expect(writer).toHaveBeenCalledWith("TASK-D2", "in_progress", "waiting");
-    expect(moves.get().pending["TASK-D2"]).toMatchObject({ from: "waiting", to: "in_progress" });
+    expect(writer).toHaveBeenCalledWith("TASK-D2", "in_progress", "ready");
+    expect(moves.get().pending["TASK-D2"]).toMatchObject({ from: "ready", to: "in_progress" });
     expect(post).toHaveBeenCalledTimes(1);
   });
 
@@ -189,7 +198,7 @@ describe("a started card", () => {
 
   it("returns to its column with the reason when the start fails", async () => {
     const { starts, settle } = stores();
-    const t = task("TASK-D1", "waiting");
+    const t = task("TASK-D1", "ready");
     starts.ask(t, "play", LIFECYCLE_ROLES);
     starts.key("1");
 
@@ -197,8 +206,8 @@ describe("a started card", () => {
     await flush();
 
     expect(starts.get().claiming).toEqual({});
-    expect(starts.get().failed["TASK-D1"]).toEqual({ from: "waiting", reason: "tmux could not start session task-1" });
-    expect(placeClaims([t], starts.get(), LIFECYCLE_ROLES)[0].lane).toBe("waiting");
+    expect(starts.get().failed["TASK-D1"]).toEqual({ from: "ready", reason: "tmux could not start session task-1" });
+    expect(placeClaims([t], starts.get(), LIFECYCLE_ROLES)[0].lane).toBe("ready");
     expect(canDrag("TASK-D1", starts.get())).toBe(true);
   });
 

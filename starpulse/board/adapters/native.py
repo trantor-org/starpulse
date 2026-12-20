@@ -527,11 +527,11 @@ class NativeBoard:
         changes: Mapping[str, Any],
         comment: str | Sequence[str],
         /,
-        actor: str = OPERATOR,
+        actor: str = TASK_ACTOR,
         over: str = "",
     ) -> Written:
-        """What the board's rules say of an edit by the task actor, which they never refuse: the refusal, or ok, and
-        nothing is written. The actor reads it as a fact before it writes a move."""
+        """What the board's rules say of an edit by `actor`: the refusal, or ok, and nothing is written. The task actor,
+        which they never refuse, reads its own as a fact before it writes a move."""
         return self._judge(task, changes, comment, actor=actor, over=over)
 
     def comment(self, task: str, text: str, actor: str) -> Written | None:

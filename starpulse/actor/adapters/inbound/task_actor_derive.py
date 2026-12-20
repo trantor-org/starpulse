@@ -58,6 +58,8 @@ _ASKS = (
 _FAILURE_ASKS = ("start_failed", "session_lost_spent", "settled_idle_spent")
 #: The only facts a frozen task's lane waits on: the requests to freeze or lift the freeze.
 _FREEZES = ("freeze_requested", "unfreeze_requested")
+#: The requests that end a task, which outrank every other wait.
+_REQUESTED_ENDS = ("archive_requested", "close_requested")
 #: The waits whose one event leads to In Progress for a task a session was dispatched to, else to Ready.
 _RESUMES = frozenset({"deps_done", "criteria_met"})
 #: The session facts whose row keeps the task's lane and carries out an effect.
@@ -197,10 +199,10 @@ class DeriveMixin:
         waits = self._waits.get(agent["state"], {})
         if frozen:  # a frozen task keeps its lane: only a request to freeze it again or to lift the freeze is read
             waits = {fact: event for fact, event in waits.items() if fact in _FREEZES or fact in _SESSION_STAYS}
-        # An archive request outranks every release: a dependent stripped of an archived dependency still archives. An
-        # end's lease row runs before the loss rows, whatever the declared order: it is what knows a restart's stop.
+        # An archive or close request outranks every release: a dependent stripped of an archived dependency still
+        # archives. An end's lease row runs before the loss rows, whatever the declared order: it is what knows a restart's stop.
         waits = dict(
-            sorted(waits.items(), key=lambda wait: (wait[0] != "archive_requested", wait[0] != "session_ended"))
+            sorted(waits.items(), key=lambda wait: (wait[0] not in _REQUESTED_ENDS, wait[0] != "session_ended"))
         )
         if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
@@ -314,6 +316,9 @@ class DeriveMixin:
                 effects=effects,
                 start=REQUEST_START in effects and not agent["assignee"] and bool(agent["model"]),
                 event=event,
+                answer_refused=(lambda text: self._answer_request(agent, text, digest))
+                if fact == "close_requested"
+                else None,
                 answer=evidence if fact == "answer_recorded" else "",
                 session=dispatch[0]
                 if dispatch

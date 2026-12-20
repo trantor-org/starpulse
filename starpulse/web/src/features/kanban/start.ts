@@ -58,8 +58,11 @@ export interface StartState {
 
 const DEFAULT = { tier: "standard", effort: "high" };
 
-/** A task in a State a session starts from (the machine's startable States). */
-export const startLane = (task: KanbanTask, roles: Roles) => !!roles.startable?.includes(task.lane);
+/** A task in a State no session holds it in (the machine's startable States). */
+export const unheldLane = (task: KanbanTask, roles: Roles) => !!roles.startable?.includes(task.lane);
+/** A task in a State the board offers a start from: one no session holds it in, but the waiting and the attention State, which a task leaves on its own events. */
+export const startLane = (task: KanbanTask, roles: Roles) =>
+  unheldLane(task, roles) && task.lane !== roles.waiting && task.lane !== roles.attention;
 /** A task a session can start: unfrozen, in a State a session starts from, with no judged refusal of the move to the working State. A listed card's moves are unjudged, so its start goes to the server, which refuses it there. */
 export const startable = (task: KanbanTask, roles: Roles) =>
   !task.frozen && startLane(task, roles) && !!roles.working && task.moves[roles.working]?.allowed !== false;

@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, Protocol
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import RENDER_APPROVAL, resolved
 from starpulse.board.model.acceptance import open_criteria as unresolved
-from starpulse.board.model.markdown import attention_ask
+from starpulse.board.model.markdown import attention_ask, close_comment
 from starpulse.board.model.writes import HELD, MERGE_EVIDENCE, LaneRequest
 from starpulse.contracts.operator_ask import NO_PROGRESS, SPENT_NUDGE, SPENT_RESUME, OperatorAsk, render
 
@@ -821,6 +821,13 @@ def landed_requested(facts: TaskFacts, agent: Agent) -> Held:
     )
 
 
+def close_requested(facts: TaskFacts, agent: Agent) -> Held:
+    """The task's pending reasoned close, and the comment that records its reason and requester."""
+    if (asked := facts.request(agent)) is None or asked.kind != "close":
+        return None
+    return f"close:{asked.version}", close_comment(asked.reason, asked.by)
+
+
 def archive_requested(facts: TaskFacts, agent: Agent) -> Held:
     """The task's pending archive request, else, once its holder's turn ends, the recorded answer that chose archive,
     to any ask, so the choice archives whether or not the session wrote the request. An open own pull request does not hold it: the `archived`
@@ -1422,6 +1429,7 @@ FACTS: dict[str, Callable[[TaskFacts, Agent], Held]] = {
     "ask_requested": ask_requested,
     "archive_requested": archive_requested,
     "landed_requested": landed_requested,
+    "close_requested": close_requested,
     "freeze_requested": freeze_requested,
     "unfreeze_requested": unfreeze_requested,
     "move_requested": move_requested,

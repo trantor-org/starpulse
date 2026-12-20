@@ -15,7 +15,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
 )
 from starpulse.board.model import criteria
 from starpulse.board.model.acceptance import open_criteria
-from starpulse.board.model.writes import COMMENT_CAP, HELD, Written, locked, moved_by
+from starpulse.board.model.writes import AGENT, COMMENT_CAP, HELD, Written, locked, moved_by
 from starpulse.event_log import incident_requests
 from starpulse.event_log.incident_scope import token
 from starpulse.machine_engine.model.runner import field_matches
@@ -72,15 +72,27 @@ class WriteMixin:
         raise_locked: bool = False,
         lifts_ask: bool = False,
         ask: OperatorAsk | None = None,
+        answer_refused: Callable[[str], None] | None = None,
     ) -> bool:
         """Judge the move of `name` from `source` to `target`, apply it, then carry out the row's `effects` in order
-        (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`)."""
+        (`_carry_out`). A move the board refuses by a rule tells the holder or goes to Needs attention (`_refuse`).
+        With `answer_refused` the move is a session's request: the rules, which never refuse the task actor, judge it as
+        that session's first, and their refusal is answered rather than made."""
         # `lifts_ask`: the move lifts the ask of a failed start, which the task's holder at work made moot
         if not lifts_ask and self._barred(name, source, target, event, session or (dispatch[0] if dispatch else "")):
             return False
         changes = {"status": target, **stale} | ({"ask": ask} if ask else {})
         judged_on = self._judged_on(name)  # read before another writer can save
-        refusal = self._judged(name, changes, comment)
+        writer = {} if answer_refused is None else {"actor": AGENT}
+        refusal = self._judged(name, changes, comment, **writer)
+        if answer_refused is not None and not refusal.ok:
+            if locked(refusal.output):
+                note_unsettled()
+                self._untry(name)
+                self._owe(name, "derive", lambda: self._derive_overdue(name))
+            else:
+                answer_refused(f"Close request refused: {refusal.output}")
+            return False
         held = self._memory.has(
             name, "move_refused"
         )  # a move the board refused waited on its repair, not on the merge webhook
@@ -217,9 +229,9 @@ class WriteMixin:
             name, (ACTOR, session, ""), lambda: self._edit_or_owe(name, changes, comment, over, again)
         )
 
-    def _judged(self: TaskActor, name: str, changes: Mapping[str, Any], comment: str) -> Written:
+    def _judged(self: TaskActor, name: str, changes: Mapping[str, Any], comment: str, **writer: str) -> Written:
         try:
-            return self._judge(name, changes, comment)
+            return self._judge(name, changes, comment, **writer)
         except Exception as error:  # a board that raises refuses like one that answers no
             return Written(False, str(error))
 

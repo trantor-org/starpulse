@@ -12,7 +12,7 @@ from starpulse.board.model import criteria, readable, write_steps
 from starpulse.board.model.acceptance import resolved
 from starpulse.board.model.board_feed import BoardFeed
 from starpulse.board.model.claims import freezer_session, unfreeze_refusal
-from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, REQUESTED_BY
+from starpulse.board.model.markdown import ARCHIVED_PREFIX, CLOSE_REASON, CLOSE_REQUESTED, close_comment
 from starpulse.board.model.writes import (
     AGENT,
     ANONYMOUS,
@@ -337,6 +337,12 @@ def _request_move(
     return f"Asked to move to {lane}.", LaneRequest("move", by, comment.strip(), lane)
 
 
+def _request_close(todo: dict[str, Any], comment: str, reason: str, who: Who) -> tuple[str, LaneRequest | None]:
+    if todo.pop("status", None) is None:  # a record already Done, which a lagging feed still shows open
+        return comment, None
+    return comment.replace(CLOSE_REASON, CLOSE_REQUESTED, 1), LaneRequest("close", who.created_by, reason)
+
+
 def _edited_as(
     request: LaneRequest | None,
     edit: Callable[..., Written],
@@ -412,8 +418,9 @@ def _edited(
         comment = f"Reopened from Done: {comment.strip()}"  # the board's reopen rule reads the move's comment
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
-    if reasoned and agent["state"] != lane:
-        closing = f"{CLOSE_REASON} {request.reason}\n{REQUESTED_BY} {who.created_by}"
+    closing_now = reasoned and agent["state"] != lane
+    if closing_now:
+        closing = close_comment(request.reason or "", who.created_by)
         comment = "\n".join(filter(None, (closing, comment.strip())))
     if holder_refusal(feed, agent, task, who) is not None and not comment.strip():
         comment = f"Edited by session {who.session}, not the holder: {', '.join(sorted(changes))}"
@@ -443,7 +450,12 @@ def _edited(
             raise refused
         if refused := _summary_refusal(feed, agent, task, todo, current):
             raise refused
-        comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
+        if closing_now and who.actor in (AGENT, ANONYMOUS):
+            # judged as its writer's: the task actor, who makes the close, meets no rule
+            taken(board.judge(task, todo, comment, actor=who.actor))
+            comment, asked = _request_close(todo, comment, request.reason or "", who)
+        else:
+            comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if asked is None and request_to is not None:
             asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
             # the task actor writes the move, so a session hears now what the board's rules say of it
