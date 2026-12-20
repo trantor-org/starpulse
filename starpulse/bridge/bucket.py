@@ -7,8 +7,9 @@ never silences it; it starts again, after a delay, when its connection or bucket
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import nats
@@ -153,28 +154,51 @@ class JetStreamBucket(Publisher):
 
         return self.run(read)
 
-    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
-        task = asyncio.run_coroutine_threadsafe(self._watch(handle, keys), self._loop)
+    def position(self) -> int:
+        async def read(js: Any) -> int:
+            return (await js.stream_info(f"KV_{self._kv_config.bucket}")).state.last_seq
+
+        return self.run(read)
+
+    def watch(
+        self,
+        handle: Callable[[Changes], None],
+        stop: Stop,
+        keys: str = ">",
+        after: int | None = None,
+        held: Collection[str] = (),
+    ) -> None:
+        task = asyncio.run_coroutine_threadsafe(self._watch(handle, keys, after, held), self._loop)
         stop.listen(task.cancel)
 
-    async def _watch(self, handle: Callable[[Changes], None], keys: str) -> None:
-        known: set[str] = set()  # the keys the handler holds, so a replay that lacks one deletes it
+    async def _watch(
+        self,
+        handle: Callable[[Changes], None],
+        keys: str,
+        after: int | None = None,
+        held: Collection[str] = (),
+    ) -> None:
+        known = set(held)  # the keys the handler holds, so a whole replay that lacks one deletes it
         while True:
             client = None
+            start, after = after, None  # a watch that starts again replays everything
             try:
                 client = await nats.connect(
                     self._url, connect_timeout=_TIMEOUT_S, max_reconnect_attempts=-1, error_cb=log_nats_error
                 )
-                kv = await client.jetstream().create_key_value(config=self._kv_config)
+                js = client.jetstream()
+                kv = await js.create_key_value(config=self._kv_config)
                 replay: dict[str, bytes | None] | None = {}
-                async for entry in await kv.watch(keys):
+                async for entry in await kv.watch(keys) if start is None else self._written(js, keys, start):
                     if entry is None:  # the replay of what the bucket held ends here
-                        gone = dict.fromkeys(known - (replay or {}).keys())  # deleted while the watch was down
-                        applied = await asyncio.to_thread(self._hand, handle, {**(replay or {}), **gone})
+                        first = replay or {}
+                        # deleted while the watch was down; a replay after `start` holds its own deletes
+                        gone = dict.fromkeys(known - first.keys()) if start is None else {}
+                        applied = await asyncio.to_thread(self._hand, handle, {**first, **gone})
                         # A replay the handler did not apply keeps the old keys too, so a delete in it is handed again.
-                        known = {key for key, value in (replay or {}).items() if value is not None} | (
-                            set() if applied else known
-                        )
+                        deleted = {key for key, value in {**first, **gone}.items() if value is None}
+                        known -= deleted if applied else set()
+                        known |= {key for key, value in first.items() if value is not None}
                         replay = None
                         continue
                     value = None if entry.operation in _GONE else entry.value
@@ -192,6 +216,31 @@ class JetStreamBucket(Publisher):
                 if client is not None:
                     await client.close()
             await asyncio.sleep(_RETRY_S)  # adr-exempt: retry
+
+    async def _written(self, js: Any, keys: str, after: int) -> AsyncIterator[Any]:
+        """What `kv.watch` hands, after the write numbered `after`, which it cannot do: each key written since, a delete
+        too, a None after those already written, then each later write. It starts at a number, never a time, since the
+        ordered consumer resumes at one after a gap."""
+        prefix = f"$KV.{self._kv_config.bucket}."
+        subscription = await js.subscribe(
+            prefix + keys,
+            stream=f"KV_{self._kv_config.bucket}",
+            ordered_consumer=True,
+            deliver_policy=DeliverPolicy.BY_START_SEQUENCE,
+            config=ConsumerConfig(opt_start_seq=after + 1),
+            inactive_threshold=5 * 60,  # as `kv.watch`: a short lost connection keeps the consumer
+        )
+        info = await subscription.consumer_info()
+        replaying = bool(info.num_pending or subscription.delivered)
+        if not replaying:
+            yield None
+        async for message in subscription.messages:
+            operation = (message.headers or {}).get("KV-Operation")
+            key = message.subject.removeprefix(prefix)
+            yield SimpleNamespace(key=key, value=message.data, operation=operation)
+            if replaying and not message.metadata.num_pending:
+                replaying = False
+                yield None
 
     @staticmethod
     def _hand(handle: Callable[[Changes], None], changes: Changes) -> bool:

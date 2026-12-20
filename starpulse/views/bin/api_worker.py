@@ -349,7 +349,12 @@ def serve_page(
         scrape_cache_s=SCRAPE_CACHE_S,
         worker_metrics=worker_series(),
         alert_owner_metrics=lambda: alert_owner_exposition(
-            feed.scheduled_tasks(), config.alert_owner_prefix, feed.roles.done, time.time(), feed.roles.final
+            feed.scheduled_tasks(),
+            config.alert_owner_prefix,
+            feed.roles.done,
+            time.time(),
+            feed.roles.final,
+            feed.closed_referrers,
         ),
         flow_aggregate_metrics=flow_aggregates_metrics_of(state),
         autopilot_metrics=lambda: autopilot_exposition(log, state) + incident_hold_exposition(feed, ready_lane),

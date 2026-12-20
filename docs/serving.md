@@ -1594,8 +1594,9 @@ actor. A change no such write recorded (a file edited by hand, a write that does
 set) is recorded at its placement as `external`.
 
 With [`alert_owner_prefix`](#settings-reference) set, `GET /metrics` also carries `starpulse_alert_owner_task{alert,task,lane}`, the
-seconds since each open task was created, one series per label `<prefix><alert>` the task carries. A task in the done lane or archived has no series, so the
-`task` label is bounded by what is open now.
+seconds since each open task was created, one series per label `<prefix><alert>` the task carries. When no open task carries a label, its series name the open
+tasks referenced by the newest closed task that carries it and references an open one; a closed task counts when its `source` opens with the prefix. A task in
+the done lane or archived has no series of its own, so the `task` label is bounded by what is open now.
 
 ## History writes
 

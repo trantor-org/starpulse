@@ -208,6 +208,22 @@ def done_with_source(source: str, done: str) -> Select[Any]:
     return select(tasks.c.id).where(tasks.c.source == source, _in_done(done)).order_by(tasks.c.id)
 
 
+def closed_referrers(source_prefix: str, refs: Collection[str], done: str) -> Select[Any, Any]:
+    """The labels and references of the Tasks, Done or archived, filed under a source opening with `source_prefix` that
+    reference one of `refs`, oldest first."""
+    each = func.json_each(tasks.c.references).table_valued("value")
+    return (
+        select(tasks.c.labels, tasks.c.references)
+        .where(
+            tasks.c.source >= source_prefix,
+            tasks.c.source < f"{source_prefix}\U0010ffff",
+            or_(_in_done(done), _holds("final"), tasks.c.archived_on.is_not(None)),
+            select(each.c.value).where(func.upper(each.c.value).in_(refs)).exists(),
+        )
+        .order_by(tasks.c.created_on)
+    )
+
+
 #: The task, role and reference of each link of `roles` the tasks of `uuids` hold, oldest first: one seek of the links'
 #: unique natural-key index per task. Built once, so a read pays neither building the statement nor its cache key.
 LINKED = (
