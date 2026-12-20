@@ -14,8 +14,8 @@ __all__ = [
     "RunStatus",
 ]
 
-#: The engine's five roles, and the `initial` and `final` a machine's state declares by its flags.
-MachineStateRole = Literal["initial", "final", "ready", "working", "review", "attention", "done"]
+#: The engine's six roles, and the `initial` and `final` a machine's state declares by its flags.
+MachineStateRole = Literal["initial", "final", "ready", "working", "review", "attention", "done", "waiting"]
 #: The end of a binding's Transition hook a policy state names.
 PolicyEnd = Literal["from", "to"]
 #: What a link says of a pull request; `holds` is written only by the task actor, so a session's ask names the other two.

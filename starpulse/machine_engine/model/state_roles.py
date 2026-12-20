@@ -26,7 +26,7 @@ _MET = "criteria_met"
 class StateRoles:
     """The States of one machine by role, in the order the machine lists them.
 
-    The five engine roles (`ready`, `working`, `review`, `attention`, `done`) are the `role` a machine declares on a
+    The engine roles (`ready`, `working`, `review`, `attention`, `done`, and `waiting`, which only types a State) are the `role` a machine declares on a
     State, and a role no State declares answers none. The points beyond them are found by what a State waits on and
     its place in the machine: `waits` names the facts a State waits on, `rests` the States where a lifecycle ends
     without being final.

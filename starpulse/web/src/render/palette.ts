@@ -2,6 +2,7 @@
 // (readTokens); the exports below are live bindings, repainted when `sp:theme` fires, so a draw call that names one always gets the
 // theme's current color. Before the first theme is applied (a test, an early paint) the StarPulse pack on Slate stands in.
 import { readTokens } from "../features/admin/theme/apply";
+import type { Machine, Roles } from "../api";
 import { hex, lch, mixLch } from "../features/admin/theme/color";
 import { BUILTIN, SLATE, build } from "../features/admin/theme/scheme";
 import type { Tokens } from "../features/admin/theme/themeStore";
@@ -45,8 +46,10 @@ export let LABEL = "", MUTED = "";
 export let MACHINE = "", MOON = "", REVIEW = "";
 /** A DAG run's, or a step's, colour by its state. */
 export const DAG_COLOR: Record<string, string> = {};
-/** A Board state's sun by its id. */
+/** A Board state's sun by its id, filled from the types the Board machine declares (boardRoles): no id is known here. */
 export const BOARD_COLOR: Record<string, string> = {};
+let roles: Roles = {};
+let drawn: Pick<Machine["states"][number], "id" | "role">[] = [];
 /** The nine stops a machine ledger's rows walk from the first state to the last. */
 export const RAMP: string[] = [];
 
@@ -66,9 +69,20 @@ onTheme(() => {
     running: ACT, queued: token("ready-text"), succeeded: token("ok"), failed: token("fail"),
     aborted: MUTED, skipped: token("muted"), not_started: token("track"),
   });
-  Object.assign(BOARD_COLOR, {
-    new: MUTED, ready: EXT, waiting: ACT, blocked: OFF, in_progress: MACHINE,
-    review: REVIEW, verifying: mix("agent", "ok", 0.55), needs_attention: token("muted"), done: token("ok"), completed: token("released"), archived: token("faint"),
-  });
+  boardRoles();
   RAMP.splice(0, RAMP.length, MUTED, EXT, mix("ready", "agent", 0.5), MACHINE, mix("agent", "fail", 0.15), REVIEW, mix("agent", "fail", 0.6), ACT, token("ok"));
 });
+
+/** Fills BOARD_COLOR by the type each State declares; a theme change repaints the last ones. */
+export function boardRoles(next: Roles = roles, states: typeof drawn = drawn): void {
+  [roles, drawn] = [next, states];
+  const types = {
+    initial: MUTED, ready: EXT, waiting: ACT, working: MACHINE, review: REVIEW,
+    attention: token("muted"), done: token("ok"), final: token("faint"),
+  };
+  for (const id of Object.keys(BOARD_COLOR)) delete BOARD_COLOR[id];
+  // two points no State's type says: done rests, so it is drawn final, and verifying is the second working State
+  if (roles.done) BOARD_COLOR[roles.done] = types.done;
+  if (roles.verifying) BOARD_COLOR[roles.verifying] = mix("agent", "ok", 0.55);
+  for (const { id, role } of drawn) if (role && role in types) BOARD_COLOR[id] ??= types[role as keyof typeof types];
+}

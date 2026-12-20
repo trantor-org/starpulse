@@ -2,6 +2,7 @@
 // moves the page plays. The approved mockup replayed a saved hour; the page
 // plays each move once, when the stream first delivers it.
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
+import { boardRoles } from "./palette";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
 import type { BoardLevel, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, TiedJob, Writer } from "../api";
@@ -178,6 +179,7 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
   const boardTasks = new Map((snap.flows.find((f) => f.name === "board")?.agents ?? []).map((a) => [a.id, a]));
   const flows = Object.fromEntries(snap.flows.map((f) => [f.name, f.name === "board" ? f : { ...f, agents: f.agents.map((a) => joined(a, boardTasks)) }]));
   const board = flows.board ?? EMPTY, t = tree(snap);
+  boardRoles(snap.roles ?? {}, board.machine.states);
   // the writers the Star Map draws on a Board path are the ones that are no DAG; a DAG's own are on the DAGs view
   const actors = new Set([...(board.machine.dagActors ?? []), ...snap.dags.map((d) => d.name)]);
   const child: Sky["child"] = {}, latest: Sky["latest"] = {}, steps: Sky["steps"] = {}, active: Record<string, number> = {};
