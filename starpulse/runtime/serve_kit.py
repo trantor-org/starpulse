@@ -173,10 +173,9 @@ def url(server: PageServer, path: str) -> str:
 
 
 @contextmanager
-def subscribe(server: PageServer, query: str, variables: dict[str, Any] | None = None) -> Generator[Iterator[str]]:
-    """The lines of the open `/graphql` stream of the subscription `query`, whose first `next` event `next_event` reads."""
-    body = {"query": query, "variables": variables or {}}
-    with httpx2.stream("POST", url(server, "/graphql"), json=body, timeout=5) as response:
+def subscribe(server: PageServer, path: str) -> Generator[Iterator[str]]:
+    """The lines of the open event stream `GET path` answers, whose first `next` event `next_event` reads."""
+    with httpx2.stream("GET", url(server, path), headers={"Accept": "text/event-stream"}, timeout=5) as response:
         if response.is_error:
             response.read()  # the refusal's body, for a caller that reads why
         lines = (

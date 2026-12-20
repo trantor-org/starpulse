@@ -21,7 +21,7 @@ from starpulse.event_log.tables import epoch_sql, machine_events, machine_states
 from starpulse.event_log.tables import stored as stored_time
 from starpulse.history.model.spend import CLASSES, wte
 
-__all__ = ["keep_state_times", "of_tasks", "overcounted", "spend", "stay_of", "stored", "totals_in"]
+__all__ = ["keep_state_times", "of_tasks", "overcounted", "spend", "totals_in"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", "background", *CLASSES, "compactions", "wte")
@@ -197,14 +197,6 @@ def of_tasks(
     return {task: [_stay(*row) for row in rows] for task, rows in _computed(engine, tasks, machine, live).items()}
 
 
-def stored(
-    engine: Engine, tasks: Iterable[str], machine: str | None = None, live: bool = False
-) -> dict[str, list[tuple]]:
-    """`of_tasks`' Stays as hashable rows, so a caller can key a cache on one: its `spend` still text."""
-    computed = _computed(engine, tasks, machine, live)
-    return {task: [(*row[:-1], json.dumps(row[-1])) for row in rows] for task, rows in computed.items()}
-
-
 def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: bool) -> dict[str, list[tuple]]:
     """Each Stay of `tasks` as (machine, state, entered at, seconds, spend pairs)."""
     found: dict[str, list[tuple]] = {task: [] for task in tasks}
@@ -223,11 +215,6 @@ def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: b
         seconds = None if left_at is None else float(span)
         found[task].append((machine_name, state, entered_at, seconds, _pairs(inside) if inside else []))
     return found
-
-
-def stay_of(row: tuple) -> dict[str, Any]:
-    """The Stay a `stored` row holds."""
-    return _stay(*row[:-1], json.loads(row[-1]))
 
 
 def _stay(machine: str, state: str, entered_at: float, seconds: float | None, spent: list) -> dict[str, Any]:

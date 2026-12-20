@@ -89,7 +89,7 @@ def forget_old_starts(config: Config) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    logging.basicConfig(level=logging.INFO)  # the GraphQL cost of each pull request read is an INFO line
+    logging.basicConfig(level=logging.INFO)  # the forge's cost of each pull request read is an INFO line
     parser = serve_parser()
     args = parser.parse_args(argv)
     config = wiring.read_config(parser, args.config)

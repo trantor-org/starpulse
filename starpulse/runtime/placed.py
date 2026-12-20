@@ -29,10 +29,9 @@ from starpulse.contracts.adapters import BoardTask
 from starpulse.contracts.classification import ALLOWED, from_labels, settled
 from starpulse.contracts.stamps import utc
 from starpulse.contracts.task_keys import TaskKeys
-from starpulse.event_log import outbox
-from starpulse.event_log import machine_refs
-from starpulse.event_log.held import forget
+from starpulse.event_log import machine_refs, outbox
 from starpulse.event_log.event_log import EventLog, store_engine
+from starpulse.event_log.held import forget
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.readmodel.machine_place import MachinePlacer, place_logged
 from starpulse.event_log.readmodel.read_model import ReadModel

@@ -1,4 +1,4 @@
-"""The event streams as Starlette endpoints over frame generators. `/graphql` routes them."""
+"""The event streams as Starlette endpoints over frame generators."""
 
 import contextlib
 import functools
@@ -17,7 +17,6 @@ from starpulse.contracts.api.dto.errors import Unavailable as Busy
 from starpulse.event_log.stream import Unavailable
 from starpulse.views.adapters.inbound.api.answering import PLACE, answer, on_worker, refusal_body
 from starpulse.views.adapters.inbound.api.table import Endpoint, Stream
-from starpulse.views.application.queries.jobs_read import read_jobs
 
 if TYPE_CHECKING:  # annotation only: `snapshots` and the feed are built by the caller
     from starpulse.board.model.board_feed import BoardFeed
@@ -91,7 +90,7 @@ class Events(StreamingResponse):
 
 
 def scheduler_change(status: dict) -> dict:
-    """The scheduler's `status` as the GraphQL `SchedulerChange` holds it: `sessionsByHarness` a list, not a map."""
+    """The scheduler's `status` as the `SchedulerChange` model holds it: `sessionsByHarness` a list, not a map."""
     by_harness = [{"harness": harness, **sessions} for harness, sessions in status.get("sessionsByHarness", {}).items()]
     return {**status, "sessionsByHarness": by_harness or None}
 
@@ -163,18 +162,12 @@ class Streams:
         self._ready = ready
         self._clock = clock
 
-    def task_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
-        """The task changes after stream `position`, each as a `next` event of `render`'s text; a 410 `Refusal` whose
-        code is `REREAD` when the stream no longer holds the changes after `position`."""
-        return self._changes(
-            request, position, "the task list", lambda name, data: self._task_change(render, name, data)
-        )
-
     def summary_changes(
         self, request: Request, position: int, render: Callable[[int, str, dict], bytes | None]
     ) -> Response:
-        """`task_changes` with a `next` event of `render`'s JSON for each change it answers, told the change's own stream
-        position."""
+        """The task changes after stream `position`, each it answers a `next` event of `render`'s JSON, told the change's own
+        stream position; a 410 `Refusal` whose code is `REREAD` when the stream no longer holds the changes after
+        `position`."""
         return self._changes(request, position, "the task list", _numbered(position, render))
 
     def combined(
@@ -188,7 +181,7 @@ class Streams:
     ) -> Response:
         """`health`, `summary_changes` and `session_changes` on one stream, which a page holds open in place of three:
         each `next` event holds a `health`, a `task` or, unless `sessions` is None, a `session`. A 410 `Refusal` as
-        `task_changes` raises."""
+        `summary_changes` raises."""
 
         def tagged(at: int, name: str, data: dict) -> bytes | None:
             body = task(at, name, data)
@@ -217,10 +210,6 @@ class Streams:
 
         return self._admitted(request, open_stream)
 
-    def job_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
-        """`task_changes` for the jobs: a `next` event of `render`'s text for each change of the workflows."""
-        return self._changes(request, position, "the jobs", lambda name, data: self._job_change(render, name, data))
-
     def health(self, request: Request, render: Callable[[dict], str]) -> Response:
         """The server's health as a `next` event of `render`'s text when it connects, then another each time the components,
         the build or the restart change. The stream attaches at the log's head, so an announcement made after the connect
@@ -245,7 +234,7 @@ class Streams:
         }
 
     def scheduler_changes(self, request: Request, position: int, render: Callable[[dict], str]) -> Response:
-        """`task_changes` for the scheduler: a `next` event of `render`'s text for each status it publishes."""
+        """`summary_changes` for the scheduler: a `next` event of `render`'s text for each status it publishes."""
         return self._changes(
             request, position, "the scheduler", lambda name, data: self._scheduler_change(render, name, data)
         )
@@ -335,31 +324,6 @@ class Streams:
                     due = time.monotonic() + _PING_S
             finally:
                 changes.task_done()  # `Snapshots.announce` waits for the marks of what it queued
-
-    def _task_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
-        if name == "task":
-            settled = data.get("settled")
-            change = {"id": data["id"], "machine": "board", "task": self._feed.task(data["id"])}
-            yield _frame("next", render({**change, "settled": settled and {"id": data["id"], **settled}}))
-        elif name == "move":
-            machine_task = {**data["agent"], "machine": data["machine"]}  # the move's instance names no machine itself
-            yield _frame("next", render({"id": data["id"], "machine": data["machine"], "machineTask": machine_task}))
-
-    def _job_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
-        if name == "error":
-            held = read_jobs(self._feed)
-            yield _frame(
-                "next",
-                render(
-                    {
-                        "jobs": held["dags"],
-                        "error": data["error"],
-                        "pools": held["pools"],
-                        "domains": held["domains"],
-                        "cues": held["cues"],
-                    }
-                ),
-            )
 
     def _scheduler_change(self, render: Callable[[dict], str], name: str, data: dict) -> Iterator[bytes]:
         if name == "scheduler":

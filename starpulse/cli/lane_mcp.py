@@ -87,6 +87,8 @@ _SERVICE_ONLY = (
 )
 #: The tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})
+# Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first
+ANSWER_WITHIN_S = 240.0
 
 
 class LocalTool(NamedTuple):
@@ -504,6 +506,7 @@ def command_tools(
                 values={k: v if isinstance(v, str) else json.dumps(v) for k, v in arguments.get("args", {}).items()},
                 extra=arguments.get("extra", []),
                 env={**(os.environ if environ is None else environ), "WORKSPACE": str(directory)},
+                answer_within=ANSWER_WITHIN_S,
             ),
         )
 
@@ -520,14 +523,14 @@ def command_tools(
     return {
         "command_run": LocalTool(
             "Run the argv `[project.commands]` maps `name` to, with no shell, and answer with its exit and the end of "
-            "its output; `pending` true is the step still waiting, and an unknown name answers with a `fallback`.",
+            "its output; `pending` true is the step still waiting, or with a null `exit` still running, and an unknown name answers with a `fallback`.",
             _Run,
             run,
             again,
         ),
         "deliver": LocalTool(
             "Commit the staged change, push it, open the task's PR or update the open one, wait for its checks and answer "
-            "as `command_run` of `deliver` does: `pending` true is a required check still running. `message` is the "
+            "as `command_run` of `deliver` does: `pending` true is a required check still running, or with a null `exit` the delivery itself. `message` is the "
             "commit message file, `body` the PR body file"
             + (f", which keeps the sections of `{template}` in order." if template else "."),
             _Deliver,

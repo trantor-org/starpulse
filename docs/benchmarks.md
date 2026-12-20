@@ -5,8 +5,8 @@ One script times a running page against its latency budget and another loads it 
 
 | Script | Measures | Needs |
 | --- | --- | --- |
-| `page_latency.py` | the p50 and p95 of every read route, the `health` subscription's first event, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, the Clusters view's first paint and a sector open (the first row's note lists the `/api` paths the page requested, and a `page requested:` line under the table every route of the run), each `/graphql` subscription's frame to paint (a row per subscription) and the page's frames, against 50 ms for a request and a stream, 200 ms for a page surface (first paint, view switch, task modal, fly-to), 16.7 ms a frame | a running StarPulse and Google Chrome |
-| `load.py` | a Locust crowd of viewers, each holding the `health` subscription open and reading the `/api` routes: per-route p50, p95 and p99 and the subscription's first event, against 50 ms | a running StarPulse |
+| `page_latency.py` | the p50 and p95 of every read route, the first event of the `GET /api/health` stream, and in Chrome the first paint (navigation to the frame that draws the board), each view switch, a task modal, the Star Map's fly-to, the Clusters view's first paint and a sector open (the first row's note lists the `/api` paths the page requested, and a `page requested:` line under the table every route of the run), each event stream's frame to paint (a row per stream) and the page's frames, against 50 ms for a request and a stream, 200 ms for a page surface (first paint, view switch, task modal, fly-to), 16.7 ms a frame | a running StarPulse and Google Chrome |
+| `load.py` | a Locust crowd of viewers, each holding the health stream open and reading the `/api` routes: per-route p50, p95 and p99 and the stream's first event, against 50 ms | a running StarPulse |
 
 Run them from the repository root after `uv sync`; `page_latency.py` and `load.py` also need `uv sync --group bench`.
 
@@ -136,8 +136,8 @@ uv run --group bench locust -f bench/load.py --host http://127.0.0.1:8766
 ```
 
 `page_latency.py` times one viewer; this times the same budget under a crowd. Each Locust user is one open page: it
-holds the `health` subscription (a POST to `/graphql`) open, then reads a random `/api` route
-from `page_latency.py`'s `READS` and `GRAPHQL` (a POST to `/graphql`) every 0.5 to 2 seconds. The first viewer probes every route once (the `discovery`
+holds the `GET /api/health` event stream open, then reads a random `/api` route
+from `page_latency.py`'s `READS` every 0.5 to 2 seconds. The first viewer probes every route once (the `discovery`
 row, not judged) and skips one that does not answer 200, as a server with no milestones, docs or scheduler does not; the
 viewers that spawn meanwhile wait for its answer. Every judged read asks for gzip and leaves the body compressed: a viewer's browser inflates it on the viewer's
 machine, and inflating a crowd's bodies in Locust's one process timed that process, not the server (a 5 MB
@@ -145,7 +145,7 @@ body takes about 28 ms of the one thread every viewer shares). `-u` is
 the crowd, `-r` how many join a second, `-t` the run; without `--headless` Locust serves its web UI on port 8089 and
 charts the crowd live.
 
-At the end Locust prints each route's p50 to p100 and `/graphql health first event`, connect to the end of the
-subscription's first event. The run exits 1, printing an `OVER BUDGET` line per cause, when a route's p95 is over
+At the end Locust prints each route's p50 to p100 and `/api/health first event`, connect to the end of the
+stream's first event. The run exits 1, printing an `OVER BUDGET` line per cause, when a route's p95 is over
 50 ms or one of its requests failed. Every viewer holds a server thread for its stream, so a high `-u` also measures
 how the server shares its threads; host load moves the tail as it does `page_latency.py`'s.

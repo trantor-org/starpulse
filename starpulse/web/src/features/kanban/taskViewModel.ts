@@ -1,5 +1,5 @@
 // The task view's model: the task's record drawn from its Detail, its own reads of moves, spend and rows, and the Move to menu's keyboard.
-import type { CreateRequest, Dependency } from "../../api/types.gen";
+import type { CreateRequest, SummaryDependency as Dependency } from "../../api/types.gen";
 import { ago, fmtAt } from "../../shared/clock";
 import { apiFetch, PAGE_ACTOR } from "../../api/apiFetch";
 import { dependencyOf, waitedKey } from "../../api/stream";

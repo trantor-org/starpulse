@@ -86,10 +86,10 @@ it was and whether to count it, and a third holds a command:
 
 ## Report each task's spend by phase
 
-The `spend` field of a task in `POST /graphql` (168 hours) is one row per phase of that task, drawn from the running
+The `spend` field of `GET /api/tasks/{id}` (168 hours) is one row per phase of that task, drawn from the running
 token totals each of the task's Stays holds (a subagent's steps counted to its task, a session billed to a task from its
-first request, an uncaptured session left out); it is empty for a task with no spend in the window, and null with an error
-when the window is longer than the folded history or the instance receives no telemetry. Its columns:
+first request, an uncaptured session left out); it is empty for a task with no spend in the window, and null on an instance
+that receives no telemetry, where `GET /api/tasks/{id}/spend` answers 501. Its columns:
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
 - `phase`: `setup`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is the build machine's first `worktree_ready`

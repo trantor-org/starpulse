@@ -56,13 +56,8 @@ only on 3.15t. On that build mimalloc keeps freed pages resident until its purge
 against about 1 GB live in one deployment, 1.5-1.7 GB with no delay), so `serve` sets `MIMALLOC_PURGE_DELAY=0` in every
 child it supervises unless its own environment already names a value, which the child keeps.
 
-A GraphQL query's fields run on a second pool, also `REQUEST_THREADS` wide, so one query that reads many tasks never
-leaves the page or `/api/health` without a request worker; fields past that pool wait for a thread rather than being
-refused. A list's cards share a field's read, so a `spend` of thousands of tasks reads their Stays in one hop. A query
-whose client disconnects is cancelled, answered `499`, and starts no further field thread.
-
-A subscription (`POST /graphql` answered as `text/event-stream`) leaves the request pool for as long as it stays open and is counted
-against `STREAM_LIMIT` (256) instead, so a crowd of long-lived subscriptions never takes the worker a short request needs. A
+An event stream (a read answered as `text/event-stream`) leaves the request pool for as long as it stays open and is
+counted against `STREAM_LIMIT` (256) instead, so a crowd of long-lived streams never takes the worker a short request needs. A
 stream past the limit gets `503` with `Retry-After: 5` and the client reconnects. The same middleware owns the
 stream's place: it is taken when the handler admits the stream and given back once, when the request ends, whether the
 client left, the server stopped the stream or the handler refused it after admitting.
@@ -330,11 +325,11 @@ that time, as after a reload's hand-over, it stays `live`. The states below are 
 | State | Dot | Note | When |
 | --- | --- | --- | --- |
 | Live | green | `live · HH:MM MST` | The stream is open. |
-| Restarting | amber, pulsing | `restarting · HH:MM MST` | The `health` subscription sent `restarting` before the server exited. |
+| Restarting | amber, pulsing | `restarting · HH:MM MST` | The health stream sent `restarting` before the server exited. |
 | Stale | amber, pulsing | `stale · HH:MM MST` | The connection dropped and the page still shows the Board it drew, until the new read replaces it. |
 | Retrying | amber, pulsing | `retrying · HH:MM MST` | The stream dropped with no announcement. |
 | Offline | red | `offline · HH:MM MST` | The stream has been down for 20 s, from the drop or the announcement. It keeps retrying. |
-| New build | green | `updating when idle` | The `health` subscription's `build` is a page build other than the one loaded. |
+| New build | green | `updating when idle` | The health stream's `build` is a page build other than the one loaded. |
 
 The dot does not pulse under `prefers-reduced-motion`.
 
@@ -352,7 +347,7 @@ While the Board is replaying after a start, the feed publishes no delta, so a co
 scheduler never acts on a delta twice; the Board it reads then is the one the replay built. `FEED_EVENT_RESEND` in the feed
 module is the table of kinds a restart resends: only `snapshot`.
 
-The `health` subscription carries what the page needs besides the Board:
+The health stream carries what the page needs besides the Board:
 
 - `build`: the page build the server is serving, the first 12 hex digits of the SHA-256 of `static/index.html` (whose asset
   names carry each bundle's hash, so a rebuilt page has a new id). The first build a page's first connection names is the build
@@ -422,8 +417,6 @@ GET /              the page, built by `pnpm --filter @starpulse/web build` into 
                    machine it has not read (`GET /api/machines/<name>`) and the counts a moved card changes (`GET /api/milestones?ids=`)
 GET /board, /flow/<name>, /runs
                    the same page; it opens the level that draws that graph, then rewrites the address to /
-POST /graphql      the reads of `starpulse doctor` and of every client: they ask its
-                   `board`, `tasks` and `task` fields, and a verb that needs a task's description or criteria reads the task query's `record`
 GET /api/jobs      {position, items, total, workflows, tied, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the jobs, the runs workflows with a run in flight or in the last 24 hours, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none) and none of its runs; `workflows` names every workflow, listed or not, with the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page. `tied` holds `{name, status, finishedAt}` of each unlisted job that the Board's writers or cues name, whatever `offset` and `limit` say; the Star Map draws its Board link from it. `starpulse doctor` reads every listed job, asking again with `limit` set to `total`
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
@@ -502,8 +495,6 @@ GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machi
                    one was kept) and `finishedRounds`
 GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now
 GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
-POST /graphql      `subscription { health { components { name ready detail } build restarting at } }` sends the readiness components (the `GET /api/health` read, which stays for probes), the page build id, whether the server announced a restart, and the server's clock `at`, on connect and again whenever the components, the build or the restart change; the page's link state, idle reload and clock offset read it, and it reads the components again at least every 15 s, however busy the stream, and on each delta while one is unready, never per delta in between while all are ready
-POST /graphql      `subscription { jobs(from: <position>) { jobs error domains cues pools } }` streams the full job list on each change after `position`; a `from` the server no longer holds answers 410. The page no longer opens it: it follows the `GET /api/jobs` event stream
 GET /metrics       Prometheus text: `starpulse_page_build_info{build}`, 1 for the page build id the `build` event
                    names (none without a build); `starpulse_streams_open`, the event streams open now; `starpulse_docs{type}`, the open board docs of each type; `starpulse_open_pulls{repo}`, the open pull requests the PR store holds in each repository; `starpulse_snapshot_build_seconds_count` and `_sum`, the snapshots the API built and the
                    seconds they took (0: it serves the stored one). Also this process's `process_resident_memory_bytes`,
@@ -524,7 +515,7 @@ GET /api/health     {ready, components}: 200 when the event log opened at the sc
                    context this `serve` supervises has started, else 503 naming each component (`store`, `board`, `writer`,
                    `contexts`) that is not, each {ready, detail}; reads no task and writes nothing. `starpulse doctor` and
                    `starpulse rehearse` read it. With `Accept: text/event-stream`: `next` events holding
-                   `{components: [{name, ready, detail}], build, restarting, at}`, as the `health` subscription sends them
+                   `{components: [{name, ready, detail}], build, restarting, at}`, as the health stream sends them
 GET /api/machines  {items, total}: a page of machines by name, each `{name, type, parents}`: the store's active ones and
                    the ones the server serves that the store holds none of (`ci`, the session table, the task actor's
                    failures), each of those read from its machine document. The query is
@@ -576,23 +567,6 @@ PUT /api/policies/{name}
 DELETE /api/policies/{name}
                    Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
                    back under the same `id`
-POST /graphql      a Task's history is five fields of the Task detail: `lanePath` [{at, from, to, by}], `machinePath(machine)`
-                   {path [{at, event, state}], steps}, `planRevisions`, `events(since)` [{at, machine, event, from, to}], and
-                   `stays(machine)` [{machine, state, enteredAt, seconds, reconstructed, spend [{model, effort, steps, input,
-                   output, cacheRead, cacheWrite, wte}]}], each state the task has left oldest first, on every machine when
-                   `machine` is null, computed by the task's UUID from its `machine_events` rows; spend is stored once per event
-                   (`task_spend`), a Stay's being the events inside it, so spend sums within one machine
-                   without counting a request twice, and leaves out the open Stay and any time the task was off that
-                   machine; `spend` is [] for a Stay no session spent
-                   in, and `reconstructed` is false for every Stay (a task's past is never rebuilt).
-                   An unknown `machine` is a GraphQL error, and an id the board does not
-                   hold, a run id included, answers `task: null`. The machine events are copied from their stream as they
-                   arrive into the history database (`database_url`, else starpulse-history.sqlite beside
-                   the config), so the path outlives the stream's trim. A trim past entries the copy never read leaves it resuming at the oldest kept row
-POST /graphql      the views a board shows come from the task query: each Task carries `phase`, `substate`, `skill` {name, states, current, next},
-                   `criteria` [{text, checked}], `pauseReason` and `readable`,
-                   and `board` answers `columns`, `roles` (the state roles), `machines` (each machine's states, transitions, submachines and next edge),
-                   `dags` and the runs `error`
 GET /api/harnesses  {tiers, harnesses} as the last PUT set them, else from the config's `harnesses_file`; both empty with no file
 PUT /api/harnesses  {tiers} and/or {harnesses: [each harness that changes, whole, as GET answers it]}, kept in the history
                    store, which `POST /api/tasks/{id}/start` checks too; 400 for a body that leaves a harness without every tier,
@@ -737,7 +711,7 @@ Board and read only by id; `task`, `held` and `is_done` are single-row reads, `i
 `open_tasks` and the write guards go through the same reads. `follow_read_model()` publishes the Tasks changed since it last
 ran as page deltas, to run after each commit. Without a read model the in-memory path serves unchanged. `serve` wakes the `read-model-follow` thread on each commit to the store, which runs `follow_read_model` so the page never waits on the index, and draws the board from the rows
 so the board reader opens no task file. The read model is the only read path; a config that still sets the old `read_model` key is refused as unknown. Run `starpulse import-board` first. In this mode entered and workable-since times are approximated, and the overlays for runs,
-pulls and acceptance criteria are empty on the board card; the task query's `record` (`POST /graphql`, `task(id) { record }`) returns the full record, whose `createdBy` is who filed the task (`operator`, `<harness>:<session>`, an actor name or `anonymous`; empty when unknown); a selection of only `id`, `record`, `archived`, `entered` and `finishedDependencies` (the ids its `record` depends on that no longer wait: each archived or Done) reads the stored file, so it reaches an archived task in the archive too, `archived` true and `entered` when the read model last changed its row (a Done task's entry into Done); the record carries the stored pull requests it cites as `pulls`. The search index is its
+pulls and acceptance criteria are empty on the board card; `GET /api/tasks/{id}` returns the full `record`, whose `createdBy` is who filed the task (`operator`, `<harness>:<session>`, an actor name or `anonymous`; empty when unknown); an archived task's read reaches the stored file too, `entered` being when the read model last changed its row; the record carries the stored pull requests it cites as `pulls`. The search index is its
 own tables of task text and piece vectors, queried by meaning and never by loading Tasks; `put` still feeds it, so the cutover feeds it from the read model.
 `ci/test_read_model_surfaces.py` (nightly) serves 20,000 Tasks with 18,000 archived, reads every surface and holds the board
 to its soft memory limit.
@@ -830,7 +804,7 @@ database_url = "sqlite:////var/lib/starpulse/history.sqlite"
 # and the page; nothing is written. A board with no rules accepts every write it accepted before. A move by an actor
 # the board's `warn_actors = ["operator"]` setting lists that breaks a lane rule (`to`, `from`) lands instead, and the
 # answer's `warnings` lists the rule's reason; a write rule (`write = true`, `create`) still refuses that actor. The
-# page reads the same rules beforehand from the task's `moves` in `POST /graphql`, as `warnings` (`reason`, `skill`) on that actor's
+# page reads the same rules beforehand from `GET /api/tasks/{id}/moves`, as `warnings` (`reason`, `skill`) on that actor's
 # verdict (the stream's snapshot leaves its moves unguarded), so the kanban asks the operator to confirm before it posts
 # the move.
 #   on       = { to = "Done" }                 a write that enters Done (`from = [...]` narrows it to those states)
@@ -1083,10 +1057,7 @@ the streams open when it arrived.
 
 Its children are `queue` (the wait for a handler thread), `compute` (the answer built) and `write` (the answer sent),
 and a `sql` for each statement the request ran, with the statement's first 500
-characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/graphql" && duration > 1s }`.
-A `/graphql` span also carries `graphql.operation.name` and `graphql.operation.type` (`query` or `subscription`), bounded as the
-request metric's `operation` label is: a name a view declares, else the `root.child` fields selected, else `other`, never a
-client-chosen name. One operation's slow traces are `{ span.graphql.operation.name = "task.spend" && duration > 1s }`.
+characters as `db.statement`. A slow read is a TraceQL query, such as `{ span.http.route = "/api/tasks" && duration > 1s }`.
 
 ## Scheduler
 
@@ -1127,8 +1098,7 @@ history store's `ui_preferences` table, so they survive a restart and a new brow
 `background`, the ids of the chosen color pack and background (built in, or one in `imported`), and `imported`, the packs
 (`{id, pack}`) and backgrounds (`{id, name, n}`) an operator imported. A `PUT` with `{"prefs": {"clock": "12"}}` changes only
 the fields it names, and so does a `theme` in a `PUT`, with `imported` replaced whole. An unknown value is a 400 and changes nothing.
-The scheduler's status is `GET /api/scheduler`, `{position, status}`, and the GraphQL `scheduler` query on `POST /graphql`,
-`{ scheduler { position status { ... } } }`; the event stream of `GET /api/scheduler` and the `scheduler` subscription
+The scheduler's status is `GET /api/scheduler`, `{position, status}`; the event stream of `GET /api/scheduler`
 follow it from `position`, one status for each the scheduler publishes, and every `PUT /api/admin` that changes a
 scheduler setting publishes one. `status` holds:
 
@@ -1645,7 +1615,7 @@ A task is hot for 24 h after it enters `done`, then cold: the board feed holds o
 publishes nothing, so a page keeps a card until it reloads. The page's snapshot is slim:
 
 - `flows` carries open and hot done tasks, each without `description` and `criteria` (read them from
-  the task query's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
+  the Detail's `record`) except an In Progress task, which keeps both live; an active task keeps its `moves` inline; a Done task is a slim dot (`id`, `title`, `state`, `model`, `labels`, `milestone`, `created`, `entered`), here and in
   the `task` delta that moves it, for the Star Map's black hole and the counts (`done_dot` in `board/model/feed/views.py`);
 - every other flow names its states and events once in `names`, and each task's `trail` is points `[state, event, dt]`
   indexing it (a sourced machine's step adds its `id` as a fourth member): `dt` is the whole milliseconds since the step
@@ -1657,12 +1627,12 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   `task` delta carries the new number;
 - `settled` keeps the tasks created or settled in the last 24 h, and `milestone_done` (`{milestone: count}`)
   counts every settled completed task by milestone;
-- the clients read `/api/jobs`, the task query and the routes above, and a verb that needs a task's description or
-  criteria reads the task query's `record`.
+- the clients read `/api/jobs`, `/api/tasks` and the routes above, and a verb that needs a task's description or
+  criteria reads the Detail's `record`.
 
-The task query reads the cold done tasks, page by page: `tasks(filter: {archived: true}, offset, limit)` pages the archived tasks
+`GET /api/tasks?archived=true` pages the archived tasks
 newest first from one range of `ix_tasks_archived_on`, and `doneWithinDays` keeps the Done ones that entered a done lane
-in that many days. Task search by meaning is memory-search's (`POST /tasks/search`), not the task query's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
+in that many days. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

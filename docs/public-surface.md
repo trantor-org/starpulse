@@ -30,9 +30,9 @@ internal and can change in any release.
   exports and hooks.
 - `starpulse reload`, which signals `serve`; the config key `reload_port` and the `claude_code` setting `port` load with a
   deprecation warning until release 0.7.0.
-- The `spend` field of a task in `POST /graphql` (`SpendPhase` in `tasks.graphql`): the task's tokens by phase with the weighted total and
+- The `spend` field of `GET /api/tasks/{id}` (`SpendPhase` in the OpenAPI document): the task's tokens by phase with the weighted total and
   norm flag (see [Connect sources](sources.md#report-each-tasks-spend-by-phase)).
-- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task query's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
+- Task search by meaning is not a StarPulse surface: the `board_search` tool reads memory-search's task index. The task list's `doneWithinDays` filter (once `finishedWithinDays`) keeps the Done tasks that entered a done lane in that many days.
 - The board machine's `mainLine` and `tiers` in the `Machine` record of the OpenAPI document: `tiers` is a list of
   tiers, each a list of state ids, that the Star Map draws left to right, one grid cell per tier with a tier's states
   stacked in its cell. A tier of one state beside another such tier sits high or low by its state id, so the state
@@ -113,8 +113,8 @@ is public for the names listed here:
 - `starpulse.runs`: the runs instance a config file declares (`RunsInstance`).
 - `starpulse.sessions`: what an agent session did: the Activity each tool call performed (`activities`, labels with no arguments).
 - `starpulse.runtime.adapter_kit`: the test kit an adapter author runs against their work, and the helpers that serve it.
-- `starpulse.runtime.ephemeral_board`: `ephemeral_board(seeds)`, which opens a task per `TaskSeed` on a scratch board and returns their records (`id`, `key`, `title`, `state`, `labels`, `description` and `criteria` from `/graphql`) with the `WriteInstance` that wrote them, so a project tests against a board without a harness of its own; a record is read after the Board writer has folded every write sent through the instance.
-- `starpulse.runtime.write_instance`: `write_instance(base)`, which serves the write routes over the board a config file names so a test writes tasks through StarPulse (`WriteInstance.create`, `.edit` and `.read` send to the write routes and `/graphql`).
+- `starpulse.runtime.ephemeral_board`: `ephemeral_board(seeds)`, which opens a task per `TaskSeed` on a scratch board and returns their records (`id`, `key`, `title`, `state`, `labels`, `description` and `criteria`) with the `WriteInstance` that wrote them, so a project tests against a board without a harness of its own; a record is read after the Board writer has folded every write sent through the instance.
+- `starpulse.runtime.write_instance`: `write_instance(base)`, which serves the write routes over the board a config file names so a test writes tasks through StarPulse (`WriteInstance.create`, `.edit` and `.read` send to the write and read routes).
 - `starpulse.runtime.config`: loading the config file and the runs adapter a `type` names.
 - `starpulse.runtime.rehearse`: `stop(server)`, which kills a `serve` a tool started with `start_new_session=True` on a throwaway board, and every process it started, without waiting out a graceful shutdown.
 - `starpulse.runtime.closure`: `restarts_serve` (whether a change to the raw tables needs `serve` itself restarted).
@@ -143,7 +143,7 @@ is public for the names listed here:
 - `starpulse.actor.adapters.inbound.task_actor`: `ACTOR`, the writer name the task actor's moves and refusals carry, for a test that publishes as it.
 - `starpulse.actor.adapters.inbound.actor_metrics`: `LOCK_BLOCKED_METRIC`, the series of the seconds callers wait on the task actor's lock, for a dashboard that checks the series it queries.
 - `starpulse.cli.agent_subscribe`: `subscribed(session, subject, config=None)`, whether a session is subscribed to a subject, for a command that must not subscribe it twice, and `register(args, environ)`, which records a session's inbox in the local registry.
-- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `graphql(base, query, variables, *, whole=False, timeout=None)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
+- `starpulse.cli.agent_wire`: `CliError`, `server_url(flag, environ)`, `auth(base)`, `get(base, path, timeout=10.0)`, `get_pages(base, path, params)`, `post(base, path, body)`, `patch(base, path, body)`, `delete(base, path, body=None)`, `put(base, path, body)` and `put_keyed(base, method, path, body)`, the server address, its credential headers, and the reads and writes a command or consumer makes on the server.
 - `starpulse.board.model.markdown`: `render(record)`, a task record as markdown.
 - `starpulse.board.model.plain_text`: `render(record, *, done)`, a task record as the plain-text page `task show --text` prints.
 - `starpulse.board.model.view`: `read_lane(state, phase=None, *, archived=False, done=None)`, the lane a task reads in.
@@ -201,6 +201,8 @@ Release 0.y deleted the top-level facade modules and the `_internal` package; a 
 
 A package test pins this list and each module's names, so adding or removing one is a reviewed change.
 
+Release note: `POST /graphql`, its schema `starpulse/schemas/tasks.graphql` and `starpulse.cli.agent_wire.graphql` are removed. A client reads the REST resources that `GET /api/openapi` lists (`/api/tasks`, `/api/tasks/{id}`, `/api/board`, `/api/jobs`, `/api/scheduler`, `/api/health`) and follows changes by asking the same read with `Accept: text/event-stream`.
+
 Release note: the in-memory events stream fake moved out of the event log package to `starpulse.testing.memory_stream`; an adapter test that imports the old path must change it.
 
 Release note: the board seam is gone and `native` is StarPulse's only board. `starpulse.board` no longer exports `Board`, `DEFAULT_TYPE` or the writer, reader, task, milestone and doc protocols (`MoveWriter`, `TaskEditor`, `DocCreator` and the rest); a consumer types against `NativeBoard`, whose methods keep each callable's name and signature. `starpulse.board.adapters.native.board(settings, base)` is `NativeBoard(settings, base)`, the seam module is now `starpulse.board.model.writes` and holds only `Written`, `LaneRequest` and the write constants, and `Config.board_type` is deleted. The adapter kit's `refusing` is `NullBoard`, a board that holds no tasks. The admin record's `Board` schema in the OpenAPI document is now `BoardKeeps`, its fields unchanged. An adapter or consumer that implemented or built a `Board` must change it; no board type other than the native one has been supported since the `[board] type` key was deprecated.
@@ -226,9 +228,9 @@ They are enforced where the native board lands a task write, so a move from a to
 meet the same rule and are refused with the same `reason` and `skill`, and nothing is written. The `warn_actors` setting
 (a list of actors, empty by default) is the one exception: a move by an actor it lists that breaks a lane rule (`on` with
 `to` or `from`) lands, and the answer carries `"ok": true` and `warnings`, the `reason` of each rule it broke. A `write`
-or `create` rule still refuses that actor. The `moves` field of a task in `POST /graphql` carries the board's guarded verdict on every lane for one task, that
+or `create` rule still refuses that actor. `GET /api/tasks/{id}/moves` carries the board's guarded verdict on every lane for one task, that
 actor's with the same rules as `warnings` (`reason`, `skill` each); the stream's snapshot leaves its `moves` unguarded
-(judging every card each cycle costs seconds), and the task's `record` carries none. The kanban queries the field when a
+(judging every card each cycle costs seconds), and the task's `record` carries none. The kanban calls the route when a
 card is dragged, dropped or opened, and lists the warnings in a confirm box before it posts the move; Cancel writes
 nothing.
 `[[board.entry]]` declares what entering a lane does to a task, for every writer: `{ lane, set }` fills the front matter
@@ -321,7 +323,7 @@ is recorded `anonymous`. A write no request makes (an import, a scan, the task a
 `POST /api/tasks/{id}/start` takes an optional `actor` and calls a board writer's
 `assign` with it only when named. It answers `{task, at}` before the session launches: the task actor launches it outside the request and pins it as the task's holder, so no second write claims the task, and the session's link reaches callers as that dispatch. A launch that fails parks the task with the reason.
 
-The `assignee` filter of the task list, in `GET /api/tasks` and GraphQL's `TaskFilter`, keeps the tasks a session holds under
+The `assignee` filter of the task list, in `GET /api/tasks`, keeps the tasks a session holds under
 any id the harness knows it by (its session id, bridge id or Remote Control URL). `POST /api/tasks/{id}/restart` takes an
 empty object and restarts the session holding the task: it comments a `Restart checkpoint` as the holder, ends the session's
 process and runs `[bridge] resume` under the same session id, with `{why}` reading `restart`. It answers
@@ -331,7 +333,7 @@ ended or turned busy since is left alone, with a 409 and a `Not restarted:` comm
 Claude Code sessions are restarted: Cursor Agent keeps no process registry.
 
 A task, doc and milestone answer with `id` (its UUID, never changed by a rename), `key` (the handle it is filed under) and `aliases` (its retired keys). Every `{id}` path (`/api/task/{id}`, `/api/tasks/{id}`, `/api/docs/{id}`,
-`/api/milestones/{id}`) and GraphQL `task(id:)` takes the UUID, the key or an alias. GraphQL `Task` is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `Task.uuid`.
+`/api/milestones/{id}`) takes the UUID, the key or an alias. A Task read is the exception: its `id` stays the key, the name every board page draws, so a tab on an older bundle never shows a UUID on a card; its UUID is `uuid`.
 `GET /api/docs/{id}` and `GET /api/milestones/{id}` answer the item itself, with no `doc` or `milestone` wrapper; a doc write (`POST` create, `PATCH`, `DELETE`) or milestone write (`POST` create, `PATCH`, `DELETE`) answers `{accepted, id, key}`, and the OpenAPI document declares both.
 
 The OpenAPI document is generated from the routes and not tracked, and lists every JSON route. `/api/openapi`, `/metrics` and `/swagger` are served but are no JSON API route, so the document does not name them. `GET` and `PUT /api/admin` and `/api/harnesses`, `GET /api/doctor`, `GET /api/health`, `GET /api/board`, `GET /api/scheduler` and `GET /api/sessions` answer the models the document declares for them.

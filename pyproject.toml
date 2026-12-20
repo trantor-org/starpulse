@@ -18,10 +18,8 @@ dependencies = [
     "psutil==7.2.2",
     "nats-py>=2.10",
     "pyjwt[crypto]>=2.8",
-    "graphql-core>=3.3.2",
     "opentelemetry-sdk>=1.45.2",
     "opentelemetry-exporter-otlp-proto-http>=1.45.2",
-    "strawberry-graphql>=0.341.3",
     "fastmcp>=4.2.6",
     "fastapi>=0.115",
     "httpx2>=2.16.0",
@@ -85,7 +83,7 @@ include = ["starpulse*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
-starpulse = ["static/**/*", "schemas/*.schema.json", "schemas/*.graphql", "schemas/views/*.graphql", "machines/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
+starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "skills/**/*", "event_log/migrations/*.py", "event_log/migrations/versions/*.py"]
 
 [tool.setuptools.exclude-package-data]
 # the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
@@ -102,8 +100,6 @@ cache-keys = [
     { file = "starpulse/**/*.py" },
     { file = "starpulse/static/**/*" },
     { file = "starpulse/schemas/*.schema.json" },
-    { file = "starpulse/schemas/*.graphql" },
-    { file = "starpulse/schemas/views/*.graphql" },
     { file = "starpulse/machines/*.yaml" },
     { file = "starpulse/skills/**/*" },
     { file = "rust/Cargo.toml" },

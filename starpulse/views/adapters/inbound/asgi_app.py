@@ -1,4 +1,4 @@
-"""The page as an ASGI app: the page and its assets, the `/graphql` subscriptions and every `/api` route.
+"""The page as an ASGI app: the page and its assets, and every `/api` route.
 
 Each handler is a Starlette endpoint served as a FastAPI route and runs (blocking) on a worker thread, so the handlers stay plain functions of a
 request; a stream hands its frames to the event loop one at a time. A server such as Hypercorn runs the app, over
@@ -42,7 +42,7 @@ from starpulse.contracts.api.dto.v1 import MethodNotAllowed
 from starpulse.contracts.stopping import STOPPING
 from starpulse.event_log.writer import client as writer_client
 from starpulse.harness.model.harnesses import Harnesses
-from starpulse.views.adapters.inbound.api import graphql, intake, metrics
+from starpulse.views.adapters.inbound.api import intake, metrics
 from starpulse.views.adapters.inbound.api.answering import (
     PLACE,
     RAN,
@@ -111,10 +111,10 @@ mimetypes.add_type("text/javascript", ".mjs")
 
 
 class _Served(PathConvertor):
-    """The path of a file of the build: any but one under `/api`, which only a route answers, so a GET of a write
-    answers 405 and a route that does not exist 404."""
+    """The path of a file of the build, which has an extension: none under `/api`, which only a route answers, so a GET of
+    a write answers 405, and a route that does not exist answers 404 whatever its method."""
 
-    regex = r"(?!api/).*"
+    regex = r"(?!api/).*\.[^/]*"
 
 
 register_url_convertor("served", _Served())
@@ -415,9 +415,6 @@ class PageApp:
         self._index = static / "index.html"
         self._workers = CapacityLimiter(REQUEST_THREADS)
         self._reserve = CapacityLimiter(RESERVE_THREADS)
-        # a GraphQL query resolves its fields on many threads at once: on the pool above, a few of them would fill it and
-        # every other request, the page's included, would be refused
-        self._resolvers = CapacityLimiter(REQUEST_THREADS)
         self._inflight = _Inflight()
         self._frames = CapacityLimiter(
             math.inf
@@ -468,7 +465,6 @@ class PageApp:
         self._app.add_exception_handler(HTTPException, _plain_refusal)  # FastAPI's own would answer JSON
         self._app.state.api = seams  # what the read endpoints take their seams from
         self._app.state.workers = self._workers  # and the threads they run on
-        self._app.state.resolvers = self._resolvers  # a GraphQL query's fields run on these instead
         self._app.state.pump = self.pump  # and a stream writes its frames through this
 
     def prime(self) -> None:
@@ -645,7 +641,7 @@ class PageApp:
     def _route(self, route: ApiRoute, prefix: str) -> FastRoute:
         """`route` as a FastAPI route at its own path; each request but a stream's is a span, and a read is observed
         in the request-duration histogram, under `prefix` and its path template. A write under `/api` has the one write
-        guard; the GraphQL query and the token-guarded intakes beside it answer to their own."""
+        guard; the token-guarded intakes beside it answer to their own."""
         at = route.path
         traced = Middleware(_Traced, route=prefix + at, workers=self._workers, streams=self._streams)
         match route:
@@ -664,9 +660,7 @@ class PageApp:
                     include_in_schema=listed,
                 )
             case WriteRoute(_, methods, handler, op):
-                guard = (
-                    [Depends(write_guard)] if prefix else []
-                )  # `prefix` is `/api`: the intake and `/graphql` answer to their own
+                guard = [Depends(write_guard)] if prefix else []  # `prefix` is `/api`: the intake answers to its own
                 return FastRoute(
                     prefix + at, handler, op=op, methods=list(methods), dependencies=guard, middleware=[traced]
                 )
@@ -747,7 +741,7 @@ def page_app(
     )
     app = PageApp(
         api_routes(api),
-        [*metrics.routes, *graphql.routes, *intake.routes],
+        [*metrics.routes, *intake.routes],
         static,
         feed.machines.keys(),
         api,
