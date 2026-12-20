@@ -83,7 +83,7 @@ class MachinePlacer:
         if not db.execute(_MARK, {"of_event": event_id}).rowcount:
             return
         if event.machine in latest.MACHINES:  # its row is the bucket's, which no SQLite write follows
-            self._place_latest(db, event, task)
+            self._place_latest(db.engine, event, task)
             return
         if (placed := self._placer.place(self._load(db, event.machine, task), event)) is None:
             return
@@ -98,7 +98,14 @@ class MachinePlacer:
             save(db, machine, key, agent, task=of_task)
         card_fields.restate_phase(db, {key}, self._drawn, self._roles)
 
-    def _place_latest(self, db: Connection, event: MachineEvent, task: str) -> None:
+    def place_latest(self, engine: Engine, fields: Mapping[str, Any]) -> None:
+        """Place an entry of a `latest.MACHINES` machine in the bucket, once the store's writer has appended it."""
+        if (event := event_of(fields)) is None or event.machine not in self._drawn:
+            return
+        if event.machine in latest.MACHINES and (task := event.task or event.run) is not None:
+            self._place_latest(engine, event, task)
+
+    def _place_latest(self, engine: Engine, event: MachineEvent, task: str) -> None:
         def place(before: dict | None) -> dict | None:
             placed = self._placer.place(before, event)
             if placed is None:
@@ -106,7 +113,7 @@ class MachinePlacer:
             agent = placed[2]
             return None if agent.get("gone") else agent  # a session that ended leaves no row
 
-        latest.of(db.engine).swap(event.machine, task, place)
+        latest.of(engine).swap(event.machine, task, place)
 
     @staticmethod
     def _load(db: Connection, machine: str, task: str) -> dict | None:

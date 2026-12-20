@@ -6,11 +6,9 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 """
 
 import sys
-import threading
 import uuid
 from collections import Counter
-from collections.abc import Collection, Generator, Iterable
-from contextlib import contextmanager
+from collections.abc import Collection, Iterable
 from functools import cache
 from pathlib import Path
 from typing import NamedTuple
@@ -61,7 +59,6 @@ class DocIndex:
     def __init__(self, root: Path, engine: Engine | None = None) -> None:
         self.root = root
         self.engine = engine
-        self._block = threading.local()
 
     def _rows(self, *clauses, ordered: bool = False, offset: int = 0, limit: int | None = None) -> list[Entry]:
         if self.engine is None:
@@ -112,34 +109,6 @@ class DocIndex:
             return 0
         with connected(self.engine) as db:
             return int(db.exec_driver_sql(_HIGHEST).scalar() or 0)
-
-    @contextmanager
-    def reading(self, tasks: Collection[str]) -> Generator[None]:
-        """Within the block this thread's `owned_by` answers each of the task keys `tasks` from one read of them all, made on entry."""
-        held: dict[str, list[str]] = {}
-        if tasks and self.engine is not None:
-            query = (
-                select(_TASKS.c.key, documents.c.key)
-                .select_from(documents.join(_TASKS, _TASKS.c.id == documents.c.task_id))
-                .where(_TASKS.c.key.in_(tasks))
-                .order_by(documents.c.path)
-            )
-            with connected(self.engine) as db:
-                held = {key: [] for key in tasks}
-                for task, doc in db.execute(query):
-                    held[task].append(doc)
-        self._block.held = held
-        try:
-            yield
-        finally:
-            self._block.held = {}
-
-    def owned_by(self, task: str, uuid: str) -> list[str]:
-        """The ids of the docs the task `task`, of UUID `uuid`, owns: from the block's one read when it holds the task."""
-        held = getattr(self._block, "held", {})
-        if task not in held:
-            return self.owned(uuid)
-        return sorted(dict.fromkeys(held[task]), key=lambda doc: int(doc.removeprefix("doc-") or 0))
 
     def owned(self, owner: str, *, milestone: bool = False) -> list[str]:
         """The ids of the docs the task or milestone with UUID `owner` owns, open and archived, by number then path."""

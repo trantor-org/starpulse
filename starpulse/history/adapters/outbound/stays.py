@@ -194,12 +194,7 @@ def of_tasks(
     """Each state each of `tasks` has left, oldest first, on `machine` or on every machine when None, read by UUID for all
     of them at once: when it entered it, for how many `seconds` (None while it is open), whether it is `reconstructed`
     (never), and its `spend` per model and effort pair (`[]` for none). `live` adds the open ones."""
-    return {task: [_stay(*row) for row in rows] for task, rows in _computed(engine, tasks, machine, live).items()}
-
-
-def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: bool) -> dict[str, list[tuple]]:
-    """Each Stay of `tasks` as (machine, state, entered at, seconds, spend pairs)."""
-    found: dict[str, list[tuple]] = {task: [] for task in tasks}
+    found: dict[str, list[dict[str, Any]]] = {task: [] for task in tasks}
     params = {"tasks": json.dumps(list(found)), "machine": machine or None, "live": live}
     with engine.connect() as db:
         stays = json.loads(db.exec_driver_sql(_STAYS, params).scalar_one())
@@ -212,20 +207,17 @@ def _computed(engine: Engine, tasks: Iterable[str], machine: str | None, live: b
         entered_at, left_at = float(entered), None if left == "NULL" else float(left)
         held, at = points.get(task, []), times.get(task, [])
         inside = held[bisect_left(at, entered_at) : len(held) if left_at is None else bisect_left(at, left_at)]
-        seconds = None if left_at is None else float(span)
-        found[task].append((machine_name, state, entered_at, seconds, _pairs(inside) if inside else []))
+        found[task].append(
+            {
+                "machine": machine_name,
+                "state": state,
+                "enteredAt": entered_at,
+                "seconds": None if left_at is None else float(span),
+                "reconstructed": False,
+                "spend": _pairs(inside) if inside else [],
+            }
+        )
     return found
-
-
-def _stay(machine: str, state: str, entered_at: float, seconds: float | None, spent: list) -> dict[str, Any]:
-    return {
-        "machine": machine,
-        "state": state,
-        "enteredAt": entered_at,
-        "seconds": seconds,
-        "reconstructed": False,
-        "spend": spent,
-    }
 
 
 def _pairs(points: Iterable[tuple]) -> list[dict[str, Any]]:

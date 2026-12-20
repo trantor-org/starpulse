@@ -8,7 +8,7 @@ from datetime import datetime
 from functools import cache
 from typing import Any, cast
 
-from pydantic_core import from_json, to_json
+from pydantic_core import from_json
 from sqlalchemy import (
     CompoundSelect,
     Connection,
@@ -178,29 +178,6 @@ class ReadModel:
             params = {**bound, "since": stored(since), **hot_sql.done_params(done)}
             return from_json(db.exec_driver_sql(sql, params).scalar_one())
 
-    def cards(
-        self,
-        done: str,
-        since: float,
-        shape: hot_sql.Shape,
-        *,
-        parts: bool = False,
-        attention: str = "",
-        only: Collection[str] | None = None,
-    ) -> list[Any]:
-        """The live Tasks as `hot_sql.cards` has them: each card's JSON text of `shape`, and with `parts` the row
-        parts the feed draws the rest of its fields from; with `only`, just those of that id set."""
-        named = {} if only is None else {"only": to_json(list(only)).decode()}
-        with self._reading() as db:
-            params = {**named, "since": stored(since), "attention": attention, **hot_sql.done_params(done)}
-            texts, held = db.exec_driver_sql(hot_sql.cards(shape, parts, only is not None), params).one()
-        found = sorted(
-            zip(from_json(held), texts.split("\x1e") if texts else [], strict=True), key=lambda row: row[0][0]
-        )
-        if not parts:
-            return [hot_sql.CardText(card) for _, card in found]
-        return [hot_sql.CardRow(card, *item) for item, card in found]
-
     def page(
         self,
         done: str,
@@ -212,8 +189,8 @@ class ReadModel:
         after: tuple[float, str] | None = None,
         attention: str = "",
     ) -> list[hot_sql.CardRow]:
-        """Up to `limit` of the Tasks `selection` keeps past `after`, in the list's order, each as `cards` has one with
-        its parts."""
+        """Up to `limit` of the Tasks `selection` keeps past `after`, in the list's order, each its card's JSON text of
+        `shape` and the row parts the feed draws the rest of its fields from."""
         sql, bound = hot_sql.page(shape, selection, after)
         with self._selecting(selection) as db:
             params = {
@@ -245,28 +222,6 @@ class ReadModel:
                 driver = cast(sqlite3.Connection, db.connection.driver_connection)
                 driver.create_function("py_lower", 1, str.lower, deterministic=True)
             yield db
-
-    def archived(
-        self,
-        before: float | None,
-        limit: int | None,
-        milestone: str | None = None,
-        ids: Collection[str] | None = None,
-        since: float | None = None,
-        offset: int = 0,
-        label: str | None = None,
-        described: bool = False,
-    ) -> list[dict[str, Any]]:
-        """Up to `limit` (None: every one) archived Tasks changed before `before` (None: any time), newest first, of
-        `milestone`, of `ids`, changed at or after `since` and carrying `label` when given; a limited read skips the
-        newest `offset`. `described` adds each one's description."""
-        if ids is not None and not ids:
-            return []  # a board read asks this of its done Tasks, and with none done a query is only a wait for the GIL
-        with self._reading() as db:
-            found = db.exec_driver_sql(
-                *hot_sql.archived(before, limit, milestone, ids, since, offset, label, described)
-            )
-            return from_json(found.scalar_one())
 
     def dependencies_of(self, ids: Collection[str]) -> dict[str, list[str]]:
         """The dependencies of each Task `ids` names, an id of any case (Task ids are upper case), archived Tasks included."""
@@ -408,7 +363,7 @@ class ReadModel:
             "updated_on": func.json(func.printf("%!.17g", epoch(found.c.updated_on))),
         }
         entry = func.json_object(*(part for named in values.items() for part in named))
-        with self._reading() as db:  # one row (`hot_sql.cards`)
+        with self._reading() as db:  # one row (`hot_sql.page`)
             listed = from_json(db.execute(select(func.json_group_array(entry))).scalar_one())
         return sorted(listed, key=lambda row: row["id"])
 

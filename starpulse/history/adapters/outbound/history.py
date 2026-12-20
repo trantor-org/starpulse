@@ -12,6 +12,7 @@ The task's reads take the paths back from here.
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
+from functools import partial
 from typing import Any
 from uuid import uuid7
 
@@ -35,6 +36,7 @@ from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import sqlite
 
 from starpulse.event_log import events as machine_events
+from starpulse.event_log import held as held_reads
 from starpulse.event_log import lane_events, machine_refs
 from starpulse.event_log.event_log import WAL_SIZE_LIMIT, queue_event, store_engine
 from starpulse.event_log.lane_import import Change
@@ -50,6 +52,8 @@ from starpulse.event_log.tables import (
     epoch,
 )
 from starpulse.event_log.tables import machine_events as _machine_events
+from starpulse.event_log.writer import client as writer_client
+from starpulse.event_log.writer.writes import RecordLane
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
@@ -372,7 +376,8 @@ class HistoryStore:
             insert = self._insert(_machine_events).values(named | stamp).on_conflict_do_nothing()
             written = db.execute(insert, {"task_key": task})
             if written.rowcount:
-                self._moved(db, task, row, before and before[1], _depth(fields))
+                if (edge := self._edge(row, before and before[1])) is not None:
+                    self._queue_move(db, task, row, edge, _depth(fields))
                 if not task and row["run"] is not None and row["machine"] not in RUN_TRAIL_MACHINES:
                     # an event with no task keeps only its latest state
                     db.execute(_OLDER_RUN_ROWS, {"run": row["run"], "machine": row["machine"]})
@@ -380,16 +385,42 @@ class HistoryStore:
     def _count_move(self, db: Connection, task: str | None, row: dict, fields: Mapping[str, Any]) -> None:
         """Count the move the event takes, from the state its machine's row holds for the task or run (or its pull
         request): no row of the event is kept. The move's length runs from the row's last move."""
-        key = task or row["run"]
-        if key is None:
+        if (key := task or row["run"]) is None:
             return
+        edge, count = self._taken(key, row, fields)
+        if edge is not None:
+            self._queue_move(db, task, row, edge, _depth(fields))
+        count()
+
+    def _taken(
+        self, key: str, row: Mapping[str, Any], fields: Mapping[str, Any]
+    ) -> tuple[tuple[str, str] | None, Callable[[], None]]:
+        """A state-only event's edge from where `key` stands now, and what counts its move."""
         before, since = self._standing(row["machine"], key, fields.get("data"))
         drawn = self._machines.get(row["machine"])
         table = None if drawn is None else Transitions(drawn)
         state = None if table is None else _after(table, before or table.initial, row["event"], None)
-        at = row["occurred_on"]
-        self._moved(db, task, row, before, _depth(fields))
-        machine_moves.add(row["machine"], before or "", state or "", 0.0 if since is None else at - since)
+        count = partial(
+            machine_moves.add,
+            row["machine"],
+            before or "",
+            state or "",
+            0.0 if since is None else row["occurred_on"] - since,
+        )
+        return self._edge(row, before), count
+
+    def state_only(self, fields: Mapping[str, Any]) -> tuple[tuple[str, str] | None, Callable[[], None]]:
+        """What the store's writer cannot read of a state-only machine's event: the edge it takes, and what counts its
+        move once the writer has queued it. No edge, and nothing to count, for any other event."""
+        row = machine_row("", fields)
+        key = fields.get("task") or row["run"]
+        if (
+            row["machine"] not in STATE_ONLY_MACHINES
+            or key is None
+            or row["occurred_on"] < machine_events.EARLIEST_TIME
+        ):
+            return None, lambda: None
+        return self._taken(key, row, fields)
 
     def _standing(self, machine: str, key: str, data: Mapping[str, Any] | None) -> tuple[str | None, float | None]:
         """The state `key` stands in on a state-only `machine` and since when: a harness task's or session's row in
@@ -401,16 +432,18 @@ class HistoryStore:
         agent = self._board.machine_task(machine, key)
         return (None, None) if agent is None else (agent["state"], agent["active"])
 
-    def _moved(self, db: Connection, task: str | None, row: dict, before: str | None, depth: int) -> None:
-        """Put the edge the event took, on a machine history draws, on the log's moves stream, with the `depth` of policy
-        actions that led to it."""
+    def _edge(self, row: Mapping[str, Any], before: str | None) -> tuple[str, str] | None:
+        """The edge the event takes from `before` on a machine history draws."""
         if (drawn := self._machines.get(row["machine"])) is None:
-            return
+            return None
         table = Transitions(drawn)
         source = before or table.initial
-        if (target := table.target(source, row["event"])) is None:
-            return
-        move = {"machine": row["machine"], "event": row["event"], "from": source, "to": target}
+        target = table.target(source, row["event"])
+        return None if target is None else (source, target)
+
+    def _queue_move(self, db: Connection, task: str | None, row: dict, edge: tuple[str, str], depth: int) -> None:
+        """Put the edge on the log's moves stream, with the `depth` of policy actions that led to it."""
+        move = {"machine": row["machine"], "event": row["event"], "from": edge[0], "to": edge[1]}
         named = {name: value for name, value in (("task", task), ("run", row["run"])) if value}
         led = {"depth": depth} if depth else {}
         queue_event(db, machine_events.MOVES_STREAM, move | named | led, f"move:{row['event_id']}")
@@ -465,8 +498,23 @@ class HistoryStore:
         A source's change (`<source>/<id>`) repeats only the last status of the same source's task: two sources may
         key a task alike. The lane `event` (the `board:lanes` fields, under `event_id`) a change writes is saved in the
         same transaction: both land or neither does. The row keeps the `actor` that made the change, else the `event`'s.
-        With `connection`, all of it joins the caller's transaction.
+        With `connection`, all of it joins the caller's transaction; without one the store's writer makes it, where
+        this process routes to it.
         """
+        if connection is None and writer_client.routes(self.engine.url.database):
+            with self.engine.connect() as db:
+                status_key = state_index(db, TASK_MACHINE).key_of(status) or status
+            change = RecordLane(
+                event_id=event_id,
+                task=task,
+                status=status_key,
+                at=at,
+                actor=actor or (event or {}).get("actor"),
+                event=None if event is None else dict(event),
+            )
+            if (written := writer_client.send(self.engine.url.database, change)) is not None:
+                held_reads.drop(self.engine)
+                return written
         with nullcontext(connection) if connection is not None else self.engine.begin() as db:
             written = self._fold_lane(db, event_id, task, status, at, actor or (event or {}).get("actor"))
             if written and event is not None:
@@ -589,18 +637,23 @@ class HistoryStore:
         working: str,
         done: str,
         quiet: Iterable[tuple[float, float]] | None = None,
-    ) -> tuple[dict[str, str], dict[str, float], dict[str, float] | None, dict[tuple[str, str], float]] | None:
-        """The seconds per phase of the work that reached `done` at `at`, the silent ones of each and its seconds per
-        (phase, step) (`spend.time_in_phases`), under the task's `kind`, `size`, `effort` and `model` labels, each
+    ) -> (
+        tuple[dict[str, str], dict[str, float], dict[str, float] | None, dict[tuple[str, str], float], dict[str, float]]
+        | None
+    ):
+        """The seconds per phase of the work that reached `done` at `at`, the silent ones of each, its seconds per
+        (phase, step) and per qa lens (`spend.time_in_phases`), under the task's `kind`, `size`, `effort` and `model` labels, each
         `unknown` when unrecorded; None for no time in `working`."""
         held = task_stays(self.engine, [task], live=True)[task]
-        seconds, silent, stepped, model = time_in_phases(held, machine, working, done, at, quiet)
+        with self.engine.connect() as db:
+            reviews = [(when, event) for when, event, _ in trajectory_rows.path_of(db, task, "qa")]
+        seconds, silent, stepped, lenses, model = time_in_phases(held, machine, working, done, at, quiet, reviews)
         if not seconds:
             return None
         names = ("kind", "size", "effort")
         facts = self._facts([task], *names).get(task, {})
         labels = {name: str(facts.get(name) or "unknown") for name in names}
-        return labels | {"model": model or "unknown"}, seconds, silent, stepped
+        return labels | {"model": model or "unknown"}, seconds, silent, stepped, lenses
 
     def finish_time(
         self, task: str, at: float, working: str, ends: Collection[str | None]
@@ -629,10 +682,6 @@ class HistoryStore:
             "stateTimes": found.get("state_times", {}),
         }
 
-    def plan_revisions(self, task: str) -> int:
-        """How many times the task's plan was rewritten after work began."""
-        return self._facts([task], "plan_revisions").get(task, {}).get("plan_revisions", 0)
-
     def sessions(self, tasks: Iterable[str]) -> dict[str, list[dict]]:
         """Each task's `{session, pinned_at}` for each session a claim pinned to it, once, at its first pin, oldest first."""
         asked = list(tasks)
@@ -642,19 +691,6 @@ class HistoryStore:
     def _facts(self, tasks: Sequence[str], *names: str) -> dict[str, dict]:
         with self.engine.connect() as db:
             return rows.facts(db, tasks, *names)
-
-    def machine_path(self, task: str, flow: str) -> tuple[list[dict], int]:
-        """The events of the task, or of the run with that id, on `flow` as `{at, event, state}` in order, and their
-        count: a task's from its Trajectory, a run's from its latest machine-event row."""
-        c = _machine_events.c
-        with self.engine.connect() as db:
-            rows: list[tuple[float, str, str | None]] = trajectory_rows.path_of(db, task, flow)
-            if not rows:
-                query = select(epoch(c.occurred_on), c.event, machine_refs.key_of(c.state_id)).where(
-                    c.run == task, c.machine_id == machine_refs.id_of(flow)
-                )
-                rows = [(float(row[0]), str(row[1]), row[2]) for row in db.execute(query.order_by(*_STEP_ORDER)).all()]
-        return machine_steps(self._machines[flow], rows)
 
     def trajectory(self, task: str) -> list[dict]:
         """The task's points, oldest first, as `{at, machine, event, state, version}`: each machine event on a drawn
@@ -679,23 +715,6 @@ class HistoryStore:
             for at, state, version in lanes
         ]
         return sorted(points, key=lambda point: point["at"])
-
-    def machine_states(self, task: str) -> list[dict]:
-        """Where the task stands now on each machine it took an event on, in the order it first did, as `{machine,
-        state, since}`: `since` is when it entered that state, which an event that keeps it leaves; on a machine that keeps
-        no history it is the time of its newest event."""
-        now: dict[str, dict] = {}
-        for point in self.trajectory(task):
-            machine, state = point["machine"], point["state"]
-            if machine != BOARD_MACHINE and now.get(machine, {}).get("state") != state:
-                now[machine] = {"machine": machine, "state": state, "since": point["at"]}
-        if (agent := self._board.machine_task("harness", task)) is not None:  # a machine that keeps no history
-            now["harness"] = {"machine": "harness", "state": agent["state"], "since": agent["active"]}
-        prs = [(pr["repo"], pr["number"]) for pr in self._board.stored_prs([task]).get(task, [])]
-        if standing := self._check_standings(self.engine, tuple(prs)):  # stands where its newest checks verdict left it
-            state, since = max(standing.values(), key=lambda held: held[1])
-            now["pr-checks"] = {"machine": "pr-checks", "state": state, "since": since}
-        return list(now.values())
 
     def task_events(self, task: str, since: float) -> list[dict]:
         """The task's events on every drawn machine since epoch `since`, oldest first, as `{at, machine, event, from,

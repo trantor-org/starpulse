@@ -191,7 +191,8 @@ def time_in_phases(
     done: str,
     at: float,
     quiet: Iterable[tuple[float, float]] | None = None,
-) -> tuple[dict[str, float], dict[str, float] | None, dict[tuple[str, str], float], str]:
+    reviews: Iterable[tuple[float, str]] = (),
+) -> tuple[dict[str, float], dict[str, float] | None, dict[tuple[str, str], float], dict[str, float], str]:
     """The seconds the task of `held` (`stays.of_tasks`, open ones too) spent in the board lane `working` per phase, since
     it last reached `done` before `at`, how many of each phase's fell in a silence of `quiet` (None with no `quiet`),
     and the model that did that work ("" for none). The phase is the one `machine`
@@ -201,7 +202,9 @@ def time_in_phases(
 
     With them, the seconds per (phase, step) of `qa` and `deliver`: each is also a machine and a step one of its states,
     the state's Stays clipped to the time the task spent in the lane in that phase. A `deliver` Stay opened during
-    `build` is booked to no step (a mid-build lint leaves one); a `qa` one is, as a round opens a moment before its phase."""
+    `build` is booked to no step (a mid-build lint leaves one); a `qa` one is, as a round opens a moment before its phase.
+
+    Then the seconds per qa lens, from `reviews`, the qa machine's events as (time, event) (`_lens_seconds`)."""
     board = [stay for stay in held if stay["machine"] == "board" and stay["enteredAt"] < at]
     since = max((stay["enteredAt"] for stay in board if stay["state"] == done), default=0.0)
     worked = [
@@ -240,7 +243,8 @@ def time_in_phases(
     model = max(weight, key=weight.__getitem__, default="")
     spent = {name: value for name, value in seconds.items() if value > 0}
     stepped = _step_seconds(held, spans, marks, since)
-    return spent, None if silences is None else {name: silent[name] for name in spent}, stepped, model
+    lenses = _lens_seconds(event for event in reviews if since < event[0] <= at)
+    return spent, None if silences is None else {name: silent[name] for name in spent}, stepped, lenses, model
 
 
 def _step_seconds(
@@ -258,6 +262,20 @@ def _step_seconds(
                 left = end if stay["seconds"] is None else min(end, stay["enteredAt"] + stay["seconds"])
                 if (spent := left - max(start, stay["enteredAt"])) > 0:
                     found[name, stay["state"]] += spent
+    return dict(found)
+
+
+def _lens_seconds(reviews: Iterable[tuple[float, str]]) -> dict[str, float]:
+    """The seconds each lens of a qa round ran, from its `<LENS>_STARTED` to its own `<LENS>_ENDED`. The lenses run in
+    parallel, so they can sum to more than the phase; a lens with no end recorded has no time."""
+    started: dict[str, float] = {}
+    found: dict[str, float] = defaultdict(float)
+    for at, event in reviews:
+        lens, _, edge = event.rpartition("_")
+        if edge == "STARTED":
+            started[lens] = at
+        elif edge == "ENDED" and lens in started:
+            found[lens.lower()] += at - started.pop(lens)
     return dict(found)
 
 

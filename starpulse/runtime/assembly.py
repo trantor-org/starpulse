@@ -17,7 +17,7 @@ from starpulse.board.model.feed.keep import Keep
 from starpulse.board.model.writes import ENGINE_WRITERS, TASK_ACTOR
 from starpulse.event_log import events as machine_events
 from starpulse.event_log import latest
-from starpulse.event_log.event_log import EventLog, write_in_append
+from starpulse.event_log.event_log import EventLog, Followed, Sent, write_in_append
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.readmodel.read_model import ReadModel
 from starpulse.event_log.wake import StopEvent
@@ -254,7 +254,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
 
 def write_history_with_events(configured: Path | None) -> None:
     """Have this process write each machine event's history rows and place it on its task's machine row in the
-    transaction that appends it, and keep the latest rows of the harness machine in the `latest` bucket the config names.
+    transaction that appends it (the store's writer does both for a process that routes to it), and keep the latest rows of the harness machine in the `latest` bucket the config names.
 
     `configured` is the `--config` it was started with. The config and the store are read at its first such append, or at `warm_in_append`, which the API worker calls once its store is open."""
 
@@ -263,8 +263,10 @@ def write_history_with_events(configured: Path | None) -> None:
         config = load(path)
         base = path.parent if path else Path.cwd()
         board, machines, *_ = declared(config, base)
-        record = history_store(config, base, machines).write_machine
-        place = MachinePlacer(machines, board.keys).write
+        history = history_store(config, base, machines)
+        record = history.write_machine
+        placer = MachinePlacer(machines, board.keys)
+        place = placer.write
 
         def write(db: Connection, event_id: str, fields: dict) -> None:
             record(db, event_id, fields)
@@ -276,7 +278,17 @@ def write_history_with_events(configured: Path | None) -> None:
             except Exception:
                 logger.warning("the latest bucket did not place %s; its history rows are kept", event_id, exc_info=True)
 
-        return write
+        def sent(fields: Mapping[str, Any]) -> Sent:
+            edge, count = history.state_only(fields)
+
+            def after(new: bool) -> None:
+                if new:
+                    placer.place_latest(history.engine, fields)
+                    count()
+
+            return Sent(board.keys, edge, after)
+
+        return Followed(write, sent)
 
     write_in_append(machine_events.STREAM, build)
     latest.use(lambda: _latest_bucket(configured))

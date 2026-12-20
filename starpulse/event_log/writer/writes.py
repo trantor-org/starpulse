@@ -25,6 +25,7 @@ __all__ = [
     "PutHarnessConfig",
     "PutSchedulerSettings",
     "PutUiPreferences",
+    "RecordLane",
     "SetHarness",
     "SetLimits",
     "SetQuietHours",
@@ -53,6 +54,10 @@ class Write(BaseModel):
 
     name: ClassVar[str]
     repeatable: ClassVar[bool] = False
+
+    def resent(self, answer: Any) -> Any:
+        """The answer of a send repeated after the writer went before answering the first."""
+        return answer
 
     def message(self) -> bytes:
         """The request line that asks the writer to make this write."""
@@ -213,9 +218,11 @@ class JudgeTaskWrite(Write):
 
 
 class AppendEvent(Write):
-    """Queue `fields` as event `event_id` of `stream` and, for a machine event, place it on its task's machine row and
-    card in the same transaction; an event the outbox still holds is neither queued nor placed again. The writer leaves a
-    machine kept in the `latest` bucket to its caller. `task_keys` is the pattern a whole task key matches, None for any."""
+    """Queue `fields` as event `event_id` of `stream` and, for a machine event, keep its history rows and place it on its
+    task's machine row and card in the same transaction; an event the outbox still holds is only answered. The answer is
+    `[cursor, whether this write queued it]`. The writer leaves a machine kept in the `latest` bucket to its caller.
+    `task_keys` is the pattern a whole task key matches, None for any; `edge` the `(from, to)` a state-only machine's
+    event took."""
 
     name: ClassVar[str] = "append_event"
     repeatable: ClassVar[bool] = True
@@ -223,14 +230,26 @@ class AppendEvent(Write):
     event_id: str
     fields: dict[str, Any]
     task_keys: str | None = None
+    edge: tuple[str, str] | None = None
 
     @classmethod
-    def of(cls, stream: str, event_id: str, fields: dict[str, Any], keys: TaskKeys | None) -> AppendEvent:
+    def of(
+        cls,
+        stream: str,
+        event_id: str,
+        fields: dict[str, Any],
+        keys: TaskKeys | None,
+        edge: tuple[str, str] | None = None,
+    ) -> AppendEvent:
         """The append that places only a task `keys` names."""
         pattern = None
         if keys is not None:
             pattern = ("(?i)" if keys.key.flags & re.IGNORECASE else "") + keys.key.pattern
-        return cls(stream=stream, event_id=event_id, fields=fields, task_keys=pattern)
+        return cls(stream=stream, event_id=event_id, fields=fields, task_keys=pattern, edge=edge)
+
+    def resent(self, answer: Any) -> Any:
+        """The first send may have queued the event and its caller never heard, so what follows it is still to run."""
+        return [answer[0], True]
 
     def apply(self, db: Connection) -> None:
         from starpulse.event_log.event_log import IN_APPEND, _savepoint, insert_event  # noqa: PLC0415 - imports this
@@ -238,3 +257,17 @@ class AppendEvent(Write):
         _, inserted = insert_event(db, self.stream, self.fields, self.event_id)
         if inserted and (build := IN_APPEND.get(self.stream)):
             _savepoint(db, self.event_id, build(), db, self.event_id, self.fields)
+
+
+class RecordLane(Write):
+    """Keep `task`'s move into lane `status` at `at` and, when it is written, queue the lane entry `event` under the same
+    id; a move that repeats the last lane or one the history holds writes nothing. The answer is whether it wrote."""
+
+    name: ClassVar[str] = "record_lane"
+    repeatable: ClassVar[bool] = True
+    event_id: str
+    task: str
+    status: str
+    at: float
+    actor: str | None
+    event: dict[str, Any] | None

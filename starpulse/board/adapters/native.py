@@ -22,7 +22,7 @@ from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import index_of
-from starpulse.board.adapters.native_reads import _archived_from, _reading, _served, _standing, _state_from, _statuses
+from starpulse.board.adapters.native_reads import _archived_from, _served, _standing, _state_from, _statuses
 from starpulse.board.adapters.native_record import (
     _set_front,
     _Spelled,
@@ -415,7 +415,6 @@ class NativeBoard:
         self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
         self._machines, self._cues = project.machines, project.cues
         self._standing = _standing(replace(guard, key_of=roles.key_of), view)
-        self._reading = _reading(view, docs_index)
         self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
         self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
         self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
@@ -603,10 +602,6 @@ class NativeBoard:
         """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's
         `read` and `edit` of the task answer from it until the edit writes, and a write gives the feed the row to judge by."""
         return self._view.one_row(task)
-
-    def reading(self, tasks: Collection[str]) -> AbstractContextManager[Any]:
-        """A block in which this thread's `read` and `read_archived` of the tasks named answer from one read of them all."""
-        return self._reading(tasks)
 
     def milestones(self) -> list[Mapping[str, Any]]:
         """Every open milestone as `{id, title, outcome, specs, adrs, retro, description}`, oldest id first."""

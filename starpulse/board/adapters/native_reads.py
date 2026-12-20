@@ -5,8 +5,7 @@
 
 import json
 import threading
-from collections.abc import Callable, Collection, Generator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -89,17 +88,6 @@ def _archived_from(view: TaskView) -> Callable[[str], bool]:
     return archived
 
 
-def _reading(view: TaskView, docs: DocIndex) -> Callable[[Collection[str]], AbstractContextManager[Any]]:
-    """The block in which a read of the tasks named takes their rows and their owned docs each from one read of them all."""
-
-    @contextmanager
-    def reading(tasks: Collection[str]) -> Generator[None]:
-        with view.reading(tasks), docs.reading(tasks):
-            yield
-
-    return reading
-
-
 def _served(
     view: TaskView,
     docs: DocIndex,
@@ -121,7 +109,7 @@ def _served(
             return None
         record = _record_from(row, spelled)
         record["documentation"] = [
-            *docs.owned_by(row["id"], row["uuid"]),
+            *docs.owned(row["uuid"]),
             *(link for link in record["documentation"] if not doc_id(link)),
         ]
         return {**record, "start_criteria": [] if archived else _live_criteria(record, lane, done, waiting)}

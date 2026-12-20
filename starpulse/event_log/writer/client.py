@@ -26,6 +26,7 @@ __all__ = [
     "WriteOutcomeUnknown",
     "WriteRefused",
     "route_to_writer",
+    "routes",
     "send",
     "write",
 ]
@@ -66,11 +67,16 @@ def route_to_writer() -> None:
     _routed = True
 
 
+def routes(database: str | None) -> bool:
+    """Whether this process sends the writes of the store file `database` to its writer."""
+    return _routed and database not in (None, "", ":memory:")
+
+
 def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | None = None) -> None:
     """Make `change` on `engine`'s store: by its writer when this process routes to one that `serve` holds a socket
     for, which judges it, else here. Here `direct`, the Python rules, judges it and names the write to apply, None for one
     that only judged; without it `change` applies as it is."""
-    if send(engine.url.database, change):
+    if send(engine.url.database, change) is not None:
         return
     if (here := change if direct is None else direct()) is None:
         return
@@ -78,12 +84,12 @@ def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | No
         here.apply(db)
 
 
-def send(database: str | None, change: Write) -> bool:
-    """Whether the writer of the store file `database` made `change`; False when no writer holds it, so the caller makes
-    it itself. Raises `WriteOutcomeUnknown`, `WriteFailed`, `WriteRefused`, `WriteInvalid`, and `OperationalError` for a
+def send(database: str | None, change: Write) -> Any:
+    """What the writer of the store file `database` answered for making `change`, True for a write that answers nothing
+    more; None when no writer holds it, so the caller makes it itself. Raises `WriteOutcomeUnknown`, `WriteFailed`, `WriteRefused`, `WriteInvalid`, and `OperationalError` for a
     store the writer could not write, as a write of the caller's own would."""
-    if not _routed or database is None or database in ("", ":memory:"):
-        return False
+    if database is None or not routes(database):
+        return None
     path, message = writer_socket_path(database), change.message()
     sent = _clock()
     deadline = sent + WAIT_S
@@ -93,7 +99,7 @@ def send(database: str | None, change: Write) -> bool:
             reply = _exchange(path, message, left)
         except (FileNotFoundError, ConnectionRefusedError) as exc:
             if not taken:
-                return False
+                return None
             raise WriteOutcomeUnknown("the writer is gone") from exc
         except BlockingIOError:  # the socket's backlog is full
             time.sleep(0.01)  # adr-exempt: retry
@@ -110,7 +116,8 @@ def send(database: str | None, change: Write) -> bool:
                 # its wait runs from its first send to the start of its work; a writer of the release before names none
                 waited = _clock() - sent - lock["worked"] if "worked" in lock else lock["waited"]
                 write_timing.observe("writer", waited, lock.get("held"))
-            return _answered(reply)
+            answer = _answered(reply)
+            return change.resent(answer) if taken else answer
     raise WriteOutcomeUnknown(f"the writer did not answer in {WAIT_S:.0f} s")
 
 
@@ -131,9 +138,9 @@ def _exchange(path: Path, message: bytes, wait: float) -> dict[str, Any]:
     return json.loads(received)
 
 
-def _answered(reply: dict[str, Any]) -> bool:
+def _answered(reply: dict[str, Any]) -> Any:
     if "ok" in reply:
-        return True
+        return reply["ok"]
     if "refused" in reply:
         raise WriteRefused(reply["refused"])
     if "invalid" in reply:
