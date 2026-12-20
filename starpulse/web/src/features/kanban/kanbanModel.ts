@@ -318,7 +318,7 @@ export function kanbanTasks(sky: Sky): KanbanTask[] {
       id: a.id, title: a.title, lane: a.state, milestone: a.milestone ?? "", labels: a.labels ?? [], assignee: a.assignee ?? "", model: a.model, effort: a.effort ?? "", dependencies, parks: a.incident_parks, openParks: a.incident_parks?.filter((q) => open.has(q.id)),
       openDeps: dependencies.filter((d) => open.has(waitedKey(d))).length, prs, pauseReason: a.pause_reason ?? "",
       live: latest ? { machine: latest.flow, state: latest.flow === "ci" ? ciState(latest.state, prs) : latest.state, at: latest.at, source: sky.flows[latest.flow]?.machine.source, skill: skillOf(sky.flows, latest.flow) } : null,
-      worked: a.worked, timeBudget: a.timeBudget, frozen: a.frozen ?? null, sessionActivity: sky.sessions && a.assignee && a.state === roles.working ? holderActivity(harness.get(a.id) ?? [], a.assignee) : a.session_activity ?? null, awaiting: a.awaiting ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
+      worked: a.worked, timeBudget: a.timeBudget, frozen: a.frozen ?? null, sessionActivity: sky.sessions && a.assignee && a.state === roles.working ? holderActivity(harness.get(a.id) ?? [], a.assignee) : null, awaiting: a.awaiting ?? null, waitsOn: waitsOn(a, roles), moves: a.moves ?? {}, entered: a.entered ?? 0, created: a.created ?? null, workableSince: a.workable_since ?? null,
       machines: sessions.get(a.id) ?? [],
       phase: climb(sky, a.id),
       ...(a.criteria ? { acceptanceCriteria: numbered(a.criteria) } : {}),

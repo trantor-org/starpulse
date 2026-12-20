@@ -1,7 +1,6 @@
 // A View model as the page holds it, and one `TaskChange` of the Tasks stream applied to what a page holds.
 
-import type { Card, Counts, StarStep, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
-import { keep } from "./same";
+import type { Card, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
 import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
 
 /** The newest steps a row's trail keeps. */
@@ -10,7 +9,7 @@ export const TRAIL = 5;
 /** What a field a Card leaves out holds. */
 const BLANK = {
   title: "", previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: null, tier: "", type: "", source: "", impact: "", urgency: "",
-  model: null, effort: null, labels: [], dependencies: [], waitingForRoom: null, sessionActivity: null, awaiting: null, frozen: null, startCriteria: [],
+  model: null, effort: null, labels: [], dependencies: [], waitingForRoom: null, awaiting: null, frozen: null, startCriteria: [],
   pauseReason: "", worked: null, timeBudget: null, rel: { pull_requests: [] },
 } satisfies Partial<TaskSummary>;
 
@@ -67,32 +66,14 @@ function leave(held: Held, id: string): boolean {
 }
 
 /** `held` with one change of the Tasks stream applied; whether anything differs. */
-export function foldTaskChange(held: Held, { id, event, card, counts, step }: TaskChange): boolean {
-  const refreshed = counts ? recounted(held, counts) : false;
-  if (event) return [moveRow(held, id, event), stepped(held, id, step)].some(Boolean) || refreshed;
-  if (!card) return leave(held, id) || refreshed;
+export function foldTaskChange(held: Held, { id, event, card }: TaskChange): boolean {
+  if (event) return moveRow(held, id, event);
+  if (!card) return leave(held, id);
   const reopened = held.settled[id];
   if (reopened) {
     held.done = recount(held.done, held.roles.final, reopened, undefined);
     held.settled = Object.fromEntries(Object.entries(held.settled).filter(([task]) => task !== id));
   }
-  const was = held.cards.get(id)?.step;
   const upserted = upsertCard(held, taskOfCard(card));
-  return stepped(held, id, step === undefined ? was : step) || upserted || !!reopened || refreshed;
-}
-
-/** `held` with the Star Map's counts a change sent, whole; whether they differ. */
-function recounted(held: Held, counts: Counts): boolean {
-  const next = keep(held.counts, counts);
-  const changed = next !== held.counts;
-  held.counts = next;
-  return changed;
-}
-
-/** `held` with the Task's card holding `step`, which a Star Map change sends; none sent leaves the card as it is. */
-function stepped(held: Held, id: string, step: StarStep | null | undefined): boolean {
-  const card = held.cards.get(id);
-  if (!card || step === undefined || keep(card.step, step) === card.step) return false;
-  held.cards.set(id, { ...card, step });
-  return true;
+  return upserted || !!reopened;
 }

@@ -385,21 +385,12 @@ class TaskStreamRequest(TaskListRequest):
     """The query of the event stream of `GET /api/tasks`: the list's filters, and the stream position to follow from."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
-    view: Annotated[
-        Literal["kanban", "star-map"] | None,
-        Field(
-            description="A View whose derived values each change of a Task also carries, whole: the Kanban's, or the Star "
-            "Map's counts and the changed Task's step."
-        ),
-    ] = None
 
 
 class StreamRequest(_Request):
-    """The query of `GET /api/stream`: the stream position to follow the Tasks from, the View whose values each of their
-    changes carries, and whether the sessions are sent."""
+    """The query of `GET /api/stream`: the stream position to follow the Tasks from, and whether the sessions are sent."""
 
     from_: Annotated[int, Field(ge=0, alias="from")]
-    view: Literal["star-map"] | None = None
     sessions: bool = False
 
 

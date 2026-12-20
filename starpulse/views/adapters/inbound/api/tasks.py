@@ -67,7 +67,6 @@ from starpulse.views.application.queries.machine_rows import rows_of_task
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
 from starpulse.views.application.queries.task_detail import finished_rounds, incident_row, move_rows, owned_fields
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
-from starpulse.views.application.queries.view_model import star_map_change
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.board.model.board_feed import BoardFeed
@@ -139,14 +138,7 @@ def changes(request: Request) -> Response:
 
 def changes_of(api: Api, asked: TaskStreamRequest) -> Callable[[int, str, dict], bytes | None]:
     """The `TaskChange` a stream of `asked` sends for each change of the Board."""
-    return TaskChanges(
-        asked,
-        api.feed,
-        api.history.worked,
-        api.clock,
-        api.kanban.after if asked.view == "kanban" else None,
-        star_map_change(api.star_map.after, api.feed) if asked.view == "star-map" else None,
-    ).change
+    return TaskChanges(asked, api.feed, api.history.worked, api.clock).change
 
 
 def history_key(task: str, feed: BoardFeed) -> str:
@@ -201,7 +193,7 @@ def detail(request: Request) -> TaskDetail:
         key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
         past, rows = history_key(key, feed), machine_rows(feed, key)
         return TaskDetail.model_validate(
-            from_json(feed.summaries(Selection(ids=[key]), 1, history.worked)[0])[0]
+            from_json(feed.summaries(Selection(ids=[key]), 1, history.worked, also=("sessionActivity",))[0])[0]
             | {
                 "record": record,
                 **owned_fields(record),
@@ -281,7 +273,7 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/tasks",
             or_events(listed, changes),
-            frozenset(TaskListRequest.model_fields) | {"from", "view"},
+            frozenset(TaskListRequest.model_fields) | {"from"},
             op=Op(
                 "A page of the tasks in the Summary shape, or with limit=0 their total",
                 BODIES["tasks"],

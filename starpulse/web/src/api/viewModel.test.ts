@@ -8,7 +8,7 @@ const row = { id: "PROJ-1", title: "a card", state: "ready", created: 100, enter
 const summary = {
   ...row, uuid: "u", key: "PROJ-1", updatedAt: 300, finishedDependencies: [], profile: "p", kind: "execute", previousLane: null, phase: null, substate: null, skill: null,
   assignee: "", milestone: null, tier: "", type: "", source: "", impact: "", urgency: "", model: null, effort: null, labels: [], dependencies: [], waitingForRoom: null,
-  sessionActivity: null, awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null,
+  awaiting: null, frozen: null, startCriteria: [], pauseReason: "", worked: null,
 };
 
 describe("a View model Card", () => {

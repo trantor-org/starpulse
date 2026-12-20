@@ -86,10 +86,9 @@ class FilterOptions(_Api):
     labels: list[LabelCount]
 
 
-class KanbanDerived(_Api):
-    """What the page once worked out from the Cards it held: the Kanban's derived values, which every Task change sends
-    again whole. `holds` is each task's count of Waiting tasks held, `cross` each Waiting task's Waiting dependencies in
-    other milestones."""
+class KanbanModel(_Model):
+    """`holds` is each task's count of Waiting tasks held, `cross` each Waiting task's Waiting dependencies in other
+    milestones."""
 
     stacks: list[WaitingStack]
     holds: dict[str, int]
@@ -97,9 +96,6 @@ class KanbanDerived(_Api):
     outline: list[OutlineRow]
     options: FilterOptions
     cross: dict[str, list[str]]
-
-
-class KanbanModel(_Model, KanbanDerived):
     columns: list[Column]
     off: list[JsonValue]
     rows: list[MachineTask]
@@ -191,15 +187,6 @@ class ProgressModel(_Api):
     tasks: list[ProgressTask]
 
 
-class StarStep(_Api):
-    """A Task's step: the deepest machine linked down from its Board state that the Task has a row in, and that row's
-    state and time."""
-
-    machine: str
-    state: str
-    at: AwareDatetime
-
-
 class StarMove(_Api):
     """One step of a row in the last hour."""
 
@@ -219,7 +206,7 @@ class StarMapModel(_Model):
         default=None, description="The Review level: none where the board has no Review state."
     )
     stars: list[JsonValue] = Field(
-        ..., description="Every card, each with its `step` (a `StarStep`), null when it has none."
+        ..., description="Every card, each with its `step` (`machine`, `state`, `at`), null when it has none."
     )
     counts: dict[str, dict[str, dict[str, int]]] = Field(
         ...,

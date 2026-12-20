@@ -335,12 +335,27 @@ class SessionRowsMixin:
             self._memory.keep(name, busy=None)
             self._touch_session(name, Trigger.ON_SUBSTATE_CHANGE, "holder no longer busy", settled=True)
 
-    def _arm_run_end(self: TaskActor, name: str) -> None:
-        """Read `name`'s held settle again when its delivery run can no longer be running: a lost finish is no event."""
+    def _arm_run_end(self: TaskActor, name: str) -> bool:
+        """Whether `name`'s delivery run may still be running; if so, derive it again once none can be: a lost finish is
+        no event."""
         delivery = self._feed.delivery_phase
         placed = self._feed.machine_task(delivery, name) if delivery else None
         if placed and (left := _run_left(placed, self._wall())):
             self._owe(name, "run end", lambda: self._end_run(name), left)
+            return True
+        return False
+
+    def _commit_unpushed(self: TaskActor, name: str) -> bool:
+        """Whether `name`'s newest delivery commit was never pushed, as when its run goes red between the two. A green run
+        shipped it too: a row drops a `PUSHED` its machine does not declare from the state it stands in."""
+        delivery = self._feed.delivery_phase
+        placed = self._feed.machine_task(delivery, name) if delivery else None
+        for step in reversed((placed or {}).get("trail") or ()):
+            if step["event"] == "PUSHED" or (step.get("data") or {}).get("verdict") == "green":
+                return False
+            if step["event"] == "COMMITTED":
+                return True
+        return False
 
     def _end_run(self: TaskActor, name: str) -> None:
         with self._lock:

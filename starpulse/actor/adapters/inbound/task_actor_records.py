@@ -222,7 +222,7 @@ class RecordsMixin:
                 logger.warning("task actor: the log refused the re-check wake of %s: its holder was not told", other)
 
     def _moved(self: TaskActor, data: dict[str, Any]) -> None:
-        if not self._listens(data["id"]):
+        if not self._listens(data["id"], data.get("machine")):
             sieve.count("machine", "unlistened", sieve.DROPPED)
             return
         sieve.count("machine", "unlistened", sieve.KEPT)
@@ -237,10 +237,17 @@ class RecordsMixin:
                 self._touch_awaited(name)
             self._settle_busy(data)
             agent = self._feed.task(data["id"], lean=True)
-            if agent and "phase_resumed" in self._waits.get(agent["state"], {}):
-                self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, "phase_resumed")])
+            if agent and (fact := self._raised_fact(agent["state"], data.get("machine"))):
+                self.touch([TaskTouched(data["id"], Trigger.ON_SUBSTATE_CHANGE, fact)])
 
-    def _listens(self: TaskActor, name: str) -> bool:
+    def _raised_fact(self: TaskActor, state: str, machine: str | None) -> str | None:
+        """The fact of `state` a move of `machine` can raise: a delivery run's push or end releases a held `pr_ready`."""
+        waits = self._waits.get(state, {})
+        if "phase_resumed" in waits:
+            return "phase_resumed"
+        return "pr_ready" if "pr_ready" in waits and machine == self._feed.delivery_phase else None
+
+    def _listens(self: TaskActor, name: str, machine: str | None) -> bool:
         """Whether a move of one of `name`'s machines can change anything the actor holds, read without the lock so the
         moves nothing waits on never queue behind it: a wait on an event it ends, a busy hold it settles, a lane whose
         fact it raises, or a phase exit it owes."""
@@ -249,9 +256,7 @@ class RecordsMixin:
             return True
         with self._feed.pinned_rows():
             agent = self._feed.task(name, lean=True)
-            return bool(agent and "phase_resumed" in self._waits.get(agent["state"], {})) or self._exit_owed(
-                name, memory, agent
-            )
+            return bool(agent and self._raised_fact(agent["state"], machine)) or self._exit_owed(name, memory, agent)
 
     def _unsettle(self: TaskActor, names: Iterable[str]) -> None:
         """Drop the tasks' settled digests, so the next touch derives each."""

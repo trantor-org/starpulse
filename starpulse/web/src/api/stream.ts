@@ -57,7 +57,6 @@ export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "ente
   dependencies: { kind: "TASK" | "INCIDENT" | "OPERATOR"; source: string | null; task: { key: string } | null; criterion: number | null }[];
   prs: GqlPull[];
   previousLane?: string | null;
-  sessionActivity: RawTask["session_activity"];
   startCriteria?: RawTask["start_criteria"];
   phase?: string | null;
   substate?: string | null;
@@ -100,9 +99,9 @@ export const parksOf = (dependencies: Waited[]) => {
 };
 
 /** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
-const taskOf = ({ model, effort, prs, previousLane, sessionActivity, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
+const taskOf = ({ model, effort, prs, previousLane, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
   ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
-  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), session_activity: sessionActivity, start_criteria: startCriteria,
+  previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), start_criteria: startCriteria,
 });
 export const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
 

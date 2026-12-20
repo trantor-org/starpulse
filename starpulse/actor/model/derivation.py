@@ -152,6 +152,7 @@ class TaskFacts(Protocol):
     def machine_task(self, phase: str, name: str) -> dict[str, Any] | None: ...
 
     def delivery_begun(self, name: str) -> bool: ...
+    def delivering(self, name: str) -> bool: ...
 
     def holder_gone(self, name: str) -> bool: ...
     def phases(self) -> list[str]: ...
@@ -605,7 +606,8 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     head pushed after it: work checked but never pushed is not on it. An open pull request is ready only when its conflict verdict is not conflicted
     and its checks verdict is passed: a required check not posted is not green,
     a push re-arms the gate, and a repository whose ruleset requires none rolls up passed as soon as the pull
-    request is not a draft. A task in Needs attention whose stored ask stays there, answered or not (the
+    request is not a draft. A delivery run not yet finished, or a commit it never pushed, holds the task: green checks can
+    be an older head's. A task in Needs attention whose stored ask stays there, answered or not (the
     answer's resume moves it to In Progress, and a bounce to Review would race it),
     unless its ask is the actor's own failing-checks or no-progress one (`operator_asked`): a ready delivered pull
     request settles it."""
@@ -628,7 +630,7 @@ def pr_ready(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
             if why_unready(record, held, stale):
                 return None  # Review waits for the last open pull request to go green
             parts.append(f"{record['repo']}#{record['number']} ready")
-    if not parts:
+    if not parts or facts.delivering(agent["id"]):
         return None
     proof = "; ".join(parts)
     return proof, f"Pull request ready: {proof}"

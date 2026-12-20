@@ -15,7 +15,7 @@ const MACHINE = { name: "board", states: [state("ready", true), state("done", fa
 const task = (id: string, state: string) => ({
   id, title: id, state, model: "p", impact: "low", urgency: "low", tier: "standard", source: "", assignee: null, labels: [], milestone: null as { key: string } | null, type: "task",
   dependencies: [] as { kind: "TASK" | "INCIDENT"; source: string | null; task: { key: string } | null; criterion: number | null }[], workable: true, created: 100, entered: 200, pauseReason: "", prs: [], previousLane: null, criteria: [],
-  sessionActivity: null, skill: null, phase: null, substate: null, planRevisions: 0,
+  skill: null, phase: null, substate: null, planRevisions: 0,
 });
 const READ = {
   tasks: { position: 7, items: [task("TASK-1", "ready")], settled: [], milestoneDone: [], archivedToday: 0, machineTasks: [] },
@@ -649,20 +649,6 @@ describe("openStream", () => {
       // TASK-2 has moved into the qa phase, with no lens run yet: its rows are read, and TASK-1's are not read again
       expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length]).toEqual([2, 1]);
       expect(last().progress).toEqual({ ...LEVEL, tasks: [LEVEL.tasks[0], { ...LEVEL.tasks[1], phase: "qa", round: 1, lenses: LEVEL.tasks[0]!.lenses }] });
-      stream.close();
-    });
-
-    it("holds the Star Map's counts and the moved task's step that each change sends, whole", async () => {
-      const { s, last, stream } = await open();
-      s.push("health", HEALTH);
-      await settle();
-      const counts = { ready: { build: { s1: 2 } } }, step = { machine: "build", state: "s1", at: 5 };
-
-      s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "build", event: "E1", from: "s0", to: "s1", at: 5 }, counts, step });
-      await settle();
-
-      expect(last().counts).toEqual(counts);
-      expect(last().flows.find((f) => f.name === "board")!.agents[0].step).toEqual(step);
       stream.close();
     });
 

@@ -64,7 +64,7 @@ describe("the Admin page's scheduler and health", () => {
       asked.push(String(url));
       if (url === "/api/health") return health.response;
       if (url in EMPTY) return Response.json(EMPTY[url]);
-      if (url === "/api/stream?from=7&view=star-map" || url === "/api/stream?from=7&sessions=true") return one.response;
+      if (url === "/api/stream?from=7" || url === "/api/stream?from=7&sessions=true") return one.response;
       if (url === "/api/scheduler?from=1") return scheduler.response;
       if (url === "/api/scheduler") return new Response(JSON.stringify({ position: 1, status: STATUS }));
       return new Response("{}", { status: 503 });

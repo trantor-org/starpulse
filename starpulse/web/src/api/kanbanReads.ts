@@ -81,8 +81,8 @@ export function machineOf(record: MachineRecord): GraphMachine {
   } as unknown as GraphMachine;
 }
 
-/** A listed Task as the Kanban holds it: its closed time in the lane it is in from `stateTime`, and no `sessionActivity`, which the sessions read says. */
-export const kanbanCard = (t: TaskSummary): TaskSummary => ({ ...t, sessionActivity: null, worked: t.stateTime });
+/** A listed Task as the Kanban holds it: its closed time in the lane it is in from `stateTime`. */
+export const kanbanCard = (t: TaskSummary): TaskSummary => ({ ...t, worked: t.stateTime });
 
 /** One connection's Kanban reads over `ask`, holding the machines it has read. */
 export function kanbanReads(ask: Ask) {
