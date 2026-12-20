@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fmtAt } from "../../shared/clock";
-import { fmtDur, hostRun, laneRun, draws, layout, machineRun, sessionRings, subjectOf, traceCard, traceTable, type LaneStep, type MachineStep, type Place, type Subject } from "./trace";
+import { fmtDur, laneRun, draws, layout, machineRun, subjectOf, traceCard, traceTable, type LaneStep, type MachineStep, type Place, type Subject } from "./trace";
 import type { Curve } from "../../render/scene";
-import type { FlowSnapshot, Machine } from "../../api";
+import type { Machine } from "../../api";
 
 const T0 = 1_000_000;
 const board: Machine = {
@@ -163,29 +163,6 @@ describe("the trace's layout on a level", () => {
   });
 });
 
-describe("a Board task's sessions", () => {
-  const agent = (id: string, task: string, state: string) => ({ id, task, state, title: "", model: "" });
-  const flow = (name: string, agents: ReturnType<typeof agent>[]): FlowSnapshot => ({ name, machine: { states: [], transitions: [] }, agents });
-  const flows = Object.fromEntries([
-    flow("board", [agent("PROJ-1", "", "in_progress")]),
-    flow("in-progress", [agent("s1", "PROJ-1", "red_proven"), agent("s2", "PROJ-1", "worktree_ready"), agent("s3", "PROJ-9", "pr_opened")]),
-    flow("triaging-cr-reviews", [agent("s4", "PROJ-1", "fetch")]),
-  ].map((f) => [f.name, f]));
-  const moons = ["in-progress", "triaging-cr-reviews", "idle"].map((name) => ({ name }));
-  const subs = [{ machine: "in-progress", state: "pr_opened" }, { machine: "in-progress", state: "red_proven" }];
-
-  it("rings each moon it has a session in with the count, and the sub-state a session holds", () => {
-    const rings = sessionRings(flows, "PROJ-1", moons, subs);
-
-    expect(rings.moons.map(([m, n]) => [m.name, n])).toEqual([["in-progress", 2], ["triaging-cr-reviews", 1]]);
-    expect(rings.subs).toEqual([subs[1]]);
-  });
-
-  it("rings nothing for a task with no session", () => {
-    expect(sessionRings(flows, "PROJ-404", moons, subs)).toEqual({ moons: [], subs: [] });
-  });
-});
-
 describe("the hover card and the pinned panel's hop table", () => {
   const head = { kind: "task · In Progress · click to pin its path", id: "PROJ-7", title: "Draw the trace", goal: "Done" };
   const live = laneRun(looped.slice(0, 4), board, T0 + 3 * 3600), finished = laneRun(looped, board, T0 + 9999);
@@ -256,26 +233,5 @@ describe("what a hover draws", () => {
   it("draws nothing for any other hover", () => {
     expect(draws({ kind: "state", o: {} }, null)).toBeNull();
     expect(draws(null, null)).toBeNull();
-  });
-});
-
-describe("a task's run across a state level's bodies", () => {
-  it("starts from the Board lane the task entered from, so a task with no moves here still holds the body it orbits", () => {
-    const run = hostRun([], 1000, undefined, { at: 400, from: "Ready", to: "in-progress" });
-    expect(run.hops).toEqual([{ n: 1, at: 400, from: "Ready", to: "in-progress", stay: 600 }]);
-    expect(run.stay).toEqual({ "in-progress": 600 });
-  });
-
-  it("numbers each move between bodies and counts a return to one as a loop, still live at its end", () => {
-    const run = hostRun([{ at: T0, host: "in-progress" }, { at: T0 + 100, host: "triaging" }, { at: T0 + 100, host: "triaging" }, { at: T0 + 300, host: "in-progress" }], T0 + 500);
-
-    expect(run.hops.map((h) => [h.n, h.from, h.to])).toEqual([[1, "in-progress", "triaging"], [2, "triaging", "in-progress"]]);
-    expect([run.stay, run.loops, run.live, run.total]).toEqual([{ triaging: 200, "in-progress": 200 }, 1, true, 2]);
-  });
-  it("weaves the primary's recorded path in with the event trail, in time order", () => {
-    const path = [{ at: T0, event: "WORKTREE", state: "worktree_ready" }, { at: T0 + 200, event: "OPEN_PR", state: "pr_opened" }];
-    const run = hostRun([{ at: T0 + 100, host: "triaging" }, { at: T0 + 150, host: "in-progress#worktree_ready" }], T0 + 500, { flow: "in-progress", path });
-
-    expect(run.hops.map((h) => [h.from, h.to])).toEqual([["in-progress#worktree_ready", "triaging"], ["triaging", "in-progress#worktree_ready"], ["in-progress#worktree_ready", "in-progress#pr_opened"]]);
   });
 });

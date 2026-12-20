@@ -99,12 +99,12 @@ export function boardTies(sc: Scene, sky: Sky, u: number, ts = 1): Ties {
     const t = tie(c.dag), e = edgeOf(c.event), m = e ? mid(e) : null;
     if (t && m) t.anchors.push({ ...m, kind: "cue", event: c.event, edge: e, state: c.state || e!.target });
   }
-  // a tied DAG that also writes the events of the machine it launches is that machine's writer too, anchored at the machine's moon
+  // a tied DAG that also writes the events of the machine it launches is that machine's writer too, anchored above the working state's sun
   for (const l of sky.launches) {
     const t = byDag.get(l.dag), flow = t && launchedFlow(sky, l.dag, l.machine);
     if (!t || !flow || !Object.values(sky.flows[flow].machine.writers ?? {}).some((ws) => ws.some((w) => w.actor === l.dag))) continue;
-    const moon = sc.moons.find((m) => m.name === flow), host = sc.galaxies[sky.tree.ipState ?? sky.roles.working ?? ""];
-    if (moon || host) t.subs.push({ flow, ...(moon ?? { x: host.x, y: host.y - host.R }) });
+    const host = sc.galaxies[sky.tree.ipState ?? sky.roles.working ?? ""];
+    if (host) t.subs.push({ flow, x: host.x, y: host.y - host.R });
   }
   const all = [...byDag.values()];
   // each DAG belongs to the state most of its ties act on (the first, on a tie), and docks by one of that state's transitions
@@ -174,21 +174,16 @@ function pointsIn(ps: Pt[], cell: number): Count {
 /** The area two boxes share, weighted by `b`'s. */
 export const over = (a: Box, b: Box) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])) * b[4];
 
-/** How little a name's overlap with a neighbour's footprint counts beside one with an orbiter or a moon label: suns sized to their names leave
+/** How little a name's overlap with a neighbour's footprint counts beside one with an orbiter: suns sized to their names leave
  *  footprints that tile the gaps, so every spot touches one, and the name still has to stay off its own orbiters. */
 const DISC = 0.02;
 
-/** What a hangar's name and orbiters keep clear of, each padded: every state's disc (but `state`'s own), every moon and
- *  its full name (a zoomed-in map cuts none), and the hangars already placed with their orbiters. */
-export function obstacles(sc: Scene, placed: Pivot[], u: number, ts: number, state?: string): Box[] {
+/** What a hangar's name and orbiters keep clear of, each padded: every state's disc (but `state`'s own) and the hangars already placed with their orbiters. */
+export function obstacles(sc: Scene, placed: Pivot[], u: number, state?: string): Box[] {
   const pad = 8 * u, out: Box[] = [];
   for (const s of Object.values(sc.galaxies)) {
     const R = Math.max(s.R, s.visR);
     if (s.id !== state) out.push([s.x - R - pad, s.y - R - pad, s.x + R + pad, s.y + R + pad, DISC]);
-  }
-  for (const m of sc.moons) {
-    const left = m.x < m.parent.x, x0 = m.x + (left ? -1 : 1) * (m.R + m.ext + 10), w = (m.label.length * 6 + 4) * u * ts, h = 9 * u * ts;
-    out.push(left ? [x0 - w - pad, m.y - h - pad, m.x + m.R + pad, m.y + h + pad, 1] : [m.x - m.R - pad, m.y - h - pad, x0 + w + pad, m.y + h + pad, 1]);
   }
   for (const h of placed) {
     out.push([...h.box, 1]);
@@ -202,8 +197,8 @@ export function obstacles(sc: Scene, placed: Pivot[], u: number, ts: number, sta
  *  until the name fits, or up to 180° when a path crosses it at each nearer spot. */
 function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: number, ts: number, paths: Count): Pivot {
   const g = sc.galaxies[state], gs = Object.values(sc.galaxies), R0 = Math.max(g.R, g.visR), name = widest(orbs), tall = (nameLines(orbs).length - 1) * 13 * u * ts;
-  const c: Pt = { x: g.x, y: g.y }, orbit = Math.max(R0, g.moonR) + 16 * u;
-  const bare = obstacles(sc, placed, u, ts);
+  const c: Pt = { x: g.x, y: g.y }, orbit = Math.max(R0, g.hangarR) + 16 * u;
+  const bare = obstacles(sc, placed, u);
   const x0 = Math.min(...gs.map((s) => s.x - Math.max(s.R, s.visR))) - 40 * u, x1 = Math.max(...gs.map((s) => s.x + Math.max(s.R, s.visR))) + 40 * u;
   const aim = (t: Orbiter) => Math.atan2(t.primary!.y - c.y, t.primary!.x - c.x);
   const order = [...orbs].sort((a, b) => aim(a) - aim(b));
@@ -223,7 +218,7 @@ function place(sc: Scene, state: string, orbs: Orbiter[], placed: Pivot[], u: nu
   };
   spread();
   // the ring crosses its neighbours and their labels: each orbiter takes the nearest stretch clear of them
-  const ring = obstacles(sc, placed, u, ts, state), rr = 10 * u, step = Math.PI / 90;
+  const ring = obstacles(sc, placed, u, state), rr = 10 * u, step = Math.PI / 90;
   const posAt = (a: number) => ({ x: c.x + Math.cos(a) * orbit, y: c.y + Math.sin(a) * orbit });
   const free = (a: number) => {
     const { x, y } = posAt(a);

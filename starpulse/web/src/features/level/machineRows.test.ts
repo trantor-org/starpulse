@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { age, firstOpened, rankRows, rowMeta, stuckCount } from "./machineRows";
+import { held } from "../../tests/ledgerOf";
 import type { FlowSnapshot, Stuck, Tie } from "../../api";
 
 const NOW = 1_800_000_000;
@@ -9,7 +10,7 @@ function flow(name: string, o: { parent?: string | null; last?: number | null; s
   const ids = o.states ?? ["a", "b", "c"];
   return {
     name,
-    machine: { states: ids.map((id, i) => ({ id, name: id.replace(/^./, (c) => c.toUpperCase()).replace(/_/g, " "), initial: !i, final: i === ids.length - 1 })), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })) },
+    machine: held({ states: ids.map((id, i) => ({ id, name: id.replace(/^./, (c) => c.toUpperCase()).replace(/_/g, " "), initial: !i, final: i === ids.length - 1 })), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })) }),
     agents: [],
     ties: o.ties ?? [],
     parent: o.parent === undefined ? "in-progress" : o.parent,

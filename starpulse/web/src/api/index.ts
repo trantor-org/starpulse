@@ -1,5 +1,5 @@
 // The wire types are generated (types.gen.ts); this file only names what the page derives from them.
-import type { BoardLevel, ProgressModel, ReviewLevel, DagBody, JobsModel, KanbanModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, Worked } from "./types.gen";
+import type { GraphMachine as WireMachine, LedgerPlace, BoardLevel, ProgressModel, ReviewLevel, DagBody, JobsModel, KanbanModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, Worked } from "./types.gen";
 import type { HarnessSession, OutlineRow, TiedJob } from "./types.gen";
 
 export * from "./types.gen";
@@ -28,7 +28,10 @@ export interface IncidentPark { id: string; source: string }
 /** A task as the page holds it: the wire's with its trail decoded, plus `today`, set only on a dot the page draws for a day's arrival. */
 /** `phaseOnly`: a row the Kanban read for a phase track alone, which draws no status line. */
 export type RawTask = With<WireAgent, "trail", TrailStep[] | null> & { today?: boolean; incident_parks?: IncidentPark[]; worked?: Worked; timeBudget?: number | null; phaseOnly?: boolean };
+/** A machine as the page holds it: its record's `geometry.ledger`, where each state sits on the machine screen, rides with it. */
+type Ledgered = { ledger: Record<string, LedgerPlace> };
+export type GraphMachine = WireMachine & Ledgered;
 /** A flow as the page holds it: its agents' trails decoded, its `names` the table they were interned in. */
-export type FlowSnapshot = With<WireFlow, "agents", RawTask[]>;
+export type FlowSnapshot = With<With<WireFlow, "agents", RawTask[]>, "machine", WireFlow["machine"] & Ledgered>;
 /** The sky as the page draws it; `jobsRead` is false while the page has not asked for the jobs, so an empty list of them is not yet an answer. */
 export type Snapshot = With<WireSnapshot, "flows", FlowSnapshot[]> & { jobsRead?: boolean; jobs?: JobsModel | null; layout?: BoardLevel[]; review?: ReviewLevel | null; progress?: ProgressModel | null; milestones?: OutlineRow[] | null; sessions?: HarnessSession[] | null; lanePaths?: Record<string, NonNullable<RawTask["trail"]>>; tied?: TiedJob[] };

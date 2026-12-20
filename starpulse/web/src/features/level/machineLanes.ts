@@ -2,13 +2,13 @@
 // tall as its meta column or its machine, whichever is taller, plus the band that shows its nesting (machineChain.ts), and a lane with few rows
 // stretches them to fill it.
 import { chainBand, chainOf, type Chain, type Nest } from "./machineChain";
-import { hits, layers, slot, sizes, type Block } from "./machineLedger";
-import type { MachineState, Transition } from "../../api";
+import { extent, hits, slot, sizes, type Block, type LedgerMachine } from "./machineLedger";
+import type { MachineState } from "../../api";
 
 export interface LaneMachine {
   name: string;
   states: MachineState[];
-  transitions: Transition[];
+  ledger: LedgerMachine["ledger"];
   /** Tasks on each state. */
   tasks: Record<string, number>;
   /** The machines entered from it, with the state each is entered from. */
@@ -57,11 +57,11 @@ export function laneRows(machines: LaneMachine[], span: { x0: number; x1: number
   const { fs, gs, dot } = sizes(f.scale), meta = 12 * fs * 1.4 + 2 * 10 * fs * 1.5;
   // a phase's row is taller than a sub-machine's: its branches stand farther apart, with more padding and meta column
   const rgOf = (m: LaneMachine) => (m.phase ? 38 : 32) * fs, padOf = (m: LaneMachine) => (m.phase ? 40 : 26) * fs + 10.5 * fs * 1.3, metaOf = (m: LaneMachine) => meta + (m.phase ? 56 : 34) * fs;
-  const gl = machines.map((m) => layers(m.states, m.transitions.filter((t) => t.source !== t.target)));
+  const gl = machines.map((m) => extent(m.states, m.ledger));
   const hOf = (g: (typeof gl)[number], m: LaneMachine) => Math.max(metaOf(m), 2 * padOf(m) + (g.rmax - g.rmin) * rgOf(m));
   const cf = { scale: f.scale, measure: f.measure ?? ((t: string, px: number) => t.length * px * 0.55), x1: span.x1 };
-  const xOf = (g: (typeof gl)[number]) => (s: string) => (g.cols.length > 1 ? span.x0 + (g.depth[s] / (g.cols.length - 1)) * (span.x1 - span.x0) : span.x0);
-  const bands = machines.map((m, i) => chainBand(m.nested ?? [], gl[i], xOf(gl[i]), cf));
+  const xOf = (i: number) => (s: string) => (gl[i].cols.length > 1 ? span.x0 + (machines[i].ledger[s].column / (gl[i].cols.length - 1)) * (span.x1 - span.x0) : span.x0);
+  const bands = machines.map((m, i) => chainBand(m.nested ?? [], m.ledger, xOf(i), cf));
   const total = gl.reduce((a, g, i) => a + hOf(g, machines[i]) + bands[i], 0), k = (f.total ?? machines.length) <= PAGE ? Math.max(1, Math.min(STRETCH, (f.laneH * 0.97) / Math.max(1, total))) : 1;
   let y = 0;
   const rows = machines.map((m, i): LaneRow => {
@@ -69,13 +69,13 @@ export function laneRows(machines: LaneMachine[], span: { x0: number; x1: number
     const nodes = m.states.map((s, j): LaneNode => {
       const c = m.tasks[s.id] ?? 0;
       return {
-        id: s.id, name: s.name, x: xOf(g)(s.id), oy: g.row[s.id] * rg * k, r,
+        id: s.id, name: s.name, x: xOf(i)(s.id), oy: m.ledger[s.id].row * rg * k, r,
         orbit: c ? slot(r, c - 1, f.scale).R + dot : r, u: m.states.length > 1 ? j / (m.states.length - 1) : 0, initial: s.initial, final: s.final, n: c,
-        up: g.row[s.id] < 0 || (g.row[s.id] === 0 && g.depth[s.id] % 2 === 1), beside: g.colN[s.id] >= 3,
+        up: m.ledger[s.id].row < 0 || (m.ledger[s.id].row === 0 && m.ledger[s.id].column % 2 === 1), beside: m.ledger[s.id].inColumn >= 3,
       };
     });
     const c = hl / 2 - ((g.rmax + g.rmin) / 2) * rg * k, at = new Map(nodes.map((q) => [q.id, { x: q.x, y: c + q.oy, orbit: q.orbit }]));
-    const row = { name: m.name, y, h, c, nodes, band: bands[i], chain: chainOf(m.nested ?? [], g, (q) => at.get(q)!, hl, h, cf) };
+    const row = { name: m.name, y, h, c, nodes, band: bands[i], chain: chainOf(m.nested ?? [], m.ledger, (q) => at.get(q)!, hl, h, cf) };
     y += h;
     return row;
   });

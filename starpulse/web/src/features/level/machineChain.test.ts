@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 import { nestsOf, type Nest } from "./machineChain";
 import { laneRows, rowLabels, type LaneMachine } from "./machineLanes";
 import type { FlowSnapshot } from "../../api";
+import { held } from "../../tests/ledgerOf";
 
 const states = (...ids: string[]) => ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 }));
 const tr = (...ids: string[]) => ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t }));
-const line = (name: string, ...ids: string[]): LaneMachine => ({ name, states: states(...ids), transitions: tr(...ids), tasks: {} });
+const line = (name: string, ...ids: string[]): LaneMachine => held({ name, states: states(...ids), transitions: tr(...ids), tasks: {} });
 /** A machine whose first state fans into three branches that rejoin at the last. */
-const fork = (name: string): LaneMachine => ({
+const fork = (name: string): LaneMachine => held({
   name, states: states("start", "a", "b", "c", "end"), tasks: {},
   transitions: ["a", "b", "c"].flatMap((m) => [{ source: "start", target: m, event: m }, { source: m, target: "end", event: "end" }]),
 });
@@ -105,7 +106,7 @@ describe("the band under a row that shows where its nesting is", () => {
 
 describe("the machines entered from a row's machine", () => {
   const flow = (name: string, parent: string | null, from: string | null, ids = ["s0", "s1"]): FlowSnapshot =>
-    ({ name, parent, ties: from ? [{ kind: "declared", machine: parent, state: from, count: null, dag: null, when: "" }] : [], machine: { states: states(...ids), transitions: tr(...ids) } }) as unknown as FlowSnapshot;
+    ({ name, parent, ties: from ? [{ kind: "declared", machine: parent, state: from, count: null, dag: null, when: "" }] : [], machine: held({ states: states(...ids), transitions: tr(...ids) }) }) as unknown as FlowSnapshot;
   const flows = Object.fromEntries([flow("top", null, null), flow("row", "top", "s0"), flow("kid", "row", "s1", ["x", "y", "z"]), flow("grand", "kid", "y"), flow("dag-only", "row", null)].map((f) => [f.name, f]));
 
   it("lists each machine entered from it with the state it is entered from, its states along its machine, and its own nested machines", () => {

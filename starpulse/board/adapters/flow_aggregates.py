@@ -355,7 +355,8 @@ def start(
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
         for index, step in enumerate(path):
-            if step["at"] == at:
+            # the store keeps a time to the microsecond, the lane entry's `at` as the clock read it
+            if math.isclose(step["at"], at, rel_tol=0, abs_tol=1e-5):
                 return step["from"], path[index - 1]["at"] if index else None
         return None, None
 

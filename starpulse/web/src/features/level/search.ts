@@ -49,16 +49,12 @@ export function search(query: string, s: Sources): Hit[] {
 export interface SpotScene {
   galaxies: Record<string, { id: string }>;
   sun: { id: string } | null;
-  moons: { name: string }[];
-  planets: { name: string }[];
   tasks: { id: string; gone: boolean }[];
   machineTasks: { id: string; _x?: number }[];
 }
 type Spot<S extends SpotScene> =
   | { kind: "galaxy"; o: S["galaxies"][string] }
   | { kind: "sun"; o: NonNullable<S["sun"]> }
-  | { kind: "moon"; o: S["moons"][number] }
-  | { kind: "planet"; o: S["planets"][number] }
   | { kind: "task"; o: S["tasks"][number] }
   | { kind: "mtask"; o: S["machineTasks"][number] };
 
@@ -69,9 +65,9 @@ export function spotIn<S extends SpotScene>(sc: S, t: Target): Spot<S> | null {
     case "state":
       return one("galaxy", sc.galaxies[t.id]) ?? one("sun", sc.sun?.id === t.id ? sc.sun : null);
     case "machine": {
-      // a machine on another page of its state's moons lights the state it opens under
+      // a machine lights the state it opens under
       const under = t.path[1]?.kind === "state" ? sc.galaxies[t.path[1].id] : undefined;
-      return one("moon", sc.moons.find((m) => m.name === t.flow)) ?? one("planet", sc.planets.find((p) => p.name === t.flow)) ?? one("galaxy", under);
+      return one("galaxy", under);
     }
     case "task":
       return one("task", sc.tasks.find((k) => k.id === t.id && !k.gone)) ?? one("mtask", sc.machineTasks.find((k) => k.id === t.id && k._x !== undefined));

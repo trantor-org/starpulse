@@ -9,7 +9,7 @@ const task = (extra: Partial<RawTask> = {}): RawTask => ({
 const sky = (tasks: RawTask[]) =>
   merge({
     graphs: ["board"],
-    flows: [{ name: "board", agents: tasks, machine: { states: [{ id: "in_progress", name: "In Progress", initial: true, final: false }], transitions: [] } }],
+    flows: [{ name: "board", agents: tasks, machine: { states: [{ id: "in_progress", name: "In Progress", initial: true, final: false }], transitions: [], ledger: {} } }],
     dags: [],
     settled: {},
     error: null,

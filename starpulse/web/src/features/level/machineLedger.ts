@@ -1,10 +1,11 @@
 // The machine ledger's top: the In Progress machine fixed across the top of its level, in screen pixels. Pure layout: where each
 // state sits, how tall the top is and where each state's name goes. The renderer draws it; scene.ts places it on the level.
-import type { MachineState, Transition } from "../../api";
+import type { LedgerPlace, MachineState } from "../../api";
 
 export interface LedgerMachine {
   states: MachineState[];
-  transitions: Transition[];
+  /** Each state's column, row and name sides, as the server laid them out (the machine's `geometry.ledger`). */
+  ledger: Record<string, LedgerPlace>;
   /** Tasks on each state. */
   tasks: Record<string, number>;
   /** The states some other machine is entered from. */
@@ -94,39 +95,12 @@ const stateRadius = (scale: number) => 15 * sizes(scale).gs;
  * next 17 past that). A state holding more spills a ring past it rather than shift the machine. */
 const orbitRoom = (scale: number) => stateRadius(scale) + 13 * sizes(scale).gs + sizes(scale).dot;
 
-export interface Layers {
-  depth: Record<string, number>;
-  row: Record<string, number>;
-  /** States sharing a column with each state, itself included. */
-  colN: Record<string, number>;
-  cols: string[][];
-  rmin: number;
-  rmax: number;
-}
-/** The machine as layers: breadth-first depth from its first state, the longest path to a final state on row 0, the rest alternating above and below it. */
-export function layers(states: MachineState[], trans: Transition[]): Layers {
-  const ids = states.map((s) => s.id), init = (states.find((s) => s.initial) ?? states[0]).id, depth: Record<string, number> = { [init]: 0 }, par: Record<string, string> = {}, q = [init];
-  while (q.length) {
-    const s = q.shift()!;
-    for (const t of trans) if (t.source === s && !(t.target in depth)) { depth[t.target] = depth[s] + 1; par[t.target] = s; q.push(t.target); }
-  }
-  let md = Math.max(...Object.values(depth));
-  for (const id of ids) if (!(id in depth)) depth[id] = ++md;
-  const end = states.filter((s) => s.final && s.id in depth).map((s) => s.id).sort((a, b) => depth[b] - depth[a])[0] ?? ids.reduce((a, b) => (depth[b] > depth[a] ? b : a));
-  const main = new Set([init]);
-  for (let s: string | undefined = end; s !== undefined; s = par[s]) main.add(s);
+/** A machine's states by column, in declared order, and how far its rows reach above and below the main line. */
+export function extent(states: MachineState[], at: LedgerMachine["ledger"]): { cols: string[][]; rmin: number; rmax: number } {
   const cols: string[][] = [];
-  for (const id of ids) (cols[depth[id]] ??= []).push(id);
-  const row: Record<string, number> = {}, colN: Record<string, number> = {};
-  for (const col of cols) {
-    if (!col) continue;
-    const mi = col.find((id) => main.has(id)), rest = col.filter((id) => id !== mi);
-    row[mi ?? rest.shift()!] = 0;
-    rest.forEach((id, i) => (row[id] = (i % 2 ? 1 : -1) * (Math.floor(i / 2) + 1)));
-    for (const id of col) colN[id] = col.length;
-  }
-  const rows = Object.values(row);
-  return { depth, row, colN, cols: cols.filter(Boolean), rmin: Math.min(...rows), rmax: Math.max(...rows) };
+  for (const s of states) (cols[at[s.id].column] ??= []).push(s.id);
+  const rows = states.map((s) => at[s.id].row);
+  return { cols, rmin: Math.min(...rows), rmax: Math.max(...rows) };
 }
 
 export interface Block {
@@ -140,24 +114,19 @@ export const hits = (a: Block, b: Block | { x: number; y: number; r: number }) =
   "r" in b
     ? Math.hypot(Math.max(a.x0 - b.x, 0, b.x - a.x1), Math.max(a.y0 - b.y, 0, b.y - a.y1)) < b.r
     : a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-type Side = "above" | "below" | "right" | "left";
-/** The sides a state's name tries first: beside a column of three or more, away from the main line for a branch, alternating on it. */
-const ordOf = (g: Layers, id: string): Side[] =>
-  g.colN[id] >= 3 ? ["right", "left", "above", "below"] : g.row[id] < 0 ? ["above", "right", "left", "below"] : g.row[id] > 0 ? ["below", "right", "left", "above"] : g.depth[id] % 2 ? ["above", "below", "right", "left"] : ["below", "above", "right", "left"];
-
 /** Names every state: beside or against it where that is clear, else on a second or third tier on a hairline, the main line named first. */
-function placeLabels(nodes: LedgerNode[], g: Layers, f: LedgerFrame, top: { hdrB: number; metaX: number; metaW: number }): LedgerLabel[] {
+function placeLabels(nodes: LedgerNode[], at: LedgerMachine["ledger"], f: LedgerFrame, top: { hdrB: number; metaX: number; metaW: number }): LedgerLabel[] {
   const px = sizes(f.scale).main, h = px * 1.3, out: LedgerLabel[] = [], placed: (Block | { x: number; y: number; r: number })[] = [...(f.avoid ?? [])];
   placed.push({ x0: top.metaX - 4, x1: top.metaX + top.metaW, y0: 0, y1: top.hdrB });
   for (const n of nodes) placed.push({ x: n.x, y: n.y, r: n.orbit + 2 });
-  const heads = [...nodes].sort((a, b) => Number(g.row[a.id] !== 0) - Number(g.row[b.id] !== 0));
+  const heads = [...nodes].sort((a, b) => Number(at[a.id].row !== 0) - Number(at[b.id].row !== 0));
   for (const n of heads) {
     const w = f.measure(n.name, px), rr = n.orbit + 2, xs = [n.x - w / 2, n.x + rr - w, n.x - rr, n.x - w];
-    const sides = ordOf(g, n.id).flatMap((sd) =>
+    const sides = at[n.id].sides.flatMap((sd) =>
       sd === "below" ? xs.map((x) => ({ x, y: n.y + rr + 3 })) : sd === "above" ? xs.map((x) => ({ x, y: n.y - rr - 3 - h })) : sd === "right" ? [{ x: n.x + rr + 10, y: n.y - h / 2 }] : [{ x: n.x - rr - 10 - w, y: n.y - h / 2 }],
     );
     const far = (dir: number, k: number, tier: number) => xs.map((x) => ({ x, y: dir > 0 ? n.y + rr + 3 + h * k : n.y - rr - 3 - h * (k + 1), lead: { x: n.x, y: n.y + dir * rr }, tier }));
-    const d = ordOf(g, n.id)[0] === "above" ? -1 : 1;
+    const d = at[n.id].sides[0] === "above" ? -1 : 1;
     const cands = [...sides.map((c) => ({ ...c, lead: null as LedgerLabel["lead"], tier: 0 })), ...[1.1, 2.2].flatMap((k, i) => [...far(d, k, i + 1), ...far(-d, k, i + 1)])];
     for (const c of cands) {
       const r = { x0: c.x, y0: c.y, x1: c.x + w, y1: c.y + h };
@@ -174,20 +143,19 @@ function placeLabels(nodes: LedgerNode[], g: Layers, f: LedgerFrame, top: { hdrB
 
 export function ledgerTop(m: LedgerMachine, f: LedgerFrame): LedgerTop {
   const { W, H, scale, measure } = f, { fs } = sizes(scale);
-  const trans = m.transitions.filter((t) => t.source !== t.target);
   if (!m.states.length) return { nodes: [], labels: [], hdrB: 0, natural: 0, metaT: 0, metaX: 0, metaW: 0, x0: 0, x1: 0, xEnd: 0 };
-  const g = layers(m.states, trans), n = g.cols.length;
+  const at = m.ledger, { cols, rmin, rmax } = extent(m.states, at), n = cols.length;
   const metaX = 22, metaW = Math.round(clamp(186 * fs, 170, 290)), x0 = metaX + metaW + 34 * fs, x1 = W - 34;
   // nothing here reads the tasks: every state keeps the same radius and the same room for its orbit, so tasks moving through never shift it
   const r = stateRadius(scale), o = orbitRoom(scale), count = (id: string) => m.tasks[id] ?? 0, px = sizes(scale).main;
   // a column of three or more states names them beside it, so the gap after it widens to hold its longest name; every gap gets at least what it
   // needs (no closer than two states), the slack lifts the narrowest first so the columns spread evenly, and only then does everything shrink to fit
   const low = 2 * o + 10, floor = 2 * r + 10, wide = (c: string[]) => Math.max(...c.map((id) => measure(m.states.find((s) => s.id === id)!.name, px)));
-  const need = g.cols.map((c, i) => (c.length >= 3 ? wide(c) + 2 * o + 40 * fs : g.cols[i + 1]?.length >= 3 ? wide(c) / 2 + o + 20 * fs : 0)).slice(0, n - 1);
+  const need = cols.map((c, i) => (c.length >= 3 ? wide(c) + 2 * o + 40 * fs : cols[i + 1]?.length >= 3 ? wide(c) / 2 + o + 20 * fs : 0)).slice(0, n - 1);
   const least = need.map((v) => (v ? Math.max(v, low) : floor));
   // the last column stands a name's width short of the right margin, so every machine's last states name themselves to their right instead of
   // crowding against the flow lines that reach them
-  const lastW = Math.max(0, ...g.cols[n - 1].map((id) => measure(m.states.find((s) => s.id === id)!.name, px))), xEnd = Math.min(x1, Math.max(x1 - (Math.max(lastW, 110 * fs) + o + 10), x0 + least.reduce((a, v) => a + v, 0)));
+  const lastW = Math.max(0, ...cols[n - 1].map((id) => measure(m.states.find((s) => s.id === id)!.name, px))), xEnd = Math.min(x1, Math.max(x1 - (Math.max(lastW, 110 * fs) + o + 10), x0 + least.reduce((a, v) => a + v, 0)));
   let rest = xEnd - x0, left = least.length;
   for (const v of [...least].sort((a, b) => b - a)) {
     if (v <= rest / Math.max(1, left)) break;
@@ -198,25 +166,25 @@ export function ledgerTop(m: LedgerMachine, f: LedgerFrame): LedgerTop {
   gap.forEach((v) => xs.push(xs[xs.length - 1] + v * k));
   // the top is as tall as the machine would be with one row of branches, however wide a branch fans: a wider fan packs its states into that
   // height, never closer than their discs and names allow, and the top grows only when even that does not fit
-  const lab = px * 1.3, room = 3.3 * lab + 6, span = g.rmax - g.rmin, base = 10 + 2 * room + 2 * o, ref = Math.min(span, 1);
+  const lab = px * 1.3, room = 3.3 * lab + 6, span = rmax - rmin, base = 10 + 2 * room + 2 * o, ref = Math.min(span, 1);
   const rowGap = Math.max(2 * o + 6, Math.min(Math.max(2 * o + 10, 40 * fs), Math.max(26 * fs, H * 0.4 - 2 * room - 2 * o)));
   const minGap = Math.max(2 * r + 6, lab + 4), one = base + ref * rowGap, packed = base + span * minGap, natural = Math.max(one, packed);
   // half again that height, short of 60% of the view: the branch rows spread apart and the rest pads it above and below
   const hdrB = Math.max(packed, one + clamp(Math.min(0.5 * one, H * 0.6 - one), 0, 0.5 * one), f.height ?? 0);
   const spread = span ? Math.max(minGap, Math.min(2 * rowGap, rowGap + ((hdrB - base - span * rowGap) * 0.6) / span, (hdrB - base) / span)) : rowGap;
-  const padT = (hdrB - base - span * spread) / 2, yMain = 10 + padT + room + o - g.rmin * spread;
+  const padT = (hdrB - base - span * spread) / 2, yMain = 10 + padT + room + o - rmin * spread;
   // a column of three or more names its states beside it, so it needs no room above or below for names: it spreads over the top's whole
   // height, from under the page's crumb to the hairline, never farther apart than a branch row sits from the main line
   const top = (f.inset ?? 0) + o, bot = hdrB - o;
-  const step = g.cols.map((c) => {
-    const rs = c.map((id) => g.row[id]), lo = Math.min(...rs), hi = Math.max(...rs);
+  const step = cols.map((c) => {
+    const rs = c.map((id) => at[id].row), lo = Math.min(...rs), hi = Math.max(...rs);
     return c.length < 3 ? spread : Math.max(spread, Math.min(rowGap, lo < 0 ? (yMain - top) / -lo : Infinity, hi > 0 ? (bot - yMain) / hi : Infinity));
   });
   const nodes = m.states.map((s): LedgerNode => ({
-    id: s.id, name: s.name, x: xs[g.depth[s.id]], y: yMain + g.row[s.id] * step[g.depth[s.id]], r, orbit: o, u: n > 1 ? g.depth[s.id] / (n - 1) : 0,
+    id: s.id, name: s.name, x: xs[at[s.id].column], y: yMain + at[s.id].row * step[at[s.id].column], r, orbit: o, u: n > 1 ? at[s.id].column / (n - 1) : 0,
     initial: s.initial, final: s.final, n: count(s.id),
   }));
-  return { nodes, labels: placeLabels(nodes, g, f, { hdrB, metaX, metaW }), hdrB, natural, metaT: f.inset ?? 0, metaX, metaW, x0, x1, xEnd };
+  return { nodes, labels: placeLabels(nodes, at, f, { hdrB, metaX, metaW }), hdrB, natural, metaT: f.inset ?? 0, metaX, metaW, x0, x1, xEnd };
 }
 
 /** When each of a task's moves starts to glide: as it lands, or when the glide before it ends, so a dot rides one flow line after another at one speed. */

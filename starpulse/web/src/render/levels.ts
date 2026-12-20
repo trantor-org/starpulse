@@ -127,9 +127,6 @@ export function startPath(pathname: string, hash: string, cached: Path | null, t
 export const levelKey = (l: Level) => (l.kind === "board" ? "board" : l.kind === "state" ? l.id : l.flow);
 export const pathKey = (p: Path) => p.map(levelKey).join("/");
 
-/** A machine's name on its tooltip: a lifecycle machine, or the third party it is mapped from. */
-export const machineKicker = (source?: string): string => (source ? `machine mapped from ${source}` : "lifecycle machine");
-
 /** What a task dot's colour and glow say on its tooltip: its model class, and whether it has activity now. */
 export const taskTraits = (model: string | undefined, live: boolean): string =>
   ` · ${model === "deep" ? "deep agent" : model === "standard" ? "standard agent" : "other"}${live ? " · activity now" : ""}`;

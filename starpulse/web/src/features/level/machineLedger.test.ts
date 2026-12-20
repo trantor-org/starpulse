@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { glideStarts, ledgerTop, type LedgerFrame, type LedgerLabel, type LedgerMachine, type LedgerTop } from "./machineLedger";
+import { held } from "../../tests/ledgerOf";
 
 // The live In Progress machine: one spine, Checkpointed reachable straight from Worktree ready or through Red proven.
 const ids = ["start", "worktree_ready", "red_proven", "green", "checkpointed", "docs_reconciled", "lint_green", "committed", "pushed", "pr_opened", "ci_green", "pr_ready", "review_recorded", "needs_attention"];
@@ -14,7 +15,7 @@ const TASKS = { worktree_ready: 9, checkpointed: 27, docs_reconciled: 9, lint_gr
 function machine(fan = 2): LedgerMachine {
   const extra = ["spike_run", "repro_written", "design_asked", "deps_pinned", "spec_drafted", "data_migrated"].slice(0, Math.max(0, fan - 2));
   const all = [...ids.slice(0, 4), ...extra, ...ids.slice(4)];
-  return {
+  return held({
     states: all.map((id) => ({ id, name: name(id), initial: id === "start", final: id === "review_recorded" || id === "needs_attention" })),
     transitions: [...edges, ...extra.flatMap((x) => [`worktree_ready>${x}`, `${x}>checkpointed`])].map((e) => {
       const [source, target] = e.split(">");
@@ -22,7 +23,7 @@ function machine(fan = 2): LedgerMachine {
     }),
     tasks: TASKS,
     entered: ["pr_opened", "worktree_ready"],
-  };
+  });
 }
 const frame = (scale: number, W = 1350, H = 900): LedgerFrame => ({ W, H, scale, measure: (s, px) => s.length * (px * 0.56 + 0.6) });
 
@@ -149,7 +150,7 @@ describe("the machine ledger under the page's own chrome", () => {
 });
 
 describe("a machine opened from a row", () => {
-  const small = (): LedgerMachine => ({ states: ["a", "b"].map((id, i) => ({ id, name: id, initial: !i, final: !!i })), transitions: [{ source: "a", target: "b", event: "B" }], tasks: {}, entered: [] });
+  const small = (): LedgerMachine => held({ states: ["a", "b"].map((id, i) => ({ id, name: id, initial: !i, final: !!i })), transitions: [{ source: "a", target: "b", event: "B" }], tasks: {}, entered: [] });
 
   it.each([100, 125, 150])("takes the height it is told to match at %i% text, however short its own flow is, its states kept inside", (scale) => {
     const f = frame(scale), tall = ledgerTop(machine(), f).hdrB, own = ledgerTop(small(), f);
@@ -196,7 +197,7 @@ describe("the machine ledger's filled columns", () => {
   });
 
   it("ends a state-free machine at xEnd 0", () => {
-    expect(ledgerTop({ states: [], transitions: [], tasks: {}, entered: [] }, frame(100)).xEnd).toBe(0);
+    expect(ledgerTop({ states: [], ledger: {}, tasks: {}, entered: [] }, frame(100)).xEnd).toBe(0);
   });
 });
 

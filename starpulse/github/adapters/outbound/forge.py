@@ -1,8 +1,9 @@
 """The GitHub adapter of the forge write port."""
 
 from collections.abc import Callable
+from typing import Any
 
-from starpulse.github.adapters.outbound.rest import GitHubError, Transport
+from starpulse.github.adapters.outbound.rest import Client, GitHubError, RateLimited, Transport
 
 __all__ = ["GitHubForge"]
 
@@ -10,12 +11,16 @@ __all__ = ["GitHubForge"]
 class GitHubForge:
     """Writes to GitHub through a signed-in `Transport`; a refusal raises `GitHubError`. A merge is signed in as the App
     instead, since `merger` gives the transport for a repository: the install's own token may be an organization owner's,
-    which bypasses a required check still pending. With no `merger` a merge is refused."""
+    which bypasses a required check still pending. With no `merger` a merge is refused. The branch reads go through
+    `reads`, which sends each path's last ETag: a 304 spends no rate limit, so only a changed answer is paid for."""
 
-    def __init__(self, transport: Transport, merger: Callable[[str], Transport] | None = None) -> None:
-        self._send, self._merger = transport, merger
+    def __init__(
+        self, transport: Transport, merger: Callable[[str], Transport] | None = None, *, reads: Client
+    ) -> None:
+        self._send, self._merger, self._reads = transport, merger, reads
         # a repository's default branch, read once: each read spends the shared GitHub budget
         self._default: dict[str, str] = {}
+        self._kept: dict[str, tuple[str | None, Any]] = {}  # each branch read's ETag and what was picked from it
 
     def _call(self, method: str, path: str, body: dict | None = None, send: Transport | None = None) -> dict:
         status, answer = (send or self._send)(method, path, body)
@@ -42,10 +47,25 @@ class GitHubForge:
         if repo not in self._default:
             self._default[repo] = self._call("GET", f"/repos/{repo}")["default_branch"]
         default = self._default[repo]
-        refs = self._call("GET", f"/repos/{repo}/git/matching-refs/heads/{prefix}?per_page=100").get("items", [])
-        branches = [each["ref"].removeprefix("refs/heads/") for each in refs]
+        branches = self._reread(
+            f"/repos/{repo}/git/matching-refs/heads/{prefix}?per_page=100",
+            lambda body: [each["ref"].removeprefix("refs/heads/") for each in body.get("items", [])],
+        )
         return [
             branch
             for branch in branches
-            if self._call("GET", f"/repos/{repo}/compare/{default}...{branch}").get("ahead_by", 0)
+            if self._reread(f"/repos/{repo}/compare/{default}...{branch}", lambda body: body.get("ahead_by", 0))
         ]
+
+    def _reread(self, path: str, pick: Callable[[dict], Any]) -> Any:
+        etag, kept = self._kept.get(path, (None, None))
+        reply = self._reads("GET", path, etag)
+        if reply.status == 304:
+            return kept
+        if reply.until is not None:
+            raise RateLimited(reply.status, path, reply.until)
+        if reply.status != 200:
+            raise GitHubError(reply.status, path)
+        picked = pick(reply.body)
+        self._kept[path] = reply.etag, picked
+        return picked

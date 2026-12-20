@@ -80,7 +80,7 @@ export interface Sky {
   keeps?: BoardKeeps;
 }
 
-const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [] }, agents: [] };
+const EMPTY: FlowSnapshot = { name: "board", machine: { states: [], transitions: [], ledger: {} }, agents: [] };
 
 /** A machine's task with what the Board knows of it (title, model, effort, labels, dependencies, pull requests) laid over the machine's own place for it. */
 const joined = (a: RawTask, board: Map<string, RawTask>): RawTask => {
@@ -99,13 +99,12 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
 
-/** How many rows sit on `flow` (at `state`, when named) under the Board state `host`, as `hosted` keeps them. */
-export function countOn(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string, state?: string): number {
-  const rows = hosted(sky, flow, host);
-  return state === undefined ? rows.length : rows.filter((a) => a.state === state).length;
+/** How many rows sit on `flow` under the Board state `host`, as `hosted` keeps them. */
+export function countOn(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string): number {
+  return hosted(sky, flow, host).length;
 }
 
-/** Each Board task's state by id, built once per Board: a frame asks it of every moon it draws. */
+/** Each Board task's state by id, built once per Board. */
 const statesOf = new WeakMap<FlowSnapshot, Map<string, string>>();
 function boardStates(board: FlowSnapshot): Map<string, string> {
   let state = statesOf.get(board);
@@ -264,8 +263,6 @@ export class Moves {
   events: Move[] = [];
   /** When each DAG's latest run ended, on the page's clock. */
   flare: Record<string, number> = {};
-  /** Where the last page load or resync found each task: the machine it last moved in and its state there. Not a move: nothing plays from it. */
-  placed: Sky["latest"] = {};
   private seen = new Set<string>();
   /** The agents whose trails `seen` already holds: a delta replaces only the agents it changes, so the rest are not read again. */
   private scanned = new WeakSet<object>();
@@ -276,7 +273,6 @@ export class Moves {
 
   /** Read the next sky as a page load: each task stands where it puts it, nothing that changed since the last one plays, and every task's queue starts afresh. */
   resync() {
-    if (this.prev) this.placed = this.prev.latest; // a hidden tab may get no new snapshot for a while
     this.events = [];
     this.prev = null;
     this.last = {};
@@ -294,7 +290,6 @@ export class Moves {
     const queue = (key: string) => Math.min(Math.max(t, (this.last[key] ?? -Infinity) + TRAVEL), t + TRAVEL);
     // a load shows where the sky already stands: nothing in it plays
     const loading = !prev, horizon = t - HOUR - off;
-    if (loading) this.placed = S.latest;
     for (const f of Object.values(S.flows)) {
       if (f.name === "board") continue;
       let was: Map<string, RawTask> | undefined;

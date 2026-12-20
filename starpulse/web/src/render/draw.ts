@@ -4,13 +4,13 @@
 import type { RawTask } from "../api";
 import { labelPx } from "../features/admin/adminPrefs";
 import type { Pivot, Orbiter } from "./dagTies";
-import { ACT, EXT, LABEL, MACHINE, MUTED, token } from "./palette";
+import { ACT, LABEL, MUTED, token } from "./palette";
 import {
   SUN_FIT, TAU, bez, terminal, textW,
-  type BEdge, type Body, type Galaxy, type Hop, type MachineTask, type MEdge, type Moon, type MState, type Planet, type Pt, type RowView, type SubState, type Sun, type SunLine,
+  type BEdge, type Body, type Galaxy, type MachineTask, type MEdge, type MState, type Pt, type RowView, type Sun, type SunLine,
 } from "./scene";
 
-export { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, OFF, PHASE, PHASE_TEXT, REVIEW, SUBM, SUBM_TEXT, TRACE, tierColor } from "./palette";
+export { ACT, DAG_COLOR, EXT, LABEL, MACHINE, MOON, MUTED, OFF, PHASE, PHASE_TEXT, SUBM, SUBM_TEXT, TRACE, tierColor } from "./palette";
 export const rgba = (h: string, a: number) => {
   const n = parseInt(h.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
@@ -29,18 +29,14 @@ export type Hover =
   | { kind: "ltask"; o: LTask }
   | { kind: "task"; o: Body }
   | { kind: "state"; o: MState }
-  | { kind: "planet"; o: Planet }
   | { kind: "sun"; o: Sun }
   | { kind: "galaxy"; o: Galaxy }
-  | { kind: "moon"; o: Moon }
-  | { kind: "sat"; o: SubState }
   | { kind: "medge"; o: MEdge }
   | { kind: "row"; o: RowView }
   | { kind: "rstate"; o: RowView["nodes"][number] }
   | { kind: "bedge"; o: BEdge }
   | { kind: "tie"; o: Orbiter }
   | { kind: "pivot"; o: Pivot }
-  | { kind: "link"; o: Hop }
 
 /** What the drawing reads of the frame, each read when a primitive runs: the canvas, the absolute zoom `K`, the zoom beyond the level's fit `ZS`,
  *  the ambient clock, the Admin type scale and what the pointer is on. */
@@ -231,22 +227,8 @@ export function drawing(dc: DrawCtx) {
   const drawTrackRings = (host: { x: number; y: number; rings?: number[] }, col: string) => {
     for (const R of host.rings || []) circle(host.x, host.y, R, rgba(col, 0.11));
   };
-  // a lifecycle machine is a flat disc with a thin ring outside it, the one mark that tells it from a state
-  function machine(x: number, y: number, r: number, hot: boolean, alpha: number, mapped = false) {
-    const col = mapped ? EXT : MACHINE;
-    disc(x, y, r, col, hot, alpha);
-    circle(x, y, r + 3, rgba(col, hot ? 0.9 : 0.5), 1);
-  }
-  /** A machine's name; a mapped machine's name and source are in its colour, and the pair keeps the alignment the name had. */
-  function machineName(s: string, x: number, y: number, size: number, col: string, align: CanvasTextAlign, src?: string) {
-    if (!src) return text(s, x, y, size, col, align, 300);
-    cx.font = `300 ${size}px Inter, system-ui, sans-serif`;
-    const wm = cx.measureText(s).width, gap = size * 0.45, ws = cx.measureText(src).width, x0 = align === "left" ? x : align === "right" ? x - wm - gap - ws : x - (wm + gap + ws) / 2;
-    text(s, x0, y, size, rgba(EXT, 0.95), "left", 300);
-    text(src, x0 + wm + gap, y, size, rgba(EXT, 0.6), "left", 300);
-  }
 
-  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, fitText, stroke, arrow, badge, pill, body, drawTrackRings, machine, machineName };
+  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, fitText, stroke, arrow, badge, pill, body, drawTrackRings };
 }
 /** The primitives, bound to one frame's context. */
 export type Drawing = ReturnType<typeof drawing>;

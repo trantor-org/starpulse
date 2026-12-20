@@ -2,7 +2,8 @@
 // A page opened on another view (a task link, the Kanban) gets its first snapshot with the Star Map hidden: the Star Map is not laid out
 // then, for a layout costs the view being drawn a few hundred milliseconds. It is laid out, as a first one, the moment it is shown.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Dag, Machine, RawTask, Snapshot } from "../api";
+import { held } from "../tests/ledgerOf";
+import type { Dag, RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 
 const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void } }));
@@ -33,7 +34,7 @@ vi.mock("./scene", async (actual) => {
   return { ...real, build: (...a: Parameters<typeof real.build>) => (laid.count++, real.build(...a)) };
 });
 
-const machine = (ids: string[]): Machine => ({
+const machine = (ids: string[]) => held({
   states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
   transitions: [],
 });

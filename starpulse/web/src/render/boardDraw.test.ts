@@ -12,10 +12,11 @@ import { drawing, type DrawCtx } from "./draw";
 import { paintLog, rgbOf } from "./paintLog";
 import { MUTED } from "./palette";
 import { build, type Scene } from "./scene";
-import { merge, Moves, type Move } from "./sky";
+import { merge, Moves } from "./sky";
+import { withLedgers } from "../tests/ledgerOf";
 import { laidOut } from "../tests/sceneFixtures";
 
-const snap = capture as unknown as Snapshot;
+const snap = withLedgers(capture as unknown as Snapshot);
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
 /** A token set of colors no drawing used to hard-code: every token its own, none a mix of two others. */
 const stub = Object.fromEntries(
@@ -33,15 +34,14 @@ function paint(level: Parameters<typeof build>[1], pick: (sc: Scene) => unknown 
   const { cx, seen } = paintLog(), hover = pick(sc);
   const dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover } as DrawCtx;
   const io = {
-    S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], moving: () => [], sized: (_k: string, r: number) => r,
-    sourceOf: () => undefined, ties: () => boardTies(sc, S, 1), heldRows: () => [], focused: () => undefined,
+    S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], sized: (_k: string, r: number) => r,
+    ties: () => boardTies(sc, S, 1), heldRows: () => [], focused: () => undefined,
   };
   const b = boardDraw(dc, drawing(dc), io);
   b.drawStill();
   b.drawTies();
   b.drawStateLinks();
   b.drawSun();
-  b.drawPlanets();
   b.drawTasks();
   b.drawMachineEdges(sc.mEdges);
   b.drawStates(sc.mStates, true);
@@ -82,14 +82,12 @@ describe("the saved picture's key", () => {
     moves.observe(S, T);
     const scene = () => build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
     const dc = { cx: paintLog().cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: null as DrawCtx["hover"] };
-    const moving: string[] = [];
     const io = {
-      S, scene: scene(), T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], moving: (flow: string) => moving.filter((f) => f === flow).map(() => ({}) as Move),
-      sized: (_k: string, r: number) => r, sourceOf: () => undefined, ties: () => boardTies(scene(), S, 1), heldRows: () => [], focused: () => undefined,
+      S, scene: scene(), T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [],
+      sized: (_k: string, r: number) => r, ties: () => boardTies(scene(), S, 1), heldRows: () => [], focused: () => undefined,
     };
-    // the captured board holds no Board edge and no lifecycle moon, so the rig adds one of each
+    // the captured board holds no Board edge, so the rig adds one
     io.scene.bEdges.push({ source: "new", target: "review" } as Scene["bEdges"][number]);
-    io.scene.moons.push({ name: "build" } as Scene["moons"][number]);
     const b = boardDraw(dc, drawing(dc), io);
     let first = b.stillKey();
     const mark = () => void (first = b.stillKey());
@@ -97,7 +95,7 @@ describe("the saved picture's key", () => {
       const now = b.stillKey();
       return now.length === first.length && now.every((v, i) => Object.is(v, first[i]));
     };
-    return { dc, io, moving, scene, mark, holds };
+    return { dc, io, scene, mark, holds };
   }
 
   it("holds while the clock runs and nothing it draws changes", () => {
@@ -118,7 +116,6 @@ describe("the saved picture's key", () => {
 
   it.each<[string, (r: ReturnType<typeof rig>) => void]>([
     ["a Board edge turns hot", ({ io }) => (io.hotEdge = new Set(["board:new>review"]))],
-    ["a moon's machine starts moving", ({ moving }) => moving.push("build")],
     ["the pointer lands on a galaxy", ({ dc, io }) => (dc.hover = { kind: "galaxy", o: Object.values(io.scene.galaxies)[0] } as DrawCtx["hover"])],
     ["the scene is laid out again", ({ io, scene }) => (io.scene = scene())],
     ["new data arrives", ({ io }) => (io.S = { ...io.S })],
