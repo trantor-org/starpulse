@@ -93,6 +93,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = serve_parser()
     args = parser.parse_args(argv)
     config = wiring.read_config(parser, args.config)
+    if not config.start_stored_adapters:
+        logging.getLogger(__name__).info(
+            "serve: start_stored_adapters is false: no stored adapter is started and none of their ports is bound"
+        )
     wiring.export_github_token(config)
     resolve_listen(args, config)
     try:

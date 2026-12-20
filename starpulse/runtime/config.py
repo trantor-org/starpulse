@@ -202,6 +202,9 @@ class Config:
     """`serve` keeps the pull request store, current from the lifecycle events and webhook deliveries; false: no store is kept, so an instance beside another that reads the same repositories keeps no second copy."""
     start_sessions: bool = _DEFAULTS.start_sessions
     """Whether this server starts or resumes any session."""
+    start_stored_adapters: bool = _DEFAULTS.start_stored_adapters
+    """Whether the stored adapters are read, so `serve` starts them; false leaves `claude_code`, `github` and
+    `producer_intakes` empty."""
     worker_memory: Mapping[str, MemoryLimit] = field(default_factory=lambda: dict(WORKER_MEMORY))
     """The memory limits `serve` holds each worker child to: past `soft_mb` it replaces the child (starts a new one, then stops the old), past `hard_mb` it kills and restarts it. Keyed by context, `pulls`, `scheduler`, `runs`, `history` and `search`."""
     tls: tuple[Path, Path] | None = None
@@ -347,8 +350,8 @@ def _github(raw: object) -> GitHub | None:
 
 def _adapters(file: ConfigFile, path: Path | None) -> dict[str, dict[str, Any]]:
     """The enabled adapters' stored settings, by name: the Admin API's rows in the store the config names. A rehearsal
-    runs none."""
-    if os.environ.get(REHEARSE_ENV):
+    runs none, nor does a config with `start_stored_adapters` false."""
+    if os.environ.get(REHEARSE_ENV) or not file.start_stored_adapters:
         return {}
     return enabled_adapters(database_url(file.database_url, path.parent if path else Path.cwd()))
 
@@ -601,6 +604,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         faro_url=file.faro_url,
         producers=_producers(file.producers),
         start_sessions=file.start_sessions,
+        start_stored_adapters=file.start_stored_adapters,
         alert_owner_prefix=file.alert_owner_prefix,
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),

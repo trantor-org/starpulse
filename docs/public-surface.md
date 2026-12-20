@@ -43,7 +43,8 @@ internal and can change in any release.
   as before. The Star Map draws one row unless a second row makes the sun more than 5% larger, and keeps each state's
   footprint the same whatever it holds.
 - The config file's keys, among them
-  the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
+  `start_stored_adapters` (false serves a store without starting its stored adapters or binding their ports, for a copy of
+  another server's store), the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
   `criteria` and `timeout` ([Config file](serving.md#config-file)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
