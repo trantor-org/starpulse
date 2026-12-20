@@ -15,7 +15,9 @@ from sqlalchemy.exc import IntegrityError
 
 from starpulse.event_log.pull_links import pull_id
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.tables import task_links
+from starpulse.event_log.tables import from_stored, task_links
+from starpulse.event_log.writer.client import send
+from starpulse.event_log.writer.writes import PutTaskLink, RemoveTaskLink
 
 __all__ = ["DeliveredElsewhere", "StoredLink", "TaskLinks", "cite_by_ref", "hold_by_link"]
 
@@ -61,6 +63,16 @@ class TaskLinks:
             raise
 
     def _put(self, task: str, role: str, ref: str, requested_by: str) -> tuple[StoredLink, bool]:
+        at = time.time()
+        if (
+            sent := send(
+                self._engine.url.database, PutTaskLink(task=task, role=role, ref=ref, requested_by=requested_by, at=at)
+            )
+        ) is not None:
+            if "elsewhere" in sent:
+                raise DeliveredElsewhere(sent["elsewhere"])
+            held = at if sent["written"] else _epoch(sent["at"])
+            return StoredLink(task, role, ref, sent["requested_by"], held), sent["written"]
         with self._engine.begin() as db:
             if (row := _row(db, task, role, ref)) is not None:
                 return row, False
@@ -70,7 +82,6 @@ class TaskLinks:
                 ).scalar()
                 if other is not None:
                     raise DeliveredElsewhere(other)
-            at = time.time()
             db.execute(
                 insert(task_links).values(
                     task_id=task,
@@ -101,6 +112,10 @@ class TaskLinks:
 
     def remove(self, task: str, role: str, ref: str, requested_by: str) -> StoredLink | None:
         """Remove the link and answer it as it was, or None when the task has no such link."""
+        if (sent := send(self._engine.url.database, RemoveTaskLink(task=task, role=role, ref=ref))) is not None:
+            if not sent["removed"]:
+                return None
+            return StoredLink(task, role, ref, sent["requested_by"], _epoch(sent["at"]))  # type: ignore[union-attr]
         with self._engine.begin() as db:
             if (row := _row(db, task, role, ref)) is None:
                 return None
@@ -110,6 +125,12 @@ class TaskLinks:
                 )
             )
             return row
+
+
+def _epoch(stored: str) -> float:
+    moment = from_stored(stored)
+    assert moment is not None
+    return moment.timestamp()
 
 
 def _row(db: Connection, task: str, role: str, ref: str) -> StoredLink | None:

@@ -141,11 +141,10 @@ class SessionLedger:
         self._tails[key] = fold.tail
         if len(self._tails) > _TAILS_KEPT:
             del self._tails[next(iter(self._tails))]
-        # one statement that commits itself: the write lock is never held while this thread waits for the GIL
-        with self._events.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
-            stays.spend(db, fold.taken, [(bound, at) for at in fold.compacted] if bound else [])
-            if bound and fold.profile and any(s.kind == "request" and s.origin == "main" for s in batch):
-                session_tasks.ran(db, harness, session, *fold.profile)
+        ran = None
+        if bound and fold.profile and any(s.kind == "request" and s.origin == "main" for s in batch):
+            ran = (harness, session, *fold.profile)
+        stays.add_spend(self._events.engine, fold.taken, [(bound, at) for at in fold.compacted] if bound else [], ran)
         self._ledgers.put(key, encode(fold.held))
         if bound:
             try:

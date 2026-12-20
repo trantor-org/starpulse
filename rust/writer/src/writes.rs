@@ -10,7 +10,9 @@ use serde_json::{Map, Value};
 use crate::machines::Machines;
 use crate::refusal::Invalid;
 use crate::task_write::TaskWrite;
-use crate::{adapters, events, harness, history, preferences, runs, scheduler};
+use crate::{
+    adapters, events, harness, history, links, preferences, pulls, runs, scheduler, sessions,
+};
 
 /// Why a write was not made.
 pub(crate) enum Stop {
@@ -53,6 +55,12 @@ pub(crate) enum Write {
     ImportRuns(ImportRuns),
     AppendEvent(AppendEvent),
     RecordLane(RecordLane),
+    SavePulls(SavePulls),
+    StoreCardPulls(StoreCardPulls),
+    BindSession(sessions::Binding),
+    AddSpend(AddSpend),
+    PutTaskLink(links::Put),
+    RemoveTaskLink(links::Remove),
 }
 
 impl Write {
@@ -74,6 +82,12 @@ impl Write {
             "import_runs" => typed(record).map(Self::ImportRuns),
             "append_event" => typed(record).map(Self::AppendEvent),
             "record_lane" => typed(record).map(Self::RecordLane),
+            "save_pulls" => typed(record).map(Self::SavePulls),
+            "store_card_pulls" => typed(record).map(Self::StoreCardPulls),
+            "bind_session" => typed(record).map(Self::BindSession),
+            "add_spend" => typed(record).map(Self::AddSpend),
+            "put_task_link" => typed(record).map(Self::PutTaskLink),
+            "remove_task_link" => typed(record).map(Self::RemoveTaskLink),
             _ => Err(format!("no write is called {write:?}")),
         }
     }
@@ -159,6 +173,20 @@ impl Write {
                 )
                 .map(Value::Bool);
             }
+            Self::SavePulls(record) => return pulls::save(transaction, &record.pulls),
+            Self::StoreCardPulls(record) => pulls::store_cards(transaction, &record.prs),
+            Self::BindSession(record) => sessions::bind(transaction, record),
+            Self::AddSpend(record) => {
+                return sessions::spend(
+                    transaction,
+                    &record.id,
+                    &record.steps,
+                    record.ran.as_ref(),
+                )
+                .map(Value::Bool);
+            }
+            Self::PutTaskLink(record) => return links::put(transaction, record),
+            Self::RemoveTaskLink(record) => return links::remove(transaction, record),
         };
         made.map(|()| Value::Bool(true))
     }
@@ -338,4 +366,26 @@ pub(crate) struct RecordLane {
     actor: Option<String>,
     /// The lane entry a written move logs.
     event: Option<Map<String, Value>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SavePulls {
+    pulls: Vec<pulls::Pull>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoreCardPulls {
+    /// Each task's card pull requests, by the task's key.
+    prs: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AddSpend {
+    /// Names the write, so one sent again after the writer went before answering counts once.
+    id: String,
+    steps: Vec<sessions::Step>,
+    ran: Option<sessions::Ran>,
 }

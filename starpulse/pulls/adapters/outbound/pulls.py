@@ -140,21 +140,28 @@ class PullStore:
         if not records:
             return
         with self._saving:
-            with self.timings.time("save"), self._engine.begin() as db:
-                records = [admitted for record in records if (admitted := self._admitted(db, record))]
-                records = [record for record in records if not self._same(db, record)]
-                keys = [(record["repo"], record["number"]) for record in records]
-                if records:
-                    with self.timings.time("lock"):
-                        self._write(db, records)
-                        attach(db, keys)
-                    changes.raise_change(db, changes.PULLS, {"pulls": [list(key) for key in keys]})
+            with self.timings.time("save"):
+                keys = self._persist(records)
             if keys:
                 self._take(keys)  # inside the lock, so `amend` never reads the record from before this save
         if keys:
             self._notify()
             for announce in self._save_listeners:
                 announce(keys)
+
+    def _persist(self, records: list[dict[str, Any]]) -> list[tuple[str, int]]:
+        """Write the records that `_admitted` allows and the database does not hold as they are, and the change that tells
+        the other processes, in one transaction; the (repository, number) of each written."""
+        with self._engine.begin() as db:
+            records = [admitted for record in records if (admitted := self._admitted(db, record))]
+            records = [record for record in records if not self._same(db, record)]
+            keys = [(record["repo"], record["number"]) for record in records]
+            if records:
+                with self.timings.time("lock"):
+                    self._write(db, records)
+                    attach(db, keys)
+                changes.raise_change(db, changes.PULLS, {"pulls": [list(key) for key in keys]})
+        return keys
 
     def note_merge_webhook(self, repo: str, number: int, received_at: float) -> None:
         """Keep in memory when the pull request's first merge webhook arrived; call it before the merge is saved."""

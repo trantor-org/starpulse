@@ -226,11 +226,6 @@ export async function saveSection(
   return saveTask(task, base, scoped, evidence, fetcher, planReason);
 }
 
-/** The record with one checklist item checked or unchecked: the direct toggle, which needs no editor. */
-export function toggleItem(record: TaskRecord, field: "acceptanceCriteria" | "definitionOfDone", n: number, checked: boolean): TaskRecord {
-  return { ...record, [field]: record[field].map((item) => item.n === n ? { ...item, checked } : item) };
-}
-
 export type EditAction = "save" | "cancel";
 
 /** The open editor's document-level shortcuts. */

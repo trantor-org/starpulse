@@ -11,6 +11,8 @@ from typing import Any
 from sqlalchemy import Engine, Select, select, tuple_
 
 from starpulse.event_log.tables import github_pulls, pull_requests
+from starpulse.event_log.writer.client import send
+from starpulse.event_log.writer.writes import SavePulls
 from starpulse.github.model.verdict import checks_verdict, current
 from starpulse.pulls.adapters.outbound.pulls import INSERTS, PullStore
 
@@ -111,6 +113,24 @@ class GitHubPulls(PullStore):
         if stored["headRefOid"] == row["headRefOid"] and row["fetchedAt"] < fetched:
             return row | {"requiredChecks": settled(stored["requiredChecks"], fetched), "fetchedAt": fetched}
         return row
+
+    def _persist(self, records: list[dict[str, Any]]) -> list[tuple[str, int]]:
+        """The store's writer makes the save where this process routes to one: it judges `_admitted`'s rules itself, so each
+        record goes as the adapter read it, and answers the (repository, number) of each it kept."""
+        pulls = [
+            {
+                "repo": record["repo"],
+                "number": record["number"],
+                "state": record["state"],
+                "updatedAt": record["updatedAt"],
+                "fields": {name: record[name] for name in _FIELDS} | {name: record.get(name) for name in _LATER},
+                "detail": record.get("detail"),
+            }
+            for record in records
+        ]
+        if (kept := send(self._engine.url.database, SavePulls(pulls=pulls))) is None:
+            return super()._persist(records)
+        return [(repo, number) for repo, number in kept]
 
     @staticmethod
     def _row(record: dict[str, Any]) -> dict[str, Any]:

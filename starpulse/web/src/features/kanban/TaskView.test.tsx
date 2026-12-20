@@ -42,7 +42,7 @@ describe("the task view in read mode", () => {
     expect(html.match(/<textarea[^>]*data-field="title"[^>]*>/)![0]).toContain('readOnly=""');
     expect(railOf(html)).not.toMatch(/<(select|textarea)/);
     expect(html).not.toMatch(/<textarea[^>]*data-field="(description|plan|notes)"/);
-    expect(html).not.toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
+    expect(html).toMatch(/<input[^>]*disabled=""[^>]*aria-label="Acceptance criteria #1 done"/);
   });
 
   it("draws Edit and Archive", () => {
@@ -174,7 +174,7 @@ describe("the task view's body", () => {
   it("draws a struck criterion with its trailing note as struck text in a resolved row, and an unclosed ~~ as plain", () => {
     const text = "~~**Moved**: the check~~ moved to TASK-9";
     const html = draw({ record: { ...record, acceptanceCriteria: [{ n: 1, text, checked: false }, { n: 2, text: "plain", checked: false }] } });
-    const [struck, plain] = html.split('<label class="ritem').slice(1);
+    const [struck, plain] = html.split('<div class="ritem').slice(1);
 
     expect(struck).toMatch(/^ done"/);
     expect(struck).toContain("<del><strong>Moved</strong>: the check</del> moved to <a");

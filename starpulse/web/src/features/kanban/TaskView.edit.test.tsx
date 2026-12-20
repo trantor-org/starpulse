@@ -320,24 +320,69 @@ describe("editing one section at a time", () => {
     }
   });
 
-  it("opens an evidence field under a newly checked criterion and writes it on Ctrl+Enter, or nothing on Escape", async () => {
+  const box = (host: HTMLElement, n: number) => q<HTMLInputElement>(host, `input[aria-label="Acceptance criteria #${n} done"]`);
+
+  it("changes and writes nothing when a criterion's row or box is clicked in the read view, the box still showing its state", () => {
     const fetcher = stubWriter();
     const host = taskView();
 
-    act(() => q<HTMLInputElement>(host, 'input[aria-label="Acceptance criteria #2 done"]')!.click());
-    expect(fetcher).not.toHaveBeenCalled();
-    const field = q<HTMLTextAreaElement>(host, ".sec.on .evidence textarea");
-    expect(field).toBeTruthy();
-    await key("Escape");
-    expect(q(host, ".evidence")).toBeNull();
-    expect(q<HTMLInputElement>(host, 'input[aria-label="Acceptance criteria #2 done"]')?.checked).toBe(false);
+    click(box(host, 2));
+    click(q(host, "#ac2 .tx"));
+    click(q(host, "#ac1"));
 
-    act(() => q<HTMLInputElement>(host, 'input[aria-label="Acceptance criteria #2 done"]')!.click());
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(open(host)).toHaveLength(0);
+    expect([box(host, 1)!.checked, box(host, 2)!.checked]).toEqual([true, false]);
+  });
+
+  it("opens an evidence field under a criterion checked in its editor, none when unchecking, and writes it all on Ctrl+Enter", async () => {
+    const fetcher = stubWriter();
+    const host = taskView();
+
+    click(pen(host, "acceptance criteria"));
+    expect(q(host, ".evidence")).toBeNull();
+    click(box(host, 2));
+    expect(q(host, ".sec.on .evidence textarea")).toBeTruthy();
+    click(box(host, 1));
+    expect(host.querySelectorAll(".evidence")).toHaveLength(1);
+    expect(fetcher).not.toHaveBeenCalled();
     type(q(host, ".sec.on .evidence textarea"), "lint passed on the head commit");
     await key("Enter", { ctrlKey: true });
 
     const sent = await wrote(fetcher);
     expect(sent.comment).toBe("AC #2: lint passed on the head commit");
     expect(Object.keys(sent.changes)).toEqual(["acceptanceCriteria"]);
+    expect(sent.changes.acceptanceCriteria.map((c: { checked: boolean }) => c.checked)).toEqual([false, true]);
+  });
+
+  it("gives a criterion added in the editor no checkbox until it is saved and numbered", () => {
+    const host = taskView();
+
+    click(pen(host, "acceptance criteria"));
+    click(q(host, ".sec.on .add"));
+
+    expect(host.querySelectorAll(".sec.on .item input[type=checkbox]")).toHaveLength(2);
+    expect(host.querySelectorAll(".sec.on .item")).toHaveLength(3);
+  });
+
+  it("refuses a Save with a newly checked criterion lacking evidence, and a Cancel or Escape discards every change", async () => {
+    const fetcher = stubWriter();
+    const host = taskView();
+
+    click(pen(host, "acceptance criteria"));
+    click(box(host, 2));
+    await key("Enter", { ctrlKey: true });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(q(host, ".sec.on .evidence.missing")).toBeTruthy();
+
+    await key("Escape");
+    expect(open(host)).toHaveLength(0);
+    expect(box(host, 2)!.checked).toBe(false);
+
+    click(pen(host, "acceptance criteria"));
+    click(box(host, 1));
+    click([...host.querySelectorAll(".sec.on button")].find((b) => b.textContent === "Cancel") ?? null);
+    expect(box(host, 1)!.checked).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

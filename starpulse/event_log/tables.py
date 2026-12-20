@@ -585,6 +585,16 @@ task_spend = Table(
     UniqueConstraint("machine_event_id", "model", "effort"),
 )
 
+#: The id of each spend write the writer made in the last day: one sent again after the writer went before answering is
+#: found here and adds nothing a second time. The write that adds a row also deletes those a day old.
+spend_writes = Table(
+    "spend_writes",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("at", UtcDateTime, nullable=False),
+    Index("ix_spend_writes_at", "at"),
+)
+
 #: The task (its UUID, `task_id`) the board dispatched each session to, by the session's own (transcript) id, a UUID, with
 #: the harness' enum name: its spend bills to it. One row per session, written by `event_log.session_tasks` as the
 #: dispatch is published and kept at the first dispatch's `task_id` and `at`. `dispatch_name`, `replaces`, `rebind` and `dispatched_on` are the
