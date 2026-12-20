@@ -357,7 +357,10 @@ def _row(found: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
 
 
 def _id(*key: str) -> str:
-    return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(map(str, key))))
+    parts = [str(part) for part in key]
+    # A run id's own `/` must not read as a separator: workflow `a/b` run `c` is not workflow `a` run `b/c`.
+    parts[2:] = [run_id.replace("/", "\0") for run_id in parts[2:]]
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(parts)))
 
 
 #: The statements of an append, each built once: they run under the store's write lock, where building one costs more than
