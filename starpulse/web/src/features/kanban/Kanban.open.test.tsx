@@ -9,7 +9,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, fetchStanding } from "./move";
 import { StartStore, startLane } from "./start";
 import { TaskView } from "./TaskView";
-import { DetailCache, type TaskRecord } from "./taskViewModel";
+import { DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
 import { detailOf as flatDetail } from "../../tests/taskViewFixtures";
@@ -134,7 +134,14 @@ describe("opening a task's modal", () => {
     expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend"]);
   });
 
-  it("sends no read for a hover, a focus or a press, and one for the click", async () => {
+  it("reads no task's detail, rows, moves or spend on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      if (OWN.test(url)) return nothing;
+      return TRACE.test(url) ? traceOf() : recordReply;
+    }));
+    const taskReads = () => urls.filter((url) => url.startsWith("/api/tasks/"));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
     act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
     const el = cardOf("TASK-1");
@@ -142,11 +149,91 @@ describe("opening a task's modal", () => {
     act(() => el.focus());
     act(() => void el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
     await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
-    expect(fetched).toEqual([]);
+    expect(taskReads()).toEqual([]);
 
     act(() => el.click());
     await settle();
-    expect(fetched).toEqual(["record TASK-1"]);
+    expect(taskReads().map(asked)).toEqual(["record TASK-1", "/api/tasks/TASK-1/rows", "/api/tasks/TASK-1/moves", "/api/tasks/TASK-1/spend"]);
+    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
+  });
+
+  const close = () => act(() => void dialog()!.querySelector<HTMLElement>('[aria-label="Close"]')!.click());
+
+  it("draws nothing an earlier open read when a card is opened again, only what the new click reads", async () => {
+    act(() => cardOf("TASK-3").click());
+    await settle();
+    close();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    act(() => cardOf("TASK-3").click());
+
+    expect(dialog()?.textContent).not.toContain("the full record's notes");
+    expect(dialog()?.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("sends one milestone read for a modal that opens on a record already read ahead", async () => {
+    const milestones: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/milestones/")) milestones.push(url);
+      if (TRACE.test(url)) return traceOf();
+      if (OWN.test(url)) return nothing;
+      return { ok: true, status: 200, json: async () => (url === "/api/tasks/TASK-1" ? flatDetail({ ...record, milestone: "m-1" }, {}) : { items: [], id: "m-1", title: "M", description: "", specs: [] }) };
+    }));
+    const boot = new DetailCache();
+    boot.readAhead("TASK-1");
+    await settle();
+    act(() => root.unmount());
+    root = createRoot(host);
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
+
+    act(() => cardOf("TASK-1").click());
+    await settle();
+
+    expect(milestones).toEqual(["/api/milestones/m-1"]);
+  });
+
+  it("sends the Detail read on the click itself, before the modal draws", () => {
+    const drawn: boolean[] = [];
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      drawn.push(dialog() !== null);
+      return new Promise(() => {});
+    }));
+
+    act(() => cardOf("TASK-3").click());
+
+    expect(drawn).toEqual([false]);
+  });
+
+  it("sends the milestone read as the Detail answers, before the record draws, so Docs do not wait a render behind", async () => {
+    const drawn: boolean[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/milestones/")) drawn.push(dialog()!.textContent!.includes("the full record's notes"));
+      if (TRACE.test(url)) return traceOf();
+      if (OWN.test(url)) return nothing;
+      return { ok: true, status: 200, json: async () => (url === "/api/tasks/TASK-3" ? flatDetail({ ...record, milestone: "m-1" }, {}) : { items: [], id: "m-1", title: "M", description: "", specs: [] }) };
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    expect(drawn).toEqual([false]);
+  });
+
+  it("stays busy until the rows, moves, spend and Docs reads have each answered, and no section is left to fill", async () => {
+    const waiting = new Map<string, () => void>();
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url === "/api/tasks/TASK-3") return Promise.resolve({ ok: true, status: 200, json: async () => flatDetail({ ...record, milestone: "m-1" }, {}) });
+      const reply = TRACE.test(url) ? traceOf() : OWN.test(url) ? nothing : { ok: true, status: 200, json: async () => (url.startsWith("/api/docs") ? { items: [] } : { id: "m-1", title: "M", description: "", specs: ["doc-1 — spec"] }) };
+      return new Promise((resolve) => waiting.set(url.split("?")[0], () => resolve(reply)));
+    }));
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    for (const url of ["/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend", "/api/milestones/m-1", "/api/docs"]) {
+      expect(dialog()?.getAttribute("aria-busy"), url).toBe("true");
+      waiting.get(url)!();
+      await settle();
+    }
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
   });
 
@@ -171,7 +258,8 @@ describe("opening a task's modal", () => {
   });
 
   it("draws the held record's notes at once when it is past the fresh window, then reads it again", async () => {
-    const boot = new DetailCache();
+    let now = 0;
+    const boot = new DetailCache(undefined, () => now);
     boot.readAhead("TASK-1");
     await settle();
     fetched.length = 0;
@@ -179,15 +267,13 @@ describe("opening a task's modal", () => {
     root = createRoot(host);
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
-    const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockReturnValue(undefined);
-    try {
-      act(() => cardOf("TASK-1").click());
-      expect(dialog()?.textContent).toContain("the full record's notes");
-      // the second read starts after the modal's effect runs, however many ticks a loaded runner takes to get there
-      await act(() => vi.waitFor(() => expect(fetched).toHaveLength(1)));
-    } finally {
-      fresh.mockRestore();
-    }
+    now = READ_AHEAD_MS;
+
+    act(() => cardOf("TASK-1").click());
+
+    expect(dialog()?.textContent).toContain("the full record's notes");
+    await settle();
+    expect(fetched).toEqual(["record TASK-1"]);
   });
 
   it("draws a record the boot read ahead at once, with no second request", async () => {

@@ -1,5 +1,5 @@
 // The task view: every section reads in place and edits in place, one at a time, each Save a guarded write of that section's diff.
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
@@ -7,7 +7,7 @@ import { columnsOf } from "../../host/derive";
 import { ciTone, INCIDENT_LABEL, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, unheldLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
-import { DocReader, DocRows, useDocs } from "./DocReader";
+import { DocReader, DocRows, useDocs, type DocsRead } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
@@ -36,6 +36,10 @@ export interface TaskViewProps {
   detail?: TaskDetail | null;
   /** The task's spend by phase: undefined until its read lands, null once it failed. */
   spend?: Awaited<ReturnType<typeof fetchSpend>>;
+  /** True while the rows, moves or spend read is still unanswered. */
+  reading?: boolean;
+  /** The Docs read sent as the record arrived, which the view waits on rather than sending its own. */
+  docsRead?: RefObject<DocsRead | null>;
   /** The Waiting stack the task sits in, listed in its own row. */
   stack?: ReactNode;
   names?: Record<string, string>;
@@ -363,7 +367,7 @@ export function TaskView(p: TaskViewProps) {
   const [comment, setComment] = useState("");
   const [posting, setPosting] = useState(false);
   const [reading, setReading] = useState<{ task: string; doc: DocLink } | null>(null);
-  const docs = useDocs(opened, Boolean(p.record || p.readNote));
+  const docs = useDocs(opened, Boolean(p.record || p.readNote), p.docsRead);
   const readDoc = reading?.task === p.task.id ? reading.doc : null;
   const names = p.names ?? {};
   const { roles } = p;
@@ -663,7 +667,7 @@ export function TaskView(p: TaskViewProps) {
   return (
     <RepoBase.Provider value={repoBase(p.task.prs)}>
     <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
-      <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.record && !p.readNote}>
+      <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.readNote && (!p.record || Boolean(p.reading) || docs.pending)}>
         <div className="tvhead">
           <div className="tvmeta">
             {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}

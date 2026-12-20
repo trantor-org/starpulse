@@ -88,6 +88,18 @@ describe("the page's boot", () => {
     expect(location.search).toBe("?demo&view=jobs");
   });
 
+  it("reads no task's detail, rows, moves or spend on a page load whose address names no task", async () => {
+    history.replaceState(null, "", "/?view=kanban");
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response("{}"); }));
+    const { boot } = await import("./boot");
+
+    boot(vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(asked.filter((url) => url.startsWith("/api/tasks/"))).toEqual([]);
+  });
+
   it("reads the Detail of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];

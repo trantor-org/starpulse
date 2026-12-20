@@ -54,8 +54,20 @@ uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --assets
 ```
 
 A task modal's sample hovers its card for 150 ms before the click, as a hand slows onto a target, and ends at the
-second frame after a dialog outside any `[inert]` ancestor clears `aria-busy`, which it does once it holds the full
-record. A modal the page drew ahead of the click waits inert, and the row's note counts the opens that found one.
+second frame after a dialog outside any `[inert]` ancestor has drawn whole: no `aria-busy`, which it keeps until the
+record, rows, moves, spend and Docs reads have answered, and no section or Spend panel on its skeleton. A modal the page
+drew ahead of the click waits inert, and the row's note counts the opens that found one. The cold-click Task view row
+ends the same way.
+
+`--restart-server CMD` adds the row for first opens after a restart. CMD starts a server of the row's own, `{port}` and
+`{dir}` filled with a free port and an empty directory. The row waits `SETTLE_S` after that server first answers, loads
+the Kanban once and clicks at least `RESTART_OPENS` cards one after another, each a task the page and the server have
+not opened. It is judged on every open of every `--repeat` run together, not on the median run:
+
+```sh
+uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --viewer --repeat 3 \
+  --restart-server "uv run python -m ci.seeded_server --port {port} --dir {dir}"
+```
 
 It only reads: it opens task modals and closes them, and switches views, but never writes. It drives the system
 Chrome (`--channel chrome`), so Playwright's own browser download is not needed. It prints one row per surface with

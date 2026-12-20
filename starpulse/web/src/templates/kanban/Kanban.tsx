@@ -6,7 +6,7 @@ import {
   ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, DetailCache, SearchClear,
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
   codeParts, dropAsks, fetchDetail, fetchMoves, fetchRows, fetchSpend, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
-  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, recordOf, runsOn, savePrefs, sessionChip, sessionNickname, show,
+  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, readDocs, recordOf, runsOn, savePrefs, sessionChip, sessionNickname, show,
   showAll, stackStep, standingOf, startLane, startable, targets, timeToPaint, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
   withRecordPulls, withoutFilters, laneTotal,
   type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
@@ -379,18 +379,22 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
   // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
   const outdated = useSyncExternalStore(pageBuild.subscribe, () => pageBuild.outdated());
   const usedHeld = useRef(false);
+  const docsRead = useRef<ReturnType<typeof readDocs>>(null);
   // the two lanes a record's Start Criteria turn on, apart from `roles`, which each snapshot hands over anew
   const { done, waiting } = roles;
   const recordRead = useRef<number | null>(null);
   useEffect(() => {
     let current = true;
-    // the read ahead is awaited even once it has landed, since it may have landed after this render initialized `detail`;
-    // one that failed is read once more rather than shown
-    const ahead = held && !usedHeld.current ? held.read.then((d) => d ?? fetchDetail(streamed.id)) : fetchDetail(streamed.id);
+    // a held read is awaited even once it has landed, since it may have landed after this render initialized `detail`;
+    // one read ahead that failed is read once more rather than shown, the click's own read is not
+    const ahead = held && !usedHeld.current ? held.read.then((d) => d ?? (held.clicked ? null : fetchDetail(streamed.id))) : fetchDetail(streamed.id);
     usedHeld.current = true;
+    // a click's read serves the one modal it opened: a later open reads again, a failed one too
+    if (held?.clicked) records.forget(streamed.id);
     // sent once the Detail has answered, so none of them holds back the record's paint
-    void ahead.then(() => {
+    void ahead.then((d) => {
       if (!current) return;
+      if (d) docsRead.current ??= readDocs(recordOf(d, { done, waiting }));
       void fetchRows(streamed.id).then((r) => { if (current) setRows((had) => r ?? had ?? null); });
       void fetchMoves(streamed.id).then((m) => { if (current) setMoves((had) => m ? { moves: m, lane: streamed.lane } : had?.lane === streamed.lane ? had : null); });
       void fetchSpend(streamed.id).then((s) => { if (current) setSpend((had) => s ?? had ?? null); });
@@ -406,7 +410,7 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
       setFailed(!d);
     });
     return () => { current = false; };
-  }, [held, streamed.id, streamed.lane, attempt, saves, done, waiting]);
+  }, [held, records, streamed.id, streamed.lane, attempt, saves, done, waiting]);
   const whole = record !== null;
   useEffect(() => { if (whole || failed) drawn(streamed.id, whole); }, [whole, failed, drawn, streamed.id]);
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read for this lane
@@ -416,7 +420,7 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
     return record ? withRecordPulls(withRows, record, roles) : withRows;
   }, [task, rows, record, roles]);
   return (
-      <TaskView task={full} tasks={tasks} record={record} detail={detail} spend={spend} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
+      <TaskView task={full} tasks={tasks} record={record} detail={detail} spend={spend} reading={rows === undefined || moves === undefined || spend === undefined} docsRead={docsRead} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
         milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
         refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
         startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
@@ -893,11 +897,16 @@ function KanbanView({ hud, moves, starts, compact, starMap, searchSlot, outlineS
   useEffect(() => { onQuery?.(prefs.query); }, [onQuery, prefs.query]);
   const lifted = lift ? cards.find((t) => t.id === lift.id) : undefined;
   const heldTask = held ? cards.find((t) => t.id === held.id) : undefined;
-  const openCard = (id: string) => () => !clickEnds.current && setOpen(id);
+  // the Detail is asked for on the click, so the read does not wait for the modal's first render
+  const openCard = (t: KanbanTask) => () => {
+    if (clickEnds.current || openTask.get() === t.id) return;
+    records.opening(t.id, t.lane);
+    setOpen(t.id);
+  };
   const drawCard: DrawCard = (t, extra) => (
     <BoardCard key={t.id} task={t} holds={holds.get(t.id)} chain={chain?.(t.id)} cross={view.cross.get(t.id)} onCross={setOpen} {...extra} now={now} names={hud.names} roles={roles} compact={compact} marks={{ ...marksOf(t.id), lifted: lift?.id === t.id || held?.id === t.id }}
       style={bounced === t.id ? { animation: "kb-shake .65s" } : undefined}
-      onOpen={openCard(t.id)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)}
+      onOpen={openCard(t)} onPress={canDrag(t.id, started) && !t.frozen ? begin(t) : undefined} onPlay={() => starts.ask(t, "play", roles)}
       onHover={(on) => { setHovered((h) => (on ? t.id : h === t.id ? null : h)); }}
       dismiss={() => moves.dismiss(t.id)} dismissStart={() => starts.dismiss(t.id)} />
   );
