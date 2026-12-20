@@ -89,13 +89,13 @@ def _then(first: Callable[[], None], second: Callable[[], None]) -> Callable[[],
     return both
 
 
-def _reader(cursors: Cursors | None, token: str | None) -> GitHubReader:
-    """A head reader whose required set is the one the pull reads keep in `cursors`, so a merge spends no rules read;
-    with no event log there is nothing kept, so it reads the rules itself."""
+def _reader(cursors: Cursors | None, token: str | None, caller: str = "delivery_wiring") -> GitHubReader:
+    """A head reader whose required set is the one the pull reads keep in `cursors`, so a merge or a link spends no rules
+    read; with no event log there is nothing kept, so it reads the rules itself."""
     if cursors is None:
-        return GitHubReader(connect(token, caller="delivery_wiring"))
-    reads = PullReads(connect_client(lambda: token, caller="delivery_wiring"), cursors)
-    return KeptReader(connect(token, caller="delivery_wiring"), reads)
+        return GitHubReader(connect(token, caller=caller))
+    reads = PullReads(connect_client(lambda: token, caller=caller), cursors)
+    return KeptReader(connect(token, caller=caller), reads)
 
 
 def _main_green(config: Config, pins: GitHub, cursors: Cursors | None) -> MainGreen | None:
@@ -402,6 +402,7 @@ def start_delivery(
                     connect(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), caller="link_ask"),
                     LogIngest(log),
                     PullLinks(feed),
+                    _reader(reads_kept, os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"), "link_ask"),
                 ),
                 identity.current().live,
             ),

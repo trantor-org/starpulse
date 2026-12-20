@@ -358,12 +358,9 @@ def refresh(
             settled = clock() - newest[0] >= _MERGEABLE_SETTLE_S
             return _judged(store, reads, record, tip, settled, heard, end)
 
-        unjudged = [record for record in judged if not answered(record)]
-        computing = [  # the first read set GitHub computing: ask once more before the queue retries
-            record for record in unjudged if record["number"] not in over and not answered(record)
-        ]
-        # no later event reads these again, so the queue delivers this push until GitHub has answered for each
-        if waiting := [f"#{record['number']}" for record in computing if record["number"] not in over]:
+        # A first read only sets GitHub computing, and no later event reads these again, so the queue delivers this push
+        # until GitHub has answered for each: a reread here, before it has had time to, would spend a call on each
+        if waiting := [f"#{each['number']}" for each in judged if not answered(each) and each["number"] not in over]:
             raise LookupError(f"{repository}: GitHub has not judged whether {', '.join(waiting)} merges into {base}")
     elif delivery.event == "repository_ruleset":
         opened = store.find(repository, state="OPEN")

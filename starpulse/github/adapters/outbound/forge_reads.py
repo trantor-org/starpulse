@@ -36,8 +36,9 @@ class GitHubReads:
     """Reads over `transport`, signed in with a token that can read rules, check runs, statuses and pull requests. A
     refused or unreachable read, or an ingest that refuses the end, raises, so the caller asks again."""
 
-    def __init__(self, transport: Transport, ingest: Ingest, links: Links) -> None:
-        self._transport, self._reader, self._ingest, self._links = transport, GitHubReader(transport), ingest, links
+    def __init__(self, transport: Transport, ingest: Ingest, links: Links, reader: GitHubReader | None = None) -> None:
+        self._transport, self._ingest, self._links = transport, ingest, links
+        self._reader = reader or GitHubReader(transport)
 
     def verdicts(self, repo: str, number: int) -> Verdicts:
         try:
