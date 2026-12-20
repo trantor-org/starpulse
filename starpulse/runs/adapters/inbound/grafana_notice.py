@@ -18,8 +18,9 @@ from starpulse.intake.stored import FIELDS
 if TYPE_CHECKING:  # annotation only
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 
-#: The largest notice `data` accepted, as JSON text: the trimmed notice rides in the event, which the ingest's pointer cap would refuse.
-MAX_NOTICE = 256 * 1024
+#: The largest notice `data` accepted, as JSON text: the trimmed notice rides in the event, which the ingest's pointer cap
+#: would refuse. It stays under the 1 MiB `nats-server` payload limit, or the bridge could not publish the event.
+MAX_NOTICE = 768 * 1024
 
 
 def notice_webhook(

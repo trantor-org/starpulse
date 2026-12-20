@@ -194,7 +194,8 @@ def _card_criteria(shape: Shape) -> str:
         f'SELECT "kind", "text", "checked" FROM "{criteria.name}" '
         f'WHERE "task_id" = {_column("uuid")} AND "kind" = \'ac\' ORDER BY "n"'
     )
-    return f"(SELECT json_group_array({item}) FROM ({rows}) AS anon_1)"
+    # `json` around the subquery: a newer SQLite does not carry the JSON mark out of one, and the list arrives as a string
+    return f"json((SELECT json_group_array({item}) FROM ({rows}) AS anon_1))"
 
 
 def _card_prs(shape: Shape) -> str:
