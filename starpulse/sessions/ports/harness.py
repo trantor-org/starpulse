@@ -106,6 +106,10 @@ class SessionHarness(Protocol):
         """The inbox socket of the session's running process, None when none runs."""
         ...
 
+    def socket_runs(self, socket: str) -> bool:
+        """Whether a running process's record carries the inbox `socket`, under whatever session id it holds now."""
+        ...
+
     def notifier(
         self,
         resume: Sequence[str],

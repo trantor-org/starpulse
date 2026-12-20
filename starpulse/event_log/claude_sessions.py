@@ -467,6 +467,16 @@ def live_socket(sessions: Path) -> Callable[[str], str | None]:
     return find
 
 
+def socket_runs(sessions: Path) -> Callable[[str], bool]:
+    """Whether a running process's record carries `socket`: a resumed session names its new id in a registration before
+    its record adopts it, so the socket is the one name both hold."""
+    return lambda socket: (
+        bool(socket)
+        and next(_running_records(sessions, lambda record: record.get("messagingSocketPath") == socket), None)
+        is not None
+    )
+
+
 def _bridge_key(bridge: object) -> str:
     """A bridge id without its `session_` or `cse_` prefix: a resumed session's record keeps the one its transcript
     holds while its claude.ai URL names the other, so only the rest names the same bridge."""
