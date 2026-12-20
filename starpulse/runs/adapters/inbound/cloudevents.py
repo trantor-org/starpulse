@@ -252,7 +252,7 @@ class CloudEventsIngest:
         if (
             event.data
             and (kept := self._stored.get(machine)) is not None
-            and (extra := sorted(set(event.data) - set(kept)))
+            and (extra := sorted(set(event.data) - {path.split(".")[0] for path in kept}))
         ):
             raise _Refused(
                 422,

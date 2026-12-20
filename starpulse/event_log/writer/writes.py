@@ -3,6 +3,7 @@
 the Python rules and applies the row it leaves itself."""
 
 import json
+import re
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -12,9 +13,11 @@ from sqlalchemy.dialects import sqlite
 
 from starpulse.contracts.harness import Harness
 from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPreferences
+from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
 
 __all__ = [
+    "AppendEvent",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
@@ -207,3 +210,31 @@ class JudgeTaskWrite(Write):
     changes: dict[str, Any]
     board: dict[str, Any]
     conflicts: dict[str, str] = {}
+
+
+class AppendEvent(Write):
+    """Queue `fields` as event `event_id` of `stream` and, for a machine event, place it on its task's machine row and
+    card in the same transaction; an event the outbox still holds is neither queued nor placed again. The writer leaves a
+    machine kept in the `latest` bucket to its caller. `task_keys` is the pattern a whole task key matches, None for any."""
+
+    name: ClassVar[str] = "append_event"
+    repeatable: ClassVar[bool] = True
+    stream: str
+    event_id: str
+    fields: dict[str, Any]
+    task_keys: str | None = None
+
+    @classmethod
+    def of(cls, stream: str, event_id: str, fields: dict[str, Any], keys: TaskKeys | None) -> AppendEvent:
+        """The append that places only a task `keys` names."""
+        pattern = None
+        if keys is not None:
+            pattern = ("(?i)" if keys.key.flags & re.IGNORECASE else "") + keys.key.pattern
+        return cls(stream=stream, event_id=event_id, fields=fields, task_keys=pattern)
+
+    def apply(self, db: Connection) -> None:
+        from starpulse.event_log.event_log import IN_APPEND, _savepoint, insert_event  # noqa: PLC0415 - imports this
+
+        _, inserted = insert_event(db, self.stream, self.fields, self.event_id)
+        if inserted and (build := IN_APPEND.get(self.stream)):
+            _savepoint(db, self.event_id, build(), db, self.event_id, self.fields)

@@ -1,7 +1,8 @@
 """The machine events adapters write, and the `data` fields each keeps.
 
 A machine an adapter feeds stores only the fields its adapter declares: the CloudEvents ingest refuses an event whose
-`data` holds another, so a change that stores a new field fails until the adapter declares it, with its reader. A machine
+`data` holds another, so a change that stores a new field fails until the adapter declares it, with its reader. A dotted
+field (`alerts.labels`) narrows inside one: the Grafana receiver drops what `alert-notice` leaves undeclared. A machine
 named by no adapter is written in-process (the task actor, hooks, an agent's `event emit`) and checks nothing here;
 `tests/unit/intake/test_adapter_declarations.py` fails a machine of the repository that is in neither list.
 """
@@ -61,21 +62,14 @@ STORED: dict[str, dict[str, Kept]] = {
             "summary": "the alert's line in a notice",
         },
         "alert-notice": {
-            "receiver": "alert investigation: the contact point",
             "status": "alert investigation: firing or resolved",
-            "alerts": "alert investigation: each alert's labels, annotations and fingerprint; a whole payload, to narrow on its own",
-            "groupLabels": "alert investigation: the rule group",
-            "commonLabels": "alert investigation: the labels the alerts share",
-            "commonAnnotations": "alert investigation: the annotations the alerts share",
-            "externalURL": "alert investigation: the Grafana the notice came from",
-            "version": "alert investigation: the webhook's version",
-            "appVersion": "unread: Grafana 13 sends it, and an undeclared field refuses the whole notice",
-            "groupKey": "alert investigation: the notice's group",
-            "truncatedAlerts": "alert investigation: how many alerts the notice left out",
-            "orgId": "alert investigation: the Grafana organisation",
-            "title": "alert investigation: the notice's title",
-            "state": "alert investigation: the notice's state",
-            "message": "alert investigation: the rendered message; a whole payload, to narrow on its own",
+            "groupKey": "alert investigation: the run id's digest and resolve matching",
+            "alerts.status": "alert investigation: which alerts fire",
+            "alerts.labels": "alert investigation: the alert's name, severity and routing",
+            "alerts.annotations": "alert investigation: the description, summary and owner-task body",
+            "alerts.startsAt": "alert investigation: when each alert began",
+            "alerts.fingerprint": "alert investigation: the series a resolve matches",
+            "alerts.generatorURL": "alert investigation: the run's link to the rule",
         },
     },
 }

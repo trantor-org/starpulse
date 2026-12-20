@@ -2,7 +2,7 @@
 
 Grafana's webhook contact point posts one notice per group, retrying until it gets a 2xx. The notice is saved as one
 `NOTICE_RECEIVED` event of the `alert-notice` machine, in the process that took the request, so no command starts per
-notice. The event's id is the digest of the body, so Grafana's redelivery appends nothing. A consumer outside StarPulse
+notice. The event keeps only the fields `intake.stored` declares, and its id is the digest of the body, so Grafana's redelivery appends nothing. A consumer outside StarPulse
 applies the project's rules to it.
 """
 
@@ -12,10 +12,13 @@ import json
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from starpulse.intake.declaration import project
+from starpulse.intake.stored import FIELDS
+
 if TYPE_CHECKING:  # annotation only
     from starpulse.runs.adapters.inbound.cloudevents import CloudEventsIngest
 
-#: The largest notice `data` accepted, as JSON text: the whole notice rides in the event, which the ingest's pointer cap would refuse.
+#: The largest notice `data` accepted, as JSON text: the trimmed notice rides in the event, which the ingest's pointer cap would refuse.
 MAX_NOTICE = 256 * 1024
 
 
@@ -43,7 +46,7 @@ def notice_webhook(
             "machine": "alert-notice",
             "actor": "grafana",
             "run": digest,
-            "data": notice,
+            "data": project(notice, FIELDS["alert-notice"]),
         }
         status, body = events.write(producer, [event], max_data=MAX_NOTICE)
         return (202, {"accepted": True}) if status == 201 else (status, body)
