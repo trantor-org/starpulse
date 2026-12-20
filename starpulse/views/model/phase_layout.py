@@ -1,12 +1,10 @@
-"""The Star Map's In Progress level: the phases of the phase machine laid out as suns, and each working Task with its phase,
-side machine and, in qa, its round and lens states. Where a phase sits depends on the machines alone, so it is worked out once
-per version of them as the Board is (`board_layout`); which Task stands where is read on each request."""
+"""The layout of the Star Map's In Progress level: the phases of the phase machine laid out as suns. Where a phase sits
+depends on the machines alone, so it is worked out once per version of them as the Board is (`board_layout`)."""
 
 import hashlib
-import itertools
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -15,8 +13,7 @@ from starpulse.views.model.board_layout import CANVAS_SHAPES, CODE, BoardLayout
 from starpulse.views.model.board_route import Body, rim
 from starpulse.views.model.held_layout import HeldLayout, Level, apart
 
-# lazy: the layout's own interpreter loads this module, and these load extensions it cannot
-lazy from starpulse.board.model.board_feed import BoardFeed
+# lazy: the layout's own interpreter loads this module, and this loads extensions it cannot
 lazy from starpulse.views.model.machine_shape import BOARD
 
 #: How far a branch's first station stands off its sun's rim, and the gap between its stations, in sky units.
@@ -28,50 +25,6 @@ EDGE_GAP = 36
 _RIM = 4
 _CODE = hashlib.sha256(CODE.encode() + Path(__file__).read_bytes()).hexdigest()
 HELD = HeldLayout()
-
-
-def progress_model(feed: BoardFeed, cards: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The In Progress level of `feed`'s Board as the View model carries it: the layout held for its machines, and each of
-    `cards` that is working, empty when the Board declares no phase machine."""
-    roles = feed.roles.wire()
-    inputs = _inputs(feed.machines, roles, feed.phase_machine)
-    if inputs is None:
-        return {"layout": [], "lenses": [], "tasks": []}
-    qa = inputs["qa"]
-    working = [card for card in cards if card.get("state") == roles["working"]]
-    ids = {state["id"] for state in inputs["states"]}
-    first = next((state["id"] for state in inputs["states"] if state.get("initial")), inputs["states"][0]["id"])
-    branches = {branch["machine"] for beside in inputs["branches"].values() for branch in beside}
-    phases = {
-        card["id"]: card.get("phase")
-        if card.get("phase") in ids
-        else first  # an unknown phase orbits the entry, as on the Board
-        for card in working
-    }
-    in_qa = [task for task, phase in phases.items() if qa and phase == qa["phase"]]
-    rows = feed.machine_rows(qa["machine"], in_qa) if in_qa else {}
-    rounds = (
-        feed.event_counts(qa["machine"], qa["round"], in_qa) if in_qa else {}
-    )  # a row's trail keeps twelve steps, a round records eleven
-    tasks = []
-    for card in working:
-        task = card["id"]
-        running = (card.get("skill") or {}).get("name")  # the machine the Task runs: a side machine is a branch
-        branch, station = (running, card.get("substate")) if running in branches else (None, None)
-        in_round = task in in_qa
-        tasks.append(
-            {
-                "id": task,
-                "phase": phases[task],
-                "branch": branch,
-                "station": station,
-                "round": max(rounds.get(task, 0), 1) if in_round else None,
-                "lenses": lens_states(rows[task]["trail"] if task in rows else (), inputs["lenses"], qa)
-                if in_round
-                else None,
-            }
-        )
-    return {"layout": _level(inputs).layout(), "lenses": inputs["lenses"], "tasks": tasks}
 
 
 def progress_layout(
@@ -88,31 +41,15 @@ def progress_of(machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, A
     return None if inputs is None else _level(inputs)
 
 
-def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str], qa: Mapping[str, Any]) -> dict[str, str]:
-    """Each lens's state in a round of the machine `qa` declares (its `star_map`), in a row's last round: the label of the
-    event a step recorded for the lens its row stood at, else running once the lens's start event is recorded, else queued."""
-    starts = [i for i, step in enumerate(trail) if step["event"] == qa["round"]]
-    states = dict.fromkeys(lenses, "queued")
-    for before, step in itertools.pairwise(trail[starts[-1] :] if starts else ()):
-        if states.get(running := qa["starts"].get(step["event"]), "") == "queued":
-            states[running] = "running"
-        lens = before["state"].removesuffix("_dirty")  # the lens a verdict is for is the one the round stood at
-        if step["event"] in qa["labels"] and lens in states:
-            states[lens] = qa["labels"][step["event"]]
-    return states
-
-
-def _qa(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The machine that declares a lens round, with the phase of `flow` that first links it, and what it declares: the
-    event that opens a round, the start event of each lens, and the label of each lens event."""
+def _qa(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]) -> dict[str, str] | None:
+    """The machine that declares a lens round (its `star_map`), with the phase of `flow` that first links it."""
     for link in flow.get("submachines", ()):
-        declared = machines.get(link["machine"], {}).get("starMap", {})
-        if "round" in declared:
-            return {"starts": {}, "labels": {}, **declared, "machine": link["machine"], "phase": link["state"]}
+        if "round" in machines.get(link["machine"], {}).get("starMap", {}):
+            return {"machine": link["machine"], "phase": link["state"]}
     return None
 
 
-def _lenses(machines: Mapping[str, Mapping[str, Any]], qa: Mapping[str, Any] | None) -> list[str]:
+def _lenses(machines: Mapping[str, Mapping[str, Any]], qa: Mapping[str, str] | None) -> list[str]:
     """The lenses of the qa machine, in the order it awaits them: each state that is neither final nor a `_dirty` wait."""
     states = machines[qa["machine"]]["states"] if qa else ()
     return [s["id"] for s in states if not s.get("final") and not s["id"].endswith("_dirty")]

@@ -14,17 +14,15 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.contracts.api.declared import BODIES, Op
-from starpulse.contracts.api.dto.dag import JobBody, Jobs
+from starpulse.contracts.api.dto.dag import JobBody, Jobs, JobsChange
 from starpulse.contracts.api.dto.errors import ApiError, Gone
 from starpulse.contracts.api.dto.requests import JobStreamRequest
-from starpulse.contracts.api.dto.view_model import JobsChange
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute
 from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.jobs import job_record, jobs_list
-from starpulse.views.application.queries.jobs_read import read_job, read_job_list
-from starpulse.views.application.queries.view_model import job_change
+from starpulse.views.application.queries.jobs_read import job_change, read_job, read_job_list
 
 
 @answers("jobs")

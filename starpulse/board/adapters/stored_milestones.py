@@ -9,7 +9,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import Connection, Engine, func, insert, or_, select, update
@@ -115,15 +115,17 @@ def lister(engine: Engines, done: str | None) -> Callable[[], list[Mapping[str, 
     return listed
 
 
-def reader(engine: Engines, done: str | None) -> Callable[[str], Mapping[str, Any] | None]:
-    """A board reader of one milestone's record, an archived one's included, or None; it counts its tasks in the `done` lane."""
+def reader(engine: Engines, done: str | None) -> Callable[[Sequence[str]], list[Mapping[str, Any] | None]]:
+    """A board reader of the records of the milestones named by id or UUID, archived ones included, in that order with
+    None for a name no milestone has, read on one statement; each counts its tasks in the `done` lane."""
 
-    def read(milestone: str, /) -> Mapping | None:
+    def read(named: Sequence[str], /) -> list[Mapping | None]:
         if (bound := engine()) is None:
-            return None
+            return [None for _ in named]
         with bound.connect() as db:
-            found = _records(db, done, _named(milestone))
-        return found[0] if found else None
+            found = _records(db, done, or_(milestones.c.key.in_(named), milestones.c.id.in_(named)))
+        held = {name: record for record in found for name in (record["id"], record["uuid"])}
+        return [held.get(name) for name in named]
 
     return read
 

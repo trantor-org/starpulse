@@ -38,7 +38,7 @@ def milestones_list(asked: Mapping[str, list[str]], board: NativeBoard) -> Miles
     if kept.ids is None:
         found = board.milestones()
     else:
-        found = [record for ident in kept.ids.split(",") if (record := board.read_milestone(ident))]
+        found = [record for record in board.read_milestones(kept.ids.split(",")) if record]
     items = [served(record) for record in found[kept.offset : kept.offset + kept.limit]]
     return Milestones.model_validate({"items": items, "total": len(found)})
 

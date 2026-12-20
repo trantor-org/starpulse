@@ -431,10 +431,6 @@ class ReadMethods:
         actor)."""
         return self._read_model.task_events(task)
 
-    def event_counts(self, flow: str, event: str, tasks: Collection[str]) -> dict[str, int]:
-        """How many `event` steps `flow`'s machine has recorded for each of `tasks` that has any, by key, however many its row's trail still holds."""
-        return self._read_model.event_counts(flow, event, tasks)
-
     def machine_tasks(self, flow: str, since: float | None = None) -> list[dict]:
         """Every task as `flow`'s machine last placed it, and at or after `since` when given, as the snapshot draws it,
         read from `machine_tasks`; none for a machine the feed does not draw."""

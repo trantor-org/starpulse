@@ -51,7 +51,7 @@ class Theme(_Request):
     )
 
 
-class ViewKeep(_Request):
+class DoneKeep(_Request):
     """How long one view keeps a Done card: until local midnight, for `hours`, or not at all. An open task always stays."""
 
     keep: KeepMode = "hours"
@@ -61,8 +61,8 @@ class ViewKeep(_Request):
 class BoardKeeps(_Request):
     """How long each view keeps a Done card; a write names only the views and fields that change."""
 
-    starmap: ViewKeep = Field(default_factory=ViewKeep, description="The Star Map's Done tasks.")
-    kanban: ViewKeep = Field(default_factory=ViewKeep, description="The Kanban's Done column.")
+    starmap: DoneKeep = Field(default_factory=DoneKeep, description="The Star Map's Done tasks.")
+    kanban: DoneKeep = Field(default_factory=DoneKeep, description="The Kanban's Done column.")
 
 
 class Admin(_Request):

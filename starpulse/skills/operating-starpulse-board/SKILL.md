@@ -37,8 +37,10 @@ Done when you can state, for the column asked about, the reason and the one thin
 
 1. Read the task's `moves` and confirm the target column is `allowed`.
 2. Call `board_edit` with `changes.status` set to the column. A column only an automated actor writes, such as review on a
-   board whose task actor moves a delivered PR there, refuses you.
-3. Read the answer: an accepted edit is the move made. A refusal carries the guard's `reason` and `skill`; do the
+   board whose task actor moves a delivered PR there, refuses you. A move only the task actor makes is refused naming the
+   request to send instead (`move_to` with a `comment`, or `board_ask`): send that.
+3. Read the answer: an accepted status edit is the move made, and an accepted `move_to` is a request the task actor
+   carries out. A refusal carries the guard's `reason` and `skill`; do the
    skill's step, then move again, and do not retry unchanged.
 
 Done when the move is made, or you have reported the refusal's reason and skill.

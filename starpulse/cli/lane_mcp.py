@@ -315,6 +315,8 @@ class LaneTools:
         if status != 200:
             reason = reply.get("error") or f"the server answered {status}"
             return json.dumps({"ok": False, "reason": reason, "skill": reply.get("skill", "")}), True, False
+        if "move_to" in body:  # the task actor makes the move later, so the lane read now is the one it leaves
+            return f"Asked the task actor to move {self._task} to {body['move_to']}.", False, False
         return self._entered(self._scope()), False, True
 
 
@@ -622,13 +624,15 @@ def _same_repository(directory: Path, root: Path) -> bool:
 
 def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: Mapping[str, Any]) -> dict[str, Any]:
     """The `PATCH /api/tasks/{id}` body that fires the exit `tool` for `task`, which is in `lane`: a park names what it
-    waits on, and any other exit the status it moves from and to."""
+    waits on, a resume asks the task actor for its move, and any other exit names the status it moves from and to."""
     match tool["name"]:
         case "board_park":
             until = arguments["until"].strip()
             ref = _task_ref(task, until)
             waits = {"dependencies": [ref]} if ref else {"startCriteria": start_criteria([until])}
             return {"changes": waits, "comment": arguments["reason"]}
+        case "board_resume":
+            return {"move_to": tool["to"], "comment": "Asked to resume."}
         case _:
             return {"base": {"status": lane or ""}, "changes": {"status": tool["to"]}}
 

@@ -24,7 +24,6 @@ from starpulse.views.adapters.inbound.api import (
     sessions,
     tasks,
     v1,
-    view_queries,
 )
 from starpulse.views.adapters.inbound.api.streams import Streams
 from starpulse.views.adapters.inbound.api.table import ApiRoute
@@ -83,7 +82,6 @@ def api_routes(api: Api) -> list[ApiRoute]:
         *incidents.routes(api),
         *sessions.routes(api),
         *page_stream.routes(api),
-        *view_queries.routes,
         *openapi.routes,
         *v1.routes(api),
     ]

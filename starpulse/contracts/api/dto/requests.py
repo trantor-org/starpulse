@@ -99,7 +99,7 @@ class TaskPatchRequest(_Writer):
     - `dependencies`, `ask` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
       it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
-      not Done: 409; cited by an open pull request: into Ready;
+      not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to` instead;
     - `archived: true` alone archives, recording `reason` when given: an agent's archive of a task not Done only asks
       the task actor, and answers `requested: true`; `archived: false` alone unarchives;
     - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
@@ -107,10 +107,13 @@ class TaskPatchRequest(_Writer):
       (anyone lifts an agent's freeze of a never-started task);
     - `landedBy: {"repo": ..., "number": ...}` asks to close Done as landed by another task's pull request, merged to the
       default branch, all criteria checked, else it comments;
-    - `seedReopened: {"check", "commit", "pipeline"}` beside a `status` move out of Done records the red post-merge seed that
+    - `seedReopened: {"check", "commit", "pipeline"}` beside a `status` or `move_to` out of Done records the red post-merge seed that
       reopened the task as a typed event; `seedCleared: {"commit", "pipeline", "red"}` alone records the green seed that
       clears the reopen of the red seed at commit `red`;
     - `assignee` is refused: `POST /api/tasks/{id}/start` pins it.
+
+    A session (an agent, or a caller naming no actor) writes no lane. To cut a Planned task, resume a Needs attention
+    one, reopen a Done one or hand a Waiting one back to Ready it sends `move_to`, with the fields the move needs.
 
     A move to Done takes `reason` when the machine's `policy.close_with_reason` names the writer's role (`operator`,
     `actor`, `holder`, `non_holder` or `anyone`; naming none refuses): it skips the writers, records
@@ -134,8 +137,9 @@ class TaskPatchRequest(_Writer):
     )
     move_to: NonBlank | None = Field(
         None,
-        description="The lane the task actor is asked to move the task to, as the operator's relayed answer asks: it "
-        "goes with a `comment` that is the answer, and with no `changes.status`.",
+        description="The lane the task actor is asked to move the task to: a session cuts a Planned task, resumes a Needs "
+        "attention one, reopens a Done one or hands a Waiting one back to Ready. It goes with a `comment` saying why, "
+        "and with no `changes.status`.",
     )
 
     @field_validator("changes", mode="before")
@@ -168,8 +172,8 @@ class TaskPatchRequest(_Writer):
             raise ValueError(f"{alone[0]} is changed on its own: name no other change and no comment{reopen}")
         if archives and self.reason is None and (self.actor == "agent" or (self.actor is None and self.session)):
             raise ValueError("an agent's archive names its `reason`")
-        if "seedReopened" in changes and "status" not in changes:
-            raise ValueError("a seed reopen goes beside the `status` move out of Done it records")
+        if "seedReopened" in changes and "status" not in changes and self.move_to is None:
+            raise ValueError("a seed reopen goes beside the `status` or `move_to` out of Done it records")
         frozen = changes.get("frozen")
         if frozen is not None and (set(frozen) != {"reason"} or not str(frozen["reason"] or "").strip()):
             raise ValueError('a freeze names only why: changes.frozen is {"reason": ...}, or null to lift it')

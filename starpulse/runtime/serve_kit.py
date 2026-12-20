@@ -62,6 +62,7 @@ _NULL = {
     "milestones": lambda: [],
     "docs": lambda *_: ([], 0),
     "read_docs": lambda docs: [None for _ in docs],
+    "read_milestones": lambda milestones: [None for _ in milestones],
 }
 
 

@@ -187,6 +187,48 @@ def _resumes(
     )
 
 
+#: The writers that ask the task actor for a move and write none: a session, named or not.
+_SESSIONS = (AGENT, ANONYMOUS)
+
+
+def _asked_move(roles: StateRoles, source: str, target: str) -> bool:
+    """Whether a session asks the task actor for this move: a placeholder's cut, a resume or a reopen where the lane
+    waits on the request, or a Waiting task's return to Ready."""
+    if (source, target) == (roles.waiting, roles.ready):
+        return True
+    if "move_requested" not in roles.waits.get(source, {}):
+        return False
+    if source == roles.done:
+        return target in roles.lanes
+    if source in roles.hidden:
+        return target in (roles.ready, roles.waiting)
+    return (source, target) == (roles.attention, roles.working)
+
+
+def _request_for(roles: StateRoles, source: str, target: str) -> str:
+    """The request a session sends in place of its status edit from `source` to `target`; empty where it has none."""
+    if target == roles.waiting and source in roles.lanes:
+        return "send `dependencies` as the only change, with no `base`, or park it on an event with `board_park`"
+    if (source, target) == (roles.working, roles.attention) and "ask_requested" in roles.waits.get(source, {}):
+        return "ask the operator with `board_ask`"
+    if _asked_move(roles, source, target):
+        return f"send `move_to` {target} with a `comment` and no `status`"
+    return ""
+
+
+def _not_an_edit(task: str, request: str) -> Refusal:
+    return SkillConflict(error=f"the task actor moves {task}, not an edit: {request}", skill="").refused()
+
+
+def _request_refused(
+    feed: BoardFeed, agent: dict[str, Any], task: str, lane: str, who: Who, started: Callable[[str], bool]
+) -> Refusal | None:
+    """Why a session may not ask the task actor to move `task` to `lane`, else None."""
+    if not _asked_move(feed.roles, agent["state"], lane):
+        return MoveRequestRefused().refused()
+    return started_refusal(feed, task, lane, started) or asked_refusal(feed, agent, task, lane, who)
+
+
 def _move_refused(
     feed: BoardFeed,
     agent: dict[str, Any],
@@ -205,17 +247,13 @@ def _move_refused(
         return close_refusal(feed, agent, task, who) if agent["state"] != lane else None
     if lane == agent["state"] or resume:
         return None
-    if lane == feed.roles.waiting and agent["state"] in feed.roles.lanes and who.actor in (AGENT, ANONYMOUS):
-        return SkillConflict(
-            error=f"the task actor moves {task} to Waiting, not an edit: send `dependencies` as the only change, with no"
-            " `base`, or park it on an event with `board_park`",
-            skill="",
-        ).refused()
+    request = _request_for(feed.roles, agent["state"], lane) if who.actor in _SESSIONS else ""
     # a status written beside other fields is a move: the machine offers it to `who` or it is refused
     refused = (
         started_refusal(feed, task, lane, started)
-        or move_refusal(agent, task, lane, who)
         or asked_refusal(feed, agent, task, lane, who)
+        or (_not_an_edit(task, request) if request else None)
+        or move_refusal(agent, task, lane, who)
         or holder_refusal(feed, agent, task, who)
     )
     if refused is None:
@@ -365,10 +403,13 @@ def _edited(
         None if request.move_to is None else (feed.roles.key_of(request.move_to) or request.move_to.strip().casefold())
     )
     reasoned = request.reason is not None
-    if request_to is not None and not (
-        who.actor == OPERATOR or (request_to == feed.roles.ready and agent["state"] == feed.roles.waiting)
-    ):
-        raise MoveRequestRefused().refused()
+    # the relay of the operator's answer, Waiting to Ready, is judged by the task actor alone
+    relayed = (agent["state"], request_to) == (feed.roles.waiting, feed.roles.ready)
+    session_asks = request_to is not None and who.actor != OPERATOR and not relayed
+    if session_asks and (refused := _request_refused(feed, agent, task, request_to, who, started)):
+        raise refused
+    if session_asks and agent["state"] == feed.roles.done and "Reopened from Done: " not in comment:
+        comment = f"Reopened from Done: {comment.strip()}"  # the board's reopen rule reads the move's comment
     if refused := _move_refused(feed, agent, task, lane, who, started=started, reasoned=reasoned, resume=resume):
         raise refused
     if reasoned and agent["state"] != lane:
@@ -405,6 +446,9 @@ def _edited(
         comment, asked = _request_move(todo, comment, lane, who, moved=lane != agent["state"], resume=resume)
         if asked is None and request_to is not None:
             asked = LaneRequest("move", who.created_by, comment.strip(), request_to)
+            # the task actor writes the move, so a session hears now what the board's rules say of it
+            if session_asks:
+                taken(board.judge(task, {**todo, "status": request_to}, comment, actor=TASK_ACTOR))
         if not todo and not comment.strip():
             return Edited(task=task, changed=[])
         write_steps.step("load")
@@ -912,6 +956,10 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         with _read_once(task, feed, board):
             return _archive_one(feed, board.archive, board.edit, task, request.reason or "", who)
     if _reopens(request, feed):
+        lane = str(feed.roles.key_of(changes["status"]))
+        if who.actor in _SESSIONS and (ask := _request_for(feed.roles, str(feed.roles.done), lane)):
+            unarchive = "unarchive it with `changes: {archived: false}`, then " if "archived" in changes else ""
+            raise _not_an_edit(task, unarchive + ask)
         if comment or changes.keys() - {"status", "archived"}:
             raise ReopenWithOthers().refused()
         return _reopened(task, str(request.reason), who, feed, board.reopen, onto.landed, onto.opened)
@@ -925,7 +973,7 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
-        if not others and field in _WAITS and field not in request.base:
+        if not others and field in _WAITS and field not in request.base and request.move_to is None:
             wait = _WAITS[field]
             written = park_task(task, wait, value, comment, who, feed, board.read, board.edit, afresh=board.one_row)
         else:

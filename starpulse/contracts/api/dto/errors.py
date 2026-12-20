@@ -225,7 +225,10 @@ class MoveRequestRefused(Forbidden):
     code: Literal["move_request_refused"] = "move_request_refused"
 
     def _message(self) -> str:
-        return "a session asks for a move only to hand a Waiting task back to Ready"
+        return (
+            "a session asks only to cut a Planned task, resume a Needs attention one, reopen a Done one or hand a Waiting "
+            "one back to Ready"
+        )
 
 
 class NotFound(ApiError):
@@ -288,16 +291,6 @@ class NotHere(NotFound):
         article = "an" if self.noun[0] in "aeiou" else "a"
         listed = "" if self.known is None else f"; known: {', '.join(self.known)}"
         return f"{self.ref} is not {article} {self.noun} here{listed}"
-
-
-class NoView(NotFound):
-    """A view read by a name no view has."""
-
-    code: Literal["no_view"] = "no_view"
-    name: str
-
-    def _message(self) -> str:
-        return f"no view named {self.name}"
 
 
 class NoScheduler(NotFound):
@@ -1418,7 +1411,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         NoRecord,
         NoSessionStart,
         NotHere,
-        NoView,
         NoScheduler,
         NoDisplaySettings,
         NoHarnessConfig,

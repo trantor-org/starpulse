@@ -847,8 +847,8 @@ def requested_lane(facts: TaskFacts, agent: Agent) -> str:
 
 
 def move_requested(facts: TaskFacts, agent: Agent) -> Held:
-    """The operator's pending move request: the request, and the words it gives, which the move records (a request with
-    none is recorded as made at the operator's request)."""
+    """The pending move request: the request, and the words it gives, which the move records (only the operator's gives
+    none, so such a move is recorded as made at the operator's request)."""
     held = _requested("move")(facts, agent)
     if held is None:
         return None

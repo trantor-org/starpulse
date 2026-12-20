@@ -1,66 +1,11 @@
-"""The view query catalogue: the query handlers a Template names, each turning a View's read-model rows into its View model."""
+"""A job as the jobs reads and their stream send it: what its row draws of its runs."""
 
-import re
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-_MILESTONE = re.compile(r"^m-(\d+)")
-_ID = re.compile(r"^(.*?)(\d+(?:\.\d+)*)$")
-
-#: A Task's drawn fields, an empty one left out.
-Card = Mapping[str, Any]
-
-
-def milestone_order(milestone: str | None) -> int:
-    """The number in a key like `m-76`; none sorts below every one."""
-    if not milestone:
-        return -1
-    found = _MILESTONE.match(milestone)
-    return int(found[1]) if found else 0
-
-
-def id_order(task: str) -> tuple[str, list[int]]:
-    """A Task's id by prefix and number, subtask numbers part by part."""
-    found = _ID.match(task)
-    return (found[1], [int(part) for part in found[2].split(".")]) if found else (task, [])
-
-
-def _entry_order(card: Card) -> tuple[float, str, list[int]]:
-    """When the Card entered its lane, then its id by `id_order`."""
-    return card["entered"], *id_order(card["id"])
-
-
-def group_by_state(tasks: Sequence[Card], states: Sequence[tuple[str, str]]) -> tuple[list[dict], list[Card]]:
-    """`tasks` as one column for each `(state, label)` of `states`, in that order, counting its Cards and stacking them by
-    milestone (the newest milestone first, none last; in a stack the last entered first), and the Tasks no column draws."""
-    held: dict[str, list[Card]] = {state: [] for state, _ in states}
-    off: list[Card] = []
-    for task in tasks:
-        held.get(task["state"], off).append(task)
-    columns = []
-    for state, label in states:
-        stacks: dict[str | None, list[Card]] = {}
-        for card in sorted(held[state], key=_entry_order, reverse=True):
-            stacks.setdefault(card.get("milestone"), []).append(card)
-        columns.append(
-            {
-                "state": state,
-                "label": label,
-                "count": len(held[state]),
-                "stacks": [
-                    {"milestone": milestone, "cards": stacks[milestone]}
-                    for milestone in sorted(stacks, key=milestone_order, reverse=True)
-                ],
-            }
-        )
-    return columns, off
-
-
 _SHORT_COMMIT = 7
 _PHASES = {"queued": "queued", "failed": "failed", "aborted": "failed", "not_started": "idle"}
-_LIVE = ("running", "queued")
 
 
 def _joined(*parts: Any) -> str:
@@ -201,28 +146,3 @@ def job_rows(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, A
     instance that lists it (the name's part before the `/`), so a change of one job changes no other row."""
     homes = _homes(domains)
     return [_row(job, homes) for job in jobs]
-
-
-def jobs_derived(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """What the Jobs model derives from every row: the two panes, each ordered by group then name (Processing holds the
-    jobs with a run in flight, the one that began first on top of its group and a queued job last, and Idle every other
-    job; a pane draws a caption for its group wherever it changes) and the jobs in each domain in the order each first
-    shows. The page derives them again from the rows a change leaves it (`jobsDerived`)."""
-    by_name = lambda row: (row["group"], row["name"].casefold(), row["name"])  # noqa: E731 - a sort key
-    live = sorted(
-        (row for row in rows if row["phase"] in _LIVE),
-        key=lambda row: (row["group"], row["phase"] == "queued", row["startedAt"], row["name"].casefold(), row["name"]),
-    )
-    idle = sorted((row for row in rows if row["phase"] not in _LIVE), key=by_name)
-    return {
-        "panes": {"processing": [row["name"] for row in live], "idle": [row["name"] for row in idle]},
-        "domainCounts": [
-            {"domain": domain, "count": count} for domain, count in Counter(row["domain"] for row in rows).items()
-        ],
-    }
-
-
-def list_jobs(jobs: Sequence[Mapping[str, Any]], domains: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """`jobs` as `job_rows` and what `jobs_derived` makes of them."""
-    rows = job_rows(jobs, domains)
-    return {"rows": rows, **jobs_derived(rows)}

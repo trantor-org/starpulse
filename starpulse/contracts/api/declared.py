@@ -59,13 +59,6 @@ from starpulse.contracts.api.dto.v1 import (
     SessionV1,
     TaskHandedV1,
 )
-from starpulse.contracts.api.dto.view_model import (
-    ClustersViewModel,
-    JobsViewModel,
-    ProgressViewModel,
-    RowsViewModel,
-    ViewModel,
-)
 
 
 def _one_of(name: str, models: Sequence[type[ApiError]]) -> type[BaseModel]:
@@ -153,8 +146,6 @@ BODIES: dict[str, Any] = {
     "doc_patch": Accepted | ApiError,
     "doc_archive": Accepted | ApiError,
     "doc_batch": DocsBatched | ApiError,
-    "view_model": ViewModel | JobsViewModel | ClustersViewModel | ProgressViewModel | ApiError,
-    "view_rows": RowsViewModel | ApiError,
     "ingest": Accepted | ApiError,
 }
 
@@ -214,7 +205,6 @@ TAGS = {
     "docs": "Docs",
     "jobs": "Workflows and their runs",
     "admin": "Admin's settings (the scheduler, display and theme)",
-    "views": "The View models the page draws (retiring)",
     "intake": "Events and webhooks that feed the board",
     "doctor": "The diagnostics of the server",
     "health": "Whether the server is ready",
