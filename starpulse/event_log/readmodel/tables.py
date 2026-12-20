@@ -131,6 +131,10 @@ tasks = Table(
     Index("ix_tasks_live_state", "state_id", "id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_milestone", "milestone_id", sqlite_where=text("archived_on IS NULL")),
     Index("ix_tasks_live_assignee", "assignee", sqlite_where=text("archived_on IS NULL")),
+    #: A milestone's task counts, archived ones included, are answered from here with no Task row read.
+    Index(
+        "ix_tasks_milestone", "milestone_id", "state_id", "archived_on", sqlite_where=text("milestone_id IS NOT NULL")
+    ),
     Index("ix_tasks_archived_on", "archived_on", sqlite_where=text("archived_on IS NOT NULL")),
     Index("ix_tasks_live_set", "archived_on", "state_id", "updated_on", sqlite_where=text("archived_on IS NULL")),
     #: The tasks listing an alias, so reading the aliases or finding a task by one costs no scan of every Task.

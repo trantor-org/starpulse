@@ -8,7 +8,7 @@ from sqlalchemy import Engine
 from starpulse.event_log import geometry
 from starpulse.views.model.board_layout import board_level
 from starpulse.views.model.held_layout import Level
-from starpulse.views.model.progress_level import progress_of
+from starpulse.views.model.phase_layout import progress_of
 
 __all__ = ["hold", "save", "saved"]
 

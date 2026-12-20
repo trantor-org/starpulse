@@ -432,7 +432,8 @@ class NativeBoard:
         self._reopen = reopening(history.recorded(_reopener(shelf, roles, gate)))
         self._retire = history.recorded(_retirer(shelf, roles))
         self._milestones = stored_milestones.lister(stored, roles.done)
-        self._read_milestone = stored_milestones.reader(stored, roles.done)
+        self._read_milestones = stored_milestones.reader(stored, roles.done)
+        self._read_milestone = lambda milestone: self._read_milestones([milestone])[0]
         self._create_milestone = stored_milestones.creator(stored)
         self._milestone_log: EventLog | None = None  # the log a created milestone's open move is published on
         self._reads_of: Callable[[EventLog], PullReads] | None = None
@@ -615,6 +616,11 @@ class NativeBoard:
         """One milestone's record, or None when the board has no milestone with that id. An archived milestone is read
         too, with `archived` true: a caller that needs an open one checks it."""
         return self._read_milestone(milestone)
+
+    def read_milestones(self, milestones: Sequence[str]) -> list[Mapping[str, Any] | None]:
+        """The records of the milestones `milestones` name, as `read_milestone` gives each, in that order and None for an
+        id naming none; they are read once for all of them."""
+        return self._read_milestones(milestones)
 
     def create_milestone(self, title: str, details: Mapping[str, Any]) -> Written:
         """Open a milestone with this title and details (`outcome` and `retro` as text, `adrs` as a list, each optional; any

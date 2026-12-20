@@ -1,4 +1,4 @@
-// A page test's stand-in for the server's `list` view query: the Jobs model of raw jobs, each row holding the little a test reads of a job
+// A page test's stand-in for the jobs reads: the Jobs model of raw jobs, each row holding the little a test reads of a job
 // (its phase, domain, group, steps, times and facts) and whatever the test names for the rest. The server's own derivation is tested in Python.
 import type { Cue, Dag, Domain, JobBody, JobRow, JobsModel, Pool } from "../api";
 import type { DagData } from "../features/dags/dagsModel";

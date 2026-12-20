@@ -134,3 +134,42 @@ class Jobs(_Api):
     domains: list[Domain] = Field(description="The DAG domains the config declares.")
     cues: list[Cue] = Field(description="The DAGs cued by a Board event.")
     pools: list[Pool] = Field(description="The concurrency pools the DAGs run on, each named `<instance>/<pool>`.")
+
+
+class JobFacts(_Api):
+    """What a job's row says about its schedule and its last 24 hours; a failure share with no run over stays none."""
+
+    schedule: str
+    runCount: int
+    failureShare: float | None
+    rerun: Rerun | None
+
+
+class JobRow(_Api):
+    """One job as its row draws it. `phase` is `running` for a job with a run in flight, `queued`, `failed`,
+    `idle` before any run and `ok`; `note` the line its row carries in place of its schedule; `steps` each step's
+    status in the run the row shows; `startedAt` and `finishedAt` epoch seconds, 0 for a job that has not run; `group`
+    the adapter instance that lists the job, the caption its pane opens its group with."""
+
+    name: str
+    domain: str
+    process: str | None
+    phase: JobPhase
+    group: str
+    note: str
+    steps: dict[str, RunStatus]
+    startedAt: float
+    finishedAt: float
+    step: str
+    facts: JobFacts
+    job: JobItem
+
+
+class JobsChange(_Api):
+    """One change of the jobs: the rows of the jobs it changed, whole, the pools and the scheduler's error as they now are,
+    and the stream position it is at. A page folds these into the jobs it holds."""
+
+    position: int
+    rows: list[JobRow]
+    pools: list[Pool]
+    error: str | None

@@ -1,4 +1,4 @@
-"""The Review level's view query: the Review state's sun and a labelled line for each way a task enters or leaves it.
+"""The layout of the Star Map's Review level: the Review state's sun and a labelled line for each way a task enters or leaves it.
 
 A task in Review only ever waits on its pull request, so the level has no station: only the sun, its tasks as still dots,
 and the Board machine's moves in and out. The lines are laid out in sky units on a reference sky, as the Board's states are;

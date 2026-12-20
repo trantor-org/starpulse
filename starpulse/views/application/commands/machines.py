@@ -30,8 +30,8 @@ from starpulse.views.application.commands.guard import batched, checked_query
 from starpulse.views.model.board_layout import board_layout
 from starpulse.views.model.machine_ledger import machine_ledger
 from starpulse.views.model.machine_shape import BOARD, Documents, document, parents_of, record
-from starpulse.views.model.progress_level import progress_layout
-from starpulse.views.model.review_level import review_level
+from starpulse.views.model.phase_layout import progress_layout
+from starpulse.views.model.review_layout import review_level
 
 
 def known_machines(

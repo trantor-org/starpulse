@@ -5,7 +5,7 @@ import * as dagsModel from "../features/dags/dagsModel";
 // `src/host/` alone. The templates are whatever folders `src/templates` holds, so a new one is bounded without being named here.
 const sources = import.meta.glob<string>("/src/templates/**/*.{js,jsx,ts,tsx}", { query: "?raw", import: "default", eager: true });
 
-/** What the Jobs view derived in the page and the server's `list` view query now decides. */
+/** What the Jobs view derived in the page and the server's job rows now decide. */
 const JOBS_DERIVATIONS = ["dagFacts", "jobRuns", "runLine", "runNote", "withJobs"];
 
 /** The functions that grouped, counted or laid out a board in the page, and whose work the server or the host now does. */
@@ -71,7 +71,7 @@ describe("the Jobs view", () => {
   const JOBS = new RegExp(`\\b(${JOBS_DERIVATIONS.join("|")})\\b`, "g");
   const code = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.*", "!/src/tests/**", "!/src/api/types.gen.ts"], { query: "?raw", import: "default", eager: true });
 
-  it("holds no derivation the server's `list` view query now does, in any source file", () => {
+  it("holds no derivation the server's job rows now carry, in any source file", () => {
     expect(Object.keys(code)).not.toEqual([]);
     expect(Object.entries(code).flatMap(([path, text]) => [...text.matchAll(JOBS)].map(([name]) => `${path} holds ${name}`))).toEqual([]);
   });

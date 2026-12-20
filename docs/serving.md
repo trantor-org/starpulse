@@ -420,7 +420,7 @@ GET /board, /flow/<name>, /runs
 GET /api/jobs      {position, items, total, workflows, tied, domains, cues, pools, error}; the query is `offset` and `limit` (0 and 50 by default;
                    any other parameter, or a value out of range, is 422). It answers a page of the jobs, the runs workflows with a run in flight or in the last 24 hours, `total` counting them all, each with its latest run and its runner's `startUrl` (empty when the instance sets none) and none of its runs; `workflows` names every workflow, listed or not, with the config's domains and cues, the concurrency pools (`<instance>/<pool>`), and what a runs instance reported, beside the page. `tied` holds `{name, status, finishedAt}` of each unlisted job that the Board's writers or cues name, whatever `offset` and `limit` say; the Star Map draws its Board link from it. `starpulse doctor` reads every listed job, asking again with `limit` set to `total`
                    With `Accept: text/event-stream` and `from=<position>`: a `next` event for each change to the runs after it, a `JobsChange` holding its stream
-                   `position`, the `rows` of the jobs it changed (as the model's rows below, whole) and the `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for the job it names; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
+                   `position`, the `rows` of the jobs it changed (each with its `name`, `domain`, `process`, `phase`, `group`, `note`, `steps`, times, `step`, `facts` and, in `job`, the list item) and the `pools` and `error` as they are now; a `runs:events` entry the Run History takes is one such change, for the job it names; 422 for no usable `from`, 410 `{error, code: "REREAD"}` when the
                    position is no longer held, and 503 when the runs' changes are unavailable
                    Each job also holds `phase` (`running` for a job with a run in flight, `queued`, `failed`, an aborted job included, `idle`
                    before any run, else `ok`); `note`, the line of the run the job is in, else of its newest failed run, empty when neither has
@@ -430,19 +430,8 @@ GET /api/jobs      {position, items, total, workflows, tied, domains, cues, pool
 GET /api/jobs/<name>  one job, listed or not: the list item with its `active`, `failed` and `closed` runs, `runs`, the runs in flight
                    then the closed ones newest first, each `{key, status, line, url, live, startedAt, endedAt}`, and `p95Seconds`, the
                    95th percentile duration of the runs that began in the last 24 hours and ended; 404 for a name no instance serves
-GET /api/views/jobs/model
-                   The Jobs View model, which the page no longer reads: `{view, template, position, model}`. `model` holds `rows` (one per job, with its `phase`, run
-                   line `note`, `facts` (`schedule`, `runCount`, `failureShare`, `rerun`) and `group` caption (the adapter instance that lists the job) already decided, and the job as the list holds it in `job`), the `panes` (the names of
-                   Processing and of Idle in display order), `domainCounts` and the `domains`,
-                   `cues`, `pools` and `error` the list carries. The page, which builds the same rows from `GET /api/jobs`, filters and lays them out by
-                   its search, its Domain, its width and its own clock, by which a job leaves the list 24 hours after its last run; a closed run's
-                   duration it reads from the run's `startedAt` and `endedAt`, and a live run's from that clock
 GET /api/board     {taskPrefix, roles}: the prefix of the board's task keys and which State plays which part; the machines
                    are `GET /api/machines`
-GET /api/views/kanban/model
-                   A built-in View's model (the page draws the Kanban from the list and detail reads instead): `{view, template, position, model}`. `model` holds the columns in lane order, each
-                   with its count and milestone stacks of Card fields (the drawn ones alone, an empty one left out) already in display order; the page then applies the
-                   `GET /api/tasks` event stream from `position`. 404 for a key that names no built-in view
 GET /api/scheduler {position, status}: the scheduler's status (see Scheduler) and the stream position it was read at; 404 on
                    a server that runs no scheduler. With `Accept: text/event-stream` and `from=<position>`: a `next` event
                    for each status published after it; 422 for no usable `from`, and 410 `{error, code: "REREAD"}` when
@@ -733,9 +722,13 @@ Scheduler and the task actor, which all call those verbs.
   `by`, `reason` and a move's `lane`) last in the write that makes it, beside a plain comment; the actor answers a request that
   leaves the lane as it is with `LaneRequestSettled` (`request`, the version of the `LaneRequested`). A request is pending
   until a `Transitioned` or a `LaneRequestSettled` follows it; the newest wins. `PATCH /api/tasks/{id}` takes a `move_to` lane
-  with a `comment` to ask for a move on an operator's relayed answer. The fold ignores both Events.
+  with a `comment` to ask for a move. A session (an agent, or a caller naming no actor) writes no lane: it asks this way to
+  cut a Planned task (to Ready or Waiting), resume a Needs attention one, reopen a Done one (the server leads the comment
+  with `Reopened from Done:`) or hand a Waiting one back to Ready, and the board's rules answer at the request. A `status`
+  edit making one of these moves, or In Progress to Needs attention (`board_ask`), is refused naming the request. The fold
+  ignores both Events.
 - A red post-merge check that reopens a task from Done sends `PATCH /api/tasks/{id}` with `changes.seedReopened`
-  (`check`, `commit`, `pipeline`) beside the `status` move and its `Reopened from Done:` comment, which appends
+  (`check`, `commit`, `pipeline`) beside the `move_to` request and its `Reopened from Done:` comment, which appends
   `SeedReopened` last in the write. The next green run that contains the red commit sends `changes.seedCleared` (`commit`,
   `pipeline`, `red`) alone, which appends `SeedCleared` beside a comment saying so. The task actor reads the clear from the
   task's `seed`, never from comment text; a clear naming another red commit than the held one changes nothing.

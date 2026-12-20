@@ -109,7 +109,7 @@ class MachineSubmachine(_Request):
     skill: Text | None = None
 
 
-class MachineStarMap(_Request):
+class MachineRound(_Request):
     """What the Star Map reads off a machine: the event opening a lens round, each lens's start event, and event labels."""
 
     round: EventName | None = None
@@ -181,7 +181,7 @@ class MachineDefinition(_Request):
     next: MachineNext | None = None
     launches: dict[str, MachineLaunch] | None = Field(None, min_length=1)
     policy: MachinePolicy | None = None
-    star_map: MachineStarMap | None = None
+    star_map: MachineRound | None = None
     views: dict[Annotated[str, Field(pattern=_WORDS)], MachineView] | None = Field(None, min_length=1)
 
     def document(self) -> dict[str, JsonValue]:
@@ -246,7 +246,7 @@ class MachineRecord(_Request):
     children: list[MachineLink]
     layout: dict[str, JsonValue] = {}
     next: MachineNext | SkipJsonSchema[None] = None
-    star_map: MachineStarMap | SkipJsonSchema[None] = Field(None, alias="starMap", json_schema_extra={"readOnly": True})
+    star_map: MachineRound | SkipJsonSchema[None] = Field(None, alias="starMap", json_schema_extra={"readOnly": True})
     hash: Annotated[str | None, Field(json_schema_extra={"readOnly": True})] = None
     base: Annotated[str, Field(json_schema_extra={"writeOnly": True})] = ""
     geometry: Annotated[

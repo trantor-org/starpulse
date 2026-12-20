@@ -24,29 +24,6 @@ def _link(link: Mapping[str, Any], machine: str) -> dict[str, Any]:
     return {key: link[key] for key in _LINK if key in link} | {"machine": machine}
 
 
-def drawn(machines: Documents) -> list[dict[str, Any]]:
-    """Each machine of a feed as the page draws it, the board first: its states with their `priority`, zero where none is
-    declared, and each link under it with its `routes` and `skill`."""
-    names = (BOARD, *(name for name in machines if name != BOARD))
-    return [
-        {
-            **machines[name],
-            "name": name,
-            "states": prioritised(machines[name]["states"]),
-            "submachines": [
-                {**link, "routes": link.get("routes", {}), "skill": link.get("skill", "")}
-                for link in machines[name].get("submachines", ())
-            ],
-        }
-        for name in names
-    ]
-
-
-def prioritised(states: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """`states` each with its `priority`, zero where the machine declares none."""
-    return [{"priority": 0, **state} for state in states]
-
-
 def parents_of(name: str, documents: Documents) -> list[dict[str, Any]]:
     """Each link a document of `documents` holds to `name`, naming that parent, then a bare link to each parent `name`
     declares that holds none."""

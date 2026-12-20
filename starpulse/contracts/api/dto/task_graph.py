@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, ConfigDict, Field, WithJsonSchema
 
 from starpulse.contracts.adapters import RuleBreak
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.machine import HeldNext, Machine
+from starpulse.contracts.api.dto.machine import HeldNext
 from starpulse.contracts.api.dto.scheduler import (
     QuietHours,
     SchedulerBlock,
@@ -197,33 +197,6 @@ class MachineRow(_Api):
     active: AwareDatetime
 
 
-class MachineTask(MachineRow):
-    """One task of a machine other than the board, as the stored body draws it under `machine`."""
-
-    trail: list[TrailStep]
-
-
-class SettledTask(_Api):
-    """One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it)."""
-
-    id: ID
-    state: str
-    at: AwareDatetime | None = None
-    created: AwareDatetime | None = None
-    title: str
-    model: str
-    effort: str = ""
-    milestone: str
-    labels: list[str]
-
-
-class MilestoneCount(_Api):
-    """One milestone's count of tasks completed in the last day."""
-
-    milestone: str
-    done: int
-
-
 class GraphSchedulerHarnessSessions(SchedulerHarnessSessions):
     """One harness's sessions in flight against its own session cap."""
 
@@ -256,51 +229,6 @@ class SchedulerRead(_Api):
 
     position: int
     status: SchedulerChange
-
-
-class GraphMachine(Machine):
-    """A machine the page draws: its states, transitions and the machines that open under it. `name` is the machine's key; the rest match the REST `Machine`."""
-
-    name: str
-
-
-class BoardPoint(_Api):
-    x: float
-    y: float
-
-
-class BoardSunLine(_Api):
-    text: str
-    size: float = Field(..., description="The line's text size, in sky units.")
-    y: float = Field(..., description="The line's centre, as an offset from the sun's centre.")
-    sub: bool = Field(..., description="True for the task count's line, false for a name's.")
-
-
-class BoardPlace(_Api):
-    id: str = Field(..., description="The Board state's id.")
-    x: float
-    y: float
-    r: float = Field(..., description="The sun's radius, in sky units.")
-    R: float = Field(..., description="The state's footprint radius, in sky units.")
-    lines: list[BoardSunLine] = Field(..., description="The state's name broken into lines, then its count's.")
-
-
-class BoardRoute(_Api):
-    source: str
-    target: str
-    bends: list[BoardPoint] = Field(..., description="The Board path's bends from its source's edge to its target's.")
-
-
-class BoardLevel(_Api):
-    """The Board laid out in `lines` lines of states."""
-
-    lines: int
-    shape: float = Field(..., description="The canvas shape this layout was made for: its width over its height.")
-    width: float = Field(..., description="The sky's width, in sky units.")
-    height: float = Field(..., description="The sky's height, in sky units.")
-    zoom: float = Field(..., description="The zoom this line count holds down to.")
-    states: list[BoardPlace]
-    paths: list[BoardRoute]
 
 
 class HealthComponent(_Api):

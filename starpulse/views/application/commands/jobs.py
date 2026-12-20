@@ -9,7 +9,7 @@ from starpulse.contracts.api.dto.errors import (
 )
 from starpulse.contracts.api.dto.requests import JobListRequest
 from starpulse.views.application.commands.guard import checked_query
-from starpulse.views.model.view_queries import job_body, job_item
+from starpulse.views.model.job_rows import job_body, job_item
 
 
 def jobs_list(query: Mapping[str, list[str]], read: Callable[[], dict[str, Any]], position: Callable[[], int]) -> Jobs:

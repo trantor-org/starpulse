@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 from starpulse.board.adapters.display_settings import DisplaySettings
-from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, Prefs, Theme, ViewKeep
+from starpulse.contracts.api.dto.admin import Admin, BoardKeeps, DoneKeep, Prefs, Theme
 from starpulse.contracts.api.dto.errors import (
     AdminUsage,
     HarnessesUsage,
@@ -71,8 +71,8 @@ def _kept(store: DisplaySettings) -> tuple[Prefs, Theme, BoardKeeps]:
         Prefs(scale=kept.scale, motion=kept.motion, opensOn=kept.opens_on, density=kept.density, clock=kept.clock),
         Theme(pack=kept.theme_pack, background=kept.theme_background, imported=kept.theme_imported),
         BoardKeeps(
-            starmap=ViewKeep(keep=kept.starmap_keep, hours=kept.starmap_hours),
-            kanban=ViewKeep(keep=kept.kanban_keep, hours=kept.kanban_hours),
+            starmap=DoneKeep(keep=kept.starmap_keep, hours=kept.starmap_hours),
+            kanban=DoneKeep(keep=kept.kanban_keep, hours=kept.kanban_hours),
         ),
     )
 

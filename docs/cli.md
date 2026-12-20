@@ -55,7 +55,8 @@ agent may fire from the lane: `board_review`, `board_park(reason, until)`, and
 (`TASK-9`, `TASK-9#2`; sent as a dependency) or an event criterion (a subject, or a YAML or JSON object or list; sent as
 Start Criteria). Every argument is text. Each tool is one `PATCH /api/tasks/{id}` with `actor: agent` and the session and
 harness: a writer's `trigger` is prose, so the body for each typed tool is fixed here (`lane_mcp.exit_body`), and only
-the tool's existence, route target and schema come from the machine.
+the tool's existence, route target and schema come from the machine. `board_resume` sends `move_to`: the task actor makes
+that move, so the task stays in its lane when the call answers.
 
 The service serves those tools to every session at one endpoint, `/mcp` (stateless streamable HTTP, answered only to a caller on the service's
 host, and refused to a page another site served as a write is). Each request names its caller in the headers `.mcp.json` fills from the environment the board launched the session with: `X-Starpulse-Task`

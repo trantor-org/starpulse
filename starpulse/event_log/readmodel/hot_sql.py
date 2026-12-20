@@ -154,21 +154,17 @@ _MACHINE_ROW = {
 }
 
 
-def _trail(shape: Shape, newest: int | None, after: float | None = None) -> str:
+def _trail(shape: Shape) -> str:
     # `->` keeps the stored text, so a float keeps its digits.
     step = _keyed(
         shape, lambda name: iso_epoch_sql("(step.value ->> '$.at')") if name == "at" else f"step.value -> {_q(name)}"
     )
-    cuts = [] if newest is None else [f'step.key >= json_array_length("trail") - {int(newest)}']
-    cuts += [] if after is None else [f"(step.value ->> '$.at') >= {float(after)!r}"]
-    kept = f" WHERE {' AND '.join(cuts)}" if cuts else ""
-    return f'json((SELECT json_group_array({step} ORDER BY step.key) FROM json_each("trail") AS step{kept}))'
+    return f'json((SELECT json_group_array({step} ORDER BY step.key) FROM json_each("trail") AS step))'
 
 
-def machine_rows(shape: Shape, newest: int | None, after: float | None = None) -> str:
-    """The aggregate that joins machine rows by commas in task order, each the JSON object of `shape` with its trail cut
-    to the `newest` steps and to those at or after `after`."""
-    pairs = (f"{_q(key)}, {_trail(sub, newest, after) if sub else _MACHINE_ROW[name]}" for key, name, sub in shape)
+def machine_rows(shape: Shape) -> str:
+    """The aggregate that joins machine rows by commas in task order, each the JSON object of `shape`."""
+    pairs = (f"{_q(key)}, {_trail(sub) if sub else _MACHINE_ROW[name]}" for key, name, sub in shape)
     written = f"json_object({', '.join(pairs)})"
     return f"group_concat({written}, ',' ORDER BY \"task\")"
 

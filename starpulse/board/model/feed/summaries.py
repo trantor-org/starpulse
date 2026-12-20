@@ -1,7 +1,7 @@
 """The Tasks in the Summary shape, the fixed one a list answers: SQL writes each row's JSON and the feed adds the fields
 it alone holds."""
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -61,26 +61,19 @@ class SummaryMethods(ViewMethods):
 
         def done_since(self, now: float | None = None) -> float: ...
 
-    def places(self) -> list[tuple[str, str, str, float]]:
-        """Each row's machine, subject, state and the epoch it last moved (`ReadModel.places`): the rows a machine level
-        draws, a live task's and those that moved since the done keep."""
-        since = self.done_since()
-        return self._read_model.places(since, self._roles.done, since)
-
     def summaries(
         self,
         selection: Selection,
         limit: int,
         after: tuple[float, str] | None = None,
-        skip: Collection[str] = (),
         also: tuple[str, ...] = (),
         worked: Worked | None = None,
     ) -> tuple[str, tuple[float, str] | None]:
         """Up to `limit` of the Tasks `selection` keeps past `after` in the Summary shape, as one JSON array, and the
-        `after` of the following page, None when this is the last. `skip` names fields the caller does not read, which SQL
-        then does not write; `also` names `OTHER_FIELDS` to add, of which `worked` reads the closed stays of those in the
+        `after` of the following page, None when this is the last.
+        `also` names `OTHER_FIELDS` to add, of which `worked` reads the closed stays of those in the
         working lane through `worked`."""
-        items, following = self.summary_rows(selection, limit, after, skip, also=also, worked=worked)
+        items, following = self.summary_rows(selection, limit, after, also=also, worked=worked)
         return f"[{','.join(items)}]", following
 
     def summary_rows(
@@ -88,7 +81,6 @@ class SummaryMethods(ViewMethods):
         selection: Selection,
         limit: int,
         after: tuple[float, str] | None = None,
-        skip: Collection[str] = (),
         phase: Phase = _unphased,
         also: tuple[str, ...] = (),
         worked: Worked | None = None,
@@ -100,7 +92,7 @@ class SummaryMethods(ViewMethods):
             rows = self._read_model.page(
                 self._roles.done or "",
                 self.done_since(),
-                tuple(f for f in fields if f[1] in CARD_JSON | SUMMARY_ONLY and f[1] not in skip),
+                tuple(f for f in fields if f[1] in CARD_JSON | SUMMARY_ONLY),
                 selection,
                 limit=limit + 1,  # one past the page says whether another follows
                 after=after,

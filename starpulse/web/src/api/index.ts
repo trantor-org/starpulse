@@ -1,8 +1,10 @@
-// The wire types are generated (types.gen.ts); this file only names what the page derives from them.
-import type { GraphMachine as WireMachine, LedgerPlace, BoardLevel, ProgressModel, ReviewLevel, DagBody, JobsModel, KanbanModel, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, Worked } from "./types.gen";
-import type { HarnessSession, OutlineRow, TiedJob } from "./types.gen";
+// The wire types are generated (types.gen.ts) and the page's own models are in pageModels.ts; this file names what the page derives from them.
+import type { LedgerPlace, DagBody, FlowSnapshot as WireFlow, RawTask as WireAgent, Snapshot as WireSnapshot, Step, Worked } from "./types.gen";
+import type { HarnessSession, TiedJob } from "./types.gen";
+import type { GraphMachine as WireMachine, BoardLevel, ProgressModel, ReviewLevel, JobsModel, KanbanModel, OutlineRow } from "./pageModels";
 
 export * from "./types.gen";
+export * from "./pageModels";
 
 /** The Kanban's derived values, which the page works out from the tasks it holds (`features/kanban/kanbanDerived`). */
 export type KanbanDerived = Pick<KanbanModel, "stacks" | "holds" | "holders" | "outline" | "options" | "cross">;

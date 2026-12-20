@@ -15,8 +15,8 @@ from starpulse.board.model.feed.keep import local_midnight
 from starpulse.board.model.feed.shared import (
     DELIVERS,
     FEED_EVENT_RESEND,
-    SETTLED_WINDOW,
     LINKED,
+    SETTLED_WINDOW,
 )
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
@@ -464,46 +464,25 @@ class ViewMethods:
         counts, archived = self.milestone_counts(), self.archived_today()
         return {"settled": self.settled(), "cold_done": [], "milestone_done": counts, "archived_today": archived}
 
-    def _machine_lanes(
-        self, now: float, machine: str | None = None, task: str | None = None, part: tuple[int, int] | None = None
-    ) -> dict[str, list[Any]]:
+    def _machine_lanes(self, now: float, machine: str | None = None, task: str | None = None) -> dict[str, list[Any]]:
         """The tasks of each drawn machine but the board, as the page draws them."""
         since = self.done_since(now)
-        return self._read_model.machine_lanes(since, self._roles.done, since, machine, task, part)
+        return self._read_model.machine_lanes(since, self._roles.done, since, machine, task)
 
-    def machine_agents(
-        self, only: str | None = None, task: str | None = None, part: tuple[int, int] | None = None
-    ) -> list[tuple[str, Any]]:
+    def machine_agents(self, only: str | None = None, task: str | None = None) -> list[tuple[str, Any]]:
         """Every task of a machine but the board (`only`: that machine's alone; `task`: that Task's alone) as the snapshot draws
         it, with its machine's name."""
-        lanes = self._machine_lanes(self._clock(), only, task, part)
+        lanes = self._machine_lanes(self._clock(), only, task)
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
-    def machine_array(
-        self,
-        shape: Shape,
-        only: str | None = None,
-        trail: int | None = None,
-        part: tuple[int, int] | None = None,
-        *,
-        recent: tuple[float | None, float | None] | None = None,
-        task: str | None = None,
-        live: bool = True,
-    ) -> tuple[str, int]:
-        """`machine_agents` as the JSON array a list of `shape` sends, each trail cut to its `trail` newest steps, and its
-        length. `recent` (rows, steps) keeps only a live task's rows and those that moved in the last `rows` seconds, and
-        only the steps of the last `steps` seconds, and without `live` drops the live tasks' older rows; `task` keeps that
-        task's rows alone, every one it has."""
-        now = self._clock()
-        since = self.done_since(now)
+    def machine_array(self, shape: Shape, only: str | None = None, *, task: str | None = None) -> tuple[str, int]:
+        """`machine_agents` as the JSON array a list of `shape` sends, and its length. `task` keeps that task's rows
+        alone, every one it has."""
         if task is not None:
-            arrays = self._read_model.machine_arrays(shape, trail, machine=only, task=task)
+            arrays = self._read_model.machine_arrays(shape, machine=only, task=task)
         else:
-            rows, steps = recent or (None, None)
-            window = since if rows is None else now - rows
-            after = None if steps is None else now - steps
-            keep_open, live_since = (self._roles.done, since) if live else (None, None)
-            arrays = self._read_model.machine_arrays(shape, trail, window, keep_open, live_since, only, part, after)
+            since = self.done_since()
+            arrays = self._read_model.machine_arrays(shape, since, self._roles.done, since, only)
         found = [arrays[name] for name in self._drawn if name != "board" and name in arrays]
         return f"[{','.join(rows for rows, _ in found)}]", sum(count for _, count in found)
 
