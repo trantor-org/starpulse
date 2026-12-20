@@ -11,7 +11,8 @@ delivery does not wait on the drain's wake or on a delete; the drain stays as th
 Each of those rows names its relay in `claimed_by`, and the drain leaves it alone while that process holds the lock file of
 that name beside the database. A relay that could not publish a row clears the name; the kernel drops the lock of a process
 that died, where the drain waits for it and then clears the name itself. Either way the drain publishes the row.
-A row the store's writer queued (a run history append) names no relay, so the drain publishes it.
+A row the store's writer queued (a run history append) names no relay, so the drain publishes it. Such a row has no other
+way to the stream, so the drain sends each page in one burst on the relay's connection.
 """
 
 import fcntl
@@ -64,18 +65,24 @@ def drain(log: EventLog, stream: Stream) -> None:
         live = {name for name in {row.claimed_by for row in rows} if name and _held(_relays(log) / name)}
         for name in live:
             _await_death(log, name)
-        done: list[str] = []
-        try:
-            for row in rows:
-                if row.claimed_by in live:
-                    continue
-                try:
-                    _time(row, stream.publish(*_message(row)))
-                except Rejected:
-                    logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
+        if unclaimed := [row for row in rows if row.claimed_by not in live]:
+            _send(log, stream, unclaimed)
+
+
+def _send(log: EventLog, stream: Stream, rows: Sequence[Row]) -> None:
+    """Publish `rows` in one burst and delete those the stream took; one it refuses for good is logged and deleted."""
+    done: list[str] = []
+    try:
+        _publish_burst(stream, rows, done.extend)
+    except Rejected:  # a burst does not say which row it was, so the rest go one at a time
+        for row in [row for row in rows if row.event_id not in done]:
+            try:
+                _publish_burst(stream, [row], done.extend)
+            except Rejected:
+                logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
                 done.append(row.event_id)
-        finally:
-            _delete(log, done)
+    finally:
+        _delete(log, done)
 
 
 def _epoch(at: datetime | float | None) -> float | None:
@@ -181,7 +188,7 @@ def _give_up(log: EventLog, name: str | None, event_ids: list[str] | None = None
         db.execute(rows.values(claimed_by=None))
 
 
-def _publish_burst(stream: Stream, rows: Sequence[Entry], remove: Callable[[list[str]], None]) -> None:
+def _publish_burst(stream: Stream, rows: Sequence[Row | Entry], remove: Callable[[list[str]], None]) -> None:
     """Send `rows` together, time each as its ack arrives and pass the event ids of those acked to `remove`, even when one raises."""
     done: list[str] = []
 
@@ -209,6 +216,7 @@ def relay(log: EventLog, stream: Stream) -> None:
     settled: queue.SimpleQueue[tuple[list[str], list[str]]] = queue.SimpleQueue()  # acked and failed event ids
     log.claim = _claim(log)
     log.relay = committed.put
+    log.relayed_on = stream
 
     def run() -> None:
         while True:

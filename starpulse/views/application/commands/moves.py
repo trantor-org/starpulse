@@ -56,11 +56,6 @@ lazy from starpulse.sessions.identity import same_session
 _START_MODES = frozenset({"interactive", "headless"})
 
 
-def column_status(column: str) -> str:
-    """The status a board column is written as; the board spells it as its lanes do."""
-    return column.replace("_", " ").title()
-
-
 def started_refusal(feed: BoardFeed, task: str, column: str, started: Callable[[str], bool]) -> Refusal | None:
     """The 409 for a move into Ready, which holds only new work, of a task a session was dispatched to, else None."""
     if column == feed.roles.ready and started(task):

@@ -1127,19 +1127,6 @@ class NotOnBoard(NotFound):
         return f"{self.task} is not on the board"
 
 
-class NotMoved(Conflict):
-    """An edit the board accepted that left `task` in `state`, not in the lane `to` it asked for."""
-
-    code: Literal["not_moved"] = "not_moved"
-    task: str
-    state: str | None
-    to: str
-
-    def _message(self) -> str:
-        still = f"{self.task} is still {self.state}: the board accepted the write to {self.to} "
-        return f"{still}but did not move it"
-
-
 class SelfWait(Conflict):
     """A task parked on itself."""
 
@@ -1469,7 +1456,6 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         OpenTwin,
         SessionClaimed,
         OnlyDoneReopens,
-        NotMoved,
         SelfWait,
         WaitCycle,
         BlockCycle,

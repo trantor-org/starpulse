@@ -25,6 +25,8 @@ from starpulse.views.adapters.outbound import slice_outliers
 __all__ = ["SliceMetrics"]
 
 _LABELS = ["profile", "kind", "size"]
+# the store keeps a move's time to the microsecond, so it reads back up to that far from the entry's
+_STORE_PRECISION_S = 1e-6
 _NORM_BUCKETS = (1, 1.5, 2, 3, 5, 10)
 _GOAL_BUCKETS = (0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 5)
 _STEP_BUCKETS = (5, 10, 15, 25, 40, 55, 70, 90, 120, 170, 250, 400, 600, 1_000, 2_000, 5_000, 10_000)
@@ -97,10 +99,11 @@ class SliceMetrics:
         task, lane, at = entry.fields["task"], entry.fields["lane"], entry.fields["time"]
         if lane not in self._settled_lanes or task in self._seen:
             return
-        if any(move["to"] in self._settled_lanes and move["at"] < at for move in self._history.lane_path(task)):
+        before = at - _STORE_PRECISION_S
+        if any(move["to"] in self._settled_lanes and move["at"] < before for move in self._history.lane_path(task)):
             return
         stays = self._history.stays([task], "board")[task]
-        spends = [stay["spend"] for stay in stays if stay["enteredAt"] < at and stay["spend"]]
+        spends = [stay["spend"] for stay in stays if stay["enteredAt"] < before and stay["spend"]]
         if not spends:
             return
         weighed: defaultdict[tuple[str, str], float] = defaultdict(float)
@@ -129,7 +132,7 @@ class SliceMetrics:
         self._wte.labels(profile, kind, size).observe(wte)
 
     def _weighed(self, task: str, at: float, cell: tuple[str, str, str], facts: Mapping[str, Any]) -> None:
-        weight = self._weigh(task, at)
+        weight = self._weigh(task, at - _STORE_PRECISION_S)  # spend of stays entered before the settle's
         if weight is None or weight.overcounted:
             return
         profile, kind, size = cell

@@ -163,7 +163,7 @@ def start(
         lagged.append((stream, mailbox, delivery.stuck))
     consumer_lag = ConsumerLag(*lagged)
     threading.Thread(
-        target=outbox.follow, args=(log, events_log, stop), name="bridge-event-outbox", daemon=True
+        target=outbox.follow, args=(log, log.relayed_on or events_log, stop), name="bridge-event-outbox", daemon=True
     ).start()
     threading.Thread(
         target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True
