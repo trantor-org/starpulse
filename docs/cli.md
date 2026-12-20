@@ -179,6 +179,14 @@ is not SQLite, which its own backup tool owns. The read lock is held only while 
 
 The adapters publish each harness export to the server's OTel intake, and its `session-ledger` consumer folds it into the session's ledger (a key in the `ledgers` JetStream bucket, expiring 30 days after its last put) and keeps no signal row. Each step and compaction also adds to its task's Trajectory points. No verb fills or reads them: the `signal-folds` consumer counts the series as it folds, a task's `spend` read takes the points inside its Stays, and no prune deletes them.
 
+## Serving a copy of a store
+
+`starpulse serve` starts the stored adapters, the ones the Admin API enables in the store, so a server of another
+server's store copy would take its ports and telemetry. Set `start_stored_adapters = false` in that copy's config:
+`serve` starts no stored adapter, binds none of their ports, says so in its start log and leaves their rows as they
+are. Set `start_sessions = false` beside it, so the copy resumes none of the original's sessions
+([settings](serving.md#config-file)).
+
 ## Reloading a running serve
 
 `starpulse reload [--config starpulse.toml]` makes the `serve` started from that config pick up changed code and config

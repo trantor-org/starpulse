@@ -509,6 +509,14 @@ class ConfigFile(_Table):
             "Set it on a copy of another server's store, whose held tasks it would otherwise resume."
         ),
     )
+    start_stored_adapters: bool = Field(
+        default=True,
+        description=(
+            "false: `serve` starts none of the stored adapters, the ones the Admin API enables in the store, and binds "
+            "none of their ports; their rows stay as they are. Set it on a copy of another server's store, which would "
+            "otherwise take that server's ports and telemetry. Restart `serve` after changing it."
+        ),
+    )
     alert_owner_prefix: Text | None = Field(
         default=None,
         description=(
