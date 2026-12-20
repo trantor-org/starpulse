@@ -1,17 +1,13 @@
-"""The pydantic model of each type `POST /graphql` serves: the views build the schema from them, so a field is declared once, here.
+"""The models more than one API response draws, so a field is declared once, here, in the order they depend on each
+other."""
 
-A type an API response also draws is its DTO's; the rest are declared below, in the order they depend on each other.
-"""
-
-from typing import Annotated, Any, Literal, NewType
+from typing import Annotated, Literal, NewType
 
 from pydantic import AwareDatetime, ConfigDict, Field, WithJsonSchema
 
-from starpulse.contracts.adapters import ActiveRun, RecentRun, Rerun, RuleBreak, Step
+from starpulse.contracts.adapters import RuleBreak
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.cue import Cue
-from starpulse.contracts.api.dto.dag import DagBody, Domain, DomainDag, DomainProcess, Pool
-from starpulse.contracts.api.dto.machine import HeldNext, Machine, MachineState
+from starpulse.contracts.api.dto.machine import HeldNext, Machine
 from starpulse.contracts.api.dto.scheduler import (
     QuietHours,
     SchedulerBlock,
@@ -25,13 +21,10 @@ from starpulse.contracts.api.dto.scheduler import (
     SchedulerSession,
     SchedulerSessionCap,
 )
-from starpulse.contracts.api.dto.snapshot import Roles
-from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion, TaskRun
-from starpulse.contracts.api.dto.transitions import SpendPhase
-from starpulse.contracts.harness import Harness, SessionId
-from starpulse.contracts.task_rows import LinkRole, PullState
+from starpulse.contracts.harness import Harness
+from starpulse.contracts.task_rows import PullState
 
-#: A GraphQL `ID`: a string the schema prints as `ID`, not `String`.
+#: An item's id: its UUID, or its key while it has none.
 ID = NewType("ID", str)
 
 
@@ -87,31 +80,6 @@ class Creation(_Api):
     by: str = Field(..., description="The session `created_by` names, else the actor that made the task.")
 
 
-class GraphMachineEvent(_Api):
-    """One machine event of a task, with the states it moved the task between."""
-
-    at: AwareDatetime
-    machine: str
-    event: str
-    from_: str = Field(..., alias="from")
-    to: str
-
-
-class MachineStep(_Api):
-    """One event of a task on a lifecycle machine, with the state it left the task in."""
-
-    at: AwareDatetime
-    event: str
-    state: str
-
-
-class MachinePath(_Api):
-    """A task's path on one machine, and how many steps it has taken."""
-
-    path: list[MachineStep]
-    steps: int
-
-
 class ActorVerdict(_Api):
     """What a guard says to one actor about a move."""
 
@@ -140,36 +108,6 @@ class GraphMove(_Api):
     warnings: list[RuleBreak]
 
 
-class StaySpend(_Api):
-    """What the Model steps of one model and effort pair spent during a Stay."""
-
-    model: str
-    effort: str | None = Field(None, description="Null when the harness recorded none.")
-    steps: int = Field(..., description="Model steps.")
-    input: int
-    output: int
-    cacheRead: int
-    cacheWrite: int
-    compactions: int = Field(..., description="Compactions of a session billed to the task during the Stay.")
-    wte: float
-
-
-class Stay(_Api):
-    """One state a task held on a machine, with its length and the spend recorded while the task held it."""
-
-    machine: str
-    state: str
-    enteredAt: AwareDatetime = Field(..., description="When the task entered the state.")
-    seconds: float = Field(..., description="How long the task held the state.")
-    reconstructed: bool = Field(
-        ..., description="Written by the one-time conversion of history from before Stays were kept."
-    )
-    spend: list[StaySpend] | None = Field(
-        None,
-        description="One per model and effort pair: empty for a Stay no session spent in, null when its spend is unknown, never zero.",
-    )
-
-
 class Worked(_Api):
     """A task's closed stays in the working lane; the stay it is in now, if any, is not among them."""
 
@@ -182,16 +120,6 @@ class StateTime(_Api):
 
     seconds: float = Field(..., description="Their total length in seconds.")
     stays: int = Field(..., description="How many there are.")
-
-
-class TaskSession(_Api):
-    """One session pinned to a task."""
-
-    harness: Harness = Field(
-        ..., description="The board's harness, the one every session runs in: a pin records none of its own."
-    )
-    session: SessionId
-    pinned_at: AwareDatetime = Field(..., description="When the session was first pinned to the task.")
 
 
 class TaskSkill(_Api):
@@ -247,23 +175,6 @@ class Incident(_Api):
     parked: list[Ref] = Field(..., description="Every task it parked, oldest first, released ones included.")
 
 
-class TaskMachineState(_Api):
-    """Where a task stands now on one machine."""
-
-    machine: str
-    state: str
-    since: AwareDatetime = Field(..., description="When the task entered `state`.")
-
-
-class TaskLink(_Api):
-    """One link a task holds, as stored."""
-
-    role: LinkRole = Field(..., description="What the link says of what it names: `delivers`, `cites` or `holds`.")
-    ref: str = Field(..., description="What the link names, as stored (`change:github:acme/widgets:7`).")
-    requestedBy: str = Field(..., description="Who asked for the link.")
-    at: AwareDatetime = Field(..., description="When the link was written.")
-
-
 class TrailStep(_Api):
     """One step of a machine task's trail: the state it entered, the event that moved it and when."""
 
@@ -292,162 +203,6 @@ class MachineTask(MachineRow):
     trail: list[TrailStep]
 
 
-class GraphTask(_Api):
-    """One open task as a card draws it."""
-
-    id: ID = Field(
-        ...,
-        description="The task's current key, such as `TASK-12`, the name a card draws; select `uuid` for the identity a rename never changes.",
-    )
-    uuid: ID = Field(..., description="The task's immutable UUID, its key until the task is stamped.")
-    key: str = Field(
-        ...,
-        description="The task's current handle, the same as `id`; `uuid`, this key and any of `aliases` name the task in `task(id:)`.",
-    )
-    aliases: list[str] = Field(..., description="Every key the task held before this one.")
-    title: str
-    state: str = Field(..., description="The state the task is in, lower-cased, spaces as `_`.")
-    model: str | None = Field(
-        None, description="The class of model the task's sessions run on; null when it names none."
-    )
-    effort: str | None = Field(None, description="The effort the task's sessions run at; null when it names none.")
-    impact: str
-    urgency: str
-    tier: str
-    source: str = Field(
-        ..., description="Where the task came from: the `source` its creation recorded, empty for none."
-    )
-    assignee: str | None = None
-    labels: list[str]
-    milestone: Ref | None = Field(None, description="The milestone the task is filed under; null for none.")
-    type: str
-    kind: str | None = Field(None, description="The task's kind field (`execute`, `decide`), null when it has none.")
-    size: int | None = Field(None, description="The task's size field in points, null when it has none.")
-    mode: str | None = Field(
-        None, description="The task's mode field, `attended` or `unattended`; null when it has none."
-    )
-    dependencies: list[Dependency] = Field(
-        ...,
-        description="What the task waits on, one per link row, in the order its record names them; archiving a task "
-        "it waits on keeps the entry.",
-    )
-    incident: Incident | None = Field(
-        None, description="The incident the task owns, null for none. It reaches an archived task as `record` does."
-    )
-    workable: bool
-    created: AwareDatetime = Field(..., description="When the task was made.")
-    entered: AwareDatetime = Field(..., description="When the task entered its state: an archived task's last one.")
-    description: str
-    prs: list[PullRequestCard] = Field(..., description="The pull requests the task cites, as the PR store holds them.")
-    links: list[TaskLink] = Field(
-        ..., description="Each link the task holds, whatever its role, oldest first, as the link table stores it."
-    )
-    worked: Worked = Field(
-        ...,
-        description="The task's closed stays in the working lane, from its stored lane changes; add the time since "
-        "`entered` while it is in that lane.",
-    )
-    previousLane: str | None = Field(
-        None,
-        description="The lane the task held before its last lane change, as `state` spells it; null for a task that never changed lane.",
-    )
-    lanePath: list[LaneStep] = Field(
-        ..., description="The task's lane changes, oldest first; none for a task the history has never seen."
-    )
-    machinePath: MachinePath = Field(
-        ..., description="The task's path on a machine the page draws, an error for any other."
-    )
-    machineTasks: list[MachineTask] = Field(
-        ...,
-        description="The task's rows on every machine the page draws but the board, as `TaskPage.machineTasks` lists them: the drawer reads them on open, so a view's first load need not.",
-    )
-    creation: Creation | None = Field(
-        ..., description="The task's creation as its History records it; null for a task whose History records none."
-    )
-    planRevisions: int = Field(..., description="How many times the task's plan was rewritten after work began.")
-    machineStates: list[TaskMachineState] = Field(
-        ...,
-        description="Where the task stands now: its lane on `board`, then each machine it took an event on, in the order it first did.",
-    )
-    events: list[GraphMachineEvent] = Field(
-        ...,
-        description="The task's events on every machine since the time `since` (ISO 8601 with its offset, as in `2026-12-09T17:35:00Z`), oldest first.",
-    )
-    stays: list[Stay] = Field(
-        ...,
-        description="Each state the task has left on `machine`, or on every machine when null, oldest first; the state it holds is not one yet.",
-    )
-    moves: list[GraphMove] = Field(
-        ..., description="The verdict on each column the task may move to, judged by the board's guards now."
-    )
-    spend: list[SpendPhase] | None = Field(
-        None,
-        description="The task's tokens by phase over the last week, none for a task that spent nothing in it; null, with an error, when\nthe telemetry cannot be read.",
-    )
-    phase: str | None = Field(
-        None,
-        description="An In Progress task's phase: the state of the submachine link it is held in, null for a task in no working lane or held by none.",
-    )
-    substate: str | None = Field(
-        None, description="The state the task holds in the skill machine its phase opens, null when no skill holds it."
-    )
-    skill: TaskSkill | None = Field(None, description="The skill the task is in, null when none holds it.")
-    sessionActivity: GraphSessionActivity | None = Field(
-        None, description="What the holder's session is doing, for a held working task; null for any other."
-    )
-    awaiting: Awaiting | None = Field(
-        None, description="What the task actor awaits for the task (checks, a record, a machine); null when nothing."
-    )
-    waitingForRoom: bool | None = Field(
-        None, description="The task actor holds the task's start or resume until there is room for its session."
-    )
-    frozen: Frozen | None = Field(None, description="Who froze the task, when and why; null for a task no one froze.")
-    resumeHeld: bool = Field(
-        ...,
-        description="The task's holder is gone and the task actor holds its resume: a session started over it would race the actor.",
-    )
-    replyOwed: str | None = Field(
-        None, description="The reply a send-back hold still waits on from the task's holder; null when none holds it."
-    )
-    updatedAt: AwareDatetime = Field(..., description="When the task was last written in any way.")
-    startCriteria: list[dict[str, Any]] = Field(
-        ..., description="The events a Waiting task waits on, or an operator answer; empty for none."
-    )
-    ask: dict[str, Any] | None = Field(
-        None,
-        description="What a park for the operator asks: what happened, the blocker, the options and the question; null until a park asks.",
-    )
-    follows: str = Field(..., description="The key of the finished task this one follows up; empty when none.")
-    causedBy: str = Field(
-        ..., description="The task key or pull request (`owner/name#N`) that caused the task; empty when none."
-    )
-    criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
-    pauseReason: str = Field(
-        ...,
-        description="Why the task waits on a person: the first line of its `## Needs attention` section; empty in any other lane.",
-    )
-    readable: str = Field(
-        ...,
-        description="What the board's `readable` rules find broken in the description; empty when it reads well or the task is done.",
-    )
-    record: dict[str, Any] = Field(
-        ...,
-        description="Every field the task's file holds, as the board stores it, with the pull requests it cites as `pulls`: the base an\nedit names. A query selecting only `id`, `record`, `archived`, `entered` and `finishedDependencies` reaches an archived task too.",
-    )
-    archived: bool = Field(
-        ...,
-        description="The task holds the final Archived state, off the board's lanes. A Done task that was archived keeps Done, so it is not archived here.",
-    )
-    finishedDependencies: list[ID] = Field(
-        ...,
-        description="The `dependencies` of `record` a dependency no longer waits on: each task archived or Done of any age, as `finished` answers.",
-    )
-    runs: list[TaskRun] = Field(..., description="The scheduler runs that name the task, each once, newest first.")
-    sessions: list[TaskSession] = Field(
-        ..., description="The sessions pinned to the task, each once, in the order they were first pinned."
-    )
-
-
 class SettledTask(_Api):
     """One finished task of the last day, as the stored board body's `settled` map holds it. `state` is `completed` or the other settled state, `at` when it settled and `created` when it was made (null when the read model does not hold it)."""
 
@@ -467,49 +222,6 @@ class MilestoneCount(_Api):
 
     milestone: str
     done: int
-
-
-class TaskPage(_Api):
-    """A page of the tasks a read found, how many it found, and the stream position it was read at: a `tasks` subscription from it carries each change after the read. `settled`, `milestoneDone`, `archivedToday` and `machineTasks` hold the whole board, never narrowed by the filter; `machineTasks(only:)` keeps one machine's, and `part` of `parts` one share of the tasks."""
-
-    position: int
-    items: list[GraphTask]
-    total: int = Field(
-        ...,
-        description="Every task the filter keeps, whatever page `offset` and `limit` cut from them.",
-    )
-    settled: list[SettledTask] = Field(
-        ..., description="The finished window: each task settled or created in the last 24 hours."
-    )
-    milestoneDone: list[MilestoneCount] = Field(
-        ...,
-        description="Each milestone's completed count: its settled tasks plus the completed ones older than the window.",
-    )
-    archivedToday: int = Field(..., description="The tasks archived since local midnight.")
-    machineTasks: list[MachineTask] = Field(
-        ...,
-        description="The tasks of every machine but the board; `only` keeps that machine's, and `part` (from 0) of `parts` keeps that share of the tasks, so the parts together hold each row once.",
-    )
-
-
-class TaskChange(_Api):
-    """One task that changed: `task` is its card now, null when the board no longer holds it. `machine` names the machine it moved on (`board` for a board task); `settled` is its settled entry when it is one, and `machineTask` the machine task a move on another machine left."""
-
-    id: ID
-    machine: str
-    task: GraphTask | None = None
-    settled: SettledTask | None = None
-    machineTask: MachineTask | None = None
-
-
-class JobChange(_Api):
-    """The jobs after one change: every workflow now, with its runs, and the error a runs instance reported."""
-
-    jobs: list[DagBody]
-    error: str | None = None
-    domains: list[Domain]
-    cues: list[Cue]
-    pools: list[Pool]
 
 
 class GraphSchedulerHarnessSessions(SchedulerHarnessSessions):
@@ -591,29 +303,6 @@ class BoardLevel(_Api):
     paths: list[BoardRoute]
 
 
-class GraphBoard(_Api):
-    """What the board, task show and snapshot views draw beside the tasks: the board's columns and roles, every machine and every job."""
-
-    columns: list[MachineState] = Field(
-        ..., description="The board machine's states, in the order its columns are drawn."
-    )
-    roles: Roles
-    taskPrefix: str = Field(
-        ..., description="The prefix of the board's task keys (`CAP` in `CAP-12`), as its `task_prefix` sets it."
-    )
-    machines: list[GraphMachine] = Field(
-        ..., description="Every machine the page draws, the board's first; `only` keeps the one of that name."
-    )
-    dags: list[DagBody] = Field(
-        ...,
-        description="Every runs workflow with its runs, whether `GET /api/jobs` lists it or not.",
-    )
-    error: str | None = Field(None, description="The error a runs instance reported, null when none.")
-    layout: list[BoardLevel] = Field(
-        ..., description="The Board laid out for each line count; empty until the server computes it."
-    )
-
-
 class HealthComponent(_Api):
     name: str
     ready: bool
@@ -631,29 +320,3 @@ class Health(_Api):
         ..., description="True once the server announced it is restarting: the stream ends soon after."
     )
     at: AwareDatetime = Field(..., description="The server's clock when this event was made.")
-
-
-#: The GraphQL type each model draws where it is not named for the model.
-TYPE_NAMES: dict[type[_Api], str] = {
-    ActiveRun: "JobActiveRun",
-    Cue: "JobCue",
-    DagBody: "Job",
-    Domain: "JobDomain",
-    DomainDag: "JobDagName",
-    DomainProcess: "JobProcess",
-    GraphBoard: "Board",
-    GraphMachine: "Machine",
-    GraphMachineEvent: "MachineEvent",
-    GraphMove: "Move",
-    GraphSchedulerHarnessSessions: "SchedulerHarnessSessions",
-    GraphSessionActivity: "SessionActivity",
-    GraphTask: "Task",
-    PullRequestCard: "PullRequest",
-    Pool: "JobPool",
-    QuietHours: "SchedulerQuietHours",
-    RecentRun: "JobRecentRun",
-    Rerun: "JobRerun",
-    Roles: "StateRoles",
-    Step: "JobStep",
-    TaskCriterion: "Criterion",
-}

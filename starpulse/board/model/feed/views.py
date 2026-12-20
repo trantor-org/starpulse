@@ -278,23 +278,6 @@ class ViewMethods:
     _delivery_phase: str | None
     row_revision: int
 
-    def archived_cards(
-        self,
-        ids: Collection[str] | None = None,
-        since: float | None = None,
-        milestone: str | None = None,
-        limit: int | None = None,
-        offset: int = 0,
-        label: str | None = None,
-        described: bool = False,
-    ) -> list[dict]:
-        """The archived Tasks as cards, newest first: those `ids` names, changed at or after `since`, of `milestone` and
-        carrying `label`, when given, and only the `limit` of them after the newest `offset`. A card's description is empty unless `described`."""
-        return [
-            self._active(summary_agent(summary, defaults=self._default_profiles))
-            for summary in self._read_model.archived(None, limit, milestone, ids, since, offset, label, described)
-        ]
-
     def archived_count(self, milestone: str | None = None, label: str | None = None) -> int:
         """How many Tasks are archived, of `milestone` and carrying `label` when given."""
         return self._read_model.archived_count(milestone, label)

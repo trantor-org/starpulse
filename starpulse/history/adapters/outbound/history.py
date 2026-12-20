@@ -6,7 +6,7 @@ StarPulse owns these tables and creates them on first use.
 Each `machine:events` entry (task- or run-keyed) is written here by the transaction that appends it to the event
 log (`write_machine`), and a board adapter that reads a stream may record each lane change it reads, as a
 `machine_events` row of the `board` machine.
-`POST /graphql` reads the paths back through `lane_path` and `machine_path`.
+The task's reads take the paths back from here.
 """
 
 import logging
@@ -53,11 +53,9 @@ from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.history.adapters.outbound.stays import (
     keep_state_times,
-    stay_of,
     totals_in,
 )
 from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.history.adapters.outbound.stays import stored as stored_stays
 from starpulse.history.model.spend import time_in_phases
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
@@ -603,13 +601,6 @@ class HistoryStore:
         facts = self._facts([task], *names).get(task, {})
         labels = {name: str(facts.get(name) or "unknown") for name in names}
         return labels | {"model": model or "unknown"}, seconds, silent, stepped
-
-    #: The Stay a `stay_rows` row holds, as `stays` answers it.
-    stay_of = staticmethod(stay_of)
-
-    def stay_rows(self, tasks: Iterable[str]) -> dict[str, list[tuple]]:
-        """Each task's `stays` on every machine as hashable rows, which cost no decoding until `stay_of` reads one."""
-        return stored_stays(self.engine, tasks)
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""

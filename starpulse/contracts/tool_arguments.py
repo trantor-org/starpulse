@@ -3,7 +3,7 @@ the exit tools, and `InvalidArguments`, the refusal that carries Pydantic's own 
 
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, computed_field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import PydanticCustomError, core_schema
 
@@ -12,7 +12,6 @@ from starpulse.contracts.refusals import FieldFault
 __all__ = [
     "OLD_LIST",
     "FieldFault",
-    "GraphqlRequest",
     "InvalidArguments",
     "NoArguments",
     "ParkArguments",
@@ -71,16 +70,6 @@ class ParkArguments(BaseModel):
 
 class NoArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class GraphqlRequest(BaseModel):
-    """`POST /graphql`: one GraphQL document and the operation of it to run."""
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-
-    query: str = Field(description="The GraphQL document: a fragment and the named queries a view stores.")
-    operationName: str | None = Field(None, description="The operation of the document to run.")
-    variables: dict[str, JsonValue] | None = Field(None, description="The values of the operation's variables.")
 
 
 class _InputSchema(GenerateJsonSchema):

@@ -136,7 +136,10 @@ class JetStreamBucket(Publisher):
                         try:
                             await asyncio.wait_for(last.wait(), _TIMEOUT_S)
                         except TimeoutError:
-                            if not messages:  # else the last key expired before delivery: the rest were read
+                            # A key removed before its delivery leaves no message to say it is the last: the read is
+                            # whole only if the server has none left to send and each one it sent arrived.
+                            info = await js.consumer_info(stream, consumer.name)
+                            if info.num_pending or len(messages) < info.delivered.consumer_seq:
                                 raise
                 finally:
                     await js.delete_consumer(stream, consumer.name)

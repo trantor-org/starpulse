@@ -185,41 +185,6 @@ def get_task(base: str, task: str) -> dict[str, Any] | None:
         raise
 
 
-#: One machine and the id and state of each task it holds: the board machine's are the tasks, every other's its own rows.
-_MACHINE = (
-    "name source states { id name initial final role priority } transitions { source target event cite { skill quote } } "
-    "submachines { state machine exits parent when routes skill } launches writers next { kind name } dagActors mainLine tiers"
-)
-_BOARD_HELD = "tasks { items { id state } }"
-_MACHINE_HELD = "tasks(filter: {ids: []}) { machineTasks(only: $name) { id state } }"
-
-
-def get_machine(base: str, name: str) -> dict[str, Any] | None:
-    """The flow of the machine `name` with each of its tasks as id and state, or None when the server draws no such
-    machine. Still reads over GraphQL; no CLI read uses it."""
-    held = _BOARD_HELD if name == "board" else _MACHINE_HELD
-    query = f"query Machine($name: String!) {{ board {{ machines(only: $name) {{ {_MACHINE} }} }} {held} }}"
-    data = graphql(base, query, {"name": name}, whole=True)
-    if not (machines := data["board"]["machines"]):
-        return None
-    found, tasks = machines[0], data["tasks"]
-    rows = (
-        tasks.get("items", [])
-        if found["name"] == "board"
-        else [{key: value for key, value in row.items() if key != "machine"} for row in tasks.get("machineTasks", [])]
-    )
-    return {"name": found["name"], "machine": _present(found), "agents": rows}
-
-
-def _present(value: Any) -> Any:
-    """A GraphQL object without its null fields, as the machine documents the verbs read hold it."""
-    if isinstance(value, dict):
-        return {key: _present(item) for key, item in value.items() if item is not None}
-    if isinstance(value, list):
-        return [_present(item) for item in value]
-    return value
-
-
 def get_pages(base: str, path: str, query: dict[str, str]) -> tuple[int, Any]:
     """Every item of the list `path` answers a GET of `query` with, read one default-size page per request, so no single
     read grows with the list; the first refusal as answered."""
@@ -242,42 +207,6 @@ def get_runs(base: str) -> dict[str, Any]:
     if status != 200 or not isinstance(document, dict) or not document.keys() >= {"items", "workflows", "error"}:
         raise CliError("unavailable", f"{base} answered {status} for /api/jobs: is it a StarPulse server?")
     return document
-
-
-# Kept only for callers outside the CLI that still read over GraphQL; no CLI read or tool uses it.
-def graphql(
-    base: str,
-    query: str,
-    variables: dict[str, Any],
-    *,
-    whole: bool = False,
-    timeout: float | None = None,
-    link: Link | None = None,
-) -> dict[str, Any]:
-    """The `data` of `query` run at `/graphql`; a refusal, a GraphQL error that leaves no `data` (any error when
-    `whole`) or a 503 still busy after `BUSY_SENDS` sends is a `CliError`, which names a server older than this CLI when
-    it does not know a field the query asks for. `timeout` is the seconds it waits for each answer; `link` carries each send, else each opens its own connection."""
-    waiting: dict[str, Any] = {} if timeout is None else {"timeout": timeout}  # else `post`'s own
-    if link is not None:
-        waiting["link"] = link
-    for send in range(1, BUSY_SENDS + 1):
-        try:
-            status, reply = post(base, "/graphql", {"query": query, "variables": variables}, **waiting)
-            break
-        except CliError as busy:
-            if "retry_after" not in busy.extra or send == BUSY_SENDS:
-                raise
-            # adr-exempt: retry
-            time.sleep(min(busy.extra["retry_after"], BUSY_PAUSE_MAX_S))
-    else:
-        raise AssertionError("unreachable")
-    raised = reply.get("errors") or []
-    errors = [str(error.get("message")) for error in raised]
-    if status != 200 or not isinstance(reply.get("data"), dict) or (whole and errors):
-        older = any((error.get("extensions") or {}).get("code") == "GRAPHQL_VALIDATION_FAILED" for error in raised)
-        hint = " (the server is older than this CLI: update it)" if older else ""
-        raise CliError("unavailable", f"{base} /graphql: {'; '.join(errors) or f'answered {status}'}{hint}")
-    return reply["data"]
 
 
 def post(

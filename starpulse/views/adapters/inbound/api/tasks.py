@@ -76,14 +76,8 @@ if TYPE_CHECKING:  # annotation only
 _tracer = trace.get_tracer("starpulse")
 
 
-def stored_records(api: Api, names: Sequence[str]) -> dict[str, tuple[int, dict[str, Any]]]:
-    """Each of the tasks `names` as the board stores it, with the pull requests its links name attached: the task
-    query's `record`. Their rows, links and pull requests are each read once for them all."""
-    return _stored(api, names, together=names)
-
-
 def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
-    """`stored_records` of the one task `name`."""
+    """The task `name` as the board stores it, with the pull requests its links name attached, as a status and body."""
     return _stored(api, [name], together=())[name]  # one task read as a batch costs more than read on its own
 
 
@@ -93,7 +87,7 @@ def _stored(api: Api, names: Sequence[str], together: Sequence[str]) -> dict[str
         for name in names:
             try:
                 found[name] = 200, task_record(api.feed, api.board.read, name, api.board.read_archived)
-            except Refusal as refused:  # the task query reads a refusal as its status and body
+            except Refusal as refused:  # a read answers a refusal as its status and body
                 found[name] = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
         links = api.feed.cited_each([name for name, (status, _) in found.items() if status == 200])
     for name, pulls in cited_pulls(api.services.pulls, links).items():

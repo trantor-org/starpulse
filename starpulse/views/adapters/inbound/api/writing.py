@@ -106,12 +106,6 @@ def _cross_site(request: Request) -> Refusal | None:
     return write_refusal(headers.get("Origin"), headers.get("Host"), headers.get("Content-Type"))
 
 
-def refused(request: Request) -> Response | None:
-    """The refusal of a write another web page may have sent, or None; `/graphql` takes it for its POST."""
-    found = _cross_site(request)
-    return None if found is None else answer(request, encode("error", found.model), found.status)
-
-
 def body(request: Request, size: int) -> bytes:
     """The next `size` bytes of the request's body, read from a worker thread."""
     read = request.scope[_BODY](size)

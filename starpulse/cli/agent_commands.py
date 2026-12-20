@@ -5,6 +5,7 @@ import os
 import string
 import subprocess
 import tempfile
+import threading
 import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -112,27 +113,37 @@ def _tool_project(directory: Path, name: str) -> Project:
     )
 
 
-def _ran(project: Project, name: str, argv: list[str], **streams: Any) -> dict[str, Any]:
-    """Run `argv` as the step `name` and report it."""
+def _ran(project: Project, name: str, argv: list[str], answer_within: float | None, **streams: Any) -> dict[str, Any]:
+    """Run `argv` as the step `name` and report it. A step `[project.pending]` names that is still running after
+    `answer_within` seconds is reported pending with no exit, and left running."""
     started = time.monotonic()
     try:
-        done = subprocess.run(argv, check=False, **streams)  # noqa: S603 - the argv the project's config maps, no shell
+        process = subprocess.Popen(argv, **streams)  # noqa: S603 - the argv the project's config maps, no shell
     except OSError as exc:
         raise CliError("unavailable", f"{argv[0]} cannot run: {exc.strerror or exc}") from exc
-    return {
+    try:
+        code = process.wait(answer_within if name in project.pending else None)
+    except subprocess.TimeoutExpired:
+        threading.Thread(target=process.wait, daemon=True).start()  # reaps it when it ends
+        code = None
+    report = {
         "name": name,
         "argv": argv,
-        "exit": done.returncode,
+        "exit": code,
         "seconds": round(time.monotonic() - started, 3),
-        "ok": done.returncode == 0,
-        "pending": done.returncode == project.pending.get(name),
+        "ok": code == 0,
+        "pending": code is None or code == project.pending.get(name),
     }
+    if code is None:
+        report["note"] = "Still running. Call it again with the same arguments, now: that joins the run."
+    return report
 
 
 def _tail(written: IO[bytes]) -> str:
-    size = written.seek(0, os.SEEK_END)
-    written.seek(max(0, size - 4 * _OUTPUT_TAIL))  # UTF-8 spends at most four bytes on a character
-    return written.read().decode(errors="replace")[-_OUTPUT_TAIL:]
+    # read at an offset: a step still running shares this file's position
+    size = os.fstat(written.fileno()).st_size
+    start = max(0, size - 4 * _OUTPUT_TAIL)  # UTF-8 spends at most four bytes on a character
+    return os.pread(written.fileno(), size - start, start).decode(errors="replace")[-_OUTPUT_TAIL:]
 
 
 def run(
@@ -143,9 +154,11 @@ def run(
     values: Mapping[str, str] | None = None,
     extra: Sequence[str] = (),
     env: Mapping[str, str] | None = None,
+    answer_within: float | None = None,
 ) -> dict[str, Any]:
     """Run the step `name` in `directory` and report its exit, with the end of what it wrote. The step runs in `env`
-    (this process's own when None), behind the project's `prefix`."""
+    (this process's own when None), behind the project's `prefix`. `answer_within` bounds the wait on a step that may
+    be called again."""
     project = _tool_project(directory, name)
     named = {**({"task": task} if task else {}), **(values or {})}
     filled = _Values(directory, named, lambda key: "task" if key == "task" else f"args.{key}")
@@ -156,6 +169,7 @@ def run(
             project,
             name,
             argv,
+            answer_within,
             cwd=directory,
             env=None if env is None else dict(env),
             stdin=subprocess.DEVNULL,  # the server's stdin is the protocol's

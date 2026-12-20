@@ -9,7 +9,7 @@
   a setting it cannot run, a secret named by a value instead of an environment variable's name, nothing stored). It
   opens or closes the adapter's route and consumers at once where the server runs them.
 
-The scheduler's readings are the GraphQL `scheduler` query's and its `scheduler` subscription's.
+The scheduler's readings are `GET /api/scheduler`'s and its event stream's.
 """
 
 from typing import TYPE_CHECKING

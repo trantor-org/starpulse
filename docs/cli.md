@@ -177,7 +177,7 @@ is not SQLite, which its own backup tool owns. The read lock is held only while 
 
 ## Session folds in the history database
 
-The adapters publish each harness export to the server's OTel intake, and its `session-ledger` consumer folds it into the session's ledger (a key in the `ledgers` JetStream bucket, expiring 30 days after its last put) and keeps no signal row. Each step and compaction also adds to its task's Trajectory points. No verb fills or reads them: the `signal-folds` consumer counts the series as it folds, a task's GraphQL `spend` field reads the points inside its Stays, and no prune deletes them.
+The adapters publish each harness export to the server's OTel intake, and its `session-ledger` consumer folds it into the session's ledger (a key in the `ledgers` JetStream bucket, expiring 30 days after its last put) and keeps no signal row. Each step and compaction also adds to its task's Trajectory points. No verb fills or reads them: the `signal-folds` consumer counts the series as it folds, a task's `spend` read takes the points inside its Stays, and no prune deletes them.
 
 ## Reloading a running serve
 

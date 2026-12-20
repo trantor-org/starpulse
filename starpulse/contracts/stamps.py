@@ -29,7 +29,7 @@ def iso(at: datetime | float) -> str:
     return (utc(at) if isinstance(at, int | float) else at).astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-#: The names a served time is under, in the REST and GraphQL schemas (`tests/unit/contracts/test_stamps.py` holds them to
+#: The names a served time is under, in the REST schemas (`tests/unit/contracts/test_stamps.py` holds them to
 #: the schemas), and the names of a map of names to times.
 TIME_FIELDS = frozenset(
     {
@@ -40,11 +40,9 @@ TIME_FIELDS = frozenset(
         "completeTime",
         "created",
         "entered",
-        "enteredAt",
         "lastTurnAt",
         "lastTurnOn",
         "openedAt",
-        "pinned_at",
         "sampledAt",
         "sampledOn",
         "since",

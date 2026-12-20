@@ -2,7 +2,7 @@
 
 A downstream project builds the board its tests or evaluations run against with `ephemeral_board(seeds)` instead of
 keeping a board harness of its own. It is `write_instance` over a scratch config, so every Guard, the machine and the
-Board's validation judge a seed as they judge a served board's write, and each record is what `/graphql` holds of the
+Board's validation judge a seed as they judge a served board's write, and each record is what a served board holds of the
 task: `id`, `key`, `title`, `state`, `labels`, `description` and `criteria`.
 """
 
