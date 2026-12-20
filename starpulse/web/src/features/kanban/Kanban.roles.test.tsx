@@ -66,18 +66,18 @@ describe("the Kanban page over renamed States", () => {
       <Kanban hud={h} moves={moves} starts={starts} compact={false} starMap={starMap} searchSlot={null} outlineSlot={null} />,
     ));
     draw(hud);
-    expect(enabled()).toEqual(["Start T-1", "Start T-2", "Start T-5"]);
+    expect(enabled()).toEqual(["Start T-1"]);
 
-    draw({ ...hud, roles: { ...RENAMED_ROLES, startable: ["on_me", "todo"] } });
+    draw({ ...hud, roles: { ...RENAMED_ROLES, startable: ["on_me", "parked"] } });
 
-    expect(enabled()).toEqual(["Start T-1", "Start T-5"]);
+    expect(enabled()).toEqual([]);
   });
 
-  it("offers a session start on the States the roles make startable, and on no other", () => {
+  it("offers a session start on the startable States but the waiting and the attention ones, and on no other", () => {
     show(board(cards));
 
     const starts = [...host.querySelectorAll<HTMLButtonElement>("button.play")].map((b) => [b.getAttribute("aria-label"), b.disabled]);
 
-    expect(starts.sort()).toEqual([["Start T-1", false], ["Start T-2", false], ["Start T-5", false]]);
+    expect(starts.sort()).toEqual([["Start T-1", false]]);
   });
 });

@@ -226,7 +226,7 @@ class CommentAdded(TypedDict):
 class LaneRequested(TypedDict):
     """A request the task actor carries out: `by` who made it, `reason` the words it gives and, for a move, its `lane`."""
 
-    kind: Literal["wait", "ask", "archive", "move", "freeze", "unfreeze", "landed"]
+    kind: Literal["wait", "ask", "archive", "move", "freeze", "unfreeze", "landed", "close"]
     by: str
     reason: str
     lane: NotRequired[str]

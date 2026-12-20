@@ -57,6 +57,13 @@ REQUESTED_BY = "Requested by:"
 #: The opener of the comment a close to Done with a reason writes, its reason after it and a
 #: `REQUESTED_BY` line naming the writer: a board's Done guard may admit a close only beside it.
 CLOSE_REASON = "Closed with a reason:"
+#: The comment a session's reasoned close records until the task actor carries it out.
+CLOSE_REQUESTED = "Close requested with a reason:"
+
+
+def close_comment(reason: str, by: str) -> str:
+    """The comment a close with `reason`, asked by `by`, records."""
+    return f"{CLOSE_REASON} {reason}\n{REQUESTED_BY} {by}"
 
 
 def attention_ask(fact: str, blocker: str, options: Sequence[str], question: str) -> OperatorAsk:

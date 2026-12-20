@@ -5,7 +5,7 @@ import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
 import { columnsOf } from "../../host/derive";
 import { ciTone, INCIDENT_LABEL, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
-import { startLane, startable } from "./start";
+import { startLane, unheldLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
 import { DocReader, DocRows, useDocs } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
@@ -592,7 +592,7 @@ export function TaskView(p: TaskViewProps) {
         <div className="row"><LanePill lane={p.task.lane} role={roleOf(roles, p.task.lane)} name={p.lane} small />{p.task.entered > 0 && <span className="k">{`for ${ago(p.now - p.task.entered)}`}</span>}</div>
         {p.stack && <table className="props"><tbody><tr className="ro"><td>waiting stack</td><td className="stacklist">{p.stack}</td></tr></tbody></table>}
       </RailSection>
-      <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, startLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
+      <RailSection name="Session"><SessionRows session={sessionOf(p.task, p.record, p.now, unheldLane(p.task, roles))} assignee={p.task.assignee} worked={p.task.lane === roles.working} startLane={startLane(p.task, roles)} /></RailSection>
       {criteria.length > 0 && <RailSection name="Start Criteria" count={`${metCount(criteria)}/${criteria.length} met`}><StartCriteria criteria={criteria} now={p.now} /></RailSection>}
       <RailSection name="Pull requests" count={p.task.prs.length + unlistedPulls(p.task, ciHistory(p.task)).length}><PullRows task={p.task} /></RailSection>
       <RailSection name="Spend"><SpendRail key={p.task.id} task={p.task.id} spend={p.spend} /></RailSection>

@@ -221,10 +221,10 @@ class HolderIdleMixin:
 
     def _asking(self: TaskActor, name: str) -> bool:
         """Whether the holder's own park or close is in flight: the task's pending request is an ask, carrying the
-        holder's question, or a landed-elsewhere close, neither yet answered by a move or a comment. A nudge park would
-        drop either: Needs attention waits on neither."""
+        holder's question, or a landed-elsewhere or reasoned close, none yet answered by a move or a comment. A nudge park would
+        drop it: Needs attention waits on none."""
         agent = self._feed.task(name, lean=True)
-        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "landed")
+        return agent is not None and getattr(self._request(agent), "kind", "") in ("ask", "landed", "close")
 
     def _request(self: TaskActor, agent: dict[str, Any]) -> LaneRequest | None:
         """The request the task's History holds for the actor to carry out, None when it holds none or cannot be read."""
