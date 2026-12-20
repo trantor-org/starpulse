@@ -10,13 +10,14 @@ SQLite exits 2.
 import argparse
 import json
 import shutil
-import sqlite3
 import sys
 import time
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
 
+# Python's own: this process opens the store through no other library, and `VACUUM`'s copy of it goes to disk.
+from starpulse import builtin_sqlite3 as sqlite3
 from starpulse.event_log.opening import database_url
 from starpulse.runtime.backup import BUSY_TIMEOUT_S
 from starpulse.runtime.config import discover, load

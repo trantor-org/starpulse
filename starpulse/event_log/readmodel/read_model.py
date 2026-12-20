@@ -32,7 +32,7 @@ from starpulse.event_log.readmodel import card_fields, hot_sql, queries, rows, t
 from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
-from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, machine_events, stored
+from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, from_stored, machine_events, stored
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
@@ -524,29 +524,27 @@ class ReadModel:
         when, id, actor). A run no task holds has one only on `RUN_TRAIL_MACHINES`: any other keeps just its latest event."""
         c = machine_events.c
         kept_runs = [machine_refs.id_of(name) for name in sorted(RUN_TRAIL_MACHINES)]
-        statement = (
-            select(
-                machine_refs.name_of(c.machine_id),
-                c.event,
-                machine_refs.key_of(c.state_id),
-                c.occurred_on,
-                c.event_id,
-                c.actor,
-            )
-            .where(
-                or_(
-                    c.task_id == task_uuid.of(task),
-                    and_(c.run == task, c.task_id.is_(None), c.machine_id.in_(kept_runs)),
-                )
-            )
-            .order_by(c.occurred_on, c.seq)
+        fields = (
+            c.occurred_on,
+            c.seq,
+            machine_refs.name_of(c.machine_id),
+            c.event,
+            machine_refs.key_of(c.state_id),
+            c.event_id,
+            c.actor,
         )
-        found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
+        # one row holds them all: each row fetched waits for the GIL again, past 50 ms in a busy process
+        statement = select(func.json_group_array(func.json_array(*fields))).where(
+            or_(
+                c.task_id == task_uuid.of(task),
+                and_(c.run == task, c.task_id.is_(None), c.machine_id.in_(kept_runs)),
+            )
+        )
         with self._reading() as db:
-            for machine, *event in db.execute(statement):
-                found.setdefault(machine, []).append(
-                    cast("tuple[str, str | None, datetime, str, str | None]", tuple(event))
-                )
+            written = db.execute(statement).scalar_one()
+        found: dict[str, list[tuple[str, str | None, datetime, str, str | None]]] = {}
+        for at, _, machine, event, state, event_id, actor in sorted(from_json(written)):  # stored times sort as text
+            found.setdefault(machine, []).append((event, state, cast(datetime, from_stored(at)), event_id, actor))
         return found
 
     def machine_lanes(
@@ -587,14 +585,18 @@ class ReadModel:
         arrays: dict[str, tuple[str, int]] = {}
         if machine not in latest.MACHINES:
             placed = self._placed(machine, since, keep_open, live_since, task, part).subquery()
-            statement = select(
-                placed.c.machine, literal_column(hot_sql.machine_rows(shape, newest, after)), func.count()
+            written = literal_column(hot_sql.machine_rows(shape, newest, after))
+            grouped = select(placed.c.machine, written.label("rows"), func.count().label("n")).group_by(
+                placed.c.machine
             )
             with self._reading() as db:
-                arrays = {
-                    name: (written, count)
-                    for name, written, count in db.execute(statement.group_by(placed.c.machine)).all()
-                }
+                if task is None:
+                    found = db.execute(grouped).all()
+                else:  # one task's arrays are small: nested in one row, no machine costs its own wait for the GIL
+                    one = grouped.subquery()
+                    nested = func.json_group_array(func.json_array(one.c.machine, one.c.rows, one.c.n))
+                    found = from_json(db.execute(select(nested)).scalar_one())
+            arrays = {name: (joined, count) for name, joined, count in found}
         kept: dict[str, list[dict[str, Any]]] = {}
         for name, agent in self._latest_rows(machine, since, keep_open, live_since, task, part):
             kept.setdefault(name, []).append(agent)

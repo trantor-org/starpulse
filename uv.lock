@@ -1557,6 +1557,19 @@ wheels = [
 ]
 
 [[package]]
+name = "pysqlite3"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/a5/4987f812f5dc6e7d37c333e889586aa2b01cba9c86b1dd7f712c871f5d88/pysqlite3-0.6.2.tar.gz", hash = "sha256:67b4a2c3e0f3b780cc8e5ac0efdc55a2bb99a63027070b4541eb8acd3dfb55ff", size = 41074, upload-time = "2026-11-05T14:55:47.763Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/0b/22b5cf7f53710c2d7d17e07849800d218e56c2bd9487b3057a713ba3189d/pysqlite3-0.6.2-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:99c984638dd42723034a2e59da58f12d285ad04e0c5b28a221a168a0f3103545", size = 978050, upload-time = "2026-11-05T14:55:35.425Z" },
+    { url = "https://files.pythonhosted.org/packages/3b/d4/d9d4016f8b7606d17f80c99489c22e0bd7b459bb0ed48cd9c76666a24b98/pysqlite3-0.6.2-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:02ad34b9227f648dd9735bf973c4a495585391217c559979257a32a267887b72", size = 4680353, upload-time = "2026-11-05T14:55:36.798Z" },
+    { url = "https://files.pythonhosted.org/packages/35/9d/d9e14c5ffc1f34f3bf0b1f2d762074a925f5c0b95a5868c56f3e9855921e/pysqlite3-0.6.2-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:6c44ecffd0ac6c487af94b2eed2135daf8bbf30fb92ac1d75779b84845dbeeb1", size = 4675416, upload-time = "2026-11-05T14:55:38.048Z" },
+    { url = "https://files.pythonhosted.org/packages/21/b8/68a2cbaf4de7d5266268ec4fce10170d2fc757b96927cb1f3ef551ffe906/pysqlite3-0.6.2-cp315-cp315-win32.whl", hash = "sha256:b50c75f52cc13904ee58cae91c5265a20dec04f491b3e4c46c339baf11fd3b71", size = 764477, upload-time = "2026-11-05T14:55:39.157Z" },
+    { url = "https://files.pythonhosted.org/packages/15/eb/ac18e901c9821d99a9b23148f1dae0b605cbab7b33510c4d303ed9a4b6e1/pysqlite3-0.6.2-cp315-cp315-win_amd64.whl", hash = "sha256:37af46e0bf270d641227c344a23abd0d0f8629cc1fd1728b51caf60e9e1ce3cb", size = 983717, upload-time = "2026-11-05T14:55:40.247Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1972,6 +1985,7 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
+    { name = "pysqlite3" },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
     { name = "starlette" },
@@ -2011,6 +2025,7 @@ requires-dist = [
     { name = "psutil", specifier = "==7.2.2" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.8" },
+    { name = "pysqlite3", specifier = ">=0.6.2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "sqlalchemy", specifier = ">=2.1.1" },
     { name = "starlette", specifier = ">=1.9.0" },
