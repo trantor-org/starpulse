@@ -1,0 +1,576 @@
+//! `starpulse.board.model.guard`: what a task write must pass before it lands, under a board's rules compiled from its
+//! policies' bindings.
+
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashMap};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::entry::{self, Effect};
+use crate::refusal::{quoted, truthy};
+use crate::rules::{self, Board, Explain, Primitive, Record, strip};
+
+const TASK_ACTOR: &str = "starpulse/task-actor";
+
+/// What the caller's board declares, which no table holds.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Config {
+    /// The key of the state each name (label, alias or key, lower case) spells.
+    pub(crate) names: HashMap<String, String>,
+    /// The status each state key is spelled as.
+    pub(crate) statuses: HashMap<String, String>,
+    pub(crate) done: Option<String>,
+    types: Vec<String>,
+    waiting: Option<String>,
+    ready: String,
+    entry: Vec<Effect>,
+    pub(crate) matrix: Value,
+    warn_actors: Vec<String>,
+}
+
+impl Config {
+    /// The key of the state `name` spells, else `name` itself, in any case.
+    pub(crate) fn key_of(&self, name: &str) -> String {
+        let spelled = strip(name).to_lowercase();
+        self.names.get(&spelled).cloned().unwrap_or(spelled)
+    }
+}
+
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a key of the binding's hook"
+)]
+struct Rule {
+    to: Vec<String>,
+    origin: Vec<String>,
+    require: Primitive,
+    explain: Option<Explain>,
+    readable: bool,
+    reason: String,
+    skill: String,
+    always: bool,
+    staying: bool,
+    created: bool,
+    exempt: Vec<String>,
+}
+
+fn state(record: &Record, board: &dyn Board) -> String {
+    let status = record.front.get("status").filter(|status| truthy(status));
+    board.key_of(status.and_then(Value::as_str).unwrap_or_default())
+}
+
+impl Rule {
+    /// Whether the write by `actor` that takes `before` (none for a create) to `after` is one this rule judges.
+    fn judges(
+        &self,
+        before: Option<&Record>,
+        after: &Record,
+        actor: &str,
+        board: &dyn Board,
+    ) -> bool {
+        if self.exempt.iter().any(|exempt| exempt == actor) {
+            return false;
+        }
+        if self.always {
+            return true;
+        }
+        if self.created {
+            return before.is_none();
+        }
+        let among =
+            |names: &[String], state: &str| names.iter().any(|name| board.key_of(name) == state);
+        if !self.to.is_empty() && !among(&self.to, &state(after, board)) {
+            return false;
+        }
+        if !self.origin.is_empty()
+            && !before.is_some_and(|before| among(&self.origin, &state(before, board)))
+        {
+            return false;
+        }
+        self.staying || before.is_none_or(|before| state(before, board) != state(after, board))
+    }
+
+    /// Whether the rule judges a move between lanes and no write that holds in every lane.
+    fn moves(&self) -> bool {
+        !(self.always || self.created || self.staying)
+    }
+
+    /// The rule's stable name, a slug of its reason.
+    fn key(&self) -> String {
+        let mut slug = String::new();
+        for letter in self.reason.to_lowercase().chars() {
+            if letter.is_ascii_lowercase() || letter.is_ascii_digit() {
+                slug.push(letter);
+            } else if !slug.ends_with('_') {
+                slug.push('_');
+            }
+        }
+        slug.trim_matches('_').chars().take(64).collect()
+    }
+
+    fn explain(&self, record: &Record) -> Result<String, String> {
+        let found = self
+            .explain
+            .as_ref()
+            .map(|explain| explain(record))
+            .transpose()?;
+        Ok(match found.filter(|found| !found.is_empty()) {
+            Some(found) => format!("{}: {found}", self.reason),
+            None => self.reason.clone(),
+        })
+    }
+}
+
+/// The names of a state list, or an actor list, a binding declares.
+fn names(value: Option<&Value>, place: &str) -> Result<Vec<String>, String> {
+    let items = match value {
+        None | Some(Value::Null) => &[][..],
+        Some(Value::Array(items)) => items,
+        Some(one) => std::slice::from_ref(one),
+    };
+    let named: Vec<String> = items
+        .iter()
+        .filter_map(Value::as_str)
+        .map(strip)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if named.len() == items.len() {
+        Ok(named)
+    } else {
+        Err(format!("{place}: expected a name or a list of them"))
+    }
+}
+
+fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
+    let place = format!("board: guards[{number}]");
+    let (hook, refuse) = (&binding["hook"], &binding["refuse"]);
+    let condition = &binding["condition"];
+    // `x` for a condition `none_of: [x]`, else its negation
+    let require = match condition["none_of"].as_array().map(Vec::as_slice) {
+        Some([inner]) => inner.clone(),
+        _ => json!({ "none_of": [condition] }),
+    };
+    let reason = refuse["reason"].as_str().map(strip).unwrap_or_default();
+    if reason.is_empty() {
+        return Err(format!(
+            "{place}: needs a `reason`, the refusal text both the CLI and the page show"
+        ));
+    }
+    let scoped = hook
+        .as_object()
+        .is_some_and(|hook| hook.keys().any(|key| key != "point"));
+    let at = format!("{place}.require");
+    Ok(Rule {
+        to: names(hook.get("to"), &format!("{place}.on.to"))?,
+        origin: names(hook.get("from"), &format!("{place}.on.from"))?,
+        require: rules::primitive(&require, &at)?,
+        explain: rules::explainer(&require, &at)?,
+        readable: require.get("readable").is_some(),
+        reason: reason.to_owned(),
+        skill: refuse["skill"].as_str().unwrap_or_default().to_owned(),
+        always: !scoped || truthy(&hook["write"]),
+        staying: truthy(&hook["while"]),
+        created: truthy(&hook["create"]),
+        exempt: names(refuse.get("unless_actor"), &format!("{place}.unless_actor"))?,
+    })
+}
+
+/// A write's verdict, as `Written` says it.
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct Verdict {
+    pub(crate) ok: bool,
+    pub(crate) message: String,
+    pub(crate) skill: String,
+    pub(crate) rule: String,
+    pub(crate) warnings: Vec<String>,
+}
+
+impl Verdict {
+    pub(crate) fn refused(message: String) -> Self {
+        Self {
+            message,
+            ..Self::default()
+        }
+    }
+}
+
+/// The task a write replaces, or the one it leaves: its front matter with the typed fields, and its body.
+pub(crate) struct Task {
+    pub(crate) front: Map<String, Value>,
+    pub(crate) body: String,
+}
+
+impl Task {
+    fn record<'a>(&'a self, earlier: Option<&'a Record<'a>>) -> Record<'a> {
+        Record {
+            front: &self.front,
+            body: &self.body,
+            earlier,
+        }
+    }
+}
+
+/// The board as a standing verdict reads it: what another task, a pull request or a link would answer is left unread.
+struct Unread<'a> {
+    board: &'a dyn Board,
+    read: Cell<bool>,
+    trails: bool,
+}
+
+impl Unread<'_> {
+    fn note(&self) {
+        self.read.set(true);
+    }
+}
+
+impl Board for Unread<'_> {
+    fn state_of(&self, _task: &str) -> Option<String> {
+        self.note();
+        None
+    }
+
+    fn key_of(&self, name: &str) -> String {
+        self.board.key_of(name)
+    }
+
+    fn archived(&self, _task: &str) -> bool {
+        false
+    }
+
+    fn holders(&self, _field: &str, _value: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn dependencies_of(&self, _ids: &[String]) -> HashMap<String, Vec<String>> {
+        HashMap::new()
+    }
+
+    fn matrix(&self) -> &Value {
+        &Value::Null
+    }
+
+    fn linked(&self, _uuid: &str) -> Vec<(String, String, i64)> {
+        self.note();
+        Vec::new()
+    }
+
+    fn pull_of(&self, _repo: &str, _number: i64) -> Option<Value> {
+        self.note();
+        None
+    }
+
+    fn trail_of(&self, machine: &str, task: &str) -> Vec<Value> {
+        if self.trails {
+            return self.board.trail_of(machine, task);
+        }
+        self.note();
+        Vec::new()
+    }
+}
+
+/// The rules a write meets, in binding order.
+pub(crate) struct Rules(Vec<Rule>);
+
+impl Rules {
+    pub(crate) fn load(bindings: &[Value]) -> Result<Self, String> {
+        bindings
+            .iter()
+            .filter(|binding| {
+                binding["hook"]["point"] == "write" && binding.get("refuse").is_some()
+            })
+            .enumerate()
+            .map(|(number, binding)| rule(binding, number))
+            .collect::<Result<_, _>>()
+            .map(Self)
+    }
+
+    /// The `broken` rules as `actor` meets them: the first refuses, or for a warned actor the first that holds on every
+    /// write refuses and the rules of lane entry or exit are warned. The refusing rules after the first are `also`.
+    fn split<'a>(
+        broken: Vec<&'a Rule>,
+        config: &Config,
+        actor: &str,
+    ) -> (Vec<&'a Rule>, Vec<&'a Rule>) {
+        if config.warn_actors.iter().any(|warned| warned == actor) {
+            let (warned, refusing) = broken.into_iter().partition(|rule| rule.moves());
+            (refusing, warned)
+        } else {
+            (broken, Vec::new())
+        }
+    }
+
+    /// The verdict on the write by `actor` from `earlier` (none for a create) to `after`, whose lane effects have run.
+    pub(crate) fn verdict(
+        &self,
+        config: &Config,
+        board: &dyn Board,
+        earlier: Option<&Task>,
+        after: &Task,
+        frontmatter: &Map<String, Value>,
+        actor: &str,
+    ) -> Result<Verdict, String> {
+        if let Some(refusal) = frozen_refusal(earlier, frontmatter, actor) {
+            return Ok(Verdict::refused(refusal));
+        }
+        let held = |front: &Map<String, Value>| {
+            front
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let kind = held(frontmatter);
+        // a write that leaves the type alone is not refused for it
+        let was = earlier
+            .map(|earlier| held(&earlier.front))
+            .unwrap_or_default();
+        let mut reasons = Vec::new();
+        if !config.types.is_empty()
+            && !kind.is_empty()
+            && kind != was
+            && !config.types.contains(&kind)
+        {
+            reasons.push(format!(
+                "type {} is not one of this board's types: {}",
+                quoted(&kind),
+                config.types.join(", ")
+            ));
+            if earlier.is_some() {
+                return Ok(Verdict::refused(reasons.remove(0)));
+            }
+        }
+        let mut warnings = Vec::new();
+        if actor != TASK_ACTOR {
+            let before = earlier.map(|earlier| earlier.record(None));
+            let record = after.record(before.as_ref());
+            let mut broken = Vec::new();
+            for rule in &self.0 {
+                if rule.judges(before.as_ref(), &record, actor, board)
+                    && !(rule.require)(&record, board)?
+                {
+                    broken.push(rule);
+                }
+            }
+            let (refusing, warned) = Self::split(broken, config, actor);
+            if let Some(first) = refusing.first() {
+                let also = if earlier.is_none() { refusing.len() } else { 1 };
+                for rule in &refusing[..also] {
+                    reasons.push(rule.explain(&record)?);
+                }
+                return Ok(Verdict {
+                    message: reasons.join("\n"),
+                    skill: first.skill.clone(),
+                    rule: first.key(),
+                    ..Verdict::default()
+                });
+            }
+            for rule in warned {
+                warnings.push(rule.explain(&record)?);
+            }
+        }
+        if !reasons.is_empty() {
+            return Ok(Verdict::refused(reasons.remove(0)));
+        }
+        let status = frontmatter
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let staying = config.waiting.as_deref() == Some(config.key_of(status).as_str());
+        if staying && !config.ready.is_empty() && actor != TASK_ACTOR {
+            let (released, _) =
+                self.standing_verdict(config, board, after, &config.ready, TASK_ACTOR, false)?;
+            // the task actor would never release it: a Waiting task nothing can ready is a stuck one
+            if let Some(rule) = released.first() {
+                return Ok(Verdict {
+                    message: rule.explain(&after.record(None))?,
+                    skill: rule.skill.clone(),
+                    rule: rule.key(),
+                    ..Verdict::default()
+                });
+            }
+        }
+        Ok(Verdict {
+            ok: true,
+            warnings,
+            ..Verdict::default()
+        })
+    }
+
+    /// The rules that refuse, then those that warn, moving `task` to `lane` by `actor` whatever other tasks hold.
+    /// A rule that reads a machine's trail is judged only with `trails`.
+    fn standing_verdict(
+        &self,
+        config: &Config,
+        board: &dyn Board,
+        task: &Task,
+        lane: &str,
+        actor: &str,
+        trails: bool,
+    ) -> Result<(Vec<&Rule>, Vec<&Rule>), String> {
+        let unread = Unread {
+            board,
+            read: Cell::new(false),
+            trails,
+        };
+        let mut moved = task.front.clone();
+        moved.insert("status".to_owned(), Value::from(lane));
+        let entered = Task {
+            front: entry::entered(
+                &config.entry,
+                &config.matrix,
+                &moved,
+                Some(&task.front),
+                &|name| config.key_of(name),
+                None,
+            ),
+            body: task.body.clone(),
+        };
+        let before = task.record(None);
+        let after = entered.record(Some(&before));
+        let mut broken = Vec::new();
+        for rule in &self.0 {
+            unread.read.set(false);
+            if rule.judges(Some(&before), &after, actor, &unread)
+                && !(rule.require)(&after, &unread)?
+                && !unread.read.get()
+            {
+                broken.push(rule);
+            }
+        }
+        Ok(Self::split(broken, config, actor))
+    }
+
+    /// The move update of the board rule that refuses moving `task` to `lane`, or None when none does: the verdict as an
+    /// actor no rule exempts meets it, with that of each exempt or warned actor that differs.
+    pub(crate) fn standing(
+        &self,
+        config: &Config,
+        board: &dyn Board,
+        task: &Task,
+        lane: &str,
+    ) -> Result<Option<Value>, String> {
+        let record = task.record(None);
+        let verdict = |actor: &str| -> Result<Map<String, Value>, String> {
+            let (refusing, warned) =
+                self.standing_verdict(config, board, task, lane, actor, true)?;
+            let broken = refusing.first();
+            let mut found = Map::new();
+            found.insert("allowed".to_owned(), Value::from(broken.is_none()));
+            let reason = broken.map(|rule| rule.explain(&record)).transpose()?;
+            found.insert("reason".to_owned(), Value::from(reason.unwrap_or_default()));
+            let skill = broken.map_or("", |rule| rule.skill.as_str());
+            found.insert("skill".to_owned(), Value::from(skill));
+            if !warned.is_empty() {
+                let warnings = warned
+                    .iter()
+                    .map(|rule| {
+                        Ok(json!({ "reason": rule.explain(&record)?, "skill": rule.skill }))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                found.insert("warnings".to_owned(), Value::from(warnings));
+            }
+            Ok(found)
+        };
+        let own = verdict("")?;
+        if own["allowed"] == true {
+            return Ok(None);
+        }
+        let named: BTreeSet<&String> = self
+            .0
+            .iter()
+            .flat_map(|rule| &rule.exempt)
+            .chain(&config.warn_actors)
+            .collect();
+        let mut apart = Map::new();
+        for actor in named {
+            let found = verdict(actor)?;
+            if found != own {
+                apart.insert(actor.clone(), Value::Object(found));
+            }
+        }
+        let mut own = own;
+        own.insert("actors".to_owned(), Value::Object(apart));
+        Ok(Some(Value::Object(own)))
+    }
+
+    /// What the first `readable` rule finds broken in `task`'s description, or "" when each reads well.
+    pub(crate) fn readable(&self, task: &Task) -> Result<String, String> {
+        let record = task.record(None);
+        for explain in self
+            .0
+            .iter()
+            .filter(|rule| rule.readable)
+            .filter_map(|rule| rule.explain.as_ref())
+        {
+            let found = explain(&record)?;
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// The write of `after` over `earlier` by `actor`, once the effects of the lane it enters have run, with the task they leave.
+    pub(crate) fn judge(
+        &self,
+        config: &Config,
+        board: &dyn Board,
+        earlier: Option<&Task>,
+        mut after: Task,
+        typed: &Map<String, Value>,
+        actor: &str,
+    ) -> Result<(Verdict, Task), String> {
+        let criteria = typed.get("acceptance_criteria").and_then(Value::as_array);
+        let frontmatter = entry::entered(
+            &config.entry,
+            &config.matrix,
+            &after.front,
+            earlier.map(|earlier| &earlier.front),
+            &|name| config.key_of(name),
+            Some(criteria.map_or(&[][..], Vec::as_slice)),
+        );
+        after.front.clone_from(&frontmatter);
+        after.front.extend(typed.clone());
+        let verdict = self.verdict(config, board, earlier, &after, &frontmatter, actor)?;
+        Ok((verdict, after))
+    }
+}
+
+/// Why a freeze refuses the write: a frozen task keeps its lane, and only the task actor writes `frozen`.
+fn frozen_refusal(
+    earlier: Option<&Task>,
+    front: &Map<String, Value>,
+    actor: &str,
+) -> Option<String> {
+    let none = json!({});
+    let frozen =
+        |front: &Map<String, Value>| front.get("frozen").filter(|frozen| truthy(frozen)).cloned();
+    let was = earlier
+        .and_then(|earlier| frozen(&earlier.front))
+        .unwrap_or_else(|| none.clone());
+    let task = front.get("id").and_then(Value::as_str).unwrap_or_default();
+    if frozen(front).unwrap_or_else(|| none.clone()) != was && actor != TASK_ACTOR {
+        return Some(format!(
+            "{task}: only the task actor writes `frozen`; record `board_freeze` and it carries it out."
+        ));
+    }
+    let keyed = |front: &Map<String, Value>| {
+        let status = front
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        strip(status).to_lowercase()
+    };
+    let earlier = earlier.filter(|_| was != none)?;
+    (keyed(&earlier.front) != keyed(front)).then(|| {
+        let said = |key: &str| was[key].as_str().unwrap_or_default().to_owned();
+        format!(
+            "{task} is frozen by {}: {}. Request an unfreeze first.",
+            said("by"),
+            said("reason")
+        )
+    })
+}

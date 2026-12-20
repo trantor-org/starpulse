@@ -1,0 +1,43 @@
+[package]
+name = "starpulse-layout"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_starpulse_layout"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py315"] }
+
+# The store's writer, a program of its own beside the extension.
+[workspace]
+members = ["writer"]
+
+# Both crates' lints (`[lints] workspace = true`), the Rust counterparts of the root `[tool.ruff]` rules; CI and the
+# pre-commit hook deny every warning (ci/static_checks.sh rust_lint). Suppress one site with `#[expect(..., reason)]`.
+[workspace.lints.rust]
+warnings = "warn"
+
+[workspace.lints.clippy]
+# ruff E, F, W
+all = { level = "warn", priority = -1 }
+# ruff B, SIM, C4, PERF, RET, FURB, UP
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+# ruff C901; the threshold is clippy.toml's
+cognitive_complexity = "warn"
+# ruff RUF100: a suppression is an `expect` with a reason, which fails once it suppresses nothing
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+missing_errors_doc = "allow" # ruff selects no docstring (D) rules
+too_many_lines = "allow" # ruff selects no function-length rule; cognitive_complexity holds C901
+
+[lints]
+workspace = true
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

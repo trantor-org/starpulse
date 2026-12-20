@@ -1,0 +1,171 @@
+//! `starpulse.board.model.criteria`: a task's Start Criteria, `{id, kind, subject}` entries with an optional `gate`
+//! (`start`, the default, or `stop`), as a write stores them.
+
+use serde_json::{Map, Value, json};
+
+use crate::refusal::{quoted, truthy};
+
+const EVENT: &str = "event";
+const PUSHBACK: &str = "pushback";
+const OPERATOR_ANSWER: &str = "operator_answer";
+
+fn text<'a>(entry: &'a Value, key: &str) -> &'a str {
+    entry[key].as_str().unwrap_or_default()
+}
+
+fn scope(entry: &Value) -> (&str, &str) {
+    let gate = entry["gate"].as_str().unwrap_or("start");
+    (text(entry, "kind"), gate)
+}
+
+fn unmet_answer(entry: &Value) -> bool {
+    entry["kind"] == OPERATOR_ANSWER && !truthy(&entry["met"])
+}
+
+/// What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event waits;
+/// an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one.
+pub(crate) fn written(
+    held: &[Value],
+    entries: Option<&[Value]>,
+    ask: Option<&Value>,
+    now: f64,
+) -> Result<Vec<Value>, String> {
+    let mut replaced: Vec<(&str, &str)> = match entries {
+        Some([]) => vec![(EVENT, "start")],
+        Some(entries) => entries.iter().map(scope).collect(),
+        None => Vec::new(),
+    };
+    replaced.retain(|(kind, _)| *kind != PUSHBACK);
+    let entries = entries.unwrap_or_default();
+    let mut added: Vec<Value> = entries
+        .iter()
+        .filter(|each| each["kind"] != PUSHBACK)
+        .cloned()
+        .collect();
+    added.extend(declared(held, entries, now)?);
+    if let Some(ask) = ask.filter(|ask| truthy(ask))
+        && !held
+            .iter()
+            .any(|each| unmet_answer(each) && &each["ask"] == ask)
+    {
+        added.retain(|each| each["kind"] != OPERATOR_ANSWER);
+        added.push(json!({
+            "id": "operator-answer",
+            "kind": OPERATOR_ANSWER,
+            "gate": "start",
+            "subject": ask["question"],
+            "ask": ask,
+            "met": false,
+        }));
+        replaced.push((OPERATOR_ANSWER, "start"));
+    }
+    let mut stored: Vec<Value> = held
+        .iter()
+        .filter(|each| !replaced.contains(&scope(each)))
+        .cloned()
+        .collect();
+    stored.extend(added);
+    Ok(stored)
+}
+
+/// The pushbacks of `entries` not yet held, stamped `now`. A declaration is written once: none is changed or dropped.
+fn declared(held: &[Value], entries: &[Value], now: f64) -> Result<Vec<Value>, String> {
+    let mut new = Vec::new();
+    for each in entries.iter().filter(|each| each["kind"] == PUSHBACK) {
+        let was = held
+            .iter()
+            .rev()
+            .find(|was| was["kind"] == PUSHBACK && was["id"] == each["id"]);
+        match was {
+            None => {
+                let mut stamped = each.as_object().cloned().unwrap_or_default();
+                stamped.insert("gate".to_owned(), json!("stop"));
+                stamped.insert("at".to_owned(), json!(now));
+                new.push(Value::Object(stamped));
+            }
+            Some(was) => {
+                if ["subject", "needsCommit"]
+                    .iter()
+                    .any(|key| each.get(key).unwrap_or(&Value::Null) != &was[key])
+                {
+                    let id = each["id"].as_str().map_or_else(String::new, str::to_owned);
+                    return Err(format!(
+                        "the declaration of {id} cannot change once written"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(new)
+}
+
+/// One unmet `stop` criterion per stop condition, a `check` an agent judges.
+pub(crate) fn stop_entries(conditions: &[String]) -> Vec<Value> {
+    conditions
+        .iter()
+        .enumerate()
+        .map(|(at, text)| {
+            let id = format!("stop-{}", at + 1);
+            json!({ "id": id, "kind": "check", "gate": "stop", "subject": text, "met": false })
+        })
+        .collect()
+}
+
+/// `entries` without the `stop` criteria `stop_entries` makes.
+pub(crate) fn cleared_stops(entries: &[Value]) -> Vec<Value> {
+    entries
+        .iter()
+        .filter(|each| scope(each) != ("check", "stop"))
+        .cloned()
+        .collect()
+}
+
+/// `entries` without the unmet `operator_answer` criterion: its ask was withdrawn, so no answer is owed.
+pub(crate) fn withdrawn(entries: &[Value]) -> Vec<Value> {
+    entries
+        .iter()
+        .filter(|each| !unmet_answer(each))
+        .cloned()
+        .collect()
+}
+
+/// Mark the unmet `operator_answer` criterion met by `answer`, its words, choice and recording session kept as fields.
+pub(crate) fn meet_answer(
+    held: &[Value],
+    answer: &Map<String, Value>,
+) -> Result<Vec<Value>, String> {
+    let field = |key: &str| {
+        answer
+            .get(key)
+            .ok_or_else(|| format!("an answer has no {}", quoted(key)))
+    };
+    let citation = field("citation")?.as_str().unwrap_or_default();
+    let words = field("words")?;
+    let choice = field("choice")?;
+    let cited = citation.split_once(':').map_or("", |(_, after)| after);
+    let session = answer
+        .get("writer")
+        .and_then(Value::as_str)
+        .filter(|writer| !writer.is_empty())
+        .unwrap_or_else(|| cited.split('#').next().unwrap_or_default());
+    let line = format!(
+        "Operator answer ({citation}): {}",
+        words.as_str().unwrap_or_default()
+    );
+    Ok(held
+        .iter()
+        .map(|each| {
+            let mut each = each.clone();
+            if unmet_answer(&each)
+                && let Some(entry) = each.as_object_mut()
+            {
+                entry.insert("met".to_owned(), json!(true));
+                entry.insert("evidence".to_owned(), json!(line));
+                entry.insert("session".to_owned(), json!(session));
+                entry.insert("words".to_owned(), words.clone());
+                entry.insert("choice".to_owned(), choice.clone());
+            }
+            each
+        })
+        .collect())
+}

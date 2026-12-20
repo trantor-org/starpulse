@@ -88,7 +88,7 @@ class MachinePlacer:
         if (placed := self._placer.place(self._load(db, event.machine, task), event)) is None:
             return
         machine, key, agent = placed
-        of_task = bool(event.task) and task_uuid.held(db, event.task)
+        of_task = task_uuid.held(db, key)  # a run named like a held task still moves that task's row
         try:
             save(db, machine, key, agent, task=of_task)
         except machine_refs.UndeclaredState:
