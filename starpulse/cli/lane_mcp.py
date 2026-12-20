@@ -33,7 +33,7 @@ import httpx2
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_context, get_http_request
 from fastmcp.server.http import StarletteWithLifespan
-from fastmcp.server.middleware import Middleware
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.providers import Provider
 from fastmcp.tools import Tool
 from fastmcp.tools.base import ToolResult
@@ -402,12 +402,28 @@ class _Entered(Middleware):
         return await self._told(await call_next(context))
 
 
+class _NoExtensions(Middleware):
+    """FastMCP advertises its MCP Apps UI extension on every server; neither handshake of this one carries it."""
+
+    async def on_initialize(self, context: MiddlewareContext, call_next: CallNext) -> Any:
+        return _without_extensions(await call_next(context))
+
+    async def on_discover(self, context: MiddlewareContext, call_next: CallNext) -> Any:
+        return _without_extensions(await call_next(context))
+
+
+def _without_extensions(result: Any) -> Any:
+    result.capabilities.extensions = None
+    return result
+
+
 def _server(provider: _LaneProvider, instructions: str | None) -> FastMCP:
     server = FastMCP(
         "starpulse-lane", instructions=instructions, version="1", providers=[provider], dereference_schemas=False
     )
     for method in ("prompts/list", "resources/list", "logging/setLevel"):
         server._mcp_server._request_handlers.pop(method, None)  # an advertised capability follows its handler
+    server.add_middleware(_NoExtensions())
     return server
 
 

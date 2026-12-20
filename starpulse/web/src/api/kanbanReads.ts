@@ -2,7 +2,7 @@
 // columns, stacks, holds, outline and status lines, and the reads a change of the Tasks stream calls for.
 import type { BoardRead, GraphMachine, MachinePage, MachineRecord, MachineTaskPage, Milestones, OutlineRow, TaskChange, TaskSummary, TaskSummaryPage, HarnessSessions } from ".";
 import type { GqlRow, Read } from "./stream";
-import { taskOfCard } from "./viewModel";
+import { taskOfSummary } from "./taskChange";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
@@ -192,7 +192,7 @@ export function kanbanReads(ask: Ask) {
     return {
       read: {
         tasks: {
-          position: open.position, items: open.items.map((t) => taskOfCard(kanbanCard(t))), milestoneDone: [], archivedToday: 0, machineTasks: [],
+          position: open.position, items: open.items.map((t) => taskOfSummary(kanbanCard(t))), milestoneDone: [], archivedToday: 0, machineTasks: [],
           settled: gone.map(({ id, state, entered, title, model, effort, milestone, labels }) => ({ id, state, at: entered ?? null, created: null, title, model, effort, milestone: milestone ?? "", labels })),
         },
         board: { taskPrefix: board.taskPrefix, roles: board.roles, machines: machines(), layout: [], review: null },

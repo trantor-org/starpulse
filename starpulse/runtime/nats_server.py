@@ -107,6 +107,8 @@ class Bridge:
     longer the ones the service serves; empty restarts none."""
     mcp_listen_port: int | None = None
     """The loopback port of the `mcp-listen` child that holds sessions' listen streams; None starts none."""
+    github_listen_port: int | None = None
+    """The port of the `github-listen` child that holds GitHub's deliveries through a migrate hold; None starts none."""
 
 
 def asset_name(system: str, machine: str) -> str:

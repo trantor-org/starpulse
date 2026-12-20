@@ -540,7 +540,11 @@ def rehearsal(raw: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
         **kept,
         "pull_requests": False,
         "bridge": {
-            **{key: value for key, value in raw.get("bridge", {}).items() if key != "mcp_listen_port"},
+            **{
+                key: value
+                for key, value in raw.get("bridge", {}).items()
+                if key not in ("mcp_listen_port", "github_listen_port")
+            },
             "port": spec["nats_port"],
             "store_dir": spec["nats_dir"],
         },
@@ -557,6 +561,8 @@ def _distinct_listeners(config: Config) -> None:
     listeners["[bridge]"] = ("127.0.0.1", config.bridge.port)
     if config.bridge.mcp_listen_port:
         listeners["[bridge] mcp_listen_port"] = ("127.0.0.1", config.bridge.mcp_listen_port)
+    if config.github and config.bridge.github_listen_port:
+        listeners["[bridge] github_listen_port"] = (config.github.host, config.bridge.github_listen_port)
     for (first, (one, taken)), (table, (host, port)) in combinations(listeners.items(), 2):
         if port == taken and (host == one or "0.0.0.0" in (host, one)):
             raise ConfigError(f"{first} and {table} both listen on {host}:{port}; give one another port")
@@ -643,6 +649,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
             tuple(file.bridge.unpause),
             tuple(file.bridge.restart),
             file.bridge.mcp_listen_port,
+            file.bridge.github_listen_port,
         ),
         github_token_env=file.github_token_env,
         webhook_producer=file.webhook_producer,

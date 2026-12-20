@@ -4,7 +4,7 @@ import type { BoardRead, MachineRowPage, MachineTaskPage, ProgressLayout, Progre
 import { KANBAN_READS, every, need, one, type Ask, type kanbanReads } from "./kanbanReads";
 import { midnight } from "../render/sky";
 import type { GqlRow, GqlSettled, Read } from "./stream";
-import { taskOfCard } from "./viewModel";
+import { taskOfSummary } from "./taskChange";
 
 /** How far back the finished and archived Tasks are read, in seconds: the day whose arrivals the Board counts. */
 const DAY = 86_400;
@@ -41,7 +41,7 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
     tasks: {
       // the oldest of the reads: a change one of them lacks is replayed, and one it holds folds to nothing
       position: Math.min(open.position, completed.position, archived.position, rows.position),
-      items: open.items.map(taskOfCard), settled, milestoneDone: [],
+      items: open.items.map(taskOfSummary), settled, milestoneDone: [],
       archivedToday: archived.items.filter((t: TaskSummary) => (t.archiveTime ?? 0) >= today).length,
       machineTasks: rows.items as unknown as GqlRow[],
     },

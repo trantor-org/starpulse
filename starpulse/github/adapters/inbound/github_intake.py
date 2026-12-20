@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from sqlalchemy import Engine, Table
 
 from starpulse.github.adapters.inbound.consumer import one
+from starpulse.github.adapters.inbound.github_route import GitHubRoute
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
 from starpulse.github.adapters.inbound.pull_deliveries import HANDLED as PULLS_HANDLED
 from starpulse.github.adapters.inbound.pull_deliveries import handle, note_merges, read
@@ -27,9 +28,8 @@ from starpulse.github.adapters.outbound.pull_reads import PULL_READS, READ_EVENT
 from starpulse.github.adapters.outbound.pull_threads import Threads
 from starpulse.github.model import delivery as github
 from starpulse.github.model.events import HANDLED as EVENTS_HANDLED
-from starpulse.github.model.keeps import KEEPS
 from starpulse.github.ports.events import Entry, Ingest, Links
-from starpulse.intake.port import Delivery, Event, PermanentError, Refusal, RetryPolicy
+from starpulse.intake.port import Event, PermanentError, RetryPolicy
 from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 __all__ = ["GitHubAdapter", "consumer_types", "external_types"]
@@ -97,7 +97,7 @@ def _delivery(event: Event) -> github.Delivery:
     )
 
 
-class GitHubAdapter:
+class GitHubAdapter(GitHubRoute):
     """GitHub's webhook deliveries at `/ingest/github`, cut to the paths `KEEPS` declares. `settings` and `secret` are the listener's: the allowlists and
     the App's webhook secret. The consumers' collaborators are the inbox consumers': `ingest` and `links` for the machine
     events (`checks` for a head's rollup), `pulls` for the pull request records (`merged` and `checked` tell the task actor
@@ -105,8 +105,6 @@ class GitHubAdapter:
     delivery arrives and must not block, and `reads` for the reads of a pull request and a push, whose mergeability of an open pull request is posted as its
     CONFLICTED or MERGEABLE; without `reads` there is no `pull-reads` consumer."""
 
-    name = "github"
-    keeps = KEEPS
     tables: Sequence[Table] = ()
     keys: Mapping[str, Sequence[str]] = {}
     retry = RetryPolicy(attempts=40, delay_s=30.0)
@@ -127,21 +125,12 @@ class GitHubAdapter:
         arrived: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._settings, self._secret = settings, secret
+        super().__init__(settings, secret, arrived)
         self._ingest, self._links, self._pulls, self._reads, self._checks = ingest, links, pulls, reads, checks
         self._merged, self._checked, self._kept, self._clock = merged, checked, kept, clock
-        self._arrived = arrived
         self._conflicts, self._threads = Conflicts(ingest, links), Threads(ingest, links, pulls)
         self.consumers: Mapping[str, Sequence[str]] = consumer_types(reads is not None)
         self.external: Mapping[str, Sequence[str]] = external_types(settings.external_consumers)
-
-    def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
-        outcome = github.admit(self._settings, self._secret, header, body)
-        if isinstance(outcome, github.Refusal):
-            return Refusal(outcome.status, outcome.verdict)
-        if self._arrived:
-            self._arrived()
-        return Delivery(outcome.delivery_id, outcome.event, outcome.repository)
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         delivery = _delivery(event)

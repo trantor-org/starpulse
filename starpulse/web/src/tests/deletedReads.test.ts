@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-// The page reads no history and places no star on the server's say: every read is a View model and the Tasks stream. This lists what the page used to read
+// The page reads no history and places no star on the server's say: every read is a list or detail read and the Tasks stream. This lists what the page used to read
 // or work out another way, so a later change that brings one back fails here. The page's own geometry (`transit.ts`) stays: placement in the browser is
 // its job (TASK-19912).
 const sources = import.meta.glob<string>(["/src/**/*.{js,jsx,ts,tsx}", "!/src/**/*.test.*", "!/src/tests/**"], { query: "?raw", import: "default", eager: true });
@@ -12,7 +12,7 @@ const offenders = (files: Record<string, string>) =>
   Object.entries(files).flatMap(([path, text]) => [...text.matchAll(DELETED_NAMES)].map(([name]) => `${path} holds ${name}`));
 
 describe("the page's source", () => {
-  it("holds none of the reads and allocations the View model replaced", () => {
+  it("holds none of the reads and allocations the list and detail reads replaced", () => {
     expect(Object.keys(sources)).not.toEqual([]);
     expect(offenders(sources)).toEqual([]);
   });

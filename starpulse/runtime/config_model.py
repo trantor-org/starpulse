@@ -352,6 +352,17 @@ class BridgeFile(_Table):
             "`Mcp-Method` header is `subscriptions/listen` to it. Unset starts none."
         ),
     )
+    github_listen_port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description=(
+            "The port of the `github-listen` child `serve` then supervises while the `github` adapter is enabled, on that "
+            "adapter's `host`: it verifies each delivery at `/ingest/github` and holds it in the `intake` stream while "
+            "every worker is stopped for a migrate. A reload keeps it running until what it runs on changes. Point "
+            "GitHub's webhook at this port. Unset starts none."
+        ),
+    )
 
     @field_validator("subscriptions")
     @classmethod

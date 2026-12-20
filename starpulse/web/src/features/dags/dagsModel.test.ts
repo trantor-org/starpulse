@@ -244,7 +244,7 @@ describe("the runner a job runs on", () => {
 });
 
 describe("the page's snapshot as the Jobs view reads it", () => {
-  it("carries the sky's View model of the jobs and each machine, and an empty model before the jobs are read", () => {
+  it("carries the sky's model of the jobs and each machine, and an empty model before the jobs are read", () => {
     const sky = { now: 5, jobs: data.model, flows: { board: { name: "board", machine: board, agents: [{ id: "T-1" }] } } } as unknown as Parameters<typeof dagData>[0];
 
     expect(dagData(sky)).toEqual({ now: 5, model: data.model, flows: [{ name: "board", machine: board }] });

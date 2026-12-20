@@ -1,6 +1,6 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, Counts, HarnessSession, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
+import type { BoardLevel, HarnessSession, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
@@ -12,7 +12,7 @@ import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { dayBefore, progressRead, starRead, traceUrl, type Rounds } from "./starReads";
-import { foldTaskChange } from "./viewModel";
+import { foldTaskChange } from "./taskChange";
 
 /** One event of `GET /api/stream`, which holds one of the three. */
 type PageEvent = { health?: Health; task?: TaskChange; session?: HarnessSession };
@@ -71,8 +71,6 @@ export interface Read {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions, which the Kanban's cards say what their holders do from: null until they are read; a Star Map read has none. */
   sessions?: HarnessSession[] | null;
-  /** The counts a View model sends; a list read has none, and the page counts the rows it holds. */
-  counts?: Counts;
 }
 
 /** The page's label for each checks verdict. */
@@ -124,8 +122,6 @@ export interface Held {
   milestones?: OutlineRow[] | null;
   /** Every harness's sessions as last read and streamed; null until a Kanban read holds them. */
   sessions?: HarnessSession[] | null;
-  /** The Star Map's counts as the server last sent them, whole; null until a Star Map read holds them. */
-  counts: Counts | null;
   cards: Map<string, RawTask>;
   others: Map<string, Map<string, RawTask>>;
   pulls: Record<string, Pull[]>;
@@ -138,7 +134,7 @@ export interface Held {
   review: ReviewLevel | null;
   /** Each traced task's lane path as its trace read brought it: every lane it entered, oldest first. */
   lanePaths: Record<string, NonNullable<RawTask["trail"]>>;
-  /** The In Progress level's View model; null until the page asked for it and it answered. */
+  /** The In Progress level's model; null until the page asked for it and it answered. */
   progress: ProgressModel | null;
   /** The Jobs model the page built from the jobs read; null until they are read. */
   jobs: JobsModel | null;
@@ -159,7 +155,7 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
     cards: new Map(), others: new Map(), pulls: {}, settled: Object.fromEntries(read.tasks.settled.map((s) => [s.id, settledOf(s)])),
     done: Object.fromEntries(read.tasks.milestoneDone.map((m) => [m.milestone, m.done])), archived: read.tasks.archivedToday,
     roles: read.board.roles, machines: read.board.machines, layout: read.board.layout, review: read.board.review ?? null, progress: null, jobs: null, dags: [], tied: [], domains: [], cues: [], pools: [], error: null,
-    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions, counts: read.counts ?? null,
+    jobsRead: false, lanePaths: {}, milestones: read.milestones, sessions: read.sessions,
   };
   // nothing is held yet, so a task is set whole: `keep` and `upsertCard` pair it with a card that is not there
   for (const t of read.tasks.items) {
@@ -256,7 +252,7 @@ function skyOf(held: Held, reading: boolean, now: number): Snapshot {
     progress: held.progress,
     jobs: held.jobs, dags: held.dags, tied: held.tied, domains: held.domains, cues: held.cues, pools: held.pools, error: held.error,
     lanePaths: held.lanePaths, settled: held.settled, milestone_done: held.done, archived_today: held.archived, pulls: held.pulls,
-    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions, counts: held.counts,
+    jobsRead: held.jobsRead, reading, now, milestones: held.milestones, sessions: held.sessions,
   };
 }
 

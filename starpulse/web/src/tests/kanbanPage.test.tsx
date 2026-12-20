@@ -127,7 +127,7 @@ describe("the Kanban page", () => {
   };
   const card = (lane: string, id = "PROJ-1") => host.querySelector(`#cols .col[data-lane="${lane}"] .card[data-id="${id}"]`);
 
-  it("draws the cards, their status lines, the header counts and the outline from list and detail reads, and reads no View", async () => {
+  it("draws the cards, their status lines, the header counts and the outline from list and detail reads alone", async () => {
     const finished = summary("done", "pass", AT - 10, "PROJ-9");
     const { tasks, health, asked } = server(served([summary("ready", "pending", 200), finished], [finished]));
     start();
@@ -145,7 +145,6 @@ describe("the Kanban page", () => {
     tasks.send({ position: 9, id: "PROJ-1", event: null, card: summary("in_progress", "pass", 300) });
     await vi.waitFor(() => expect(card("in_progress")?.querySelector(".pr.pass")).toBeTruthy());
 
-    expect(asked.filter((url) => url.startsWith("/api/views"))).toEqual([]);
     expect(asked.filter((url) => !listed(url))).toEqual([]);
   });
 

@@ -4,7 +4,7 @@
 import { KEEPS_DEFAULT, keptSince, type BoardKeeps } from "../shared/boardKeep";
 import { tree, type Tree } from "./levels";
 import { mocked } from "./mockSky";
-import type { BoardLevel, Counts, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, TiedJob, Writer } from "../api";
+import type { BoardLevel, Cue, Dag, FlowSnapshot, HarnessSession, JobsModel, OutlineRow, Pool, ProgressModel, Pull, RawTask, Roles, ReviewLevel, Settled, Snapshot, TiedJob, Writer } from "../api";
 
 /** Seconds one move takes to cross its path, the arrival rings, and a finished DAG's flare. */
 export const TRAVEL = 3;
@@ -30,7 +30,7 @@ export interface Sky {
   flows: Record<string, FlowSnapshot>;
   board: FlowSnapshot;
   dags: Dag[];
-  /** The Jobs View model as the server built it; null while the page has not read the jobs. */
+  /** The Jobs model the page built from the jobs read; null while the page has not read the jobs. */
   jobs: JobsModel | null;
   /** The milestone counts the Kanban read; null while the page reads the Star Map's view. */
   milestones?: OutlineRow[] | null;
@@ -60,10 +60,8 @@ export interface Sky {
   child: Record<string, Record<string, ChildLink>>;
   /** Each Backlog task's latest session on a lifecycle machine: the machine it is in and the state that machine left it in. */
   latest: Record<string, { flow: string; state: string; at: number }>;
-  /** Each Board task's step: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state, as the server sent it with the card, else as the rows held place it; none for a task only a machine no link opens (the harness) has placed. */
+  /** Each Board task's step: the deepest phase machine declared under its Board state that it holds a session in, and that machine's state, as the rows held place it; none for a task only a machine no link opens (the harness) has placed. */
   steps: Record<string, { flow: string; state: string; at: number }>;
-  /** The Star Map's counts of the rows at each machine's state, by Board state; null where the read sent none, and the rows held are counted. */
-  counts: Counts | null;
   /** Each open task's pull requests, by task id. */
   pulls: Record<string, Pull[]>;
   /** The tasks created or settled recently, which the day's arrivals and the task titles are read from. */
@@ -101,19 +99,10 @@ export function hosted(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string,
   return agents.filter((a) => state.get(a.task ?? a.id) === host);
 }
 
-/** How many rows sit on `flow` (at `state`, when named) under the Board state `host`, as `hosted` keeps them: the server's counts where the read sent them, else the rows held. */
-export function countOn(sky: Pick<Sky, "flows" | "board" | "tree" | "counts">, flow: string, host?: string, state?: string): number {
-  if (!sky.counts) {
-    const rows = hosted(sky, flow, host);
-    return state === undefined ? rows.length : rows.filter((a) => a.state === state).length;
-  }
-  const own = host !== undefined && (flow === "ci" || Object.values(sky.tree.subs).filter((fs) => fs.includes(flow)).length > 1);
-  let n = 0;
-  for (const by of own ? [sky.counts[host] ?? {}] : Object.values(sky.counts)) {
-    const at = by[flow] ?? {};
-    n += state === undefined ? Object.values(at).reduce((a, b) => a + b, 0) : (at[state] ?? 0);
-  }
-  return n;
+/** How many rows sit on `flow` (at `state`, when named) under the Board state `host`, as `hosted` keeps them. */
+export function countOn(sky: Pick<Sky, "flows" | "board" | "tree">, flow: string, host?: string, state?: string): number {
+  const rows = hosted(sky, flow, host);
+  return state === undefined ? rows.length : rows.filter((a) => a.state === state).length;
 }
 
 /** Each Board task's state by id, built once per Board: a frame asks it of every moon it draws. */
@@ -194,16 +183,8 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     if (f.name !== "board")
       for (const a of f.agents)
         if (a.task && !a.phaseOnly && !(f.name === "ci" && quiet.has(a.task)) && (active[a.task] === undefined || (a.active ?? 0) > active[a.task])) [active[a.task], latest[a.task]] = [a.active ?? 0, { flow: f.name, state: a.state, at: a.active ?? 0 }];
-  // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine):
-  // the server sends it with the Star Map's card (null: the task has none), and the rows held place a card that carries no step field (the Kanban's)
+  // a task's step is the deepest declared phase machine it is in under its Board state, never a machine no link opens (the harness session machine)
   for (const a of board.agents) {
-    if (a.step !== undefined) {
-      if (a.step) {
-        steps[a.id] = { flow: a.step.machine, state: a.step.state, at: a.step.at };
-        latest[a.id] ??= steps[a.id];
-      }
-      continue;
-    }
     const root = board.machine.submachines?.find((l) => l.state === a.state)?.machine, at = root && descend(flows, a.id, root);
     if (at) steps[a.id] = { flow: at.machine, state: at.row.state, at: at.row.active ?? 0 };
   }
@@ -231,7 +212,6 @@ export function merge(raw: Snapshot, since = midnight()): Sky {
     child,
     latest,
     steps,
-    counts: snap.counts ?? null,
     pulls: snap.pulls ?? {},
     settled: snap.settled,
     lanePaths: snap.lanePaths,

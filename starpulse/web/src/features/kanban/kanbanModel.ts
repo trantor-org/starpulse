@@ -1,5 +1,5 @@
 // The Kanban view's cards and Interaction state: a Board task as a card, what the operator filters, folds and hides, and what a card says of
-// its session. The columns are the server's (the View model); `host/derive.ts` places the changes since on them.
+// its session. The columns are the board's lanes, and `host/derive.ts` places the cards in them.
 import { KEEPS_DEFAULT, keptSince } from "../../shared/boardKeep";
 import { descend, type Sky } from "../../render/sky";
 import { instant } from "../../api/instants";

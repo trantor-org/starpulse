@@ -8,7 +8,7 @@ from sqlalchemy import Engine, Table
 
 from starpulse.intake.declaration import Kept
 
-__all__ = ["Adapter", "Delivery", "Event", "Halted", "PermanentError", "Refusal", "RetryPolicy"]
+__all__ = ["Adapter", "Admits", "Delivery", "Event", "Halted", "PermanentError", "Refusal", "RetryPolicy"]
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,25 @@ class PermanentError(Exception):
     """Raised by `apply` for an event no retry can apply: it is dead-lettered at once."""
 
 
-class Adapter(Protocol):
+class Admits(Protocol):
+    """What the receiver reads of an adapter to take a POST: all a process that only publishes implements."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def keeps(self) -> Mapping[str, Kept]:
+        """Each event type the adapter accepts to the payload paths it keeps, each naming the reader that needs it
+        (`declaration.project`). The receiver refuses a type not named here and publishes nothing but these paths, so
+        no stored field is one the adapter did not declare; every type a consumer reads is named here."""
+        ...
+
+    def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
+        """The `Delivery` of a POST whose signature holds, else the `Refusal`. Nothing is parsed before the signature matches."""
+        ...
+
+
+class Adapter(Admits, Protocol):
     """A webhook-style adapter, served at `/ingest/<name>`.
 
     The adapter owns its signature check, its provider-shaped `tables` (models, migrated with the store), the `keys`
@@ -66,18 +84,8 @@ class Adapter(Protocol):
     """
 
     @property
-    def name(self) -> str: ...
-
-    @property
     def consumers(self) -> Mapping[str, Sequence[str]]:
         """Durable consumer name to the event types it reads; each exists before the route accepts a POST."""
-        ...
-
-    @property
-    def keeps(self) -> Mapping[str, Kept]:
-        """Each event type the adapter accepts to the payload paths it keeps, each naming the reader that needs it
-        (`declaration.project`). The receiver refuses a type not named here and publishes nothing but these paths, so
-        no stored field is one the adapter did not declare; every type a consumer reads is named here."""
         ...
 
     @property
@@ -88,10 +96,6 @@ class Adapter(Protocol):
 
     @property
     def retry(self) -> RetryPolicy: ...
-
-    def verify(self, header: Callable[[str], str | None], body: bytes) -> Delivery | Refusal:
-        """The `Delivery` of a POST whose signature holds, else the `Refusal`. Nothing is parsed before the signature matches."""
-        ...
 
     def apply(self, consumer: str, event: Event, store: Engine) -> None:
         """Write what `consumer` takes from `event`, committing before it returns. An exception is retried by `retry`; `PermanentError` is not."""

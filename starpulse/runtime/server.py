@@ -17,12 +17,13 @@ from _thread import interrupt_main
 from pathlib import Path
 
 from starpulse.event_log.location import database_url, sqlite_file, writer_socket_path
-from starpulse.runtime import mcp_listen, serve_events, wiring
+from starpulse.runtime import github_listen, mcp_listen, serve_events, wiring
 from starpulse.runtime.config import Config, discover, rehearsing
 from starpulse.runtime.control import state_file
 from starpulse.runtime.hold import (
     BOOT_ENV,
     GITHUB_FD_ENV,
+    GITHUB_LISTEN_FD_ENV,
     LISTEN_FD_ENV,
     RESTARTED_ENV,
     WRITER_FD_ENV,
@@ -139,6 +140,15 @@ def main(argv: list[str] | None = None) -> None:
     if address and (kept := held_socket(os.environ, GITHUB_FD_ENV, *address, "intake receiver")):
         held["pulls"] = {GITHUB_FD_ENV: kept}
     os.environ.pop(GITHUB_FD_ENV, None)
+    # and the `github-listen` child its own, so a delivery posted while that one is replaced waits too
+    github, listen_on = config.github, config.bridge.github_listen_port
+    if (
+        github
+        and listen_on
+        and (kept := held_socket(os.environ, GITHUB_LISTEN_FD_ENV, github.host, listen_on, "github listener"))
+    ):
+        held[github_listen.CHILD] = {GITHUB_LISTEN_FD_ENV: kept}
+    os.environ.pop(GITHUB_LISTEN_FD_ENV, None)
     # the writer's socket is held here too, so a write sent while the writer is replaced waits in its backlog
     store = database_url(config.database_url, path.parent if path else Path.cwd())
     writer_path = writer_socket_path(sqlite_file(store))
@@ -167,13 +177,17 @@ def main(argv: list[str] | None = None) -> None:
     if listen_port := config.bridge.mcp_listen_port:
         commands[mcp_listen.CHILD] = child = mcp_listen.command(listen_port)
         keeps[mcp_listen.CHILD] = mcp_listen.runs_on(child)
+    if github and listen_on:
+        commands[github_listen.CHILD] = child = github_listen.command(args.config)
+        keeps[github_listen.CHILD] = github_listen.runs_on(child, listen_on, github)
     supervisor = Supervisor(
         commands,
         sockets={"api": listening} if "api" in commands else {},
         held=held,
         standby={"contexts", "pulls"},
         keeps=keeps,
-        holds_through={mcp_listen.CHILD},  # it reads no store, and a session never reopens a stream it drops
+        # none reads the store: a session never reopens a stream `mcp-listen` drops, and GitHub waits 10 s for the listener
+        holds_through={CHILD, mcp_listen.CHILD, github_listen.CHILD},
         warm=180.0,  # the ceiling for the contexts worker (the pulls worker is quicker), which prepares about a minute beside the old one
         # a rehearsal must not take the live state file, which `starpulse reload` finds serve by
         control=None if rehearsing() else state_file(store),
