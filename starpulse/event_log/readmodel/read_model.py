@@ -32,6 +32,8 @@ from starpulse.event_log.readmodel.fold import Row
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks, tasks
 from starpulse.event_log.tables import RUN_TRAIL_MACHINES, epoch, epoch_sql, from_stored, machine_events, stored
+from starpulse.event_log.writer.client import send
+from starpulse.event_log.writer.writes import StoreCardPulls
 
 #: One primary-key seek on a modal's open, where the whole row's several statements compile and run for nothing it draws.
 _STUB = (
@@ -302,6 +304,8 @@ class ReadModel:
         """Set the pull requests each task's row holds (`prs`, by task id): the card's scalar fields of each, so a list
         reads them with no pull store lookup. The pull store's saves and a task's links are what change them, so this
         is the one write a Task's row does not make."""
+        if send(self._engine.url.database, StoreCardPulls(prs=dict(prs))) is not None:
+            return
         with self._engine.begin() as db:
             card_fields.store_prs(db, prs)
 

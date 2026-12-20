@@ -16,12 +16,15 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine
 
+from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.tables import epoch_sql, machine_events, machine_states, machines, micros_sql, task_spend
 from starpulse.event_log.tables import stored as stored_time
+from starpulse.event_log.writer.client import send
+from starpulse.event_log.writer.writes import AddSpend
 from starpulse.history.model.spend import CLASSES, wte
 
-__all__ = ["keep_state_times", "of_tasks", "overcounted", "spend", "totals_in"]
+__all__ = ["add_spend", "keep_state_times", "of_tasks", "overcounted", "spend", "totals_in"]
 
 #: What a point and a pair total.
 _TOTALS = ("steps", "background", *CLASSES, "compactions", "wte")
@@ -36,6 +39,40 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Itera
 
     The events are looked up first, then one statement writes every row: on a connection that commits each statement the
     write lock is held only inside that insert, and none is taken when there is nothing to add."""
+    _add(db, _rows(steps, compactions))
+
+
+def _add(db: Connection, found: list[dict[str, Any]]) -> None:
+    rows = [{"id": str(uuid.uuid7()), **row, "at": stored_time(row["at"])} for row in found]
+    if not rows:
+        return
+    events = db.exec_driver_sql(_AT, {"rows": json.dumps(rows)}).scalars().all()
+    held = [row | {"machine_event_id": event} for row, event in zip(rows, events, strict=True) if event is not None]
+    if held:
+        db.exec_driver_sql(_ADD, {"rows": json.dumps(held)})
+
+
+def add_spend(
+    engine: Engine,
+    steps: Iterable[Mapping[str, Any]],
+    compactions: Iterable[tuple[str, float]] = (),
+    ran: tuple[str, str, str, str | None] | None = None,
+) -> None:
+    """`spend` on `engine`'s store, with `ran`, the (harness, session, model, effort) of a session's main-thread work, kept
+    on the session's binding: by the store's writer where this process routes to one, counted once however often it is
+    sent, else here, each statement committing itself."""
+    rows = _rows(steps, compactions)
+    note = None if ran is None else dict(zip(("harness", "session", "model", "effort"), ran, strict=True))
+    if (rows or note) and send(engine.url.database, AddSpend(id=str(uuid.uuid7()), steps=rows, ran=note)) is not None:
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
+        _add(db, rows)
+        if ran is not None:
+            session_tasks.ran(db, *ran)
+
+
+def _rows(steps: Iterable[Mapping[str, Any]], compactions: Iterable[tuple[str, float]]) -> list[dict[str, Any]]:
+    """The spend of each of `steps` and `compactions`: a row of the task, the time and the totals they add."""
     rows = [
         _row(
             step["task"],
@@ -51,13 +88,7 @@ def spend(db: Connection, steps: Iterable[Mapping[str, Any]], compactions: Itera
         for step in steps
     ]
     none = dict.fromkeys(CLASSES, 0)
-    rows += [_row(task, at, "", "", none, 0, 1, 0) for task, at in compactions]
-    if not rows:
-        return
-    events = db.exec_driver_sql(_AT, {"rows": json.dumps(rows)}).scalars().all()
-    held = [row | {"machine_event_id": event} for row, event in zip(rows, events, strict=True) if event is not None]
-    if held:
-        db.exec_driver_sql(_ADD, {"rows": json.dumps(held)})
+    return rows + [_row(task, at, "", "", none, 0, 1, 0) for task, at in compactions]
 
 
 def _row(
@@ -74,7 +105,7 @@ def _row(
     counts = {"steps": steps, "background": background, "compactions": compactions, "wte": weight} | {
         name: tokens[name] for name in CLASSES
     }
-    return {"id": str(uuid.uuid7()), "task": task, "at": stored_time(at), "model": model, "effort": effort} | counts
+    return {"task": task, "at": at, "model": model, "effort": effort} | counts
 
 
 #: Each task asked for with two events earlier than `:before` that hold spend.

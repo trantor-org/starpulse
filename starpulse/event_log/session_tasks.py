@@ -22,6 +22,8 @@ from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.stream import Unavailable
 from starpulse.event_log.tables import session_tasks
+from starpulse.event_log.writer.client import send
+from starpulse.event_log.writer.writes import BindSession
 
 __all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "ran", "started", "waking", "waking_session", "woken"]
 
@@ -96,11 +98,22 @@ def bind(
         if dispatch is not None
         else {}
     )
+    harness_name, session_id = Harness(harness).value, _SESSION.validate_python(session)
     at = time.time() if at is None else at
+    change = BindSession(
+        harness=harness_name,
+        session=session_id,
+        task=task,
+        at=at,
+        reason=reason,
+        dispatch=newest or None,
+    )
+    if send(engine.url.database, change) is not None:
+        return
     stored = task_uuid.of(task)
     insert = sqlite.insert(session_tasks).values(
-        harness=Harness(harness).value,
-        session=_SESSION.validate_python(session),
+        harness=harness_name,
+        session=session_id,
         task_id=stored,
         at=at,
         reason=reason,

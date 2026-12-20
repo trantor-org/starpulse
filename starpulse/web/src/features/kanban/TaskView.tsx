@@ -15,7 +15,7 @@ import { SpendRail } from "./spend";
 import type { Incident, Pull, Roles } from "../../api";
 import { waitedKey } from "../../api/stream";
 import {
-  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, toggleItem, unlistedPulls,
+  FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, unlistedPulls,
   type fetchSpend, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
 } from "./taskViewModel";
 
@@ -261,28 +261,23 @@ function DepRows({ rows, names, roles, open }: { rows: DepRow[]; names: Record<s
 }
 
 interface ChecksProps {
-  name: string; field: "acceptanceCriteria" | "definitionOfDone"; items: Item[]; editing: boolean; canToggle: boolean; bad: boolean;
-  evidenceFor: number | null; evidence: Record<number, string>; tried: Set<number>;
-  change: (items: Item[]) => void; toggle: (n: number, checked: boolean) => void; setEvidence: (n: number, value: string) => void; open: (id: string) => void;
+  name: string; field: "acceptanceCriteria" | "definitionOfDone"; items: Item[]; editing: boolean; bad: boolean;
+  wasChecked: Set<number>; evidence: Record<number, string>; tried: Set<number>;
+  change: (items: Item[]) => void; setEvidence: (n: number, value: string) => void; open: (id: string) => void;
 }
 
-/** A checklist: rows with a direct checkbox, or in its editor a growing text field and a ✕ per row. */
-function Checks({ name, field, items, editing, canToggle, bad, evidenceFor, evidence, tried, change, toggle, setEvidence, open }: ChecksProps) {
+/** A checklist: rows with an inert checkbox showing the state, or in its editor a checkbox, a growing text field and a ✕ per row. */
+function Checks({ name, field, items, editing, bad, wasChecked, evidence, tried, change, setEvidence, open }: ChecksProps) {
   const word = field === "acceptanceCriteria" ? "criterion" : "item";
+  const criteria = field === "acceptanceCriteria";
   if (!editing) {
     return (
       <div className="rlist">
         {items.length ? items.map((item) => (
-          <Fragment key={item.n}>
-            <label className={`ritem${item.checked || /^~~.+?~~/.test(item.text) ? " done" : ""}`} id={field === "acceptanceCriteria" ? `ac${item.n}` : undefined}>
-              <input type="checkbox" checked={item.checked} disabled={!canToggle} aria-label={`${name} #${item.n} done`}
-                onChange={(e) => toggle(item.n, e.currentTarget.checked)} />
-              <span className="nn">#{item.n}</span><span className="tx"><Inline text={item.text} open={open} /></span>
-            </label>
-            {evidenceFor === item.n && <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
-              Evidence for #{item.n}<textarea autoFocus value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
-            </label>}
-          </Fragment>
+          <div key={item.n} className={`ritem${item.checked || /^~~.+?~~/.test(item.text) ? " done" : ""}`} id={criteria ? `ac${item.n}` : undefined}>
+            <input type="checkbox" checked={item.checked} disabled aria-label={`${name} #${item.n} done`} />
+            <span className="nn">#{item.n}</span><span className="tx"><Inline text={item.text} open={open} /></span>
+          </div>
         )) : <span className="none">—</span>}
       </div>
     );
@@ -290,12 +285,19 @@ function Checks({ name, field, items, editing, canToggle, bad, evidenceFor, evid
   return (
     <div className="list">
       {items.map((item, at) => (
-        <div key={at} className="item">
-          <span className="nn">{item.n ? `#${item.n}` : "new"}</span>
-          <Txt field={field} editing bad={bad} value={item.text} label={`${name} #${item.n || "new"}`} focus={item.n === 0 || at === 0}
-            onChange={(text) => change(items.map((old, i) => i === at ? { ...old, text } : old))} />
-          <button className="remove" aria-label={`Remove ${name} #${item.n || "new"}`} onClick={() => change(items.filter((_, i) => i !== at))}>✕</button>
-        </div>
+        <Fragment key={at}>
+          <div className={`item${criteria ? " chk" : ""}`}>
+            <span className="nn">{item.n ? `#${item.n}` : "new"}</span>
+            {criteria && (item.n ? <input type="checkbox" checked={item.checked} aria-label={`${name} #${item.n || "new"} done`}
+              onChange={(e) => change(items.map((old, i) => i === at ? { ...old, checked: e.currentTarget.checked } : old))} /> : <span />)}
+            <Txt field={field} editing bad={bad} value={item.text} label={`${name} #${item.n || "new"}`} focus={item.n === 0 || at === 0}
+              onChange={(text) => change(items.map((old, i) => i === at ? { ...old, text } : old))} />
+            <button className="remove" aria-label={`Remove ${name} #${item.n || "new"}`} onClick={() => change(items.filter((_, i) => i !== at))}>✕</button>
+          </div>
+          {criteria && item.checked && !wasChecked.has(item.n) && <label className={`evidence${tried.has(item.n) && !evidence[item.n]?.trim() ? " missing" : ""}`}>
+            Evidence for #{item.n}<textarea value={evidence[item.n] ?? ""} onChange={(e) => setEvidence(item.n, e.currentTarget.value)} />
+          </label>}
+        </Fragment>
       ))}
       <button className="add" onClick={() => change([...items, { n: 0, text: "", checked: false }])}>+ Add {word}</button>
     </div>
@@ -354,7 +356,6 @@ export function TaskView(p: TaskViewProps) {
   const [base, setBase] = useState<TaskRecord>(opened);
   const [draft, setDraft] = useState<TaskRecord>(opened);
   const [preview, setPreview] = useState(false);
-  const [evidenceFor, setEvidenceFor] = useState<number | null>(null);
   const [evidence, setEvidence] = useState<Record<number, string>>({});
   const [tried, setTried] = useState<Set<number>>(new Set());
   const [invalid, setInvalid] = useState<Set<TaskField>>(new Set());
@@ -389,7 +390,6 @@ export function TaskView(p: TaskViewProps) {
 
   const clear = useCallback(() => {
     setEvidence({});
-    setEvidenceFor(null);
     setTried(new Set());
     setInvalid(new Set());
     setWriteRefusal(null);
@@ -460,21 +460,6 @@ export function TaskView(p: TaskViewProps) {
     if (fresh) p.onSaved?.(fresh, []);
     setToast("✓ Comment posted");
   };
-  /** A checkbox writes at once, except a newly checked criterion, which first asks for its evidence under the item. */
-  const toggle = (field: typeof CHECKLIST_FIELDS[number]) => (n: number, checked: boolean) => {
-    const next = toggleItem(base, field, n, checked);
-    clear();
-    setToast("");
-    setDraft(next);
-    if (field === "acceptanceCriteria" && checked) {
-      setEditing(field);
-      setEvidenceFor(n);
-      return;
-    }
-    setEditing(null);
-    void commit(field, next, {});
-  };
-
   useEffect(() => {
     if (!editing) return;
     const onKey = (event: KeyboardEvent) => {
@@ -560,8 +545,8 @@ export function TaskView(p: TaskViewProps) {
   );
   const checks = (section: typeof CHECKLIST_FIELDS[number], name: string) => {
     const items = draft[section];
-    return sec(section, name, <Checks name={name} field={section} items={items} editing={editing === section && evidenceFor === null} canToggle={canEdit && !writing} bad={invalid.has(section)}
-      evidenceFor={editing === section ? evidenceFor : null} evidence={evidence} tried={tried} change={(value) => change(section, value)} toggle={toggle(section)}
+    return sec(section, name, <Checks name={name} field={section} items={items} editing={editing === section} bad={invalid.has(section)}
+      wasChecked={new Set(base[section].filter((i) => i.checked).map((i) => i.n))} evidence={evidence} tried={tried} change={(value) => change(section, value)}
       setEvidence={(n, value) => setEvidence((all) => ({ ...all, [n]: value }))} open={p.open} />,`${items.filter((i) => i.checked).length}/${items.length}`);
   };
   // A section the record has yet to fill: a placeholder while it loads, nothing once the read failed.

@@ -23,6 +23,7 @@ internal and can change in any release.
   criterion the task lacks. Each exits 0 on success, 1 refused, 2 usage, 3 when the board cannot write tasks and, for
   every verb but `create`, 4 for an unknown task.
 - `starpulse import-history`, and the JSON Lines it reads: one `{event_id, task, lane, time}` object per line ([format](cli.md#importing-a-boards-history)).
+- `starpulse migrate --revision --config FILE`, which prints one JSON line, `{store, revision}`, the schema revision the store records (null for a store that is missing or never migrated), reading the store only ([cli](cli.md)).
 - The documented entry point `python -m starpulse`, the `starpulse` command line above.
 - The documented entry point `python -m starpulse.views.adapters.inbound.fastapi_document`, which writes the OpenAPI
   document of every JSON route, not tracked, to `starpulse/schemas/openapi.json` in a source checkout.

@@ -8,6 +8,8 @@ It then saves the Star Map geometry the store lacks for the config's machines an
 works it out; `--check` finds a store lacking it unsettled.
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
+With `--revision` it reads the store's schema revision and nothing else: no board assembled, nothing migrated or
+created; `revision` is null for a store that is missing or was never migrated.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
 not allow, a config that cannot be read, a board the config does not assemble, or a `--check` that fails to answer.
 """
@@ -24,8 +26,8 @@ lazy from sqlalchemy import Engine
 lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.contracts.stamps import utc
-lazy from starpulse.event_log.event_log import EventLog, store_engine
-lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked
+lazy from starpulse.event_log.event_log import EventLog, read_only_engine, store_engine
+lazy from starpulse.event_log.migrate import downgrade, migrate, pending_marked, revision
 lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.assembly import declared
@@ -58,6 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument(
         "--check", action="store_true", help="migrate nothing: exit 0 when the store needs no migrate, else 1"
     )
+    mode.add_argument("--revision", action="store_true", help="print the store's schema revision, null if unmigrated")
     mode.add_argument("--downgrade", metavar="REV", help="take the store back to revision REV, for a rollback")
     args = parser.parse_args(argv)
 
@@ -79,6 +82,9 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     base = path.parent if path else Path.cwd()
     url = database_url(config.database_url, base)
     shown = make_url(url).render_as_string(hide_password=True)
+    if args.revision:
+        print(json.dumps({"store": shown, "revision": recorded(url)}))
+        return 0
     if args.downgrade:
         _with_store(url, partial(downgrade, to=args.downgrade), busy_timeout=_BUSY_TIMEOUT)
         print(json.dumps({"store": shown, "revision": args.downgrade}))
@@ -101,6 +107,18 @@ def _with_store[T](url: str, use: Callable[[Engine], T], **opened: float) -> T:
     engine = store_engine(url, **opened)
     try:
         return use(engine)
+    finally:
+        engine.dispose()
+
+
+def recorded(url: str) -> str | None:
+    """The revision the store at `url` records, None when it is missing or never migrated. It writes nothing."""
+    database = make_url(url).database
+    if not database or not Path(database).is_file():
+        return None
+    engine = read_only_engine(url)
+    try:
+        return revision(engine) or None
     finally:
         engine.dispose()
 

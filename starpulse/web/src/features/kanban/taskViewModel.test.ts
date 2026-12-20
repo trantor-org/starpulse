@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, dependencyRows, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, toggleItem, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, dependencyRows, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, type MenuState, type TaskRecord } from "./taskViewModel";
 import { detailOf } from "../../tests/taskViewFixtures";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
@@ -265,33 +265,6 @@ describe("a checklist row left blank", () => {
 
     expect(fetcher).not.toHaveBeenCalled();
     expect(result).toMatchObject({ ok: true, changed: [], record: base });
-  });
-});
-
-describe("toggling a checkbox without an editor", () => {
-  const open = { ...record, acceptanceCriteria: [{ n: 1, text: "a gate", checked: false }], definitionOfDone: [{ n: 1, text: "done item", checked: false }] } as TaskRecord;
-
-  it("flips one item and leaves the rest of the record alone", () => {
-    const toggled = toggleItem(open, "definitionOfDone", 1, true);
-
-    expect(toggled.definitionOfDone).toEqual([{ n: 1, text: "done item", checked: true }]);
-    expect(toggled.acceptanceCriteria).toBe(open.acceptanceCriteria);
-  });
-
-  it("writes the checklist alone, with no comment for a Definition of done item", async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ task: "TASK-9" })));
-
-    await saveSection("TASK-9", "definitionOfDone", open, toggleItem(open, "definitionOfDone", 1, true), {}, fetcher);
-
-    const body = JSON.parse((fetcher.mock.calls[0] as unknown as [string, { body: string }])[1].body);
-    expect(body).toEqual({ base: { definitionOfDone: open.definitionOfDone }, changes: { definitionOfDone: [{ n: 1, text: "done item", checked: true }] }, comment: "", actor: "operator" });
-  });
-
-  it("asks for evidence before writing a newly checked acceptance criterion", async () => {
-    const fetcher = vi.fn();
-
-    expect(await saveSection("TASK-9", "acceptanceCriteria", open, toggleItem(open, "acceptanceCriteria", 1, true), {}, fetcher)).toMatchObject({ ok: false, missingEvidence: [1] });
-    expect(fetcher).not.toHaveBeenCalled();
   });
 });
 

@@ -17,19 +17,25 @@ from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
 
 __all__ = [
+    "AddSpend",
     "AppendEvent",
+    "BindSession",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
     "PutAdapterConfig",
     "PutHarnessConfig",
     "PutSchedulerSettings",
+    "PutTaskLink",
     "PutUiPreferences",
     "RecordLane",
+    "RemoveTaskLink",
+    "SavePulls",
     "SetHarness",
     "SetLimits",
     "SetQuietHours",
     "SetSessionCap",
+    "StoreCardPulls",
     "Write",
     "scheduler_row",
 ]
@@ -271,3 +277,79 @@ class RecordLane(Write):
     at: float
     actor: str | None
     event: dict[str, Any] | None
+
+
+class SavePulls(Write):
+    """Save each of `pulls`, a pull request as the GitHub adapter reads it (`repo`, `number`, `state`, `updatedAt`, its
+    working `fields` and `detail`), unless the rules that guard what a save may undo refuse it or the store holds it as it
+    is, and point the links naming it at its row. The answer is the `[repo, number]` of each it kept; one sent again after
+    the writer went before answering names every pull request, which its caller then takes as saved."""
+
+    name: ClassVar[str] = "save_pulls"
+    repeatable: ClassVar[bool] = True
+    pulls: list[dict[str, Any]]
+
+    def resent(self, answer: Any) -> Any:
+        return [[pull["repo"], pull["number"]] for pull in self.pulls]
+
+
+class StoreCardPulls(Write):
+    """Set the pull requests each task's row draws on its card (`prs`, by task key)."""
+
+    name: ClassVar[str] = "store_card_pulls"
+    repeatable: ClassVar[bool] = True
+    prs: dict[str, list[dict[str, Any]]]
+
+
+class BindSession(Write):
+    """Bind `session` of `harness` to `task`, bound at `at`, unless it is bound already; a `dispatch`
+    (`dispatch_name`, `replaces`, `rebind`, `dispatched_on`) is also the session's newest, which a session bound to the same task takes in place
+    of its last. `reason` is why the session started, of which a session keeps the first."""
+
+    name: ClassVar[str] = "bind_session"
+    repeatable: ClassVar[bool] = True
+    harness: str
+    session: str
+    task: str
+    at: float
+    reason: str | None
+    dispatch: dict[str, Any] | None
+
+
+class AddSpend(Write):
+    """Add each of `steps`, a Model step or a compaction of a task at a time, to the Stay the task was in, and keep `ran`
+    (`harness`, `session`, `model`, `effort`) on its session's binding. `id` names the write, which the writer counts once
+    however often it is sent. The answer is whether this send counted."""
+
+    name: ClassVar[str] = "add_spend"
+    repeatable: ClassVar[bool] = True
+    id: str
+    steps: list[dict[str, Any]]
+    ran: dict[str, Any] | None
+
+
+class PutTaskLink(Write):
+    """Store `ref` as a `role` link of the task with UUID `task`. The answer is `{written, requested_by, at}` of the
+    link, or `{elsewhere: <task>}` for a pull request another task delivers; one sent again after the writer went before
+    answering says it was written, which its caller treats as the first send's answer."""
+
+    name: ClassVar[str] = "put_task_link"
+    repeatable: ClassVar[bool] = True
+    task: str
+    role: str
+    ref: str
+    requested_by: str
+    at: float
+
+    def resent(self, answer: Any) -> Any:
+        return {**answer, "written": True} if "written" in answer else answer
+
+
+class RemoveTaskLink(Write):
+    """Remove the `role` link of `ref` from the task with UUID `task`. The answer is `{removed, requested_by, at}`."""
+
+    name: ClassVar[str] = "remove_task_link"
+    repeatable: ClassVar[bool] = True
+    task: str
+    role: str
+    ref: str
