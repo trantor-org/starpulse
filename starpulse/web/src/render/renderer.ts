@@ -81,6 +81,13 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     progressAsked = true;
     stream?.wantProgress();
   }
+  /** The machines whose whole rows a ledger or a search asked for (`-`: every one's): the first read holds the open Tasks' alone. */
+  const rowsAsked = new Set<string>();
+  function askRows(machine: string) {
+    if (rowsAsked.has(machine)) return;
+    rowsAsked.add(machine);
+    stream?.wantRows(machine);
+  }
   function snapshot() {
     const shot = document.createElement("canvas");
     shot.width = cv.width;
@@ -181,6 +188,9 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (scene.top) {
       scrollGoal = Math.min(scrollGoal, scene.top.max);
       scrollPos = Math.min(scrollPos, scene.top.max);
+      // a ledger draws done Tasks' rows and runs' too, and those of the machines entered from its own; the working state's stands only until its level is read
+      const at = level();
+      if (!(at.kind === "state" && at.id === S.roles.working && !S.progress)) askRows(S.flows[scene.top.machine]?.nested?.length ? "-" : scene.top.machine);
     }
     // the machine across a level's top is laid out in screen pixels: it is drawn at 1:1 from the fit box's left edge and never zooms or pans
     fit = scene.top ? { k: 1, x: 0, y: 0 } : fitScene();
@@ -1022,6 +1032,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
         // the jobs the phase machines tie to stay followed once this renderer is built, whichever view's document it reads
         stream.wantJobs();
         if (progressAsked) stream.wantProgress();
+        rowsAsked.forEach((machine) => stream!.wantRows(machine));
       });
     },
     stop() {
@@ -1084,6 +1095,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       write(compose());
       heartbeat();
     },
+    wantRows: () => askRows("-"),
     selectTask(id) {
       relay.settle();
       if (!S) return;

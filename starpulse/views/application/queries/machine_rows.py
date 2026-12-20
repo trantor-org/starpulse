@@ -101,18 +101,25 @@ def _steps(
     return [step for _, step in sorted(logged + unlogged, key=itemgetter(0))]
 
 
-def rows_of_machine(machine: str, tasks: Sequence[str], feed: BoardFeed, position: Callable[[], int]) -> bytes:
+def rows_of_machine(
+    machine: str, tasks: Sequence[str], feed: BoardFeed, position: Callable[[], int], *, open_only: bool = False
+) -> bytes:
     """`machine`'s rows (`-`: every one's but the Board's, one machine after another), none with a trail, as a page: those of
     the live board (a done task's only while the board keeps it), or each of `tasks` in the order named, a task a machine
     places nowhere as a row in its initial state; 404 for a machine the board does not draw or a task it does not hold. A
-    run that is no Board task has a row only where a machine places it."""
+    run that is no Board task has a row only where a machine places it. `open_only` keeps the rows of open Tasks alone,
+    of those named too."""
     drawn = [name for name in feed.machines if name != BOARD]
     if machine != EVERY and machine not in drawn:
         raise NotHere(noun="machine", ref=machine, known=sorted(drawn)).refused()
     at = position()
     if not tasks:
-        return _page(at, feed.machine_array(_FIELDS, None if machine == EVERY else machine)[0].encode())
+        only = None if machine == EVERY else machine
+        return _page(at, feed.machine_array(_FIELDS, only, open_only=open_only)[0].encode())
     named = list(dict.fromkeys(tasks))
+    if open_only:
+        opened = feed.open_keys()
+        named = [task for task in named if feed.locate(task)[0] in opened]
     placed = {name: feed.machine_rows(name, named) for name in (drawn if machine == EVERY else [machine])}
     held = set().union(*placed.values())
     unplaced = [task for task in named if any(task not in rows for rows in placed.values())]

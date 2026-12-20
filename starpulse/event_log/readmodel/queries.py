@@ -175,6 +175,11 @@ def live(done: str, since: float | BindParameter[Any]) -> ColumnElement[bool]:
     )
 
 
+def open_task(done: str) -> ColumnElement[bool]:
+    """The open Tasks: unarchived and outside the done lane, whatever their age."""
+    return and_(tasks.c.archived_on.is_(None), tasks.c.state_id.is_not(state_named(done)))
+
+
 _FINISHED = tasks.c.state_id == state_named(bindparam("finished"))
 
 #: A milestone's unarchived tasks and its tasks in the lane the parameter `finished` names, archived or not (a Done task

@@ -417,6 +417,10 @@ class ReadMethods:
         """The row `flow`'s machine holds for each of `tasks` it places, by key, read in one query."""
         return self._read_model.machine_agents(flow, tasks)
 
+    def open_keys(self) -> set[str]:
+        """The keys of the open Tasks: unarchived and outside the done lane."""
+        return self._read_model.open_keys(self._roles.done)
+
     def task_events(self, task: str) -> dict[str, list[tuple[str, str | None, datetime, str, str | None]]]:
         """Every event the log holds of `task`, by machine and oldest first, as (event, state it left the task in, when, id,
         actor)."""

@@ -1,10 +1,10 @@
 // The board the page draws: one read of the board, the reads its view adds, then the subscriptions that follow them.
 
-import type { BoardLevel, HarnessSession, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
+import type { BoardLevel, HarnessSession, MachineRowPage, MachineTaskPage, OutlineRow, ProgressModel, ReviewLevel, TaskChange, Cue, Dag, Domain, GraphMachine, JobsModel, Pool, Pull, RawTask, Roles, Settled, Snapshot, TiedJob } from ".";
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { dayBefore, KANBAN_READS, kanbanCard, kanbanReads, type Ask } from "./kanbanReads";
+import { dayBefore, KANBAN_READS, kanbanCard, kanbanReads, one, type Ask } from "./kanbanReads";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
@@ -302,7 +302,8 @@ function takeEarlyRead(): EarlyRead | undefined {
 }
 
 /**
- * One read of the board (the reads of the view shown), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
+ * One read of the board (the reads of the view shown; the Star Map's holds the open Tasks' machine rows alone, so `wantRows`
+ * reads a machine's whole ones, `-` every machine's), the jobs of GET /api/jobs for the Star Map's view or once `wantJobs` asked,
  * and, until the board is read, the health stream (`watch`), which the one stream of GET /api/stream then replaces: the health, the
  * Task changes from the position the read answered and on the Kanban the sessions, beside the job runs' stream of GET /api/jobs. The health
  * says whether the server announced a restart, whether it is still reading its board, which page build it serves and what time it
@@ -315,7 +316,7 @@ export function openStream(
   post: Post = apiFetch,
   watch: Watch = (on) => openHealth(on, post),
   view: BoardView = "star-map",
-): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantTrace(task: string): void } {
+): { close(): void; view(next: BoardView): void; wantJobs(): void; wantProgress(): void; wantRows(machine: string): void; wantTrace(task: string): void } {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lost: ReturnType<typeof setTimeout> | undefined;
@@ -326,6 +327,9 @@ export function openStream(
   /** Reads the In Progress level on the connection that is open, once; null until a connection holds the board. */
   let readProgressNow: (() => Promise<void>) | null = null;
   let progressWanted = false;
+  /** Reads the whole rows of the machines asked for on the connection that is open, each once; null until a Star Map connection holds the board. */
+  let readRowsNow: (() => void) | null = null;
+  const rowsWanted = new Set<string>();
   /** Reads a task's whole trail on the connection that is open, once; null until a connection holds the board. */
   let readTraceNow: ((task: string) => void) | null = null;
   let skew = 0;
@@ -456,7 +460,7 @@ export function openStream(
     [reading, connected, fresh] = [true, false, false];
     const health = watch({ health: onHealth, end });
     streams.push(health);
-    readJobsNow = readProgressNow = null;
+    readJobsNow = readProgressNow = readRowsNow = null;
     const name = view;
     const asked = { jobs: jobsWanted || name === "star-map" };
     let read: Read;
@@ -573,11 +577,13 @@ export function openStream(
     const apply = (c: TaskChange) => {
       const phase = held!.cards.get(c.id)?.stored?.phase, before = counted(c.id);
       held!.machines = keep(held!.machines, machines.machines(), (m) => m.name);
-      const was = held!.cards.get(c.id)?.state;
+      const was = held!.cards.get(c.id)?.state, closed = (!!was && was === held!.roles.done) || !!held!.settled[c.id];
       const moved = foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c);
       rephase(held!);
       // a lane change lengthens the lane path of a Task already traced: read it again
       if (held!.cards.get(c.id)?.state !== was && traced.delete(c.id)) readTraceNow!(c.id);
+      // the first read holds no rows of a done Task: its trace brings them once it is open again
+      if (!kanban && closed && c.card && c.card.state !== held!.roles.done) readTraceNow!(c.id);
       fold(moved);
       // a Task entering the working lane may hold phase rows from an earlier stay, which no change brings
       if (kanban && c.card && c.card.state === held!.roles.working && was !== c.card.state) void kanban.entered(c.id).then((rows) => {
@@ -638,6 +644,18 @@ export function openStream(
       progressAsked = true;
       await loadProgress();
     };
+    const whole = new Set<string>();
+    readRowsNow = kanban ? null : () => {
+      for (const machine of rowsWanted) {
+        if (over || whole.has("-") || whole.has(machine)) continue;
+        whole.add(machine);
+        void own<MachineRowPage>(one(KANBAN_READS.rows, machine)).then((page) => {
+          if (over) return;
+          if (!page) return end();
+          fold(holdRows(held!, page.items as unknown as GqlRow[]));
+        }, () => end());
+      }
+    };
     const traced = new Set<string>();
     readTraceNow = (task) => {
       if (traced.has(task) || over) return;
@@ -651,6 +669,7 @@ export function openStream(
     if (jobsWanted) void readJobsNow();
     // the In Progress level is the Star Map's
     if (name === "star-map" && progressWanted) void readProgressNow();
+    readRowsNow?.();
   }
 
   void connect();
@@ -662,6 +681,10 @@ export function openStream(
     wantJobs() {
       jobsWanted = true;
       void readJobsNow?.();
+    },
+    wantRows(machine) {
+      rowsWanted.add(machine);
+      readRowsNow?.();
     },
     wantTrace(task) {
       readTraceNow?.(task);

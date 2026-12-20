@@ -18,12 +18,13 @@ from starlette.requests import Request
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.pages import MachinePage
-from starpulse.contracts.api.dto.requests import MachineBatchRequest
+from starpulse.contracts.api.dto.requests import MachineBatchRequest, MachineRowsRequest
 from starpulse.views.adapters.inbound.api.answering import answers, query, seams
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.tasks import stream_position
 from starpulse.views.adapters.inbound.api.writing import model_body, returned
 from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.application.commands.guard import checked_query
 from starpulse.views.application.commands.machines import (
     batch_machines,
     create_machine,
@@ -67,8 +68,11 @@ def held_record(api: Api, name: str) -> Encoded:
 @answers("machine_rows")
 def rows(request: Request) -> Encoded:
     api = seams(request)
-    asked = query(request).get("task", [])
-    return Encoded(rows_of_machine(request.path_params["name"], asked, api.feed, partial(stream_position, api)), None)
+    asked = query(request)
+    tasks = asked.pop("task", [])
+    opened = checked_query(MachineRowsRequest, {name: given for name, given in asked.items() if name == "open"}).open
+    position = partial(stream_position, api)
+    return Encoded(rows_of_machine(request.path_params["name"], tasks, api.feed, position, open_only=opened), None)
 
 
 def routes(api: Api) -> list[ApiRoute]:
@@ -101,11 +105,12 @@ def routes(api: Api) -> list[ApiRoute]:
         ReadRoute(
             "/machines/{name}/rows",
             rows,
-            frozenset({"task"}),
+            frozenset({"task", "open"}),
             op=Op(
-                "The rows one machine holds, or with `-` every one but the Board's, narrowed by task, none with a trail",
+                "The rows one machine holds, or with `-` every one but the Board's, narrowed by task or `open`, none with a trail",
                 BODIES["machine_rows"],
                 repeated=("task",),
+                description="`open=true` keeps the rows of open Tasks alone: those neither archived nor done.",
             ),
         ),
         WriteRoute(

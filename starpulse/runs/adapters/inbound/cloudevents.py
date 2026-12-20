@@ -49,7 +49,7 @@ from starpulse.contracts.adapters import CloudEvent, VerdictEvent
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.event_log import link_events, start_intents, verdict_events
 from starpulse.event_log.events import STREAM
-from starpulse.intake.declaration import Kept
+from starpulse.intake.declaration import Kept, project
 from starpulse.intake.stored import FIELDS
 from starpulse.runs.adapters.inbound.ingest import run_event, run_facts, token_owner, workflow_facts
 from starpulse.runs.adapters.outbound import run_history
@@ -260,6 +260,9 @@ class CloudEventsIngest:
             )
         if (event.subject is None) == (event.run is None):
             raise _Refused(400, "key an event by exactly one of subject (a task) and run")
+        data = event.data
+        if data and (kept := self._stored.get(machine)) is not None:
+            data = project(data, kept)
         return {
             "event_id": f"{producer.name}/{event.id}",
             "machine": machine,
@@ -268,7 +271,7 @@ class CloudEventsIngest:
             "actor": event.actor,
             "time": self._at(event),
             "source": producer.name,
-            **({"data": event.data} if event.data is not None else {}),
+            **({"data": data} if data is not None else {}),
         }
 
     def _declared(self, machine: str, name: str, actor: str) -> None:

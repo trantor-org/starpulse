@@ -428,14 +428,19 @@ class ViewMethods:
         lanes = self._machine_lanes(self._clock(), only, task)
         return [(name, agent) for name in self._drawn if name != "board" for agent in lanes.get(name, [])]
 
-    def machine_array(self, shape: Shape, only: str | None = None, *, task: str | None = None) -> tuple[str, int]:
+    def machine_array(
+        self, shape: Shape, only: str | None = None, *, task: str | None = None, open_only: bool = False
+    ) -> tuple[str, int]:
         """`machine_agents` as the JSON array a list of `shape` sends, and its length. `task` keeps that task's rows
-        alone, every one it has."""
-        if task is not None:
+        alone, every one it has; `open_only` the rows of the open Tasks alone."""
+        done = self._roles.done
+        if open_only:
+            arrays = self._read_model.machine_arrays(shape, machine=only, open_outside=done)
+        elif task is not None:
             arrays = self._read_model.machine_arrays(shape, machine=only, task=task)
         else:
             since = self.done_since()
-            arrays = self._read_model.machine_arrays(shape, since, self._roles.done, since, only)
+            arrays = self._read_model.machine_arrays(shape, since, done, since, only)
         found = [arrays[name] for name in self._drawn if name != "board" and name in arrays]
         return f"[{','.join(rows for rows, _ in found)}]", sum(count for _, count in found)
 

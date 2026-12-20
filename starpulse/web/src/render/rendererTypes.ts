@@ -42,6 +42,8 @@ export interface Renderer {
   show(on: boolean): void;
   /** The stored view the Board's stream reads: the Star Map's on it, the Kanban's lighter one off it; a change reconnects with the other's. */
   follow(view: BoardView): void;
+  /** A search is shown, whose machine counts need every machine's whole rows. */
+  wantRows(): void;
   /** Light the body a navigator search result stands for, as a hover over it would; null clears it. */
   spot(target: Target | null): void;
   /** Pin a task on the Board and open its panel, as a click on it would. */

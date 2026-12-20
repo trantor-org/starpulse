@@ -68,6 +68,13 @@ describe("the Star Map's read", () => {
     expect(read.board.machines[0]!.transitions.map((t) => t.event)).toEqual(["CREATE", "CUT"]);
   });
 
+  it("asks for the open Tasks' machine rows alone", async () => {
+    const { ask, asked } = fake();
+    await starRead(ask, kanbanReads(ask), since);
+
+    expect(asked.filter((url) => /\/rows/.test(url))).toEqual(["/api/machines/-/rows?open=true"]);
+  });
+
   it("settles each done Task the finished and archived lists name once, and none the open list still holds", async () => {
     const gone = summary("PROJ-2", "done", { completeTime: 40 }), kept = summary("PROJ-3", "done");
     const { ask } = fake({ limit: [kept], completeTime: [gone, kept], archiveTime: [gone, summary("PROJ-4", "ready")] });

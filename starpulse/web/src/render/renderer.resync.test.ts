@@ -28,7 +28,7 @@ vi.mock("../api/stream", async (original) => ({
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
     push.opened++;
-    return { close: () => void push.closed++, wantJobs: vi.fn(), view: vi.fn(), wantProgress: vi.fn() };
+    return { close: () => void push.closed++, wantJobs: vi.fn(), wantRows: vi.fn(), view: vi.fn(), wantProgress: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({

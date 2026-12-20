@@ -398,6 +398,12 @@ class StreamRequest(_Request):
     sessions: bool = False
 
 
+class MachineRowsRequest(_Request):
+    """The query of `GET /api/machines/{name}/rows` beside its repeated `task`: `open` keeps the rows of open Tasks alone."""
+
+    open: bool = False
+
+
 class PolicyListRequest(_Request):
     """The query of `GET /api/policies`: the page of the policies, by name, from `offset`, at most `limit` of them;
     `name` keeps the one policy of that name, `on` those switched that way."""
