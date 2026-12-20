@@ -477,11 +477,11 @@ export function docLinks(record: Pick<TaskRecord, "milestone" | "documentation">
 export const READ_AHEAD_MS = 10_000;
 
 /** A Detail read ahead: when it was asked for, the read, and its result once that has landed. */
-export interface HeldDetail { at: number; lane?: string; read: Promise<TaskDetail | null>; got?: TaskDetail | null }
+export interface HeldDetail { at: number; lane?: string; read: Promise<TaskDetail | null>; got?: TaskDetail | null; clicked?: boolean }
 
 /**
- * Records read ahead of their modal (the boot's read of a linked task), so it draws the whole record at once instead of the snapshot's
- * entry and a request later. A read is held for `READ_AHEAD_MS`, as fresh as a modal opened when it began.
+ * Records read ahead of their modal (the boot's read of a linked task, a click's read of its card), so the modal waits on a read
+ * already sent. A read is held for `READ_AHEAD_MS`, as fresh as a modal opened when it began.
  */
 export class DetailCache {
   private held = new Map<string, HeldDetail>();
@@ -493,6 +493,15 @@ export class DetailCache {
     const held: HeldDetail = { at: this.clock(), lane, read: fetchDetail(id, fetcher) };
     void held.read.then((record) => { held.got = record; });
     this.held.set(id, held);
+  }
+
+  /** Send `id`'s read as a click opens its modal, unless a fresh one is held; a read ahead past that seeds the modal until it answers. */
+  opening(id: string, lane: string): void {
+    if (this.fresh(id, lane)) return;
+    const got = this.last(id, lane)?.got;
+    this.held.delete(id);
+    this.readAhead(id, this.fetcher, lane);
+    Object.assign(this.held.get(id)!, { got, clicked: true });
   }
 
   /** The fresh read held for `id`, or a new one: what a view that has no card for the task waits on, so the modal it opens finds that read held. */

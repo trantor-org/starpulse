@@ -1,33 +1,51 @@
 // The task view's Docs: the rail rows for a task's milestone, spec and linked docs, and the reader that draws one in the dialog's place.
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 import { Md } from "./Markdown";
 import { docLinks, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, type DocLink, type DocSummary, type MilestoneDoc, type TaskRecord } from "./taskViewModel";
 
-type Loaded = { milestone: MilestoneDoc | null; docs: DocSummary[] };
-const NOTHING: Loaded = { milestone: null, docs: [] };
+type Loaded = { of: string; milestone: MilestoneDoc | null; docs: DocSummary[] };
+const NOTHING: Loaded = { of: "", milestone: null, docs: [] };
+
+type Linked = Pick<TaskRecord, "milestone" | "documentation">;
+/** A read of a record's milestone and docs already sent, `of` naming what it was sent for. */
+export interface DocsRead { of: string; read: Promise<Loaded> }
+
+/** What a record's Docs read reads, empty when it names no milestone and links no doc. */
+const wantedOf = ({ milestone, documentation }: Linked): string => (milestone || documentation?.length ? `${milestone}\n${(documentation ?? []).join("\n")}` : "");
+
+/** Send the Docs read of `record`, or null when it names nothing to read. */
+export function readDocs(record: Linked): DocsRead | null {
+  const of = wantedOf(record);
+  if (!of) return null;
+  const read = async (): Promise<Loaded> => {
+    const milestone = record.milestone ? await fetchMilestone(record.milestone) : null; // its specs are among the docs to name
+    return { of, milestone, docs: await fetchDocs(linkedDocIds(record, milestone)) };
+  };
+  return { of, read: read() };
+}
 
 /**
- * The Docs rows for `record` and the milestone they open, read once the task has a milestone or a linked doc and `settled` says its own
- * record has arrived, so the docs read never shares the connection with the record read a click is waiting on; a read the board
- * refuses leaves its rows closed.
+ * The Docs rows for `record` and the milestone they open, read once `settled` says its own record has arrived, so the docs read
+ * never shares the connection with the record read a click is waiting on; `sentRef` holds a read already sent as that record
+ * arrived. A read the board refuses leaves its rows closed. `pending` is true until the read has answered.
  */
-export function useDocs(record: Pick<TaskRecord, "milestone" | "documentation">, settled: boolean): { links: DocLink[]; milestone: MilestoneDoc | null } {
+export function useDocs(record: Linked, settled: boolean, sentRef?: RefObject<DocsRead | null>): { links: DocLink[]; milestone: MilestoneDoc | null; pending: boolean } {
   const [loaded, setLoaded] = useState<Loaded>(NOTHING);
-  const { milestone } = record;
-  const entries = (record.documentation ?? []).join("\n"); // a new record with the same links reads nothing again
-  const linked = entries !== "";
-  const shown = milestone || linked ? loaded : NOTHING; // with nothing to load, what an earlier record loaded is not this one's
+  const wanted = wantedOf(record); // a new record with the same links reads nothing again
+  const shown = wanted ? loaded : NOTHING; // with nothing to load, what an earlier record loaded is not this one's
+  // a read sent here is left in `sentRef`, so a record that opened the view already held is not read a second time
+  const read = useEffectEvent(() => {
+    const next = sentRef?.current?.of === wanted ? sentRef.current : readDocs(record);
+    if (sentRef) sentRef.current = next;
+    return next?.read;
+  });
   useEffect(() => {
-    if (!settled || (!milestone && !linked)) return;
+    if (!settled || !wanted) return;
     let live = true;
-    void (async () => {
-      const found = milestone ? await fetchMilestone(milestone) : null; // its specs are among the docs to name
-      const docs = await fetchDocs(linkedDocIds({ documentation: entries ? entries.split("\n") : [] }, found));
-      if (live) setLoaded({ milestone: found, docs });
-    })();
+    void read()?.then((got) => { if (live) setLoaded(got); });
     return () => { live = false; };
-  }, [milestone, entries, linked, settled]);
-  return { links: docLinks(record, shown.milestone, shown.docs), milestone: shown.milestone };
+  }, [wanted, settled]);
+  return { links: docLinks(record, shown.milestone, shown.docs), milestone: shown.milestone, pending: wanted !== "" && loaded.of !== wanted };
 }
 
 /** One row per link; an openable row opens its doc in the reader and the open one is marked current. */
