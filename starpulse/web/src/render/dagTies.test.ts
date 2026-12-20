@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { activeDag, boardTies, dagTurn, turnDags, nameLines, nameOf, obstacles, over, touches, TURN, type Pivot } from "./dagTies";
+import { held } from "../tests/ledgerOf";
 import { build, sample, type Curve, type Scene } from "./scene";
 import { fitLevel } from "./zoom";
 import { merge, Moves, PULSE, TRAVEL, type Move } from "./sky";
 import { laidOut } from "../tests/sceneFixtures";
 import { pivotTip, tieStatus, tieTip } from "./dagTieTips";
-import type { Cue, Dag, Machine, Snapshot } from "../api";
+import type { Cue, Dag, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
 // The live Board of 2026-10-07 (doc-111, D7b): ten states, the writers and cues of its tied DAGs, and DAGs that only launch or have no tie.
@@ -28,16 +29,16 @@ const CUES: Cue[] = [
 const LAUNCH_ONLY = ["temporal/nightly-audit", "temporal/weekly-code-audit"], UNTIED = ["temporal/orphan-report"];
 
 const dag = (name: string, status: Dag["status"] = "succeeded"): Dag => ({ name, status, runId: "r", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [] });
-const machine: Machine = {
+const machine = held({
   states: STATES.map((id, i) => ({ id, name: id, initial: i === 0, final: ["done", "completed", "archived"].includes(id) })),
   transitions: TRANSITIONS.map(([source, target, event]) => ({ source, target, event })),
   mainLine: ["new", "ready", "in_progress", "review", "done"],
-  writers: Object.fromEntries(Object.entries(WRITES).flatMap(([d, evs]) => evs.map((e) => [e, [{ actor: d, trigger: "temporal" }]] as const))),
+  writers: Object.fromEntries(Object.entries(WRITES).flatMap(([d, evs]) => evs.map((e): [string, { actor: string; trigger: string }[]] => [e, [{ actor: d, trigger: "temporal" }]]))),
   launches: Object.fromEntries(["temporal/board-scheduler", ...LAUNCH_ONLY].map((d) => [d, { skill: "delivering", machine: null }])),
   dagActors: Object.keys(WRITES),
-};
+});
 /** A machine the Board's DAGs launch: `writer` writes its events itself, as dependency-update-investigation does. */
-const launched = (writer: string): Machine => ({
+const launched = (writer: string) => held({
   states: [{ id: "open", name: "open", initial: true, final: false }, { id: "closed", name: "closed", initial: false, final: true }],
   transitions: [{ source: "open", target: "closed", event: "CLOSE" }],
   mainLine: ["open", "closed"],
@@ -128,7 +129,7 @@ describe("the hangar names, placed round the ring", () => {
         // every moon and its label, and the other hangars' name boxes and orbiters. A state's disc (each state's first box) is left out: the
         // Board's fixed footprints reserve no room for a hangar's chain, a gap TASK-3839 accepts, so a hangar beside a tightly packed
         // neighbour may touch it
-        const keep = obstacles(sc, others, u, ts).slice(Object.keys(sc.galaxies).length);
+        const keep = obstacles(sc, others, u).slice(Object.keys(sc.galaxies).length);
         for (const k of keep) expect(over([...h.box, 1], k), `${h.state} at ${ts}`).toBe(0);
       }
     });

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { KEEP_DEFAULT, type BoardKeeps } from "../shared/boardKeep";
+import { held } from "../tests/ledgerOf";
 import { countOn, countText, HOUR, hosted, merge, Moves, stale, stateCount, todayCount, TRAVEL } from "./sky";
 import type { Machine, RawTask, Snapshot } from "../api";
 import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
-const machine = (ids: string[], extra: Partial<Machine> = {}): Machine => ({
+const machine = (ids: string[], extra: Partial<Machine> = {}) => held({
   states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
   transitions: [],
   ...extra,
@@ -174,8 +175,8 @@ describe("a task's step", () => {
 });
 
 describe("the rows counted on a machine", () => {
-  it("are the rows the page holds at the state asked for", () => {
-    expect(countOn(merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])), "in-progress", "in_progress", "worktree_ready")).toBe(1);
+  it("are the rows the page holds under the Board state asked for", () => {
+    expect(countOn(merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])), "in-progress", "in_progress")).toBe(1);
   });
 });
 

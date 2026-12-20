@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { entryAt, entryPath, laneRows, rowLabels, type LaneMachine } from "./machineLanes";
+import { held } from "../../tests/ledgerOf";
 
 const states = (...ids: string[]) => ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 }));
-const line = (name: string, ...ids: string[]): LaneMachine => ({ name, states: states(...ids), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })), tasks: {} });
+const line = (name: string, ...ids: string[]): LaneMachine => held({ name, states: states(...ids), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })), tasks: {} });
 /** A machine whose first state fans into `n` branches that all rejoin at the last. */
 const fan = (name: string, n: number): LaneMachine => {
   const mid = Array.from({ length: n }, (_, i) => `m${i}`);
-  return { name, states: states("start", ...mid, "end"), transitions: [...mid.map((m) => ({ source: "start", target: m, event: m })), ...mid.map((m) => ({ source: m, target: "end", event: "end" }))], tasks: {} };
+  return held({ name, states: states("start", ...mid, "end"), transitions: [...mid.map((m) => ({ source: "start", target: m, event: m })), ...mid.map((m) => ({ source: m, target: "end", event: "end" }))], tasks: {} });
 };
 const span = { x0: 300, x1: 1100 };
 const frame = (laneH: number, scale = 100) => ({ scale, laneH });

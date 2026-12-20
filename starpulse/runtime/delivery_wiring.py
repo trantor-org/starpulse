@@ -115,6 +115,7 @@ def _forge() -> GitHubForge | None:
     return GitHubForge(
         connect(token, caller="policy_forge"),
         lambda repo: connect(installation_token(as_app, repo), caller="policy_merge"),
+        reads=connect_client(lambda: token, caller="policy_forge"),
     )
 
 

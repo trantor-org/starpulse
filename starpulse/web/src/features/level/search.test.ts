@@ -41,25 +41,23 @@ describe("the navigator search", () => {
 });
 
 describe("what a search result spotlights on the canvas", () => {
-  const galaxy = { id: "ready" }, moon = { name: "delivery" }, body = { id: "TASK-D7", gone: false };
-  const board: SpotScene = { galaxies: { ready: galaxy }, sun: null, moons: [moon], planets: [], tasks: [body], machineTasks: [] };
+  const galaxy = { id: "ready" }, body = { id: "TASK-D7", gone: false };
+  const board: SpotScene = { galaxies: { ready: galaxy }, sun: null, tasks: [body], machineTasks: [] };
 
   it("finds each kind of model the Board draws", () => {
     expect(spotIn(board, { kind: "state", id: "ready" })).toEqual({ kind: "galaxy", o: galaxy });
-    expect(spotIn(board, { kind: "machine", flow: "delivery", path: [] })).toEqual({ kind: "moon", o: moon });
     expect(spotIn(board, { kind: "task", id: "TASK-D7", lane: "ready" })).toEqual({ kind: "task", o: body });
   });
 
-  it("lights the Board state a machine opens under when the Board draws no moon for it, as on another page", () => {
-    const paged = { kind: "machine" as const, flow: "review-loop", path: [{ kind: "board" as const }, { kind: "state" as const, id: "ready" }, { kind: "machine" as const, flow: "review-loop" }] };
-    expect(spotIn(board, paged)).toEqual({ kind: "galaxy", o: galaxy });
+  it("lights the Board state a machine opens under", () => {
+    const machine = { kind: "machine" as const, flow: "review-loop", path: [{ kind: "board" as const }, { kind: "state" as const, id: "ready" }, { kind: "machine" as const, flow: "review-loop" }] };
+    expect(spotIn(board, machine)).toEqual({ kind: "galaxy", o: galaxy });
   });
 
-  it("finds a state level's sun and planets, a machine's tasks, and nothing for a model the level does not draw", () => {
-    const sun = { id: "in_progress" }, planet = { name: "review-loop" }, mtask = { id: "TASK-D12", _x: 1 };
-    const level: SpotScene = { galaxies: {}, sun, moons: [], planets: [planet], tasks: [], machineTasks: [mtask] };
+  it("finds a state level's sun, a machine's tasks, and nothing for a model the level does not draw", () => {
+    const sun = { id: "in_progress" }, mtask = { id: "TASK-D12", _x: 1 };
+    const level: SpotScene = { galaxies: {}, sun, tasks: [], machineTasks: [mtask] };
     expect(spotIn(level, { kind: "state", id: "in_progress" })).toEqual({ kind: "sun", o: sun });
-    expect(spotIn(level, { kind: "machine", flow: "review-loop", path: [] })).toEqual({ kind: "planet", o: planet });
     expect(spotIn(level, { kind: "task", id: "TASK-D12", lane: "in_progress" })).toEqual({ kind: "mtask", o: mtask });
     expect(spotIn(level, { kind: "state", id: "ready" })).toBeNull();
   });

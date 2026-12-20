@@ -2,7 +2,7 @@
 import { bez, textW, type Curve, type Pt } from "../../render/scene";
 import { esc } from "../../render/panels";
 import { fmtAt, type ClockMode } from "../../shared/clock";
-import type { FlowSnapshot, Machine } from "../../api";
+import type { Machine } from "../../api";
 
 /** One lane change of a task, as the Board's card holds it: `from` is null for the task's first lane. */
 export interface LaneStep {
@@ -86,25 +86,6 @@ export function machineRun(path: MachineStep[], machine: Machine, total: number,
   const init = machine.states.find((s) => s.initial)?.id;
   const steps = path.map((r, i): Step => ({ at: r.at, from: i ? path[i - 1].state : init, to: r.state }));
   return runOf(steps, finalsOf(machine), now, total);
-}
-
-/**
- * A task's run across a state level's bodies: each entry is a body the events placed it on, the first where it began. No body is final. The
- * primary's recorded path, when given, adds each of its states as `flow#state`, woven in by time, so the run reaches back past the loaded events.
- * The Board lane change that brought it into the level, when given, is its first hop, into the body it orbits.
- */
-export function hostRun(
-  events: { at: number; host: string }[],
-  now: number,
-  primary?: { flow: string; path: MachineStep[] },
-  entry?: { at: number; from: string; to: string },
-): Run {
-  const enter = entry ? [{ at: entry.at, host: entry.from }, { at: entry.at, host: entry.to }] : [];
-  const trail = [...enter, ...(primary?.path.map((r) => ({ at: r.at, host: `${primary.flow}#${r.state}` })) ?? []), ...events]
-    .sort((a, b) => a.at - b.at)
-    .filter((r, i, all) => r.host !== all[i - 1]?.host);
-  const steps = trail.map((r, i): Step => ({ at: r.at, from: (trail[i - 1] ?? r).host, to: r.host }));
-  return runOf(steps, new Set(), now, steps.filter((s) => s.from !== s.to).length);
 }
 
 /** A stay in its two largest units. */
@@ -204,18 +185,6 @@ export function layout(run: Run, places: Record<string, Place>, edgeOf: (from: s
   }
   const first = places[run.hops[0]?.from];
   return { routes: [...routes.values()], pills, first: first && !run.stay[first.id] ? first : null };
-}
-
-/** The moons a Board task has sessions in, each with its session count, and the sub-states one of those sessions holds. */
-export function sessionRings<M extends { name: string }, S extends { machine: string; state: string }>(
-  flows: Record<string, FlowSnapshot>, task: string, moons: M[], subs: S[],
-): { moons: [M, number][]; subs: S[] } {
-  const held = Object.values(flows).filter((f) => f.name !== "board").flatMap((f) => f.agents.filter((a) => a.task === task).map((a) => ({ flow: f.name, state: a.state })));
-  const per = (name: string) => held.filter((h) => h.flow === name).length;
-  return {
-    moons: moons.flatMap((m): [M, number][] => (per(m.name) ? [[m, per(m.name)]] : [])),
-    subs: subs.filter((t) => held.some((h) => h.flow === t.machine && h.state === t.state)),
-  };
 }
 
 /** What the trace is about: a Board task, or a task on one lifecycle machine. */

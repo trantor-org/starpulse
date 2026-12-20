@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // A page that opens on another view holds no renderer: the feed alone reads the board, and reads only what the selected view draws.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Machine, RawTask, Snapshot } from "../api";
+import { held } from "../tests/ledgerOf";
+import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { ADMIN_DEFAULTS } from "../features/admin/adminPrefs";
 import { BoardKeepStore } from "../features/admin/boardKeep";
@@ -17,7 +18,7 @@ vi.mock("../api/stream", async (original) => ({
   },
 }));
 
-const machine: Machine = { states: ["ready", "in_progress"].map((id, i) => ({ id, name: id, initial: i === 0, final: false })), transitions: [] };
+const machine = held({ states: ["ready", "in_progress"].map((id, i) => ({ id, name: id, initial: i === 0, final: false })), transitions: [] });
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const snap = (jobsRead?: boolean): Snapshot => ({
   graphs: ["board"],

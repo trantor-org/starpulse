@@ -2,13 +2,13 @@
 // naming the source a mapped machine's level is observed from. It draws from the frame's context and primitives (draw.ts) and from what the
 // renderer owns (`TraceIO`, read as it draws); the renderer calls each in its frame order (`drawScene`).
 import { token } from "./palette";
-import { EXT, MACHINE, MOON, MUTED, OFF, REVIEW, TRACE, rgba, tierColor, type Drawing, type DrawCtx, type Hover } from "./draw";
+import { EXT, MUTED, OFF, TRACE, rgba, tierColor, type Drawing, type DrawCtx, type Hover } from "./draw";
 import type { Level } from "./levels";
 import { BOARD_COLOR, bez, curveOf, stateR, textW, type Pt, type Scene } from "./scene";
 import type { Sky } from "./sky";
 import { HOVER_RING, mix, routeOf, type RouteOf } from "./transit";
 import type { Target } from "../features/level/search";
-import { draws, layout as traceLayout, sessionRings, type Lit, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
+import { draws, layout as traceLayout, type Lit, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
 
 /** What the renderer owns and the trace's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
 export interface TraceIO {
@@ -63,8 +63,6 @@ export function trailOf({ run, end }: RouteOf, walked: Record<string, MachineSte
 export interface TraceDrawing {
   drawTrace(): void;
   drawSource(): void;
-  /** The name a trace shows for a state level's body, by the name its trail gives it. */
-  planetName(name: string): string;
 }
 
 export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing {
@@ -77,13 +75,6 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
     const m = sc.machineTasks.find((t) => t.id === s.id && t.machine === s.flow);
     return m && m._x !== undefined ? { x: m._x, y: m._y!, model: m.model } : null;
   }
-  /** A state level's body by the name its trail gives it, and the name a trace shows for it. */
-  // a trail host is a body's name, or `primary#state` for a state of the primary
-  const planetOf = (name: string) => io.scene!.planets.find((p) => p.name === name.split("#")[0]);
-  const planetName = (name: string) => {
-    const p = planetOf(name), st = name.includes("#") ? p?.states[name.split("#")[1]] : undefined;
-    return st ? st.name : p ? p.title || p.label || p.name : name;
-  };
   const placesOf = (mode: Mode): Record<string, Place> => {
     const sc = io.scene!, { K } = dc;
     // a state with no machine is a small sun; the states its Board paths run to and from stand off screen, at the paths' far ends
@@ -97,21 +88,10 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
         [s.id, { id: s.id, name: s.name, x: s.x, y: s.y, r: s.r, R: s.R, color: s.color!, lab: { x: s.x, y: s.y + s.r + 16 / K } }],
       ]);
     }
-    // a state level's bodies: the primary's rim is its dark halo, a moon's or sub-state's its disc
-    if (mode === "state") return Object.fromEntries(sc.planets.flatMap((p) => {
-      const r = p.moon || p.subState ? p.R : p.R + 14, states = p.primary ? Object.values(p.states) : [];
-      return [
-        [p.name, { id: p.name, name: planetName(p.name), x: p.x, y: p.y, r, R: r + 12 / K, color: p.subState ? REVIEW : p.moon ? MOON : MACHINE, lab: { x: p.x, y: p.y + r + 16 / K } }],
-        ...states.map((m) => {
-          const id = `${p.name}#${m.id}`, mr = stateR(m);
-          return [id, { id, name: m.name, x: m.x, y: m.y, r: mr, R: mr + 8 / K, color: m.color, lab: m.lab ?? { x: m.x, y: m.y + mr + 12 } }];
-        }),
-      ];
-    }));
     if (mode === "board") return Object.fromEntries(Object.values(sc.galaxies).map((g) => [g.id, { id: g.id, name: g.name, x: g.x, y: g.y, r: g.r, R: g.R, color: g.color, lab: { x: g.x, y: g.y + (g.text[0]?.y ?? 0) * (sc.labelScale ?? 1) * (sc.px ?? 1) } }]));
     return Object.fromEntries(Object.values(sc.mStates).map((m) => {
       const r = stateR(m);
-      return [m.id, { id: m.id, name: m.name, x: m.x, y: m.y, r, R: r + 12 / K, color: m.color, lab: m.lab ?? { x: m.x, y: m.y + r + 16 } }];
+      return [m.id, { id: m.id, name: m.name, x: m.x, y: m.y, r, R: r + 12 / K, color: m.color, lab: { x: m.x, y: m.y + r + 16 } }];
     }));
   };
   const edgeOf = (mode: Mode) => (from: string, to: string): Lit | null => {
@@ -125,28 +105,18 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
       const past = (textW(e.lab!.name, 10.5) / 2 + 12) / dc.K;
       return { ...curve, shown: to === sun.id ? [e.lab!.x + past, Infinity] : [-Infinity, e.lab!.x - past] };
     }
-    if (mode === "state") {
-      // inside the primary, its machine's path; between bodies, the hop the level draws
-      const [fa, fs] = from.split("#"), [ta, ts] = to.split("#");
-      if (fs && ts) {
-        const e = planetOf(from)?.edges.find((q) => q.a && q.b && q.source === fs && q.target === ts);
-        return e ? curveOf(e.a!, e.b!) : null;
-      }
-      const h = sc.hops.find((q) => q.from === fa && q.to === ta);
-      return h ? { p0: h.p0, c: h.c, p1: h.p1 } : null;
-    }
     const e = sc.mEdges.find((q) => q.a && q.b && q.source === from && q.target === to);
     return e ? curveOf(e.a!, e.b!) : null;
   };
   // A hovered task lights the path it took through this level, in order; a pinned one is the focused setting, and everything else steps back
-  // under a dark veil from the click itself. A state level lights the bodies (primary, moons, sub-states) the task's session moved through.
+  // under a dark veil from the click itself. A state level lights the Board paths in and out of its sun.
   function drawTrace() {
     const { S, scene: sc, mouse, spotted } = io, { K, ZS } = dc;
     const t = draws(io.hover, io.pin, !mouse && spotted?.kind === "task" ? { kind: "task", id: spotted.id } : null);
     // a qa task on the In Progress level lights its lenses instead: no path, veil or ring is drawn for it
     if (!t || !S || !sc || !io.pinnable(t.subject) || sc.tasks.some((k) => k.id === t.subject.id && k.lensStates)) return;
     const body = bodyOf(t.subject), mode = io.level().kind as Mode, board = mode === "board", run = io.runFor(t.subject);
-    if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.planets.length || sc.sun : sc.mEdges.length)) {
+    if (typeof run !== "string" && (board ? sc.bEdges.length : mode === "state" ? sc.sun : sc.mEdges.length)) {
       // a sun level draws only the Board paths in and out of its state, rim to rim as the Board's are
       const sun = mode === "state" ? sc.sun : null;
       const lit = sun ? { ...run, hops: run.hops.filter((h) => h.from === sun.id || h.to === sun.id), stay: Object.fromEntries(Object.entries(run.stay).filter(([id]) => id === sun.id)) } : run;
@@ -180,22 +150,13 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
       // each visited state's rim and name firm up, with the time it held the task beside it
       for (const p of pills) {
         circle(p.place.x, p.place.y, p.place.r, rgba(p.place.color, 1), 2.2 / Math.max(1, ZS));
-        if (mode !== "state") label(p.place.name, p.place.lab.x, p.place.lab.y, true, null, board ? 13 : 12.5); // a state level's bodies keep their own names
+        if (mode !== "state") label(p.place.name, p.place.lab.x, p.place.lab.y, true, null, board ? 13 : 12.5); // a state level's sun keeps its own name
         pill(p.text, p.x, p.y, p.place.color);
       }
       for (const r of routes) badge(r.badge, r.nums, r.off ? OFF : TRACE);
       if (first) {
         circle(first.x, first.y, first.r, rgba(first.color, 0.9), 1.6 / Math.max(1, ZS));
         if (board) label(first.name, first.lab.x, first.lab.y, true, null, 13);
-      }
-      // on the Board, the lifecycle machines the task has sessions in: the moon is ringed with the count, and a sub-state it holds too
-      if (board) {
-        const ses = sessionRings(S.flows, t.subject.id, sc.moons, sc.subStates);
-        for (const [m, n] of ses.moons) {
-          circle(m.x, m.y, (m.r ?? 8) + 6, rgba(TRACE, 0.95), 1.6 / Math.max(1, ZS));
-          text(`${n} session${n === 1 ? "" : "s"}`, m.x, m.y - (m.r ?? 8) - 14 / K, labPx(9.5), TRACE, "center", 600);
-        }
-        for (const m of ses.subs) circle(m.x, m.y, (m.r ?? 6) + 5, rgba(TRACE, 0.95), 1.4 / Math.max(1, ZS));
       }
     }
     // a spotted task the level draws no dot for still has its path
@@ -234,5 +195,5 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
     text(`mapped from ${src} · ${src} moves it, StarPulse observes`, (Math.min(...xs) + Math.max(...xs)) / 2, top - 70 / K, labPx(11), rgba(EXT, 0.8), "center", 300);
     cx.letterSpacing = "0px";
   }
-  return { drawTrace, drawSource, planetName };
+  return { drawTrace, drawSource };
 }

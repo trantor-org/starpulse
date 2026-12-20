@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { heldBy, sessionsOf, traceSteps } from "./machineTrace";
+import { held } from "../../tests/ledgerOf";
 import type { FlowSnapshot, RawTask } from "../../api";
 
 /** A machine whose states run in a line, `a → b → c`, with no line back. */
 function flow(name: string, ids: string[], agents: RawTask[] = []): FlowSnapshot {
   return {
     name,
-    machine: { states: ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 })), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })) },
+    machine: held({ states: ids.map((id, i) => ({ id, name: id, initial: !i, final: i === ids.length - 1 })), transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t })) }),
     agents,
     ties: [],
     parent: name === "in-progress" ? null : "in-progress",

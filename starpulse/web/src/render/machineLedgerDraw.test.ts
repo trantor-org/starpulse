@@ -3,6 +3,7 @@
 // colors, and none of the colors it once hard-coded.
 import { afterEach, describe, expect, it } from "vitest";
 import capture from "./fixtures/events-snapshot.json";
+import { withLedgers } from "../tests/ledgerOf";
 import type { Snapshot } from "../api";
 import { applyTheme } from "../features/admin/theme/apply";
 import { BUILTIN, SLATE, build as buildTheme } from "../features/admin/theme/scheme";
@@ -12,7 +13,7 @@ import { paintLog, rgbOf } from "./paintLog";
 import { build } from "./scene";
 import { merge, Moves } from "./sky";
 
-const snap = capture as unknown as Snapshot;
+const snap = withLedgers(capture as unknown as Snapshot);
 const base = buildTheme(BUILTIN.starpulse, SLATE).t;
 /** A token set of colors no drawing used to hard-code: every token its own, none a mix of two others. */
 const stub = Object.fromEntries(

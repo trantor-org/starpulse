@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { build, clip, textW, type Scene } from "./scene";
+import { build, textW, type Scene } from "./scene";
 import { dag, machine, SAVED_STATES, savedBoardSky } from "../tests/sceneFixtures";
 import type { Snapshot } from "../api";
 
@@ -26,18 +26,14 @@ describe("a Board whose every open state opens into lifecycle machines", () => {
     snap.flows.push(...flows);
     snap.graphs.push(...flows.map((f) => f.name));
   });
-  const boxes = (scene: Scene, W: number) => {
-    const F = ((scene.labelScale ?? 1) * scene.w) / (0.94 * W), at = (id: string) => ({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, id });
+  const boxes = (scene: Scene) => {
+    const at = (id: string) => ({ x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, id });
     const out = Object.fromEntries(Object.keys(scene.galaxies).map((id) => [id, at(id)])), grow = (id: string, x0: number, x1: number, y0: number, y1: number) => {
       const b = out[id];
       b.x0 = Math.min(b.x0, x0); b.x1 = Math.max(b.x1, x1); b.y0 = Math.min(b.y0, y0); b.y1 = Math.max(b.y1, y1);
     };
     for (const g of Object.values(scene.galaxies)) grow(g.id, g.x - g.R, g.x + g.R, g.y - g.R, g.y + g.R);
     for (const t of scene.tasks) grow(t.state, t.x - t.R, t.x + t.R, t.y - t.R, t.y + t.R);
-    for (const m of scene.moons) {
-      const sg = m.x < m.parent.x ? -1 : 1, end = m.x + sg * (m.R + m.ext + 10 + textW(scene.clipped ? clip(m.label) : m.label, 10.5) * F);
-      grow(m.parent.id, Math.min(m.x - m.R, end), Math.max(m.x + m.R, end), m.y - m.R, m.y + m.R);
-    }
     return Object.values(out);
   };
 
@@ -49,22 +45,22 @@ describe("a Board whose every open state opens into lifecycle machines", () => {
     return laid.get(key)!;
   };
 
-  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("holds 16 px between one state's tasks, moons and moon names and the next state's, at %i machines a state on a %i px canvas", (n, W) => {
-    const scene = crowded(n, W), bs = boxes(scene, W), short: string[] = [];
+  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("holds 16 px between one state's tasks and the next state's, at %i machines a state on a %i px canvas", (n, W) => {
+    const scene = crowded(n, W), bs = boxes(scene), short: string[] = [];
     const px = (16 * scene.w) / (0.94 * W);
     for (const a of bs) for (const b of bs) if (a.id < b.id && Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1) < px - 1e-6) short.push(`${a.id}/${b.id}`);
 
     expect(short).toEqual([]);
   });
 
-  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("keeps every state, task, moon and moon name inside the fitted sky at %i machines a state on a %i px canvas", (n, W) => {
-    const scene = crowded(n, W), bs = boxes(scene, W);
+  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("keeps every state and task inside the fitted sky at %i machines a state on a %i px canvas", (n, W) => {
+    const scene = crowded(n, W), bs = boxes(scene);
 
     expect(scene.w / scene.h).toBeCloseTo(W / 1080, 1);
     for (const b of bs) expect([b.id, b.x0 >= 0, b.x1 <= scene.w, b.y0 >= 0, b.y1 <= scene.h]).toEqual([b.id, true, true, true, true]);
   });
 
-  /** Every state's disc, name and count line and moon rows, each as a box. */
+  /** Every state's disc and name and count lines, each as a box. */
   const labels = (scene: Scene, W: number) => {
     const F = ((scene.labelScale ?? 1) * scene.w) / (0.94 * W), out: { o: string; x0: number; x1: number; y0: number; y1: number }[] = [];
     const add = (o: string, x: number, hw: number, y0: number, y1: number) => out.push({ o, x0: x - hw, x1: x + hw, y0, y1 });
@@ -72,14 +68,10 @@ describe("a Board whose every open state opens into lifecycle machines", () => {
       for (const l of g.text) add(g.id, g.x, (textW(l.text, l.size) / 2) * F, g.y + (l.y - l.size / 2) * F, g.y + (l.y + l.size / 2) * F);
       add(g.id, g.x, g.R, g.y - g.R, g.y + g.R);
     }
-    for (const m of scene.moons) {
-      const sg = m.x < m.parent.x ? -1 : 1, end = m.x + sg * (m.R + m.ext + 10 + textW(scene.clipped ? clip(m.label) : m.label, 10.5) * F);
-      out.push({ o: m.parent.id, x0: Math.min(m.x - m.R, end), x1: Math.max(m.x + m.R, end), y0: m.y - Math.max(m.R, 5.25 * F), y1: m.y + Math.max(m.R, 5.25 * F) });
-    }
     return out;
   };
 
-  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("keeps state names off each other and off every other state's rows at %i machines a state on a %i px canvas", (n, W) => {
+  it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("keeps state names off each other and off every other state at %i machines a state on a %i px canvas", (n, W) => {
     const scene = build(everyState(n, 4, W, 1080, ALL, false, true), { kind: "board" }), bs = labels(scene, W), hit: string[] = [];
     bs.forEach((a, i) => bs.slice(i + 1).forEach((b) => { if (a.o !== b.o && a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) hit.push(`${a.o}/${b.o}`); }));
 

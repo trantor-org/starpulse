@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, machineKicker, topFlow, topOf, tree, type Level, type Path } from "./levels";
+import { BOARD, hostOf, pathKey, pathTo, startPath, taskKicker, taskTraits, topFlow, topOf, tree, type Level, type Path } from "./levels";
+import { held } from "../tests/ledgerOf";
 import type { Machine, Snapshot } from "../api";
 
-const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string): Machine => ({
+const machine = (ids: string[], submachines: Machine["submachines"] = [], source?: string) => held({
   ...(source ? { source } : {}),
   states: ids.map((id, i) => ({ id, name: id.replace(/_/g, " "), initial: i === 0, final: false })),
   transitions: [],
@@ -196,10 +197,5 @@ describe("the tooltip on each state indicator the Star Map draws", () => {
 
   it("says a task dot has activity now only while it has", () => {
     expect(taskTraits("deep", true)).toBe(" · deep agent · activity now");
-  });
-
-  it("names a machine as a lifecycle machine, or as mapped from its third party", () => {
-    expect(machineKicker()).toBe("lifecycle machine");
-    expect(machineKicker("GitHub")).toBe("machine mapped from GitHub");
   });
 });

@@ -59,7 +59,7 @@ interface Rows {
 
 /** A machine's record as the page draws a machine. */
 export function machineOf(record: MachineRecord): GraphMachine {
-  const { name, source, children, layout } = record;
+  const { name, source, children, layout, geometry } = record;
   const { states, transitions, writers = [], launches = [] } = record as unknown as Rows;
   const rests = new Set((layout?.rests ?? []) as string[]);
   const order = states.map((s) => s.id);
@@ -75,6 +75,7 @@ export function machineOf(record: MachineRecord): GraphMachine {
     })),
     // by source state, the order the Star Map lays them out in: a record lists them by event
     transitions: transitions.flatMap(({ event, from, to }) => [from].flat().map((at) => ({ source: at, target: to, event }))).sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source)),
+    ledger: geometry?.ledger ?? {},
     submachines: children.map(({ machine, state, exits = {}, routes = {}, when = "", skill = "" }) => ({ machine, state, exits, routes, when, skill, parent: name })),
     writers: written,
     launches: Object.fromEntries(launches.map(({ name: dag, ...launch }) => [dag, { machine: null, ...launch }])),

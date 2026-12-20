@@ -41,7 +41,7 @@ export let EXT = "";
 export let PHASE = "", SUBM = "", PHASE_TEXT = "", SUBM_TEXT = "";
 /** A node's printed name, and the grey of its second line. */
 export let LABEL = "", MUTED = "";
-/** A lifecycle machine, and a planet; a moon; a Review sun and a sub-state: the agent's violet, its lighter text shade, and a shade toward fail. */
+/** A lifecycle machine, a machine's lighter text shade, and Review's shade toward fail: the agent's violet. */
 export let MACHINE = "", MOON = "", REVIEW = "";
 /** A DAG run's, or a step's, colour by its state. */
 export const DAG_COLOR: Record<string, string> = {};

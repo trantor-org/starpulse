@@ -3,7 +3,7 @@
 // blocks, the top state's outermost and lowest so no two cross. A block is its machine's states as a line of dots, each deeper machine on its own
 // line hung from the state it is entered from (four lines at most, then `+N deeper`), then its name; names that would not fit their block
 // alternate between two baselines. Pure layout, down from the row's top; the renderer draws it.
-import { layers, sizes, type Block, type Layers } from "./machineLedger";
+import { sizes, type Block, type LedgerMachine } from "./machineLedger";
 import type { FlowSnapshot } from "../../api";
 
 /** A machine entered from another: its states along its machine, and the machines entered from each. */
@@ -57,8 +57,8 @@ export function nestsOf(flows: Record<string, FlowSnapshot>, name: string, seen:
     .filter((f) => f.parent === name && f.name !== name && !seen.has(f.name) && f.ties?.[0]?.machine === name && f.ties[0].state)
     .sort((a, b) => (a.name < b.name ? -1 : 1))
     .map((f) => {
-      const g = layers(f.machine.states, f.machine.transitions.filter((t) => t.source !== t.target)), ids = f.machine.states.map((s) => s.id);
-      const states = ids.slice().sort((a, b) => g.depth[a] - g.depth[b] || g.row[a] - g.row[b]);
+      const at = f.machine.ledger, ids = f.machine.states.map((s) => s.id);
+      const states = ids.slice().sort((a, b) => at[a].column - at[b].column || at[a].row - at[b].row);
       return { state: f.ties![0].state!, nest: { name: f.name, states, kids: nestsOf(flows, f.name, new Set([...seen, f.name])) } };
     });
 }
@@ -66,10 +66,10 @@ export function nestsOf(flows: Record<string, FlowSnapshot>, name: string, seen:
 const desc = (n: Nest): number => n.kids.reduce((a, k) => a + 1 + desc(k.nest), 0);
 const linesOf = (n: Nest) => Math.min(4, 1 + desc(n));
 /** The machines entered from a row's states by the column of the state, top state first. */
-function columns(kids: Kid[], g: Layers): Map<number, Kid[]> {
+function columns(kids: Kid[], g: LedgerMachine["ledger"]): Map<number, Kid[]> {
   const cols = new Map<number, Kid[]>();
-  for (const k of kids) if (k.state in g.depth) (cols.get(g.depth[k.state]) ?? cols.set(g.depth[k.state], []).get(g.depth[k.state])!).push(k);
-  for (const es of cols.values()) es.sort((a, b) => g.row[a.state] - g.row[b.state] || (a.nest.name < b.nest.name ? -1 : 1));
+  for (const k of kids) if (k.state in g) (cols.get(g[k.state].column) ?? cols.set(g[k.state].column, []).get(g[k.state].column)!).push(k);
+  for (const es of cols.values()) es.sort((a, b) => g[a.state].row - g[b.state].row || (a.nest.name < b.nest.name ? -1 : 1));
   return new Map([...cols].sort((a, b) => a[0] - b[0]));
 }
 /** A column's room, from its first state to the next column's, the width of each block, and whether its names alternate between baselines to fit. */
@@ -81,7 +81,7 @@ function room(cols: Map<number, Kid[]>, d: number, xOf: (s: string) => number, f
 const stateCount = (es: Kid[]) => new Set(es.map((e) => e.state)).size;
 
 /** How much taller the row grows: its tallest column's deepest block, a stem's turn per state, and a second name line when names alternate. */
-export function chainBand(kids: Kid[], g: Layers, xOf: (s: string) => number, f: Frame): number {
+export function chainBand(kids: Kid[], g: LedgerMachine["ledger"], xOf: (s: string) => number, f: Frame): number {
   const cols = columns(kids, g);
   if (!cols.size) return 0;
   const { fs, gs } = sizes(f.scale), sp = 10 * fs, h = (n: Nest) => linesOf(n) * 8 * gs + sp * 1.4 + 6;
@@ -89,7 +89,7 @@ export function chainBand(kids: Kid[], g: Layers, xOf: (s: string) => number, f:
 }
 
 /** The band's drawing, for a row whose line and band start `top` down from its top; `at` is where a state sits and how far its tasks reach. */
-export function chainOf(kids: Kid[], g: Layers, at: (s: string) => { x: number; y: number; orbit: number }, top: number, rowH: number, f: Frame): Chain | null {
+export function chainOf(kids: Kid[], g: LedgerMachine["ledger"], at: (s: string) => { x: number; y: number; orbit: number }, top: number, rowH: number, f: Frame): Chain | null {
   const cols = columns(kids, g);
   if (!cols.size) return null;
   const { fs, gs } = sizes(f.scale), sp = 10 * fs, step = 8 * gs, rr = 2.4 * gs, out: Chain = { cols: [], keep: [] };

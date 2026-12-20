@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // The Star Map's first read holds only what the Board draws: a level on a machine asks the stream for its rows when it opens, and a task asks
 // for its whole trail when it is hovered or clicked, and its Detail when it is clicked.
+import { held } from "../tests/ledgerOf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Machine, RawTask, Snapshot } from "../api";
+import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 
@@ -19,10 +20,10 @@ vi.mock("./fonts", () => ({
   loadFonts: () => Promise.resolve(),
   loadLateFonts: () => Promise.resolve(),
 }));
-const machine = (ids: string[]): Machine => ({
-  states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
-  transitions: [],
-});
+const machine = (ids: string[]) => {
+  const states = ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false }));
+  return held({ states, transitions: [] });
+};
 const task = (id: string, state: string): RawTask => ({ id, title: id, state, model: "standard", labels: [] });
 const place = (id: string, x: number) => ({ id, x, y: 320, r: 40, R: 90, lines: [{ text: id, size: 13, y: -2, sub: false }, { text: "1", size: 11, y: 13, sub: true }] });
 /** A Board whose Review state opens the ci machine, with one task in Review. */

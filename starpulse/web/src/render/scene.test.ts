@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { build, SUN_R, counted, tally, curveDist, nearestWithin, paged, rings, stateR, terminal, textW, turnPage, type Curve, type MState, type Pt, type Scene } from "./scene";
+import { build, SUN_R, counted, tally, curveDist, nearestWithin, rings, stateR, terminal, type Curve, type MState, type Scene } from "./scene";
 import { boardTies, nameOf } from "./dagTies";
 import { pivotTip } from "./dagTieTips";
 import { fitLevel } from "./zoom";
 import type { Level } from "./levels";
 import { merge, Moves } from "./sky";
 import { emptyNote } from "../features/level/machineRows";
-import type { Cue, Machine, Snapshot } from "../api";
+import type { Cue, Snapshot } from "../api";
 import { dag, machine, laidOut, layoutOf, savedBoardSky } from "../tests/sceneFixtures";
 
 const sky = () => {
@@ -49,16 +49,15 @@ describe("a terminal state", () => {
 });
 
 describe("a machine's final state", () => {
-  const st = (final: boolean, mini?: boolean): MState => ({ id: "s", name: "S", final, initial: false, machine: "f", n: 4, color: "#fff", mini, loops: [], x: 0, y: 0 });
-  it("is the size of any other state with as many tasks, at the machine level and inside a machine planet", () => {
+  const st = (final: boolean): MState => ({ id: "s", name: "S", final, initial: false, machine: "f", n: 4, color: "#fff", loops: [], x: 0, y: 0 });
+  it("is the size of any other state with as many tasks", () => {
     expect(stateR(st(true))).toBe(stateR(st(false)));
-    expect(stateR(st(true, true))).toBe(stateR(st(false, true)));
   });
   it("grows with its tasks up to a fixed maximum, so a state with thousands of tasks still fits its level", () => {
-    const at = (n: number, final: boolean, mini?: boolean) => stateR({ ...st(final, mini), n });
-    for (const [final, mini] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-      expect(at(0, final, mini)).toBeLessThan(at(25, final, mini));
-      expect(at(10_000, final, mini)).toBe(at(1_000_000, final, mini));
+    const at = (n: number, final: boolean) => stateR({ ...st(final), n });
+    for (const final of [false, true]) {
+      expect(at(0, final)).toBeLessThan(at(25, final));
+      expect(at(10_000, final)).toBe(at(1_000_000, final));
     }
   });
 });
@@ -70,27 +69,6 @@ describe("the orbit rings", () => {
   });
 });
 
-describe("machine paging", () => {
-  const machines = Array.from({ length: 25 }, (_, i) => `skill-${i}`);
-
-  it("wraps back from page one to the last page and forward from the last page to page one", () => {
-    const [back] = paged("in_progress", machines, 0).pagers, [, forward] = paged("in_progress", machines, -1).pagers;
-
-    expect([turnPage(back), turnPage(forward)]).toEqual([2, 0]);
-  });
-
-  it("splits the hidden machines between a back and a forward node, each holding those its turn reaches sooner", () => {
-    const [back, forward] = paged("in_progress", machines, 0).pagers;
-
-    expect([back.d, back.title, back.hidden]).toEqual([-1, "‹ 3/3", ["skill-24"]]);
-    expect([forward.d, forward.title, forward.hidden]).toEqual([1, "2/3 ›", machines.slice(12, 24)]);
-  });
-});
-
-/**
- * A Board with its axis (New to Done), three events and a self-transition, and one DAG per case. `writes` names the events each DAG writes,
- * `cues` the DAGs that run beside an event, `launches` DAGs that launch a machine inside In Progress and `free` the DAGs of other domains.
- */
 const boardSky = ({ writes = {}, cues = [], launches = [], free = {} }: { writes?: Record<string, string[]>; cues?: Cue[]; launches?: string[]; free?: Record<string, string[]>; } = {}) => {
   const writers: Record<string, { actor: string; trigger: string }[]> = {};
   for (const [name, events] of Object.entries(writes)) for (const e of events) (writers[e] ||= []).push({ actor: name, trigger: "temporal" });
@@ -490,44 +468,9 @@ describe("the In Progress state level's machine ledger top", () => {
   });
 });
 
-describe("the In Progress state level", () => {
-  const sky = inProgressSky(), scene = build(sky, { kind: "state", id: "in_progress" });
-
-  it("puts a task where the page found it until it moves, then on the machine it moved in", () => {
-    const moved = build(inProgressSky([["OPEN", 1005]]), { kind: "state", id: "in_progress" });
-
-    expect([700, 1000].map((t) => scene.hostAt!("PROJ-1", t))).toEqual(["in-progress", "in-progress"]);
-    expect([1000, 1010].map((t) => moved.hostAt!("PROJ-1", t))).toEqual(["in-progress", "triaging-cr-reviews"]);
-  });
-
-  it("after a resync, puts a task where the new read finds it, not where a step played before it put it", () => {
-    const back = build(inProgressSky([["OPEN", 1005]], 1020), { kind: "state", id: "in_progress" });
-
-    expect(back.hostAt!("PROJ-1", 1030)).toBe("in-progress");
-  });
-
-  it("joins the primary and a skill machine by one path each way, rim to rim", () => {
-    const [pivot, skill] = scene.planets, dist = (a: Pt, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-    const [out, back] = scene.hops;
-
-    expect([pivot.name, skill.name]).toEqual(["in-progress", "triaging-cr-reviews"]);
-    expect([out.from, out.to, out.back, back.from, back.to, back.back]).toEqual(["in-progress", "triaging-cr-reviews", false, "triaging-cr-reviews", "in-progress", true]);
-    expect(dist(out.p0, pivot)).toBeCloseTo(pivot.rim!);
-    expect(dist(out.p1, skill)).toBeCloseTo(skill.rim!);
-    expect([back.p0, back.p1]).toEqual([out.p1, out.p0]);
-  });
-
-  it("sends each exit its SUBFLOW declares to the Board state its event moves to, and enters from the state that claims it", () => {
-    const declared = Object.values(sky.S.board.machine.submachines![0].exits), target = (event: string) => scene.exits.find((x) => x.event === event)?.target;
-
-    expect(declared.map(target)).toEqual(["review", "needs_attention"]);
-    expect(scene.entries.map((x) => x.source)).toEqual(["ready"]);
-  });
-});
-
 // In Progress has a branch (so it is the taller top); audit is entered from it, scan from audit, lint from scan, and `lonely` from nothing but In Progress.
 const nestedSky = () => {
-  const derived = (name: string, parent: string | null, chain: string[], m: Machine, agents: Snapshot["flows"][number]["agents"] = []): Snapshot["flows"][number] => ({
+  const derived = (name: string, parent: string | null, chain: string[], m: ReturnType<typeof machine>, agents: Snapshot["flows"][number]["agents"] = []): Snapshot["flows"][number] => ({
     name, agents, machine: m, parent, chain, depth: parent === null ? 0 : chain.length + 1, nested: [], ties: [], last: null, stuck: null,
   });
   const chain = (ids: string[]) => machine(ids, { transitions: ids.slice(1).map((t, i) => ({ source: ids[i], target: t, event: t.toUpperCase() })) });
@@ -584,10 +527,8 @@ describe("a state's self-transitions", () => {
 
   it("lists each on the state instead of drawing a loop, on a machine level and a state level", () => {
     const inMachine = build(stays(), { kind: "machine", flow: "in-progress" }), inState = build(stays(), { kind: "state", id: "in_progress" });
-    const primary = inState.planets.find((p) => p.primary)!;
-
     expect(inMachine.mStates.pr_opened.loops).toEqual(["PR_UPDATED", "REVIEWED"]);
-    expect(primary.states.pr_opened.loops).toEqual(["PR_UPDATED", "REVIEWED"]);
+    expect(inState.mStates.pr_opened.loops).toEqual(["PR_UPDATED", "REVIEWED"]);
     expect(inMachine.mStates.worktree_ready.loops).toEqual([]);
   });
 });
@@ -642,134 +583,6 @@ describe("a Board state's machines", () => {
   });
 });
 
-describe("the state level's lifecycle moons", () => {
-  const level = (skills: number) => build(moonSky(skills), { kind: "state", id: "in_progress" });
-  const moonsOf = (scene: Scene) => scene.planets.filter((p) => p.moon && !p.pager);
-  /** The quarter of the ring a moon sits in, from the primary: right or left, upper or lower. */
-  const quarter = (scene: Scene, m: Pt) => [Math.sign(m.x - scene.pivot!.x), Math.sign(m.y - scene.pivot!.y)];
-
-  it("sets the skill machines round the primary, alternating right and left, then upper and lower", () => {
-    const scene = level(6);
-
-    expect(scene.planets[0]).toBe(scene.pivot);
-    expect(moonsOf(scene).map((m) => [m.name, ...quarter(scene, m)])).toEqual([
-      ["skill-00", 1, -1], ["skill-01", -1, -1], ["skill-02", 1, 1], ["skill-03", -1, 1], ["skill-04", 1, -1], ["skill-05", -1, -1],
-    ]);
-  });
-
-  it("stacks each quarter's rows from the band beside the primary out to four-fifths of one ring, however many machines there are", () => {
-    for (const n of [2, 20]) {
-      const scene = level(n), pivot = scene.pivot!, moons = moonsOf(scene), ring = Math.hypot(moons[0].x - pivot.x, moons[0].y - pivot.y);
-
-      for (const m of moons) {
-        expect(Math.hypot(m.x - pivot.x, m.y - pivot.y)).toBeCloseTo(ring);
-        expect(Math.abs(m.y - pivot.y)).toBeGreaterThan(pivot.rim! + 70);
-        expect(Math.abs(m.y - pivot.y)).toBeLessThanOrEqual(0.8 * ring + 1);
-      }
-      for (const q of [[1, -1], [-1, -1], [1, 1], [-1, 1]]) {
-        const rows = moons.filter((m) => quarter(scene, m).join() === q.join()).sort((a, b) => Math.abs(a.y - pivot.y) - Math.abs(b.y - pivot.y));
-        rows.forEach((m, i) => { if (i) expect(Math.abs(m.y - rows[i - 1].y)).toBeGreaterThanOrEqual(m.rim! + rows[i - 1].rim!); });
-      }
-    }
-  });
-
-  it("grows the ring until every quarter's rows fit", () => {
-    const ring = (n: number) => { const s = level(n), m = moonsOf(s)[0]; return Math.hypot(m.x - s.pivot!.x, m.y - s.pivot!.y); };
-
-    expect(ring(20)).toBeGreaterThan(ring(2));
-  });
-
-  // the view fits the level's frame on every snapshot, so a frame that changed with the page would move the primary on screen
-  it("keeps the primary and the level's frame fixed while its stressed machine page changes", () => {
-    const fixture = moonSky(20, 1920, 1080, { writes: { claimer: ["CLAIM"], reviewer: ["REVIEW"] } });
-    const page = (at: number) => build({ ...fixture, pages: { in_progress: at } }, { kind: "state", id: "in_progress" });
-    const first = page(0), second = page(1), at = (scene: Scene) => ({
-      box: scene.box,
-      pivot: [scene.pivot!.x, scene.pivot!.y],
-    });
-
-    expect(second.planets.filter((p) => p.moon).map((p) => p.name)).not.toEqual(first.planets.filter((p) => p.moon).map((p) => p.name));
-    expect(first.planets.filter((p) => p.pager).map((p) => p.name)).toEqual(["‹ 2/2", "2/2 ›"]);
-    expect(second.planets.filter((p) => p.pager).map((p) => p.name)).toEqual(["‹ 1/2", "1/2 ›"]);
-    expect(at(second)).toEqual(at(first));
-  });
-
-  it("frames the level to what it draws, the pager nodes included, with no margin of its own", () => {
-    for (const n of [2, 20]) {
-      const scene = level(n), pivot = scene.pivot!, ring = Math.hypot(moonsOf(scene)[0].x - pivot.x, moonsOf(scene)[0].y - pivot.y);
-
-      expect(scene.box![2] - pivot.x).toBeLessThan(ring + 260);
-      for (const p of scene.planets.filter((p) => p.pager)) expect(scene.box![3]).toBeGreaterThanOrEqual(p.y + p.rim!);
-    }
-  });
-
-  it("pages with two machine nodes on the bottom of the ring, back on the left and forward on the right", () => {
-    const scene = level(20), pivot = scene.pivot!, ring = Math.hypot(moonsOf(scene)[0].x - pivot.x, moonsOf(scene)[0].y - pivot.y), [back, forward] = scene.planets.filter((p) => p.pager);
-
-    expect([back.pager!.d, forward.pager!.d, back.R, forward.R]).toEqual([-1, 1, 9, 9]);
-    for (const p of [back, forward]) {
-      expect(Math.hypot(p.x - pivot.x, p.y - pivot.y)).toBeCloseTo(ring);
-      expect(p.y).toBeGreaterThan(Math.max(...moonsOf(scene).map((o) => o.y)));
-    }
-    expect([back.x - pivot.x, back.y]).toEqual([pivot.x - forward.x, forward.y]);
-    expect(forward.x - back.x).toBeGreaterThanOrEqual(back.rim! + forward.rim!);
-  });
-});
-
-describe("the state level's sub-state chains", () => {
-  const scene = build(moonSky(4), { kind: "state", id: "in_progress" }), pivot = scene.pivot!;
-  const moon = (name: string) => scene.planets.find((p) => p.name === name)!;
-  const chainOf = (name: string) => scene.planets.filter((p) => p.subState && p.machine === name);
-
-  it("chains a skill machine's sub-states outward from its moon along its row, and names the chain past it", () => {
-    const m = moon("skill-00"), [b] = chainOf("skill-00"), out = Math.sign(m.x - pivot.x);
-
-    expect([b.state, b.flow, b.y, (b.x - m.x) * out > 0]).toEqual(["reading", "running-skill-evals", m.y, true]);
-    expect(Math.abs(b.x - m.x)).toBeGreaterThanOrEqual(m.rim! + b.rim!);
-    expect(m.chain).toEqual([b]);
-    expect(m.label).toBe("skill-00 › reading");
-  });
-
-  it("gives a machine with no sub-state no chain and no label, and draws the primary's own sub-state as no chain", () => {
-    expect([chainOf("skill-01"), moon("skill-01").label, chainOf("in-progress")]).toEqual([[], undefined, []]);
-  });
-
-  it("boxes the level past the end of the longest chain label, so no label reaches the Board paths drawn at the screen edge", () => {
-    const m = moon("skill-00"), [b] = chainOf("skill-00"), [x0, , x1] = scene.box!, out = Math.sign(m.x - pivot.x);
-    const labelEnd = b.x + out * (b.rim! + (textW(m.label!, 11.5) * scene.moonLH!) / 17);
-
-    expect(out > 0 ? x1 : -x0).toBeGreaterThanOrEqual(out * labelEnd);
-  });
-
-  it("keeps a sub-state off the hops between machines", () => {
-    expect(scene.hops.flatMap((h) => [h.from, h.to]).filter((n) => n.includes(">"))).toEqual([]);
-  });
-});
-
-describe("the state level's tasks", () => {
-  // PROJ-1 holds the primary's pr_opened (no body drawn for it), PROJ-2 reads skill-00 (a sub-state) and PROJ-3 writes skill-01 (no sub-state).
-  const level = () => {
-    const sky = moonSky(4), move = (task: string, flow: string, to: string, at: number) => ({ machine: flow, task, at, event: "MOVE", to, from: null });
-    sky.moves.events.push(move("PROJ-1", "in-progress", "pr_opened", 900), move("PROJ-2", "skill-00", "reading", 920), move("PROJ-3", "skill-01", "writing", 940));
-    return build(sky, { kind: "state", id: "in_progress" });
-  };
-  const hostsOf = (scene: Scene, id: string) => scene.tasks.filter((t) => t.id === id).map((t) => t.host.name);
-
-  it("orbit the deepest body drawn: a sub-state, else the machine's moon, else the primary, with a place where the page found them and on each body visited since", () => {
-    const scene = level();
-
-    expect(["PROJ-1", "PROJ-2", "PROJ-3"].map((id) => scene.hostAt!(id, 1000))).toEqual(["in-progress", "skill-00>reading", "skill-01"]);
-    expect([hostsOf(scene, "PROJ-1"), hostsOf(scene, "PROJ-2"), hostsOf(scene, "PROJ-3")]).toEqual([["in-progress"], ["skill-00", "skill-00>reading"], ["in-progress", "skill-01"]]);
-  });
-
-  it("widen a row to the orbits of the body they sit on", () => {
-    const scene = level(), body = scene.planets.find((p) => p.name === "skill-00>reading")!;
-
-    expect(body.rim).toBeGreaterThan(13);
-    expect(scene.planets.find((p) => p.name === "skill-00")!.chain![0]).toBe(body);
-  });
-});
-
 describe("a Board drawn again", () => {
   const geom = (s: Scene) => ({
     edges: s.bEdges.map((e) => [e.event, e.p0, e.c, e.p1]),
@@ -799,27 +612,28 @@ describe("a Board state's self-transitions", () => {
   });
 });
 
-describe("a sun's size", () => {
-  const withTasks = (counts: Record<string, number>) => {
-    const s = boardSky();
-    s.S.board.agents = Object.entries(counts).flatMap(([state, n]) => Array.from({ length: n }, (_, i) => ({ id: `${state}-${i}`, title: "t", state, model: "", labels: [] })));
-    return s;
-  };
+describe("a state with no machines", () => {
+  it("draws its sun, its tasks ringed round it and the Board paths in and out", () => {
+    const scene = build(withTasks(boardSky(), { review: 3 }), { kind: "state", id: "review" }), sun = scene.sun!;
 
-  it("grows the primary on a state level with machines so every task circles it in one ring", () => {
-    const pivot = build(withTasks({ in_progress: 200 }), { kind: "state", id: "in_progress" }).pivot!;
-
-    expect([pivot.R > 104, pivot.rings?.length]).toEqual([true, 1]);
+    expect([sun.id, scene.top]).toEqual(["review", undefined]);
+    expect(scene.tasks.map((t) => [t.host === sun, t.R])).toEqual(Array(3).fill([true, sun.r + 30]));
+    expect([sun.rings, sun.R, sun.rim]).toEqual([[sun.r + 30], sun.r + 30, sun.r + 38]);
+    expect([scene.entries.map((e) => e.source), scene.exits.map((e) => e.target)]).toEqual([["in_progress"], ["done"]]);
   });
-});
 
-describe("a task's trail on a state level", () => {
-  it("lists each body the task moved to while the page was open, in order, and none from before it loaded", () => {
-    expect(build(inProgressSky(), { kind: "state", id: "in_progress" }).hostTrail!("PROJ-1")).toEqual([]);
+  it("is also how a state reads until its first machine's read lands, so its level is never blank", () => {
+    const sky = boardSky();
+    sky.S.subs.review = ["unread"];
+    const scene = build(sky, { kind: "state", id: "review" });
 
-    const scene = build(inProgressSky([["OPEN", 1005]]), { kind: "state", id: "in_progress" });
+    expect([scene.sun?.id, scene.top]).toEqual(["review", undefined]);
+  });
 
-    expect(scene.hostTrail!("PROJ-1")).toEqual([{ at: 1010, host: "triaging-cr-reviews" }]);
+  it("is the only kind with a sun: a state with machines draws their ledger and no ring of bodies", () => {
+    const scene = build(inProgressSky(), { kind: "state", id: "in_progress" });
+
+    expect([scene.top?.machine, scene.sun, scene.tasks]).toEqual(["in-progress", null, []]);
   });
 });
 
@@ -874,11 +688,6 @@ describe("a flow shared by two Board states", () => {
 
   it("draws every task when no host is named", () => {
     expect(ids()).toEqual(["T-1", "T-2", "T-3"]);
-  });
-
-  it("sizes the flow's moon on each host by that host's tasks", () => {
-    const orbiting = (state: string) => build(shared(), { kind: "state", id: state }).planets.find((p) => p.name === "ci")?.n;
-    expect([orbiting("in_progress"), orbiting("review")]).toEqual([1, 2]);
   });
 });
 

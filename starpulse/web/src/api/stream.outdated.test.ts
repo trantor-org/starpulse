@@ -39,7 +39,8 @@ describe("openStream on a page older than the served release", () => {
 
   it("keeps reconnecting after a 422 that does not call the client stale", async () => {
     const s = open({ ...REFUSAL, client_stale: null });
-    await vi.advanceTimersByTimeAsync(2 * RETRY_CAP_MS);
+    // Good reads reset the backoff, so reconnects come 1 ms apart: a long advance runs thousands of them.
+    await vi.advanceTimersByTimeAsync(10);
 
     expect(s.streams()).toBeGreaterThan(1);
     expect(pageBuild.outdated()).toBe(false);

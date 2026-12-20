@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import capture from "./fixtures/events-snapshot.json";
+import { withLedgers } from "../tests/ledgerOf";
 import type { Snapshot } from "../api";
 import { build } from "./scene";
 import { merge, Moves } from "./sky";
 
 // a drill-down of the captured live snapshot's phase flows
-const snap = capture as unknown as Snapshot;
+const snap = withLedgers(capture as unknown as Snapshot);
 const drill = (flow: string, scale: number) => {
   const S = merge(snap), moves = new Moves();
   moves.observe(S, snap.now ?? 0);

@@ -20,13 +20,14 @@ Transport = Callable[[str, str, dict | None], tuple[int, dict]]
 
 @dataclass(frozen=True)
 class Reply:
-    """An answer to a conditional request: the status (304 when the ETag still holds), the decoded body, the ETag and the
-    path of the next page of a list."""
+    """An answer to a conditional request: the status (304 when the ETag still holds), the decoded body, the ETag, the
+    path of the next page of a list and, on a rate-limit refusal, the epoch second the quota is back."""
 
     status: int
     body: dict
     etag: str | None = None
     next: str | None = None
+    until: float | None = None
 
 
 #: `(method, path, etag)` to the GitHub REST API: `etag` is sent as `If-None-Match`, and a 304 spends no rate limit.
@@ -190,7 +191,8 @@ def connect_client(
             headers["If-None-Match"] = etag
         response = _open(method, base + path, path, timeout, caller, headers=headers)
         if not response.is_success:
-            return Reply(response.status_code, {}, etag if response.status_code == 304 else None)
+            until = _reset_of(response.headers, time.time()) if response.status_code in (403, 429) else None
+            return Reply(response.status_code, {}, etag if response.status_code == 304 else None, until=until)
         try:
             decoded = json.loads(response.content) if response.content else {}
         except json.JSONDecodeError as exc:

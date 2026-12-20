@@ -1,6 +1,6 @@
 // Where everything on a level sits, ported from the approved round-13 mockup:
 // the Board's states as galaxies, a state's
-// lifecycle system as planets round its machine, and one machine's states.
+// lifecycle machine as a ledger, and one machine's states.
 import type { HPlace } from "./transit";
 import { topOf, type Level } from "./levels";
 import { ledgerTop, sizes as ledgerSizes, type LedgerTop } from "../features/level/machineLedger";
@@ -10,7 +10,7 @@ import { laneContent } from "../features/level/machineScroll";
 import { rankRows } from "../features/level/machineRows";
 import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
-import { countText, countOn, daily, entry, HOUR, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
+import { countText, daily, entry, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
 import type { BoardLevel, BoardPlace, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
@@ -37,7 +37,7 @@ export interface Curve {
   c: Pt;
   p1: Pt;
 }
-/** Anything tasks orbit: a Board state, a state level's sun, or a lifecycle machine. */
+/** Anything tasks orbit: a Board state or a state level's sun. */
 export interface Host extends Pt {
   name: string;
   R: number;
@@ -45,9 +45,6 @@ export interface Host extends Pt {
   color?: string;
   rim?: number;
   rings?: number[];
-  states?: Record<string, MState>;
-  /** The Board state a moon or sub-state belongs to; its tasks stay with that state while the state holds them. */
-  parent?: Galaxy;
 }
 export interface Galaxy extends Host {
   id: string;
@@ -59,42 +56,14 @@ export interface Galaxy extends Host {
   color: string;
   final: boolean;
   subs: string[];
-  moonR: number;
+  hangarR: number;
   visR: number;
-  /** Where its paths end: just outside what it draws, which is its sun, its outermost ring of tasks or, where machines map, its moons' orbits. */
+  /** Where its paths end: just outside what it draws, which is its sun or its outermost ring of tasks. */
   edge: number;
   /** The lines of its name and count, stacked about its centre inside its sun. */
   text: SunLine[];
   /** The events that take the state back to itself: drawn nowhere, listed in the state's tooltip, as a machine level lists them. */
   loops: string[];
-  /** How far the state's moon names reach right and left of its centre. */
-  reach: [number, number];
-}
-/** A lifecycle machine of a Board state: a still moon in a label row on the state's dashed ring. */
-export interface Moon extends Host {
-  parent: Galaxy;
-  /** The machine's name past its sub-state chain: `machine › sub-state · sub-state`. */
-  label: string;
-  /** Tasks working the machine outside its sub-states. */
-  n: number;
-  nStates: number;
-  /** How far the sub-state chain runs out past the moon's own orbits. */
-  ext: number;
-  chain: SubState[];
-  /** A paging control standing in for the lifecycle machines not drawn on this page. */
-  pager?: Pager;
-}
-/** A state of a machine that opens a child machine, drawn in its machine's row beside the moon. */
-export interface SubState extends Host {
-  parent: Galaxy;
-  machine: string;
-  state: string;
-  /** The child machine the state opens, and when it runs. */
-  child: string;
-  when: string;
-  n: number;
-  /** The body before it in the row: the moon, or the sub-state ahead of it. */
-  prev: Host;
 }
 export interface Sun extends Host {
   id: string;
@@ -116,12 +85,8 @@ export interface MState extends Pt {
   machine: string;
   n: number;
   color: string;
-  mini?: boolean;
   /** The events that take the state back to itself: drawn nowhere, listed in the state's tooltip. */
   loops: string[];
-  dx?: number;
-  dy?: number;
-  lab?: Pt;
 }
 export interface MEdge extends Transition {
   machine: string;
@@ -129,42 +94,6 @@ export interface MEdge extends Transition {
   bend?: number;
   a?: MState;
   b?: MState;
-}
-export interface Planet extends Host {
-  primary: boolean;
-  states: Record<string, MState>;
-  edges: MEdge[];
-  n: number;
-  outer?: number;
-  anchor?: MState;
-  when?: string;
-  /** A skill machine of a state level: a small named body in a row beside the primary, not a planet of its own. */
-  moon?: boolean;
-  /** A state of a skill machine that opens a child machine: a small body in its machine's row, named `machine>state`. */
-  subState?: boolean;
-  machine?: string;
-  state?: string;
-  /** The child machine a sub-state opens and when it runs, and the name it shows. */
-  flow?: string;
-  title?: string;
-  /** A moon's sub-states, outward along its row, and the name drawn past them: `machine › sub-state · sub-state`. */
-  chain?: Planet[];
-  label?: string;
-  /** How far the chain runs out past the moon's own orbits. */
-  ext?: number;
-  /** The body before this one in its row: the moon, or the sub-state ahead of it. */
-  prev?: Planet;
-  /** A paging control standing in for the lifecycle machines not drawn on this page. */
-  pager?: Pager;
-}
-/** One of a paged state's two pager nodes: back (d -1) or forward (d 1), standing in for the hidden machines its turn reaches sooner. */
-export interface Pager {
-  sid: string;
-  page: number;
-  pages: number;
-  d: -1 | 1;
-  hidden: string[];
-  title: string;
 }
 /** One Board path per ordered pair of states: every event between them, and every writer with the event it writes. */
 export const merged = (trs: Transition[], writers: Record<string, Writer[]>): BEdge[] => {
@@ -189,12 +118,6 @@ export interface BEdge extends Transition, Partial<Curve> {
   lab?: { name: string; x: number; y: number; align?: "left" | "right" };
   /** On the Review level: where the server docked the path on the sun and which side of the sky it runs to, in sky units. */
   reach?: { dock: Pt; y: number; side: number; bend: number; into: boolean };
-}
-export interface Hop extends Curve {
-  from: string;
-  to: string;
-  back: boolean;
-  busy?: boolean;
 }
 export interface Arrive extends Pt {
   r?: number;
@@ -250,8 +173,6 @@ export interface NameBox {
 export interface Scene {
   w: number;
   h: number;
-  /** The Board prints its moon names cut to NAME_MAX, so every state keeps its footprint whatever machines it holds. */
-  clipped?: boolean;
   /** The Board's type scale against its 13 px state names: 0.45 of the sun's screen radius, 12 to 20 px. The page's text size multiplies it. */
   labelScale?: number;
   /** One screen pixel of type in sky units at the fitted zoom, the page's text size included: what a label's box is sized by before it draws. */
@@ -264,22 +185,12 @@ export interface Scene {
   machineTasks: MachineTask[];
   mStates: Record<string, MState>;
   mEdges: MEdge[];
-  planets: Planet[];
-  moons: Moon[];
-  subStates: SubState[];
   sun: Sun | null;
   machine: string | null;
-  pivot: Host | null;
-  hops: Hop[];
   entries: BEdge[];
   exits: BEdge[];
   box?: [number, number, number, number];
   sid?: string;
-  hostAt?: (id: string, t: number) => string;
-  /** The bodies a state level's task moved through, each with the time it got there: its back trace. */
-  hostTrail?: (id: string) => { at: number; host: string }[];
-  /** A line of type's height in world units at the state level's fit zoom. */
-  moonLH?: number;
   /** A state level that opens a primary machine: that machine drawn across the top in screen pixels, over `mStates`, `mEdges` and `machineTasks`. */
   top?: MachineTop;
   /** The In Progress level: the working state's phases as `galaxies`, drawn as the Board draws its states. */
@@ -327,8 +238,6 @@ export interface Ctx {
   T: number;
   /** The Board state a machine level opens under; a machine several states open shows only that state's tasks. */
   host?: string;
-  /** The selected zero-based machine page for each Board state. */
-  pages?: Record<string, number>;
   /** The value a layout value `v` named `key` shows: the renderer eases it from the value it showed when a snapshot changes it. The layout
    *  computes its targets from the true sizes, so an eased value never moves another's target. */
   ease?: (key: string, v: number) => number;
@@ -375,9 +284,6 @@ export const nearestWithin = <T>(items: Iterable<T>, dist: (t: T) => number, ban
   return best;
 };
 export const textW = (s: string, size: number) => s.length * size * 0.56 + 6;
-/** A moon's name as printed on a crowded Board (`Scene.clipped`): past NAME_MAX characters it ends in an ellipsis, so a name reaches only so far toward the next state. */
-export const NAME_MAX = 10;
-export const clip = (s: string) => (s.length > NAME_MAX ? `${s.slice(0, NAME_MAX - 1)}…` : s);
 
 /** The events a machine takes from one of its states back to the same state. */
 const loopsOf = (flow: { machine: { transitions: Transition[] } }, id: string) => flow.machine.transitions.filter((t) => t.source === id && t.target === id).map((t) => t.event);
@@ -395,10 +301,9 @@ export const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" 
 /** A Board state's count line: its tasks, and its lifecycles when it holds any. */
 export const tally = (g: { n: number; today?: number; subs: unknown[] }) => `${countText(g.n, g.today)}${g.subs.length ? ` · ${counted(g.subs.length, "lifecycle")}` : ""}`;
 /**
- * A machine state's radius from its task count, growing with its square root to a fixed maximum (near 150 tasks on a machine level, 55 inside
- * a planet).
+ * A machine state's radius from its task count, growing with its square root to a fixed maximum (near 150 tasks).
  */
-export const stateR = (s: MState) => (s.mini ? Math.min(12, 3 + 1.2 * Math.sqrt(s.n)) : Math.min(40, 10 + 2.4 * Math.sqrt(s.n)));
+export const stateR = (s: MState) => Math.min(40, 10 + 2.4 * Math.sqrt(s.n));
 /** A task's angle on its orbit at page time `t`: a frozen task holds its slot. */
 export const orbitAngle = (k: { a0: number; w: number; frozen?: unknown }, t: number) => (k.frozen ? k.a0 : k.a0 + k.w * t);
 
@@ -407,11 +312,6 @@ export const taskSlot = (R: number, k: number) => {
   const per = Math.max(8, Math.floor((TAU * R) / 8)), ring = Math.floor(k / per);
   return { t: ((k % per) / per) * TAU - Math.PI / 2 + ring * 0.2, rr: R + ring * 7 };
 };
-const boxOf = (pts: number[][]): [number, number, number, number] => [
-  Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])),
-];
-/** A sun's radius: `min` until its `n` tasks, `gap` apart on the ring `pad` outside it, would need a second ring; past that, the radius that holds them in one. */
-export const oneRing = (n: number, gap: number, pad: number, min: number) => Math.max(min, Math.ceil((n * gap) / TAU) - pad);
 
 /** Where a path bending through a point meets `g`'s rim: the point on the rim facing it. */
 const rimOf = (g: Galaxy) => (c: Pt) => {
@@ -438,17 +338,12 @@ export function rings(n: number, r0: number, gap: number, ringGap: number) {
   return { slots, radii, outer: radii.length ? radii[radii.length - 1] : r0 };
 }
 
-/**
- * A Board state's footprint in sky units, at the sun's own size (SUN_R): its tasks ring the sun from task0 to task1, a moon and its tasks reach
- * `moon`, a sub-state and its tasks `sub`. Every state takes the same one, busy or empty; MOONS moons sit on its ring where machines map.
- */
-const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38, moon: 18, sub: 16 };
+/** A Board state's footprint in sky units, at the sun's own size (SUN_R): its tasks ring the sun from task0 to task1, busy or empty. */
+const FOOT = { task0: SUN_R + 14, task1: SUN_R + 38 };
 /** The phase whose sun the qa lenses circle, the lens ring's radius at the sun's own size, and the gap between round lanes. */
 const QA_PHASE = "qa", LENS_R = 96, LANE_GAP = 13, LANES = 3;
 /** The least dot and ring gap a Board state's tasks pack to inside its band, in sky units: a fuller state adds rings, never a wider band. */
 const LEAST_GAP = 2.5;
-/** The machines a Board state's ring holds before the rest page: its primary and the MOONS - 1 on the page. */
-export const MOONS = 8;
 /**
  * The dot and ring gaps that hold `n` bodies in rings from r0 out to r1: a fuller body adds rings inside its band, closer together, never past it,
  * and never closer than LEAST_GAP.
@@ -486,43 +381,11 @@ function fitted<T extends BoardLevel>(layouts: T[], W: number, H: number): { lev
   return level ? { level, zoom: zooms[levels.indexOf(level)] } : null;
 }
 
-export const PAGE_SIZE = 12;
-
-/** The lifecycle machines visible on one page of `size`; the primary machine is supplied separately and is never paged. */
-export function paged(sid: string, list: string[], at = 0, size = PAGE_SIZE) {
-  const pages = Math.ceil(list.length / size);
-  if (pages <= 1) return { shown: list, hidden: [] as string[], pagers: [] as Pager[] };
-  const page = ((at % pages) + pages) % pages, shown = list.slice(page * size, page * size + size), hidden = list.filter((n) => !shown.includes(n));
-  // a hidden machine goes to the node whose turns reach its page sooner, forward on a tie
-  const back = (i: number) => (page - Math.floor(i / size) + pages) % pages < (Math.floor(i / size) - page + pages) % pages;
-  const pagers = ([-1, 1] as const).map((d): Pager => {
-    const to = (page + d + pages) % pages + 1;
-    return { sid, page, pages, d, hidden: list.filter((n, i) => hidden.includes(n) && back(i) === (d < 0)), title: d < 0 ? `‹ ${to}/${pages}` : `${to}/${pages} ›` };
-  });
-  return { shown, hidden, pagers };
-}
-
-/** The selected page after using one pager node. */
-export const turnPage = (pager: Pager) => (pager.page + pager.d + pager.pages) % pager.pages;
-
-/** How far either side of the ring's bottom its two pager nodes sit: clear of each other's orbit, and of the lowest machine rows. */
-const pagerDx = (ring: number, orbit: number) => Math.max(0.3 * ring, orbit + 3);
-
 /** Lay a level out for a W x H canvas. */
 export function build(ctx: Ctx, l: Level): Scene {
-  const scene = layoutLevel(ctx, l), pager = l.kind === "state" ? scene.planets.find((p) => p.pager)?.pager : undefined;
-  // the view fits the frame, so a paged state is framed for every page: turning one never moves what is drawn on screen
-  if (pager) {
-    const boxes = Array.from({ length: pager.pages }, (_, i) => (i === pager.page ? scene : layoutLevel({ ...ctx, pages: { ...ctx.pages, [pager.sid]: i } }, l)).box!);
-    scene.box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
-  }
-  return scene;
-}
-
-function layoutLevel(ctx: Ctx, l: Level): Scene {
-  const { S, moves, W, H, T } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), EVENTS = moves.events, board = S.board, SUBS = S.subs;
+  const { S, moves, W, H } = ctx, ease = ctx.ease ?? ((_key: string, v: number) => v), EVENTS = moves.events, board = S.board, SUBS = S.subs;
   const stateName = (id: string) => board.machine.states.find((s) => s.id === id)?.name || id;
-  const scene: Scene = { w: 2460, h: 1340, galaxies: {}, bEdges: [], tasks: [], machineTasks: [], mStates: {}, mEdges: [], planets: [], moons: [], subStates: [], sun: null, machine: null, pivot: null, hops: [], entries: [], exits: [] };
+  const scene: Scene = { w: 2460, h: 1340, galaxies: {}, bEdges: [], tasks: [], machineTasks: [], mStates: {}, mEdges: [], sun: null, machine: null, entries: [], exits: [] };
   const attach = (list: RawTask[], host: Host, r0: number, gap: number, ringGap: number, big: boolean, speed = 1) => {
     const o = rings(list.length, r0, gap, ringGap);
     list.forEach((a, i) => scene.tasks.push({ ...a, host, ...o.slots[i], w: o.slots[i].w * speed, big, x: host.x, y: host.y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [] }));
@@ -540,8 +403,8 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const initial = new Set(states.filter(entry).map((s) => s.id)), final = new Set(states.filter((s) => s.final).map((s) => s.id));
     board.agents.forEach((a) => initial.has(a.state) || stale(S, a) || (byState[a.state] ||= []).push(a));
     for (const [sid, list] of Object.entries(S.today)) if (final.has(sid)) (byState[sid] ||= []).push(...list.filter((t) => !byState[sid]?.some((a) => a.id === t.id)));
-    // A task orbits the deepest body this level draws that it is in: the sub-state its ride holds (a CHILD entry, pr_opened while a PR
-    // is open), else the moon of the machine it works when that is not its state's primary, else its state.
+    // A state's sun holds only the tasks no deeper body has: the sub-state a task's ride holds (a CHILD entry, pr_opened while a PR is open),
+    // else the machine it works when that is not its state's primary.
     const flowsOf = (sid: string) => (SUBS[sid] || []).filter((f) => S.flows[f]);
     const subStatesOf = (f: string) => S.flows[f].machine.states.filter((q) => S.child[f]?.[q.id]);
     const deepest = (a: RawTask): { flow: string; state?: string } | null => {
@@ -583,7 +446,6 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const w = ease("sky.w", sw);
     scene.w = w;
     scene.h = Math.round(w / (W / H));
-    scene.clipped = true;
     scene.labelScale = labelScale(zoom);
     scene.px = (ctx.scale ?? 100) / 100 / zoom;
     // the layout sits in the middle of the sky the canvas's shape leaves round it
@@ -603,7 +465,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       if (!q) continue;
       const { ps: phs, here } = held.get(st.id)!, x = ease(`${st.id}.x`, q.x + ox), y = ease(`${st.id}.y`, q.y + oy), r = ease(`${st.id}.r`, q.r), R = ease(`${st.id}.R`, q.R), outer = FOOT.task1 + q.r - SUN_R;
       target.set(st.id, { x: q.x + ox, y: q.y + oy });
-      const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, moonR: 0, visR: 0, edge: R, text: textOf(st, q), reach: [R, R], loops: [] };
+      const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, hangarR: 0, visR: 0, edge: R, text: textOf(st, q), loops: [] };
       const d = q.r - SUN_R, r0 = phs.length ? FREE + d : FOOT.task0 + d, r1 = phs.length ? SUN_R + d + 12 : outer;
       // a task on a machine step rides that machine's branch (transit.ts places it); only the rest orbit the sun
       const hOf = new Map<RawTask, HPlace>(), f0 = flowsOf(st.id)[0];
@@ -617,7 +479,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
         }
       const free = (byState[st.id] || []).filter((a) => !hOf.has(a) && (!a.today || here.includes(a)));
       const fit = pack(free.length, r0, r1, 11, 12), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : q.r;
-      g.moonR = ease(`${st.id}.moonR`, outer + 16);
+      g.hangarR = ease(`${st.id}.hangarR`, outer + 16);
       g.edge = ease(`${st.id}.edge`, f0 ? Math.max(52 + d, ring + 10) : ring + 10);
       g.visR = outer + 7; // a task hopping in orbits on the outer edge
       scene.galaxies[st.id] = g;
@@ -638,23 +500,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     }
   }
 
-  // a lifecycle machine as a small solar system: its states on a ring (offsets from the planet centre), its transitions as chords
-  function planet(name: string, cx: number, cy: number, R: number, primary: boolean, host?: string): Planet {
-    const flow = S.flows[name] ?? { name, machine: { states: [], transitions: [] }, agents: [] }, st = flow.machine.states, out: Record<string, MState> = {}, counts: Record<string, number> = {}, agents = hosted(S, name, host);
-    agents.forEach((a) => (counts[a.state] = (counts[a.state] || 0) + 1));
-    st.forEach((s, i) => {
-      const t = (i / st.length) * TAU - Math.PI / 2;
-      out[s.id] = { id: s.id, name: s.name, final: s.final, initial: s.initial, machine: name, n: counts[s.id] || 0, loops: loopsOf(flow, s.id), mini: true,
-        dx: Math.cos(t) * R, dy: Math.sin(t) * R, x: 0, y: 0, color: RAMP[Math.round((i / st.length) * (RAMP.length - 1))] };
-    });
-    const p: Planet = { name, R, primary, states: out, edges: flow.machine.transitions.map((t) => ({ ...t, machine: name, a: out[t.source], b: out[t.target] })), n: agents.length, x: 0, y: 0 };
-    place(p, cx, cy);
-    return p;
-  }
 
-  // State level: the state's primary lifecycle machine sits at the centre with the machines its tasks open (skills) around it, joined by
-  // paths as the Board joins its states; a state with no machines is a small sun. Each task orbits the machine it is working in, else the
-  // primary. The Board transitions into and out of the state run as paths off the left and right edges.
   // The Review level: the server's sun and lines, its tasks still round the sun (a Review task only waits on its pull request).
   function buildReview(rv: ReviewLevel) {
     scene.h = rv.height;
@@ -663,7 +509,6 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const ox = (scene.w - rv.width) / 2, n = stateCount(S, rv.state), pt = (p: Pt): Pt => ({ x: p.x + ox, y: p.y });
     const sun: Sun = { id: rv.state, name: stateName(rv.state), final: false, x: rv.sun.x + ox, y: rv.sun.y, r: rv.sun.r, R: 0, n, color: BOARD_COLOR[rv.state] ?? MUTED, text: rv.sun.lines.map((l) => (l.sub ? { ...l, text: String(n) } : l)) };
     scene.sun = sun;
-    scene.pivot = sun;
     sun.R = attach(board.agents.filter((a) => a.state === rv.state && !stale(S, a)), sun, sun.r + 12, 9, 9, false, 0);
     sun.rim = sun.R + 8;
     // the fit frames the sky at the scale the design draws it, 1:1 on the canvas it was drawn for
@@ -690,7 +535,6 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const { level, zoom } = fit, sw = (0.94 * W) / zoom, w = ease("sky.w", sw), ids = level.states.map((q) => q.id);
     scene.w = w;
     scene.h = Math.round(w / (W / H));
-    scene.clipped = true;
     scene.labelScale = labelScale(zoom);
     scene.px = (ctx.scale ?? 100) / 100 / zoom;
     const ox = (sw - level.width) / 2, oy = (sw * (H / W) - level.height) / 2, unit = (labelScale(level.zoom) * (SCALE.max / 100)) / level.zoom;
@@ -718,7 +562,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       // the layout reserves the Board's count lines under the name; a phase has one count, so the first holds it and the rest stay empty
       let counted = false;
       const text = q.lines.map((l) => ({ text: l.sub ? (counted ? "" : ((counted = true), countText(here.length))) : l.text, size: l.size / unit, y: l.y / unit, sub: l.sub }));
-      const g: Galaxy = { id: q.id, name: q.lines.filter((l) => !l.sub).map((l) => l.text).join(" "), x, y, r, n: here.length, color: PHASE, final: false, subs: [], R, moonR: 0, visR: outer + 7, edge: R, text, reach: [R, R], loops: [] };
+      const g: Galaxy = { id: q.id, name: q.lines.filter((l) => !l.sub).map((l) => l.text).join(" "), x, y, r, n: here.length, color: PHASE, final: false, subs: [], R, hangarR: 0, visR: outer + 7, edge: R, text, loops: [] };
       const free = here.filter((a) => !riding.has(a));
       if (q.id === QA_PHASE && lenses.length) {
         // qa: a task sits on the lane of its round (r1 innermost, r3 holding round 3 and beyond), the lenses at even angles round the sun
@@ -733,7 +577,7 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
       }
       const packed = pack(free.length, FOOT.task0 + d, outer, 11, 12), ring = scene.lens?.host === g ? scene.lens.lanes[LANES - 1] : free.length ? attach(free, g, FOOT.task0 + d, packed.gap, packed.ringGap, false) : q.r;
       g.edge = ease(`${q.id}.edge`, here.length > free.length ? Math.max(52 + d, ring + 10) : ring + 10);
-      g.moonR = ease(`${q.id}.moonR`, outer + 16);
+      g.hangarR = ease(`${q.id}.hangarR`, outer + 16);
       scene.galaxies[q.id] = g;
       for (const a of here) if (riding.has(a)) scene.tasks.push({ ...a, host: g, R: 0, a0: 0, w: 0, big: false, s: 1, x, y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [], h: riding.get(a)!.h });
     }
@@ -757,141 +601,23 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
   function buildState(sid: string) {
     if (sid === S.roles.working) return buildProgress(sid);
     if (S.review?.state === sid) return buildReview(S.review);
-    const subs = (SUBS[sid] || []).filter((f) => S.flows[f]), bevOf = (id: string) => EVENTS.filter((e) => e.machine === "board" && e.task === id);
+    const bevOf = (id: string) => EVENTS.filter((e) => e.machine === "board" && e.task === id);
     // a task in the state or passing through it is drawn once, and on a terminal state a day's arrival there only when it is neither; a starting
     // state draws none
     const st = board.machine.states.find((s) => s.id === sid), here = st?.initial ? [] : board.agents.filter((a) => (a.state === sid && !stale(S, a)) || bevOf(a.id).some((e) => e.from === sid || e.to === sid));
     const today = S.today[sid] ?? [], list = [...here, ...(st?.final ? today.filter((t) => !here.some((a) => a.id === t.id)) : [])];
-    scene.h = subs.length ? 1300 : 820;
-    scene.w = Math.max(subs.length ? 1800 : 1000, Math.round((scene.h * W) / H));
     scene.sid = sid;
-    const cx0 = scene.w / 2, cy0 = scene.h / 2;
-    if (!subs.length) {
+    // a state with lifecycle machines draws only its first machine's ledger over the whole level (buildTop), so only a state with none has a sun
+    if (!S.flows[topOf(SUBS, { kind: "state", id: sid }) ?? ""]) {
+      scene.h = 820;
+      scene.w = Math.max(1000, Math.round((scene.h * W) / H));
+      const cx0 = scene.w / 2, cy0 = scene.h / 2;
       const n = stateCount(S, sid);
       const sun: Sun = { id: sid, name: stateName(sid), final: !!st?.final, today: st && daily(st) ? todayCount(S, sid) : undefined, x: cx0, y: cy0, r: SUN_R, R: 0, n, color: BOARD_COLOR[sid] ?? MUTED };
       scene.sun = sun;
-      scene.pivot = sun;
-      sun.R = attach(list, sun, sun.r + 30, 16, 16, true);
+        sun.R = attach(list, sun, sun.r + 30, 16, 16, true);
       sun.rim = sun.R + 8;
       scene.box = [sun.x - sun.R - 120, sun.y - sun.R - 120, sun.x + sun.R + 120, sun.y + sun.R + 120];
-    } else {
-      // the skill machines are moons: small named bodies the primary's machine opens, held still in rows once their orbits are known
-      const allSkills = subs.slice(1), pg = paged(sid, allSkills, ctx.pages?.[sid] ?? 0), skills = pg.shown, pivot = planet(subs[0], cx0, cy0, 104, true, sid);
-      const moons = skills.map((name) => Object.assign(planet(name, 0, 0, 9, false, sid), { moon: true }));
-      for (const pager of pg.pagers) moons.push({ name: pager.title, label: pager.title, pager, moon: true, primary: false, R: 9, x: 0, y: 0, states: {}, edges: [], chain: [], n: 0 });
-      scene.pivot = pivot;
-      // a skill machine's sub-states (its states that open a child machine) are small bodies in a chain beside its moon, each opening that machine
-      const chains = moons.filter((p) => !p.pager).flatMap((p) => {
-        const qs = S.flows[p.name].machine.states.filter((q) => S.child[p.name]?.[q.id]);
-        p.chain = qs.map((q) => ({ name: `${p.name}>${q.id}`, title: q.name.replace(/^Pr /, "PR "), machine: p.name, state: q.id, flow: S.child[p.name][q.id].machine, when: S.child[p.name][q.id].when, subState: true,
-          primary: false, R: 6, x: 0, y: 0, states: {}, edges: [], n: countOn(S, p.name, sid, q.id) }));
-        if (p.chain.length) p.label = `${p.name} › ${p.chain.map((b) => b.title).join(" · ")}`;
-        return p.chain;
-      });
-      scene.planets.push(pivot, ...moons, ...chains);
-      // a task orbits the deepest body drawn that it is in: the sub-state its latest move left it in, else the moon of the skill machine it works,
-      // else the primary. Before any move it stands where the page found it; it gets a place on each body it visits and hops between them as it moves
-      const rawHostAt = (id: string, t: number) => {
-        const e = EVENTS.findLast((e) => e.task === id && e.at <= t && subs.includes(e.machine)), p = moves.placed[id];
-        const at = e ? { machine: e.machine, to: e.to } : p && subs.includes(p.flow) ? { machine: p.flow, to: p.state } : null;
-        return at && at.machine !== subs[0] && S.child[at.machine]?.[at.to] ? `${at.machine}>${at.to}` : at?.machine || subs[0];
-      };
-      // a task in a hidden machine orbits the pager node standing in for it
-      const shown = (name: string) => pg.pagers.find((pager) => pager.hidden.includes(name.split(">")[0]))?.title ?? name;
-      scene.hostAt = (id: string, t: number) => shown(rawHostAt(id, t));
-      // on the primary, the trail names the primary's state (`in-progress#pr_opened`), so its moves inside the primary are hops too
-      scene.hostTrail = (id: string) =>
-        EVENTS.filter((e) => e.task === id && subs.includes(e.machine))
-          .map((e) => ({ at: e.at, host: e.machine === subs[0] && pivot.states[e.to] ? `${subs[0]}#${e.to}` : scene.hostAt!(id, e.at) }))
-          .filter((r, i, all) => r.host !== all[i - 1]?.host);
-      const rawVisits = list.map((a) => {
-        const seen = new Set([rawHostAt(a.id, T - HOUR), rawHostAt(a.id, T)]);
-        for (const e of EVENTS) if (e.task === a.id && e.at >= T - HOUR && subs.includes(e.machine)) seen.add(rawHostAt(a.id, e.at));
-        return seen;
-      });
-      const byPlanet = new Map<Planet, RawTask[]>(scene.planets.map((p) => [p, []]));
-      list.forEach((a, i) => {
-        const seen = new Set([...rawVisits[i]].map(shown));
-        for (const name of seen) byPlanet.get(scene.planets.find((p) => p.name === name)!)!.push(a);
-      });
-      // the primary grows, its states with it, until its tasks circle it in one ring
-      const grown = oneRing(byPlanet.get(pivot)!.length, 17, 36, pivot.R);
-      for (const q of Object.values(pivot.states)) [q.dx, q.dy] = [(q.dx! * grown) / pivot.R, (q.dy! * grown) / pivot.R];
-      pivot.R = grown;
-      place(pivot, cx0, cy0);
-      for (const [p, ts] of byPlanet) {
-        const small = p.moon || p.subState, [r0, gap, ringGap, pad] = small ? [p.R + 10, 9, 8, 4] : [p.R + 36, 17, 15, 14];
-        p.outer = ts.length ? attach(ts, p, r0, gap, ringGap, true, 4) : p.R + pad;
-        p.rim = p.outer + (small ? 3 : 8);
-      }
-      // the moons alternate right and left of the primary, then upper and lower, and stack in rows from the band beside the primary out to
-      // four-fifths of the ring, so the Board paths keep the band and the DAGs keep the space above and below. A row is a line of type or the
-      // moon's orbit, whichever is taller (type holds its screen size, so its height is estimated at the fit zoom); the ring grows until every
-      // quarter's rows fit
-      const shownMoons = moons.filter((p) => !p.pager), band = pivot.rim! + 70, quads = [0, 1].flatMap((sd) => {
-        const l = shownMoons.filter((_, i) => i % 2 === sd);
-        return [l.filter((_, i) => i % 2 === 0), l.filter((_, i) => i % 2)];
-      });
-      // a row holds a moon and its sub-states, so it is as tall as the largest of their orbits
-      const rowRim = (p: Planet) => 2 * Math.max(p.rim!, ...p.chain!.map((b) => b.rim!)) + 6;
-      const count = (names: string[]) => rawVisits.filter((visit) => names.some((name) => visit.has(name))).length;
-      const measuredOrbit = (n: number, r: number, r0: number, pad: number) => (n ? rings(n, r0, r, r - 1).outer : r) + pad;
-      const measuredRim = (name: string) => {
-        const qs = S.flows[name].machine.states.filter((q) => S.child[name]?.[q.id]);
-        const own = measuredOrbit(count([name]), 9, 19, 4), subs = qs.map((q) => measuredOrbit(count([`${name}>${q.id}`]), 6, 16, 4));
-        return 2 * Math.max(own, ...subs) + 6;
-      };
-      const pageQuads = Array.from({ length: pg.pagers[0]?.pages ?? 1 }, (_, i) => paged(sid, allSkills, i).shown.map(measuredRim)).flatMap((rims) =>
-        [0, 1].flatMap((sd) => {
-          const side = rims.filter((_, j) => j % 2 === sd);
-          return [side.filter((_, j) => j % 2 === 0), side.filter((_, j) => j % 2)];
-        }));
-      let Rm = 440, lh = 20;
-      for (let i = 0; i < 8; i++) {
-        lh = 17 / Math.min((0.94 * W) / (2 * (Rm + 260)), (0.94 * H) / (2 * (Rm + 90)));
-        Rm = Math.max(440, ...pageQuads.map((q) => (band + q.reduce((a, rim) => a + Math.max(lh, rim), 0)) / 0.8));
-      }
-      quads.forEach((q, qi) => {
-        const sx = qi < 2 ? 1 : -1, sy = qi % 2 ? 1 : -1, rows = q.map((p) => Math.max(lh, rowRim(p))), gap = (0.8 * Rm - band - rows.reduce((a, b) => a + b, 0)) / Math.max(1, q.length);
-        let y = band;
-        q.forEach((p, j) => {
-          y += gap / 2 + rows[j] / 2;
-          place(p, cx0 + sx * Math.sqrt(Rm * Rm - y * y), cy0 + sy * y);
-          y += rows[j] / 2 + gap / 2;
-        });
-      });
-      scene.moonLH = lh;
-      // the two pager nodes sit on the bottom of the ring, clear of each other at their busiest orbit across the pages
-      const pagerOrbit = Math.max(0, ...Array.from({ length: pg.pagers[0]?.pages ?? 0 }, (_, i) => paged(sid, allSkills, i).pagers).flat().map((pager) =>
-        measuredOrbit(rawVisits.filter((visit) => [...visit].some((name) => pager.hidden.includes(name.split(">")[0]))).length, 9, 19, 4)));
-      for (const p of moons) if (p.pager) {
-        const dx = p.pager.d * pagerDx(Rm, pagerOrbit + 3);
-        place(p, cx0 + dx, cy0 + Math.sqrt(Rm * Rm - dx * dx));
-      }
-      for (const p of moons) {
-        const sd = p.x < cx0 ? -1 : 1;
-        let c = p.rim!, prev: Planet = p;
-        for (const b of p.chain!) {
-          c += 8;
-          place(b, p.x + sd * (c + b.rim!), p.y);
-          b.prev = prev;
-          c += 2 * b.rim!;
-          prev = b;
-        }
-        p.ext = c - p.rim!;
-      }
-      // one path each way between the primary and each skill machine, rim to rim, bowed to opposite sides as the Board's paired transitions are
-      for (const q of scene.planets.slice(1).filter((q) => !q.subState && !q.pager))
-        for (const [a, b] of [[pivot, q], [q, pivot]]) {
-          const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, p0 = { x: a.x + ux * a.rim!, y: a.y + uy * a.rim! }, p1 = { x: b.x - ux * b.rim!, y: b.y - uy * b.rim! };
-          const m = Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.14;
-          scene.hops.push({ from: a.name, to: b.name, back: b === pivot, p0, p1, c: { x: (p0.x + p1.x) / 2 - uy * m, y: (p0.y + p1.y) / 2 + ux * m } });
-        }
-      scene.box = boxOf([
-        // every moon is named beside it; a pager node's orbit reaches below the ring
-        ...moons.flatMap((p) => [[p.x + (p.x < cx0 ? -1 : 1) * (p.rim! + (p.ext ?? 0) + 30 + (textW(p.label || p.name, 11.5) * lh) / 17), p.y], [p.x, p.y + p.rim!]]),
-        [pivot.x - pivot.outer! - 110, pivot.y - pivot.outer! - 50], [pivot.x + pivot.outer! + 110, pivot.y + pivot.outer! + 90],
-      ] as [number, number][]);
     }
     // the Board transitions into this state and out of it; edgePaths lays them out to the screen edges once the fit is known
     const tr = merged(board.machine.transitions.filter((t) => t.source !== t.target), S.writers);
@@ -913,13 +639,13 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
     const agents = hosted(S, name, ctx.host), tasks = tasksOf({ agents });
     const frame = { W, H, scale: ctx.scale ?? 100, measure: ctx.measure ?? ((t: string, px: number) => t.length * (px * 0.56 + 0.6)), ...ctx.chrome };
     // a machine opened from a row stands as tall as the machine it was opened from
-    const model = like && S.flows[like], height = model ? ledgerTop({ states: model.machine.states, transitions: model.machine.transitions, tasks: tasksOf(model), entered: [] }, frame).hdrB : undefined;
+    const model = like && S.flows[like], height = model ? ledgerTop({ states: model.machine.states, ledger: model.machine.ledger, tasks: tasksOf(model), entered: [] }, frame).hdrB : undefined;
     const entered = [...new Set([...Object.keys(S.child[name] ?? {}), ...Object.values(S.flows).flatMap((f) => (f.ties?.[0]?.machine === name && f.ties[0].state ? [f.ties[0].state] : []))])];
-    const top = ledgerTop({ states: flow.machine.states, transitions: flow.machine.transitions, tasks, entered }, { ...frame, height });
+    const top = ledgerTop({ states: flow.machine.states, ledger: flow.machine.ledger, tasks, entered }, { ...frame, height });
     const { fs } = ledgerSizes(ctx.scale ?? 100), laneTop = top.hdrB + 6, laneBottom = H - 50 * fs;
     const kids = S.tree.children[name] ?? [], phases = new Set(kids.map((c) => (kids.find((k) => k.state === c.state && k.machine === c.state) ?? kids.find((k) => k.state === c.state))!.machine));
     const only = ctx.only, ranked = rankRows(S.flows, name, ctx.held).filter((m) => !only || only.machines.includes(m));
-    const machines = ranked.map((m) => ({ name: m, states: S.flows[m].machine.states, transitions: S.flows[m].machine.transitions, tasks: tasksOf(S.flows[m]), nested: nestsOf(S.flows, m), phase: phases.has(m) }));
+    const machines = ranked.map((m) => ({ name: m, states: S.flows[m].machine.states, ledger: S.flows[m].machine.ledger, tasks: tasksOf(S.flows[m]), nested: nestsOf(S.flows, m), phase: phases.has(m) }));
     const lane = laneRows(machines, { x0: top.x0, x1: top.xEnd }, { scale: ctx.scale ?? 100, laneH: laneBottom - laneTop, total: ranked.length, measure: frame.measure });
     const rows = lane.rows.map((r): RowView => {
       const st = S.flows[r.name].machine.states;
@@ -943,15 +669,6 @@ function layoutLevel(ctx: Ctx, l: Level): Scene {
   return scene;
 }
 
-function place(p: Planet, x: number, y: number) {
-  p.x = x;
-  p.y = y;
-  for (const s of Object.values(p.states)) {
-    s.x = x + s.dx!;
-    s.y = y + s.dy!;
-  }
-}
-
 /**
  * Lay the Board paths of a state level from the pivot's rim to just past the left
  * and right screen edges at the fit view: entries fan in on the left, exits fan
@@ -966,7 +683,7 @@ export function edgePaths(scene: Scene, fit: { k: number; x: number }, W: number
     l.lab = { ...l.lab!, x: edge + (side < 0 ? 12 : -6) * F, y: y - 8 * F };
   }
   if (paths.length) return;
-  const pivot = scene.pivot!, left = -fit.x / fit.k - 60, right = (W - fit.x) / fit.k + 60, gap = 120, F = 1 / fit.k;
+  const pivot = scene.sun!, left = -fit.x / fit.k - 60, right = (W - fit.x) / fit.k + 60, gap = 120, F = 1 / fit.k;
   for (const [list, side] of [[scene.entries, -1], [scene.exits, 1]] as const)
     list.forEach((l, i) => {
       const n = list.length, off = i - (n - 1) / 2, a = (side < 0 ? Math.PI : 0) + side * off * 0.2, rim = { x: pivot.x + Math.cos(a) * pivot.rim!, y: pivot.y + Math.sin(a) * pivot.rim! };

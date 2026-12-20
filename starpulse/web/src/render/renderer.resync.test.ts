@@ -2,7 +2,8 @@
 // The Star Map's first frame draws without the phase branches and DAG hangars, which come in the next. And it shows the sky as it stands when it is seen again: the phase branches drew no frame while the tab was hidden, another view was
 // shown or the stream dropped, so the first Board frame after places every dot where the sky now puts it instead of playing the steps it missed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Machine, RawTask, Snapshot } from "../api";
+import { held } from "../tests/ledgerOf";
+import type { RawTask, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
 // the board snapshot with phase tasks that transit.test.ts places
 import capture from "./fixtures/events-snapshot.json";
@@ -43,7 +44,7 @@ vi.mock("./transit", async (actual) => {
   };
 });
 
-const machine = (ids: string[]): Machine => ({
+const machine = (ids: string[]) => held({
   states: ids.map((id, i) => ({ id, name: id, initial: i === 0, final: false })),
   transitions: [],
 });

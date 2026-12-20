@@ -44,8 +44,8 @@ describe("the Review level", () => {
     expect(scene.sun!.text!.map((l) => l.text)).toEqual(["Review", "3"]);
   });
 
-  it("draws no station: no machine, branch, moon, sub-state or ledger, whatever a task did before", () => {
-    expect([scene.planets, scene.moons, scene.subStates, scene.hops, scene.machineTasks, scene.bEdges]).toEqual([[], [], [], [], [], []]);
+  it("draws no station: no machine, branch or ledger, whatever a task did before", () => {
+    expect([scene.machineTasks, scene.bEdges]).toEqual([[], []]);
     expect([scene.galaxies, scene.top, scene.tasks.some((t) => t.h)]).toEqual([{}, undefined, false]);
   });
 
