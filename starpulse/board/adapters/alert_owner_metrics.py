@@ -1,6 +1,6 @@
 """The open alert owner tasks as a Prometheus series, which the Page API serves on `/metrics`."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 
@@ -9,21 +9,33 @@ def escape_label(value: str) -> str:
 
 
 def alert_owner_exposition(
-    tasks: Collection[Mapping[str, Any]], prefix: str | None, done: str, now: float, final: str | None = None
+    tasks: Collection[Mapping[str, Any]],
+    prefix: str | None,
+    done: str,
+    now: float,
+    final: str | None,
+    referrers: Callable[[str, Collection[str]], Iterable[tuple[list[str], list[str]]]],
 ) -> str:
-    """The age at `now` of each open task, one series per label opening with `prefix`, whose rest names the alert; a
-    closed task has none, and no prefix serves nothing."""
+    """The age at `now` of each open task answering an alert, one series per label opening with `prefix`, whose rest
+    names the alert. An open task carrying the label answers it; when none does, the open tasks referenced by the newest
+    closed task with the label that `referrers` answers do. No prefix serves nothing."""
     if prefix is None:
         return ""
+    cards = {card["id"]: card for card in tasks if card["state"] not in (done, final)}
+    fixes: dict[str, list[str]] = {}
+    for labels, references in referrers(prefix, list(cards)):
+        fixes |= dict.fromkeys(labels, [ref.upper() for ref in references if ref.upper() in cards])
+    owners: dict[str, list[str]] = {}
+    for task_id, card in cards.items():
+        for label in card["labels"]:
+            owners.setdefault(label, []).append(task_id)
     name = "starpulse_alert_owner_task"
     lines = [f"# HELP {name} Seconds since an open alert owner task was created.", f"# TYPE {name} gauge"]
-    for card in tasks:
-        if card["state"] in (done, final):
+    for label, ids in (fixes | owners).items():
+        if not label.startswith(prefix):
             continue
-        for label in card["labels"]:
-            if not label.startswith(prefix):
-                continue
-            alert = escape_label(label.removeprefix(prefix))
-            series = f'{name}{{alert="{alert}",task="{card["id"]}",lane="{card["state"]}"}}'
-            lines.append(f"{series} {int(now - card['created'])}")
+        alert = escape_label(label.removeprefix(prefix))
+        for task_id in ids:
+            series = f'{name}{{alert="{alert}",task="{task_id}",lane="{cards[task_id]["state"]}"}}'
+            lines.append(f"{series} {int(now - cards[task_id]['created'])}")
     return "\n".join([*lines, ""])

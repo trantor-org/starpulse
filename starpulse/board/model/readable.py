@@ -7,13 +7,14 @@ backticks. The verdict is the first broken rule with its line in the description
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 __all__ = ["Template", "broken", "parse", "section_items"]
 
-_FENCE = re.compile(r"^\s*(```|~~~)")
+#: A fence line: its run of backticks or tildes, then what follows. A backtick fence's info string holds no backtick.
+_FENCE = re.compile(r"^\s*(```+(?=[^`]*$)|~~~+)(.*)")
 _HEADING = re.compile(r"^## +(\S.*?) *$")
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _REGION = re.compile(r"<!-- SECTION:DESCRIPTION:BEGIN -->\n?(.*?)<!-- SECTION:DESCRIPTION:END -->", re.S)
@@ -22,13 +23,61 @@ _URL = re.compile(r"https?://\S+")
 _TARGET = re.compile(r"\]\([^)]*\)")
 _ABBREVIATION = re.compile(r"\b(e\.g|i\.e|etc|vs)\.")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?![a-z])")
-#: A path: one that opens with `./`, `../`, `~/` or `/`, has two slashes, or ends in a file extension.
-_PATH = re.compile(r"(?<![\w/.~-])(?:\.{0,2}/|~/)?[\w.-]+(?:/[\w.-]+)+/?|(?<![\w/.~-])[\w-]+(?:\.[\w-]+)*\.[a-z]{1,5}\b")
+#: A path: one that opens with `./`, `../`, `~/` or `/`, has two slashes, or ends in a file extension. One component
+#: after `~/` or `/` counts only where a word could start, so `and/or` stays prose.
+_PATH = re.compile(
+    r"(?<![\w/.~-])(?:\.{0,2}/|~/)?[\w.-]+(?:/[\w.-]+)+/?|(?<![\w/.~-])[\w-]+(?:\.[\w-]+)*\.[a-z]{1,5}\b"
+    r"|(?<![^\s(\[`])(?<![^\s(\[]`)~?/\.?[A-Za-z_][\w.-]*"
+)
 _FILE = re.compile(r"\.([a-z]{1,5})$")
 #: A bare dotted word is a file name only with one of these; any other (`claude.ai`) is a domain name.
 _EXTENSIONS = frozenset(
-    "py pyi md txt rst yaml yml toml json jsonl ini cfg conf env lock sh bash zsh sql html css scss js jsx ts tsx mjs"
-    " c h cpp rs go java rb php xml csv log pem service timer j2 tf nix".split()
+    [
+        "py",
+        "pyi",
+        "md",
+        "txt",
+        "rst",
+        "yaml",
+        "yml",
+        "toml",
+        "json",
+        "jsonl",
+        "ini",
+        "cfg",
+        "conf",
+        "env",
+        "lock",
+        "sh",
+        "bash",
+        "zsh",
+        "sql",
+        "html",
+        "css",
+        "scss",
+        "js",
+        "jsx",
+        "ts",
+        "tsx",
+        "mjs",
+        "c",
+        "h",
+        "cpp",
+        "rs",
+        "go",
+        "java",
+        "rb",
+        "php",
+        "xml",
+        "csv",
+        "log",
+        "pem",
+        "service",
+        "timer",
+        "j2",
+        "tf",
+        "nix",
+    ]
 )
 _RADIUS = re.compile(r"^reach ([0-3]) · data ([0-3]) · undo ([0-3]) · detect ([0-3])\. \S")
 _AXES = ("reach", "data", "undo", "detect")
@@ -139,13 +188,27 @@ def description(body: str) -> str:
     return found.group(1) if found else body
 
 
+def _marked(lines: Iterable[str]) -> Iterator[tuple[str, bool]]:
+    """Each line with whether it opens, closes or sits in a fenced block.
+
+    Only a bare run of the opening fence's character, at least as long, closes a block.
+    """
+    opening = ""
+    for line in lines:
+        found = _FENCE.match(line)
+        fenced = bool(opening or found)
+        if found and not opening:
+            opening = found[1]
+        elif found and found[1].startswith(opening) and not found[2].strip():
+            opening = ""
+        yield line, fenced
+
+
 def judged(template: Template, body: str) -> str:
     """The description in `body` without the `board_written` sections, which the board writes and no template judges."""
     kept: list[str] = []
-    fenced = skipping = False
-    for line in description(body).splitlines(keepends=True):
-        if _FENCE.match(line):
-            fenced = not fenced
+    skipping = False
+    for line, fenced in _marked(description(body).splitlines(keepends=True)):
         heading = None if fenced else _HEADING.match(line)
         if heading:
             skipping = heading.group(1) in template.board_written
@@ -157,15 +220,12 @@ def _sections(text: str) -> tuple[list[tuple[int, str]], list[_Section]]:
     """The description's lines before its first heading and its `## ` sections, fenced lines marked with a `\\0` prefix."""
     preamble: list[tuple[int, str]] = []
     sections: list[tuple[str, int, list[tuple[int, str]]]] = []
-    fenced = False
-    for number, line in enumerate(text.splitlines(), 1):
-        if _FENCE.match(line):
-            fenced = not fenced
+    for number, (line, fenced) in enumerate(_marked(text.splitlines()), 1):
         heading = None if fenced else _HEADING.match(line)
         if heading:
             sections.append((heading.group(1), number, []))
             continue
-        row = (number, f"\0{line}" if fenced or _FENCE.match(line) else line)
+        row = (number, f"\0{line}" if fenced else line)
         (sections[-1][2] if sections else preamble).append(row)
     return preamble, [_Section(name, line, tuple(rows)) for name, line, rows in sections]
 
@@ -245,7 +305,7 @@ def _prose_rules(template: Template, section: _Section, rules: Mapping[str, Head
     for number, line in rows:
         if heading and heading.no_paths and (named := _paths(line)):
             return f"`{section.name}` names the path `{named[0]}` (line {number})"
-        if named := _paths(_CODE.sub(" ", line)):
+        if named := _paths(_CODE.sub("'", line)):
             return f"the path `{named[0]}` is not in backticks (line {number})"
     for number, sentence in sentences:
         count = len(_paths(sentence))

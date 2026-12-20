@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
         keeps[mcp_listen.CHILD] = mcp_listen.runs_on(child)
     if github and listen_on:
         commands[github_listen.CHILD] = child = github_listen.command(args.config)
-        keeps[github_listen.CHILD] = github_listen.runs_on(child, listen_on, github)
+        keeps[github_listen.CHILD] = github_listen.runs_on(child, listen_on, github, config.bridge.port)
     supervisor = Supervisor(
         commands,
         sockets={"api": listening} if "api" in commands else {},

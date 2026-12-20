@@ -62,11 +62,12 @@ def command(config: Path | None) -> list[str]:
     return [launch.interpreter(), "-m", __name__, *(["--config", str(config)] if config else [])]
 
 
-def runs_on(child: Sequence[str], port: int, settings: Any) -> str:
+def runs_on(child: Sequence[str], port: int, settings: Any, nats_port: int) -> str:
     """A digest of what the child `child` starts runs on: the sources a delivery passes through, the NATS and HTTP clients, its
-    flags, its `port` and the `github` adapter's `settings`. The interpreter is left out, as each release has its own."""
+    flags, its `port`, the `github` adapter's `settings` and the `nats_port` it publishes to. The interpreter is left out,
+    as each release has its own."""
     read = json.dumps(
-        [*(version(name) for name in ("nats-py", "httpx2")), port, dataclasses.asdict(settings), *child[1:]],
+        [*(version(name) for name in ("nats-py", "httpx2")), port, nats_port, dataclasses.asdict(settings), *child[1:]],
         sort_keys=True,
         default=list,
     )

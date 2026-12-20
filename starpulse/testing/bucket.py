@@ -2,7 +2,7 @@
 
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from starpulse.contracts.bucket import Changes, Stop
 
@@ -22,11 +22,18 @@ class FakeBucket:
     def __init__(self) -> None:
         self.kept: dict[str, bytes] = {}
         self.written: dict[str, float] = {}
+        self._writes = 0
+        self._numbered: dict[str, int] = {}  # each key's last write, as `position` counts them
         self._watchers: list[tuple[str, Callable[[Changes], None]]] = []
+
+    def position(self) -> int:
+        return self._writes
 
     def put(self, key: str, value: bytes) -> None:
         self.kept[key] = value
         self.written[key] = time.time()
+        self._writes += 1
+        self._numbered[key] = self._writes
         self._tell({key: value})
 
     def get(self, key: str) -> bytes | None:
@@ -34,6 +41,7 @@ class FakeBucket:
 
     def delete(self, key: str) -> None:
         self.kept.pop(key, None)
+        self._writes += 1
         self._tell({key: None})
 
     def swap(self, key: str, change: Callable[[bytes | None], bytes | None]) -> None:
@@ -54,8 +62,18 @@ class FakeBucket:
             if matches(keys, key) and (since is None or self.written.get(key, 0.0) >= since)
         }
 
-    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
-        handle(self.entries(keys))
+    def watch(
+        self,
+        handle: Callable[[Changes], None],
+        stop: Stop,
+        keys: str = ">",
+        after: int | None = None,
+        held: Collection[str] = (),
+    ) -> None:
+        first: dict[str, bytes | None] = dict(self.entries(keys))
+        if after is not None:
+            first = {key: value for key, value in first.items() if self._numbered.get(key, 0) > after}
+        handle(first | {key: None for key in held if key not in self.kept})
         watcher = (keys, handle)
         self._watchers.append(watcher)
         stop.listen(lambda: watcher in self._watchers and self._watchers.remove(watcher))

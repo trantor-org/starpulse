@@ -3,7 +3,7 @@
 It imports no context, so a context of any tier types its keys against it; `starpulse.event_log.bucket` names the buckets.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Protocol
 
 __all__ = ["Bucket", "Changes", "Stop"]
@@ -45,7 +45,20 @@ class Bucket(Protocol):
         `since` (epoch seconds), only a key last written at or after it, which the server finds without reading the rest."""
         ...
 
-    def watch(self, handle: Callable[[Changes], None], stop: Stop, keys: str = ">") -> None:
+    def position(self) -> int:
+        """The number of the last write the bucket took: what a later `watch` names as `after`."""
+        ...
+
+    def watch(
+        self,
+        handle: Callable[[Changes], None],
+        stop: Stop,
+        keys: str = ">",
+        after: int | None = None,
+        held: Collection[str] = (),
+    ) -> None:
         """Hand `handle` the entries `keys` matches as one change set, then each later change of them as its own, until
-        `stop`. A watch that loses the server starts again, so `handle` gets those entries again as a whole."""
+        `stop`. A watch that loses the server starts again, so `handle` gets those entries again as a whole. With `after`,
+        a `position`, the caller already holds them as they were then, the keys `held`: the first set is only what was
+        written after it."""
         ...

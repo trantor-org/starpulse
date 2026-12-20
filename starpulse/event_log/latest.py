@@ -125,9 +125,12 @@ class Latest:
         """The rows held, read from the bucket at the first call (a watch hands its first set later, on its own thread) and
         kept current by a watch from then on."""
         if self._held is None:
-            self._held = {name: json.loads(raw) for name, raw in self._bucket.entries().items()}
+            read_from = self._bucket.position()  # before the read, so a write beside it is handed again, never lost
+            rows = self._bucket.entries()
+            self._held = {name: json.loads(raw) for name, raw in rows.items()}
             self._recent = sorted((agent["active"], name) for name, agent in self._held.items())
-            self._bucket.watch(self._apply, StopEvent(), ">")
+            # a whole replay is every row again: handing 30,000 of them holds the GIL for seconds of a server's start
+            self._bucket.watch(self._apply, StopEvent(), ">", after=read_from, held=rows)
         return self._held
 
     def _apply(self, changes: Changes) -> None:

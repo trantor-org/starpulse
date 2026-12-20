@@ -263,6 +263,11 @@ class ReadMethods:
         is found once the board lists no Done task."""
         return self._read_model.done_with_source(source, self._roles.done)
 
+    def closed_referrers(self, source_prefix: str, refs: Collection[str]) -> list[tuple[list[str], list[str]]]:
+        """The labels and references of the closed Tasks, Done or archived, filed under a source opening with
+        `source_prefix` that reference one of `refs`, oldest first."""
+        return self._read_model.closed_referrers(source_prefix, refs, self._roles.done)
+
     def citing(self, ref: str, any_case: bool = False) -> list[str]:
         """The ids of unarchived tasks with a `delivers` or `cites` link to the change `ref`, in id order."""
         return self._read_model.citing(ref, any_case)
