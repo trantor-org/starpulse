@@ -1,22 +1,20 @@
-// The Star Map's phase machines (Round 22, concept H): a machine is drawn only while a task uses it, as a branch that grows out of its sun's hub ring,
-// takes the first free arc and retracts once no task needs it. A task rides the lines: hub, branch, station, and the Board's curves between suns.
+// The In Progress level's side machines: a machine is drawn only while a task uses it, as a branch that grows out of its phase's hub ring, takes the
+// first free arc and retracts once no task needs it. A task rides the lines: hub, branch, station, and, on the Board too, the curves between suns.
 import { hits as overlaps, type Block } from "../features/level/machineLedger";
 import { bez, binKey, binPoint, dotR, textW, type Bins, type Body, type Galaxy, type Pt, type Scene } from "./scene";
-import { LABEL, MACHINE, MOON, MUTED, PHASE, SUBM, rgba, tierColor, type DrawCtx, type Drawing } from "./draw";
+import { LABEL, MACHINE, MOON, PHASE, rgba, tierColor, type DrawCtx, type Drawing } from "./draw";
 import { glideTime } from "./sky";
 import { fitLevel } from "./zoom";
 
-/** Where a task sits on its sun's phase branches: a step of a machine, on the first ring (a phase) or the second (a machine one of those opened). */
+/** Where a task sits on its sun's branches: a step of a machine. */
 export interface HPlace {
   machine: string;
   steps: string[];
   j: number;
   /** Every state its machine is in at once: a dot rides the station of each. Absent, it is the one step `j`. */
   config?: string[];
-  ring1: boolean;
   /** The skill its machine runs, when the board's machine config names one; its branch label prints it in place of the machine. */
   skill?: string;
-  side?: { machine: string; steps: string[]; j: number; skill?: string };
 }
 /** The stations a task's dots sit on its machine's line: one per state of its configuration, in step order, or the step it is on. */
 export function stationOf(h: HPlace): number[] {
@@ -30,20 +28,17 @@ type Loose = 0 | 1 | 2 | 3 | 4;
 interface Branch {
   key: string;
   sun: string;
-  ring: 1 | 2;
   machine: string;
   /** The skill its machine runs; the label prints it in place of the machine name. */
   skill?: string;
   steps: string[];
-  parent?: string;
-  pj: number;
+  /** The angle its spoke leaves the hub at; its stations run on round from there. */
   th: number;
-  /** Which hub lane its stations ride (0 next to the hub, each further one LANE out) and which way round they run from `th`. */
+  /** Which hub lane its stations ride (0 next to the hub, each further one LANE out). */
   lane: number;
-  dir: 1 | -1;
   /** How far out it is drawn (0 to 1): from `from` to `to` with `p` on an ease. */
   ext: number;
-  /** Where its line last set out from and is growing or tearing down to: out to the furthest station a dot or sub-machine on it has reached. */
+  /** Where its line last set out from and is growing or tearing down to: out to the furthest station a dot on it has reached. */
   from: number;
   to: number;
   /** How far through growing from `from` to `to` it is, linear in time. */
@@ -51,8 +46,6 @@ interface Branch {
   alive: boolean;
   seen: number;
   route: Node[];
-  /** Index in `route` where this branch's own line starts; before it is its parent's. */
-  own: number;
   st: number[];
   /** Each station's angle: a step apart, or further where the next spot would sit on a Board curve. */
   at: number[];
@@ -76,7 +69,6 @@ interface Mem {
   t0: number;
   dur: number;
   fade: { x: number; y: number } | null;
-  last?: { sun: string; machine: string; steps: string[]; j: number; skill?: string };
   x: number;
   y: number;
   hold: string[];
@@ -94,8 +86,6 @@ export const HOVER_RING = { r: 9, w: 1.6 };
 const HALO = Math.ceil(HOVER_RING.r + HOVER_RING.w / 2);
 const ease = (u: number) => u * u * (3 - 2 * u);
 const TAU = Math.PI * 2;
-/** A ring-1 branch is a phase machine, drawn blue; a ring-2 branch is a sub-machine, drawn teal. */
-const kind = (b: Branch) => (b.ring === 1 ? PHASE : SUBM);
 const branches = new Map<string, Branch>(), mems = new Map<string, Mem>();
 /** The dots beyond a task's first, drawn this frame: each a copy of its task's body, its own position and id `<task>~<n>`. */
 let twins: Body[] = [];
@@ -108,24 +98,14 @@ const clash = (a0: number, a1: number, b0: number, b1: number, gap: number) => [
 const rad = (g: Galaxy, lane: number) => g.edge + D1 + lane * LANE;
 /** A lane's angle per step: every lane spaces its stations the same distance apart, so an outer lane fits more of them. */
 const stepAt = (g: Galaxy, lane: number) => (STEP1 * rad(g, 0)) / rad(g, lane);
-/** The angle of the parent's station a ring-2 branch opened from. */
-function phiOf(b: Branch) {
-  return branches.get(b.parent!)!.at[b.pj];
-}
 type Claim = { lane: number; a0: number; a1: number };
-/** The arcs a branch at `th` on `lane` holds: its own run (landing, stations, name) and the lanes its spoke or landing crosses on the way out. */
-function claims(b: Branch, th: number, lane: number, dir: 1 | -1, angs: number[]): Claim[] {
-  const far = angs[angs.length - 1], out: Claim[] = [];
-  let from = th - dir * PAD, cross: [number, number] = [th, th], lo = 0;
-  if (b.ring === 2) {
-    const phi = phiOf(b);
-    [from, cross, lo] = [phi - dir * PAD, [phi, phi], branches.get(b.parent!)!.lane + 1];
-  }
-  const [a0, a1] = [Math.min(from, far + dir * TAIL), Math.max(from, far + dir * TAIL)];
-  out.push({ lane, a0, a1 });
-  for (let l = lo; l < lane; l++) out.push({ lane: l, a0: Math.min(...cross) - PAD, a1: Math.max(...cross) + PAD });
+/** The arcs a branch at `th` on `lane` holds: its own run (landing, stations, name) and the lanes its spoke crosses on the way out. */
+function claims(th: number, lane: number, angs: number[]): Claim[] {
+  const out: Claim[] = [{ lane, a0: th - PAD, a1: angs[angs.length - 1] + TAIL }];
+  for (let l = 0; l < lane; l++) out.push({ lane: l, a0: th - PAD, a1: th + PAD });
   return out;
 }
+const claimed = (b: Branch) => claims(b.th, b.lane, b.at);
 const hit = (A: Claim[], B: Claim[]) => A.some((p) => B.some((q) => p.lane === q.lane && clash(p.a0, p.a1, q.a0, q.a1, GAP)));
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Spot = { x: number; y: number; align: CanvasTextAlign };
@@ -135,11 +115,10 @@ function stepSpot(g: Pt, a: number, R: number): Spot {
   return { x: g.x + Math.cos(a) * R, y: g.y + Math.sin(a) * R, align: c > 0.2 ? "left" : c < -0.2 ? "right" : "center" };
 }
 const inBox = (p: Pt, n: Box, m: number) => p.x > n.x0 - m && p.x < n.x1 + m && p.y > n.y0 - m && p.y < n.y1 + m;
-/** Where a branch at `th` on `lane` sits on the sky: its stations, then its spoke out from the hub (a ring-2 branch's, from its parent's
- *  station). A station may not sit on a Board curve, nor a spoke leave the hub on or run along one leaving this sun; arcs and spokes may cross them. */
-function spots(b: Branch, g: Galaxy, th: number, lane: number, angs: number[]): { st: Pt[]; spoke: Pt[] } {
-  const r = rad(g, lane), st = angs.map((a) => at(g, r, a, "")), spoke: Pt[] = [];
-  const [p, q] = b.ring === 1 ? [at(g, g.edge, th, ""), st[0]] : [at(g, rad(g, branches.get(b.parent!)!.lane), phiOf(b), ""), at(g, r, phiOf(b), "")];
+/** Where a branch at `th` on `lane` sits on the sky: its stations, then its spoke out from the hub. A station may not sit on a curve between suns,
+ *  nor a spoke leave the hub on or run along one leaving this sun; arcs and spokes may cross them. */
+function spots(g: Galaxy, th: number, lane: number, angs: number[]): { st: Pt[]; spoke: Pt[] } {
+  const r = rad(g, lane), st = angs.map((a) => at(g, r, a, "")), spoke: Pt[] = [], p = at(g, g.edge, th, ""), q = st[0];
   const m = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 4);
   for (let i = 0; i <= m; i++) spoke.push({ x: p.x + ((q.x - p.x) * i) / m, y: p.y + ((q.y - p.y) * i) / m });
   return { st, spoke };
@@ -174,39 +153,28 @@ function curvesNear(sc: Scene, sun: string, reach: number) {
   return made;
 }
 /** Where `b` may be placed: the lowest lane whose stations stay CLEAR of the Board's curves, whose spoke runs along none leaving this sun, whose
- *  line stays off every printed state and hangar name, and whose arc is clear of the sun's other branches. A ring-1 branch stays as near its
- *  preferred angle as it can; a ring-2 branch runs straight out from its parent's station and turns square onto its lane, either way round. */
+ *  line stays off every printed state and hangar name, and whose arc is clear of the sun's other branches, as near its preferred
+ *  angle as it can. */
 function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => false) {
   const g = sc.galaxies[b.sun];
-  const base = b.ring === 1 ? 0 : branches.get(b.parent!)!.lane + 1, reach = rad(g, base + LANES + 1) + CLEAR;
-  const { all, docked, v, view } = curvesNear(sc, b.sun, reach);
+  const { all, docked, view } = curvesNear(sc, b.sun, rad(g, LANES + 1) + CLEAR);
   // a spoke crossing a curve is near it for a few samples; one running along it, or leaving the hub on top of it, is near for most
   const off = (ps: Pt[]) => ps.some((p) => !inBox(p, view, 0));
-  const onCurve = ({ st, spoke }: { st: Pt[]; spoke: Pt[] }) => st.some((p) => near(p, all)) || (b.ring === 1 && near(spoke[0], docked)) || spoke.filter((p) => near(p, docked)).length * 4 > 3 * CLEAR;
-  // a sub-machine keeps off the name its parent prints at its end, which drawBranches sets down first
-  const par = b.parent ? branches.get(b.parent) : undefined, tag: Box[] = [];
-  if (par && par.route.length) {
-    const end = par.route.at(-1)!, a = angle(g, end) + par.dir * 0.12, h = 9.5 / v.k, w = textW((par.skill ?? par.machine).replace(/_/g, " "), 9.5) / v.k, sp = stepSpot(g, a, Math.hypot(end.x - g.x, end.y - g.y));
-    const x0 = sp.align === "left" ? sp.x : sp.align === "right" ? sp.x - w : sp.x - w / 2;
-    tag.push({ x0, y0: sp.y - h / 2, x1: x0 + w, y1: sp.y + h / 2 });
-  }
-  const texts = [...(sc.hangars ?? []), ...tag], named = (p: Pt) => texts.some((n) => inBox(p, n, OFF));
+  const onCurve = ({ st, spoke }: { st: Pt[]; spoke: Pt[] }) => st.some((p) => near(p, all)) || near(spoke[0], docked) || spoke.filter((p) => near(p, docked)).length * 4 > 3 * CLEAR;
+  const named = (p: Pt) => (sc.hangars ?? []).some((n) => inBox(p, n, OFF));
   // the arc between its stations and the spoke out to them stay off every printed name too
   const track = ({ st, spoke }: { st: Pt[]; spoke: Pt[] }, lane: number) => {
-    const r = rad(g, lane), a0 = b.ring === 1 ? angle(g, st[0]) : angle(g, spoke[spoke.length - 1]), a1 = angle(g, st[st.length - 1]), d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
+    const r = rad(g, lane), a0 = angle(g, st[0]), a1 = angle(g, st[st.length - 1]), d = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
     const m = Math.max(Math.ceil((Math.abs(d) * r) / 4), 1);
     return [...Array.from({ length: m + 1 }, (_, i) => at(g, r, a0 + (d * i) / m, "")), ...spoke];
   };
-  // siblings opened off one station share the ray out from it, so only their own lanes' runs are kept apart: each takes a lane of its own
-  const kin = [...branches.values()].filter((o) => o !== b && o.sun === b.sun && !Number.isNaN(o.th) && !o.leaving && o.key !== b.parent && o.parent !== b.key && !spare(o));
-  const sib = (o: Branch) => b.ring === 2 && o.parent === b.parent && o.pj === b.pj;
-  const others = kin.filter((o) => !sib(o)).flatMap((o) => claims(o, o.th, o.lane, o.dir, o.at)), sibs = kin.filter(sib).map((o) => claims(o, o.th, o.lane, o.dir, o.at)[0]);
+  const others = [...branches.values()].filter((o) => o !== b && o.sun === b.sun && !Number.isNaN(o.th) && !o.leaving && !spare(o)).flatMap(claimed);
   // the next station steps on round its lane until it clears every curve, by at most another step: a curve may pass between two stations
-  const walk = (th: number, lane: number, dir: 1 | -1) => {
+  const walk = (th: number, lane: number) => {
     const r = rad(g, lane), step = stepAt(g, lane), angs = [th];
     for (let s = 1; s < b.steps.length; s++) {
-      let a = angs[s - 1] + dir * step;
-      for (let n = 0; n < step / NUDGE && near(at(g, r, a, ""), all); n++) a += dir * NUDGE;
+      let a = angs[s - 1] + step;
+      for (let n = 0; n < step / NUDGE && near(at(g, r, a, ""), all); n++) a += NUDGE;
       angs.push(a);
     }
     return angs;
@@ -214,12 +182,10 @@ function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => fals
   /** The station angles a place at `th` gives and the least it gives up to fit there: it may sit on a Board curve (1), and failing that run its
    *  line over a name (2), set a station on a name (3) and then leave the fitted view (4); null where its arc meets another branch's, or it gives
    *  up more than `most`. */
-  const place = (th: number, lane: number, dir: 1 | -1, most: Loose = 4): { angs: number[]; loose: Loose } | null => {
-    // a sub-machine stays out past its parent's lane, which may have moved since it was placed
-    if (lane < base) return null;
-    const angs = walk(th, lane, dir), mine = claims(b, th, lane, dir, angs);
-    if (hit(mine, others) || hit(mine.slice(0, 1), sibs)) return null;
-    const sp = spots(b, g, th, lane, angs), line = track(sp, lane);
+  const place = (th: number, lane: number, most: Loose = 4): { angs: number[]; loose: Loose } | null => {
+    const angs = walk(th, lane);
+    if (hit(claims(th, lane, angs), others)) return null;
+    const sp = spots(g, th, lane, angs), line = track(sp, lane);
     // the costliest give first, so a place that gives up more than `most` is dropped at the first check it fails
     for (const [i, gives] of [() => off([...sp.st, ...line]), () => sp.st.some(named), () => line.some(named), () => onCurve(sp)].entries()) {
       const loose = (4 - i) as Loose;
@@ -227,79 +193,48 @@ function fitter(b: Branch, sc: Scene, spare: (o: Branch) => boolean = () => fals
     }
     return { angs, loose: 0 as Loose };
   };
-  const fits = (th: number, lane: number, dir: 1 | -1, loose: Loose = 0) => {
-    return place(th, lane, dir, loose)?.angs ?? null;
-  };
-  return { base, place, fits };
+  return place;
 }
-/** A ring-2 branch looks no further round than this from its parent's station: past it the next lane out is nearer than the arc there. */
-const NEAR = 0.6;
 /** A branch takes one of this many lanes from its first: rather than go further out it crosses a Board curve, then a name; only where none of
  *  them is clear of the sun's other branches does it look up to MORE lanes further out. */
 const LANES = 3, MORE = 3;
-type Place = { th: number; lane: number; dir: 1 | -1; at: number[]; loose: Loose };
+type Place = { th: number; lane: number; at: number[]; loose: Loose };
 /** The place nearest `prefer` on `b`'s lanes that gives up least, clear of the sun's branches but those `spare` names. */
 function search(b: Branch, sc: Scene, prefer: number, spare?: (o: Branch) => boolean) {
-  const { base, place } = fitter(b, sc, spare), n = b.ring === 2 ? 2 * Math.round(NEAR / 0.05) + 1 : 2 * Math.ceil(Math.PI / 0.05);
+  const place = fitter(b, sc, spare), n = 2 * Math.ceil(Math.PI / 0.05);
   let best: Place | undefined;
-  for (let lane = base; lane < base + LANES + MORE && !(best && lane >= base + LANES); lane++)
+  for (let lane = 0; lane < LANES + MORE && !(best && lane >= LANES); lane++)
     for (let i = 0; i <= n; i++) {
-      const dir: 1 | -1 = b.ring === 2 && i % 2 ? -1 : 1, k = b.ring === 2 ? Math.floor(i / 2) : Math.ceil(i / 2);
-      const th = b.ring === 2 ? prefer + dir * k * 0.05 : prefer + (i % 2 ? 1 : -1) * k * 0.05, p = place(th, lane, dir, best ? ((best.loose - 1) as Loose) : 4);
-      if (p) best = { th, lane, dir, at: p.angs, loose: p.loose };
+      const th = prefer + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.05, p = place(th, lane, best ? ((best.loose - 1) as Loose) : 4);
+      if (p) best = { th, lane, at: p.angs, loose: p.loose };
       if (best && !best.loose) return best;
     }
   return best;
 }
-/** Sends `b` and its sub-machines off the sky, to be placed afresh and grow out again from the hub: their dots glide back to the hub first, the
- *  lines tear down once no dot is on them, and the room they held is free to the branches placed meanwhile. */
-function uproot(b: Branch) {
-  for (const o of [b, ...[...branches.values()].filter((o) => o.parent === b.key)]) o.leaving = true;
-  return b;
-}
-/** Places `b` once, as near `prefer` as it fits on its lanes. A branch boxed in by the sun's other branches takes the place it would have
- *  without the sub-machines, and a phase failing that without the other phases too, and the branches in its way are uprooted and placed
- *  afresh round it; where nothing fits it stays unplaced rather than cross another branch. */
+/** Places `b` once, as near `prefer` as it fits on its lanes. A branch boxed in by the sun's other branches takes the place it would have without
+ *  those never uprooted before, and the ones in its way leave the sky to be placed afresh round it: their dots glide back to the hub first, then their
+ *  lines tear down. Where nothing fits it stays unplaced rather than cross another branch. */
 function allocate(b: Branch, sc: Scene, prefer: number) {
   let best = search(b, sc, prefer);
-  for (let ring = 2; ring >= b.ring; ring--) {
-    // a phase may uproot any sub-machine, so none can box it in; a branch is uprooted by its own ring only once
-    const spare = (o: Branch) => o.ring >= ring && (o.ring > b.ring || !o.moved);
-    if (best || !(best = search(b, sc, prefer, spare))) continue;
-    const mine = claims(b, best.th, best.lane, best.dir, best.at);
-    for (const o of branches.values()) {
-      if (o.sun !== b.sun || o === b || o.key === b.parent || Number.isNaN(o.th) || o.leaving || !spare(o)) continue;
-      // a sibling shares the ray out from its station, so only its own lane's run is in the way
-      const theirs = claims(o, o.th, o.lane, o.dir, o.at), sib = o.parent === b.parent && o.pj === b.pj;
-      if (sib ? hit(mine.slice(0, 1), theirs.slice(0, 1)) : hit(mine, theirs)) Object.assign(uproot(o), { moved: true });
-    }
+  if (!best && (best = search(b, sc, prefer, (o) => !o.moved))) {
+    const mine = claims(best.th, best.lane, best.at);
+    for (const o of branches.values())
+      if (o.sun === b.sun && o !== b && !Number.isNaN(o.th) && !o.leaving && !o.moved && hit(mine, claimed(o))) Object.assign(o, { leaving: true, moved: true });
   }
   if (best) Object.assign(b, best, { boxed: undefined });
   else b.boxed = room(sc, b.sun);
 }
-function ensure(key: string, sun: string, ring: 1 | 2, machine: string, steps: string[], parent?: string, pj = 0): Branch {
+function ensure(sun: string, h: HPlace): Branch {
+  const key = `${sun}|${h.machine}`;
   let b = branches.get(key);
-  if (!b) branches.set(key, (b = { key, sun, ring, machine, steps, parent, pj, th: NaN, lane: 0, dir: 1, ext: 0, from: 0, to: 0, p: 0, alive: false, seen: -1, route: [], own: 0, st: [], at: [] }));
+  if (!b) branches.set(key, (b = { key, sun, machine: h.machine, steps: h.steps, th: NaN, lane: 0, ext: 0, from: 0, to: 0, p: 0, alive: false, seen: -1, route: [], st: [], at: [] }));
   b.alive = true;
+  b.skill = h.skill;
   return b;
 }
-function wake(key: string) {
-  for (let b = branches.get(key); b; b = b.parent ? branches.get(b.parent) : undefined) b.alive = true;
-}
-/** The branch's nodes from the hub out: its parent's line to the station it opened from, then its own stations with samples between them. */
+/** The branch's nodes from the hub out: its stations with samples between them. */
 function shape(b: Branch, g: Galaxy) {
-  const out: Node[] = [], st: number[] = [], r = rad(g, b.lane), A = b.at;
-  if (b.ring === 1) out.push(at(g, g.edge, b.th, `${b.key}:h`));
-  else {
-    // square off the parent: straight out from its station to this lane, then round it to the first station, which sits on the turn when it can
-    const p = branches.get(b.parent!)!, phi = phiOf(b), r0 = rad(g, p.lane), n = Math.ceil((r - r0) / 4);
-    out.push(...p.route.slice(0, p.st[b.pj] + 1));
-    b.own = out.length - 1;
-    for (let i = 1; i < n; i++) out.push(at(g, r0 + ((r - r0) * i) / n, phi, `${b.key}:s${i}`));
-    const m = Math.ceil(Math.abs(b.th - phi) / 0.08);
-    if (m) out.push(at(g, r, phi, `${b.key}:r`));
-    for (let i = 1; i < m; i++) out.push(at(g, r, phi + ((b.th - phi) * i) / m, `${b.key}:c${i}`));
-  }
+  const out: Node[] = [at(g, g.edge, b.th, `${b.key}:h`)], st: number[] = [], r = rad(g, b.lane), A = b.at;
   b.steps.forEach((_, s) => {
     if (s) for (let i = 1; i < 5; i++) out.push(at(g, r, A[s - 1] + ((A[s] - A[s - 1]) * i) / 5, `${b.key}:${s}.${i}`));
     st.push(out.length);
@@ -350,10 +285,10 @@ function spot(sc: Scene, nodes: Map<string, Node>, k: string): Node | undefined 
   return { k, x: s.x + ((s.x - g.x) / l) * OFF * +i, y: s.y + ((s.y - g.y) / l) * OFF * +i };
 }
 
-/** Each branch drawn at least `min` of the way out to where it stops (by default all the way), with its own line from its landing (or the hub) to its last station:
- *  what the overlap check measures. Siblings share the station they open from, so a ring-2 line starts past it. */
+/** Each branch drawn at least `min` of the way out to where it stops (by default all the way), with its line from the hub to its last station:
+ *  what the overlap check measures. */
 export const branchLines = (min = 1) =>
-  [...branches.values()].filter((b) => b.ext >= min * b.to - 1e-9 && (b.to > 0 || !min) && b.route.length).map((b) => ({ key: b.key, sun: b.sun, ring: b.ring, parent: b.parent, th: +b.th.toFixed(3), lane: b.lane, dir: b.dir, n: b.steps.length, pj: b.pj, loose: b.loose, ext: b.ext, leaving: b.leaving, skill: b.skill, pts: b.route.slice(b.own + (b.parent ? 1 : 0)) }));
+  [...branches.values()].filter((b) => b.ext >= min * b.to - 1e-9 && (b.to > 0 || !min) && b.route.length).map((b) => ({ key: b.key, sun: b.sun, th: +b.th.toFixed(3), lane: b.lane, n: b.steps.length, loose: b.loose, ext: b.ext, leaving: b.leaving, skill: b.skill, pts: b.route }));
 /** How far `p` sits from the segment a–b. */
 function seg(p: Pt, a: Pt, b: Pt) {
   const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, u = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
@@ -371,19 +306,17 @@ function lit(m: Mem): [number, number] {
 }
 /** How far back along its way a moving dot's comet tail reaches. */
 const tailOf = (m: Mem) => Math.min(60, 0.27 * m.cum.at(-1)!) * Math.min(1, m.gone / m.cum.at(-1)! + 0.05);
-/** The share of `b`'s own line out to its station `s`; none before its first. */
+/** The share of `b`'s line out to its station `s`; none before its first. */
 function share(b: Branch, s: number) {
-  const own = b.route.slice(b.own), cum = lengths(own);
-  return own.length > 1 && s >= 0 ? cum[b.st[s] - b.own] / cum.at(-1)! : 0;
+  const cum = lengths(b.route);
+  return b.route.length > 1 && s >= 0 ? cum[b.st[s]] / cum.at(-1)! : 0;
 }
-/** Whether `b`'s line has grown out past its station `s`. */
 // how far a branch is out of the leg it is on, 0 to 1: rising to where it stops, falling back to the hub
 const full = (b: Branch) => (b.ext > 0 ? Math.min(1, b.ext / Math.max(b.to, b.from)) : 0);
-const reached = (b: Branch, s: number) => b.route.length > b.own + 1 && b.ext >= share(b, s) - 1e-6;
 /** Whether a point sits within `tol` of a line drawn this frame: a branch's grown line, a hub ring, a Board curve, or the spur a stacked dot steps out along. */
 export function onLines(sc: Scene, tol = 2): (p: Pt) => boolean {
   const lines = [...branches.values()].flatMap((b) => {
-    const own = b.route.slice(b.own), cum = lengths(own), reach = b.ext * (cum.at(-1) ?? 0), n = cum.filter((c) => c <= reach).length;
+    const own = b.route, cum = lengths(own), reach = b.ext * (cum.at(-1) ?? 0), n = cum.filter((c) => c <= reach).length;
     return own.length < 2 ? [] : [[...own.slice(0, n), along(own, cum, reach)]];
   });
   const curves = sc.bEdges.filter((e) => e.p0 && e.c && e.p1).map((e) => Array.from({ length: 129 }, (_, i) => bez(e.p0!, e.c!, e.p1!, i / 128)));
@@ -407,40 +340,6 @@ export function offLine(sc: Scene, tol = 2): string[] {
     return [k, ...mids].every(near) ? [] : [`${k.id}@${m.node}`];
   });
 }
-/** The line a dot on a branch rode out to where it is now: from its sun's hub ring through each station it passed, up its own branch from the
- *  station it forked from, each stretch in its branch's colour and tagged with the machine it rides; null for a dot in orbit. */
-export function routeOf(id: string, sc: Scene): RouteOf | null {
-  const m = mems.get(id);
-  if (!m || m.node.startsWith("orbit:") || m.route.length < 2) return null;
-  // the dot sits on the route's nearest stretch, or past its end while it is still gliding in
-  let best = Infinity, cut = m.route.length - 1, end: Pt = m.route[cut];
-  for (let i = 1; i < m.route.length; i++) {
-    const a = m.route[i - 1], b = m.route[i], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy;
-    const u = l ? Math.max(0, Math.min(1, ((m.x - a.x) * dx + (m.y - a.y) * dy) / l)) : 0, q = { x: a.x + dx * u, y: a.y + dy * u }, d = Math.hypot(q.x - m.x, q.y - m.y);
-    if (d < best - 0.5) [best, cut, end] = [d, i - 1, q];
-  }
-  let c = MUTED, machine = "";
-  const run = m.route.slice(0, cut + 1).map((n) => {
-    const b = branches.get(n.k.slice(0, n.k.lastIndexOf(":")));
-    if (b) {
-      c = n.k.endsWith(":h") ? (sc.galaxies[b.sun]?.color ?? c) : kind(b);
-      if (!n.k.endsWith(":h")) machine = b.machine;
-    }
-    const s = /:(\d+)$/.exec(n.k);
-    return { ...n, c, machine, step: b && s ? b.steps[+s[1]] : undefined };
-  });
-  return { run, end: { ...end, c, machine } };
-}
-/** A dot's route: the nodes it passed, each in its branch's colour and machine, and the point it has reached. */
-export interface RouteOf {
-  run: (Node & { c: string; machine: string; step?: string })[];
-  end: Pt & { c: string; machine: string };
-}
-export const mix = (a: string, b: string, t: number) => {
-  const [x, y] = [a, b].map((h) => parseInt(h.slice(1), 16)), u = Math.max(0, Math.min(1, t));
-  const ch = (s: number) => Math.round(((x >> s) & 255) * (1 - u) + ((y >> s) & 255) * u);
-  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
-};
 /** The sun's place and size and the Board's curves and hangars, which a branch's place was checked against. */
 function layout(sc: Scene, sun: string) {
   const g = sc.galaxies[sun];
@@ -462,7 +361,7 @@ export function resyncBranches() {
   twins = [];
   loaded = false;
 }
-/** Places every Board task with a phase place for this frame and grows or retracts the branches; true while anything still animates. */
+/** Places every task of a level of suns for this frame: on its branch, on its orbit or on its way between them, and grows or retracts the branches; true while anything still animates. */
 export function placeBranches(sc: Scene, now: number): boolean {
   const dt = Math.min(0.1, Math.max(0, now - lastNow)), tasks = sc.tasks.filter((k) => !k.today && sc.galaxies[(k.host as Galaxy).id] === k.host);
   lastNow = now;
@@ -471,19 +370,9 @@ export function placeBranches(sc: Scene, now: number): boolean {
   for (const b of branches.values()) b.alive = false;
   const want = new Map<string, { b: Branch; j: number }>(), dots: Body[] = [];
   for (const k of tasks) {
-    const h = k.h, sun = (k.host as Galaxy).id, m = mems.get(k.id);
+    const h = k.h;
     if (!h) continue;
-    const r1 = () => ensure(`${sun}|${h.machine}`, sun, 1, h.machine, h.steps);
-    let b: Branch;
-    const par = !h.ring1 && (m?.last?.sun === sun && m.last.machine !== h.machine ? m.last : h.side);
-    if (h.ring1 || !par) b = r1();
-    else {
-      const p = ensure(`${sun}|${par.machine}`, sun, 1, par.machine, par.steps);
-      p.seen = Math.max(p.seen, par.j);
-      p.skill = par.skill;
-      b = ensure(`${p.key}|${h.machine}`, sun, 2, h.machine, h.steps, p.key, par.j);
-    }
-    b.skill = h.skill;
+    const b = ensure((k.host as Galaxy).id, h);
     const js = stationOf(h);
     b.seen = Math.max(b.seen, ...js);
     // a task in parallel states has a dot on each station of its configuration: the first is the task's own, the rest are copies of its body
@@ -492,46 +381,35 @@ export function placeBranches(sc: Scene, now: number): boolean {
       if (n) dots.push(Object.assign(Object.create(k) as Body, { id: `${k.id}~${n}`, big: false }));
     });
   }
-  for (const m of mems.values()) for (const key of m.hold) wake(key);
-  for (const b of branches.values()) if (b.parent && b.alive) wake(b.parent);
-  for (const ring of [1, 2]) {
-    // a place is kept while it still fits: only once the sun moves or grows, or a curve or name moves onto it, is it checked again, and a branch
-    // that no longer fits is placed afresh and grows out again from the hub, its sub-machines and dots with it
-    for (const b of branches.values()) {
-      if (b.ring !== ring || Number.isNaN(b.th) || b.leaving || !sc.galaxies[b.sun] || (b.parent && !branches.has(b.parent))) continue;
-      const ok = layout(sc, b.sun);
-      if (b.ok === ok) continue;
-      b.ok = ok;
-      const angs = fitter(b, sc).fits(b.th, b.lane, b.dir, b.loose);
-      if (angs) {
-        b.at = angs;
-        continue;
-      }
-      uproot(b);
-    }
-    for (const b of branches.values()) {
-      if (b.ring !== ring || !Number.isNaN(b.th) || !sc.galaxies[b.sun]) continue;
-      if ((b.parent && (!branches.has(b.parent) || Number.isNaN(branches.get(b.parent)!.th) || branches.get(b.parent)!.leaving)) || b.boxed === room(sc, b.sun)) continue;
-      const k = tasks.find((t) => want.get(t.id)?.b === b), m = k && mems.get(k.id), g = sc.galaxies[b.sun];
-      const at = ring === 2 ? phiOf(b) : m ? angle(g, m) : NaN;
-      allocate(b, sc, Number.isFinite(at) ? at : -Math.PI / 2);
-      b.ok = layout(sc, b.sun);
-    }
+  for (const key of [...mems.values()].flatMap((m) => m.hold)) {
+    const b = branches.get(key);
+    if (b) b.alive = true;
   }
-  const kids = new Set([...branches.values()].flatMap((b) => (b.parent && !Number.isNaN(b.th) ? [b.parent] : [])));
+  // a place is kept while it still fits: only once the sun moves or grows, or a curve or name moves onto it, is it checked again, and a branch
+  // that no longer fits is placed afresh and grows out again from the hub, its dots with it
+  for (const b of branches.values()) {
+    if (Number.isNaN(b.th) || b.leaving || !sc.galaxies[b.sun]) continue;
+    const ok = layout(sc, b.sun);
+    if (b.ok === ok) continue;
+    b.ok = ok;
+    const fits = fitter(b, sc)(b.th, b.lane, b.loose ?? 0);
+    if (fits) b.at = fits.angs;
+    else b.leaving = true;
+  }
+  for (const b of branches.values()) {
+    if (!Number.isNaN(b.th) || !sc.galaxies[b.sun] || b.boxed === room(sc, b.sun)) continue;
+    const k = tasks.find((t) => want.get(t.id)?.b === b), m = k && mems.get(k.id), at = m ? angle(sc.galaxies[b.sun], m) : NaN;
+    allocate(b, sc, Number.isFinite(at) ? at : -Math.PI / 2);
+    b.ok = layout(sc, b.sun);
+  }
   // the first frame with tasks on it is the page coming up on work already under way: its branches show as they stand, not grown afresh
   const born = !loaded && tasks.length > 0;
   loaded ||= born;
-  for (const b of [...branches.values()]) if (!sc.galaxies[b.sun] || (b.parent && !branches.has(b.parent))) branches.delete(b.key);
-  for (const ring of [1, 2]) for (const b of branches.values()) if (b.ring === ring) shape(b, sc.galaxies[b.sun]);
+  for (const b of [...branches.values()]) if (!sc.galaxies[b.sun]) branches.delete(b.key);
+  for (const b of branches.values()) shape(b, sc.galaxies[b.sun]);
   // a line leaving the sky still holds its room while it is drawn: a branch placed over it there waits for it to clear before growing on
   const gone = [...branches.values()].filter((o) => o.leaving && o.ext > 0 && !Number.isNaN(o.th));
-  const crowded = (b: Branch) =>
-    gone.some((o) => {
-      if (o === b || o.sun !== b.sun || o.key === b.parent || o.parent === b.key) return false;
-      const [mine, theirs] = [claims(b, b.th, b.lane, b.dir, b.at), claims(o, o.th, o.lane, o.dir, o.at)];
-      return b.ring === 2 && o.parent === b.parent && o.pj === b.pj ? hit(mine.slice(0, 1), theirs.slice(0, 1)) : hit(mine, theirs);
-    });
+  const crowded = (b: Branch) => gone.some((o) => o !== b && o.sun === b.sun && hit(claimed(b), claimed(o)));
   // the branches a dot is on, or still gliding off: a line leaving the sky waits for them to clear. A dot bound for a branch that waits on such a
   // line lets go of the lines its way has already passed, or the two would wait on each other
   const toGo = (m: Mem) => {
@@ -541,11 +419,9 @@ export function placeBranches(sc: Scene, now: number): boolean {
   const passed = (m: Mem, key: string) => m.bks.some((k) => crowded(branches.get(k)!)) && !toGo(m).some((p) => p.k.startsWith(`${key}:`));
   const ridden = new Set([...mems.values()].flatMap((m) => [...m.hold.filter((key) => !passed(m, key)), ...m.bks]));
   for (const b of branches.values()) {
-    // a branch grows once it is placed, a sub-machine once its parent's line has reached the station it opens from, each only out to the furthest
-    // station a dot or sub-machine on it has reached, and on to the next as a dot moves there
-    const par = b.parent ? branches.get(b.parent)! : undefined;
-    const grow = b.alive && !b.leaving && !Number.isNaN(b.th) && (born || !par || reached(par, b.pj));
-    const goal = grow ? (crowded(b) ? b.ext : share(b, b.seen)) : kids.has(b.key) || (b.leaving && ridden.has(b.key)) ? b.ext : 0;
+    // a branch grows once it is placed, only out to the furthest station a dot on it has reached, and on to the next as a dot moves there
+    const grow = b.alive && !b.leaving && !Number.isNaN(b.th);
+    const goal = grow ? (crowded(b) ? b.ext : share(b, b.seen)) : b.leaving && ridden.has(b.key) ? b.ext : 0;
     if (goal !== b.to) Object.assign(b, { from: b.ext, to: goal, p: born ? 1 : 0 });
     else b.p = Math.min(1, b.p + dt / OPEN);
     b.ext = b.p >= 1 ? b.to : b.from + (b.to - b.from) * ease(b.p);
@@ -554,13 +430,13 @@ export function placeBranches(sc: Scene, now: number): boolean {
     if (b.ext <= 0 && b.to <= 0 && !b.alive) branches.delete(b.key);
     else if (b.p < 1) busy = true;
   }
-  // the nodes of each branch's own line its growing tip has not reached yet: a dot rides up to the tip and waits there. A line leaving the sky
+  // the nodes of each branch's line its growing tip has not reached yet: a dot rides up to the tip and waits there. A line leaving the sky
   // holds no dot: a new shape can put its station past the held tip, and the dot and the line would wait on each other for good
   const ahead = new Set<string>();
   for (const b of branches.values()) {
     if (b.leaving) continue;
-    const own = b.route.slice(b.own), cum = lengths(own), reach = b.ext * (cum.at(-1) ?? 0);
-    own.forEach((p, i) => i && cum[i] > reach + 0.01 && ahead.add(p.k));
+    const cum = lengths(b.route), reach = b.ext * (cum.at(-1) ?? 0);
+    b.route.forEach((p, i) => i && cum[i] > reach + 0.01 && ahead.add(p.k));
   }
   const nodes = new Map([...branches.values()].flatMap((b) => b.route.map((p) => [p.k, p] as const)));
   // a dot's stack index among those on its station, by id
@@ -571,8 +447,8 @@ export function placeBranches(sc: Scene, now: number): boolean {
     const sun = (k.host as Galaxy).id, g = sc.galaxies[sun];
     let w = want.get(k.id), route: Node[], node: string, bks: string[];
     // a dot whose place is being placed afresh holds where it is until the place has one; one with no room rides its orbit
-    if (w && (w.b.boxed || w.b.leaving || (w.b.parent && (branches.get(w.b.parent)?.boxed || branches.get(w.b.parent)?.leaving)))) w = undefined;
-    else if (w && !(Number.isFinite(w.b.th) && (!w.b.parent || Number.isFinite(branches.get(w.b.parent)?.th ?? NaN)))) {
+    if (w && (w.b.boxed || w.b.leaving)) w = undefined;
+    else if (w && !Number.isFinite(w.b.th)) {
       const held = mems.get(k.id);
       if (held) {
         [k.x, k.y, k.moving] = [held.x, held.y, false];
@@ -591,7 +467,7 @@ export function placeBranches(sc: Scene, now: number): boolean {
       // a later dot on the same station sits OFF further out from the sun per dot, where its label already steps out to
       if (i) route.push(spot(sc, nodes, `${route.at(-1)!.k}+${Math.min(i, STACK - 1)}`)!);
       node = `${w.b.key}#${w.j}`;
-      bks = w.b.parent ? [w.b.parent, w.b.key] : [w.b.key];
+      bks = [w.b.key];
     } else {
       route = [at(g, g.edge, angle(g, k), `orbit:${sun}:h`), { k: `orbit:${sun}:${k.id}`, x: k.x, y: k.y }];
       node = `orbit:${sun}`;
@@ -646,7 +522,6 @@ export function placeBranches(sc: Scene, now: number): boolean {
       m.fade = null;
     } else busy = true;
     [m.x, m.y] = [q.x, q.y];
-    if (w && !w.b.parent) m.last = { sun, machine: w.b.machine, steps: w.b.steps, j: w.j, skill: w.b.skill };
     const i = w ? stacks.get(`${w.b.key}#${w.j}`)!.indexOf(k.id) : 0, age = (now - m.t0 - m.dur) / RING;
     // the dot rides the branch's lines, never the Board hop's curve the frame set up for it
     k.x = q.x;
@@ -683,10 +558,10 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
   // orbiting or gliding past moves no name
   const heads = [...sc.tasks, ...twins].filter((k) => mems.get(k.id)?.node.includes("#") && !k.moving && !k.gone && k.alpha !== 0);
   for (const b of branches.values()) {
-    const g = sc.galaxies[b.sun], own = b.route.slice(b.own), cum = lengths(own), tip = b.ext * cum.at(-1)!;
+    const g = sc.galaxies[b.sun], own = b.route, cum = lengths(own), tip = b.ext * cum.at(-1)!;
     if (!g || own.length < 2) continue;
     const line = stretch(own, cum, 0, tip);
-    cx.strokeStyle = rgba(kind(b), 0.45 * Math.min(1, full(b) * 2));
+    cx.strokeStyle = rgba(PHASE, 0.45 * Math.min(1, full(b) * 2));
     cx.lineWidth = lw;
     cx.beginPath();
     line.forEach((p, i) => (i ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y)));
@@ -696,21 +571,21 @@ export function drawBranches(dc: DrawCtx, d: Drawing, sc: Scene, at: Pt | null) 
     const out = b.alive && b.to > 0 && b.ext >= b.to - 1e-6, hot = out && (hover?.includes(b.key) || (at && line.some((p, i) => i && seg(at, line[i - 1], p) <= reach)));
     b.steps.forEach((name, s) => {
       const p = b.route[b.st[s]], n = occ.get(`${b.key}#${s}`) ?? 0;
-      if (cum[b.st[s] - b.own] > tip + 0.01) return;
-      if (s <= b.seen) d.dot(p.x, p.y, 2.2 / Math.max(1, dc.ZS * 0.5), rgba(kind(b), 0.85));
-      else d.circle(p.x, p.y, 2.2 / Math.max(1, dc.ZS * 0.5), rgba(kind(b), 0.55), lw);
+      if (cum[b.st[s]] > tip + 0.01) return;
+      if (s <= b.seen) d.dot(p.x, p.y, 2.2 / Math.max(1, dc.ZS * 0.5), rgba(PHASE, 0.85));
+      else d.circle(p.x, p.y, 2.2 / Math.max(1, dc.ZS * 0.5), rgba(PHASE, 0.55), lw);
       if (!out) return;
       pins.push(p);
       if (!n && !hot) return;
-      // a step's name prints square off its line: outward from an arc, to the branch's side of a ray, else on the line's far side
-      const i = b.st[s], u = b.route[Math.min(i + 1, b.route.length - 1)], v = b.route[Math.max(i - 1, b.own)], r = angle(g, p);
-      const a = Math.abs(Math.sin(Math.atan2(u.y - v.y, u.x - v.x) - r)) > 0.7 ? r : r + (b.dir * Math.PI) / 2;
+      // a step's name prints square off its line: outward from an arc, to the side of a spoke, else on the line's far side
+      const i = b.st[s], u = b.route[Math.min(i + 1, b.route.length - 1)], v = b.route[i - 1], r = angle(g, p);
+      const a = Math.abs(Math.sin(Math.atan2(u.y - v.y, u.x - v.x) - r)) > 0.7 ? r : r + Math.PI / 2;
       labs.push({ s: name.replace(/_/g, " "), ts: Array.from({ length: 13 }, (_, i) => (i * OFF) / 2).flatMap((out) => [stepSpot(p, a, d.labPx(5) + out), stepSpot(p, a + Math.PI, d.labPx(5) + out)]), pin: p, px: 9, rank: n ? 0 : 2, n, a, e: full(b) });
     });
     if (!out) continue;
-    // a name centred above or below the sun would sit on its own arc, so it moves a line further out;
-    // a sub-machine running beside the tip takes its place there, so the name then steps out past it a line at a time
-    const end = line.at(-1)!, a = angle(g, end) + b.dir * 0.12, R = Math.hypot(end.x - g.x, end.y - g.y) + (Math.abs(Math.cos(a)) <= 0.2 ? d.labPx(9.5) : 0);
+    // a name centred above or below the sun would sit on its own arc, so it moves a line further out,
+    // and where something stands there it steps out past it a line at a time
+    const end = line.at(-1)!, a = angle(g, end) + 0.12, R = Math.hypot(end.x - g.x, end.y - g.y) + (Math.abs(Math.cos(a)) <= 0.2 ? d.labPx(9.5) : 0);
     const ts = [0, 1.5, 3, 4.5].map((n) => stepSpot(g, a, R + n * d.labPx(9.5)));
     labs.push({ s: (b.skill ?? b.machine).replace(/_/g, " "), ts, px: 9.5, rank: 1, n: 0, a, e: full(b) });
   }

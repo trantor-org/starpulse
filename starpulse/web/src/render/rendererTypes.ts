@@ -27,8 +27,8 @@ export interface Probe {
   off?: string[];
   /** Each task dot's screen position, to hover one. */
   tasks?: { id: string; x: number; y: number; moving: boolean }[];
-  /** Each drawn phase branch's own line on screen, for the overlap check. */
-  branches?: { key: string; sun: string; ring: number; parent?: string; th?: number; lane?: number; dir?: number; n?: number; pj?: number; pts: { x: number; y: number }[] }[];
+  /** Each drawn branch's line on screen, for the overlap check. */
+  branches?: { key: string; sun: string; th?: number; lane?: number; n?: number; pts: { x: number; y: number }[] }[];
 }
 
 export interface Renderer {

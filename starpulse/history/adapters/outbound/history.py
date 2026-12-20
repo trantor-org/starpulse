@@ -646,7 +646,7 @@ class HistoryStore:
         `unknown` when unrecorded; None for no time in `working`."""
         held = task_stays(self.engine, [task], live=True)[task]
         with self.engine.connect() as db:
-            reviews = [(when, event) for when, event, _ in trajectory_rows.path_of(db, task, "qa")]
+            reviews = [(row.at, row.event) for row in trajectory_rows.of_task(db, task, "qa")]
         seconds, silent, stepped, lenses, model = time_in_phases(held, machine, working, done, at, quiet, reviews)
         if not seconds:
             return None

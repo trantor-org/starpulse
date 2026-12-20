@@ -71,6 +71,14 @@ describe("a Board whose every open state opens into lifecycle machines", () => {
     return out;
   };
 
+  it("orbits every task as a plain dot round its state's sun, whatever machine it is working", () => {
+    const scene = build(everyState(3), { kind: "board" });
+
+    expect(scene.tasks.length).toBeGreaterThan(0);
+    expect(scene.tasks.filter((t) => t.h || !(t.R > 0)).map((t) => t.id)).toEqual([]);
+    for (const g of Object.values(scene.galaxies)) expect(g.edge, g.id).toBeCloseTo((g.rings?.at(-1) ?? g.r) + 10);
+  });
+
   it.each([[12, 1920], [20, 1920], [12, 1420], [20, 1420]])("keeps state names off each other and off every other state at %i machines a state on a %i px canvas", (n, W) => {
     const scene = build(everyState(n, 4, W, 1080, ALL, false, true), { kind: "board" }), bs = labels(scene, W), hit: string[] = [];
     bs.forEach((a, i) => bs.slice(i + 1).forEach((b) => { if (a.o !== b.o && a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1) hit.push(`${a.o}/${b.o}`); }));

@@ -160,7 +160,9 @@ class BoardLayout:
         main_line: Sequence[str],
         tiers: Sequence[Sequence[str]],
         subs: Mapping[str, Sequence[str]],
+        moons: bool = True,
     ) -> None:
+        """`moons` keeps room round each state in `subs` for what circles or branches off its sun."""
         self.states, self.transitions = states, transitions
         self.spec = [
             states,
@@ -171,7 +173,7 @@ class BoardLayout:
         ]
         self.ids = {s["id"] for s in states}
         self.index = {s["id"]: i for i, s in enumerate(states)}
-        self.moons = {s["id"]: bool(subs.get(s["id"])) for s in states}
+        self.moons = {s["id"]: moons and bool(subs.get(s["id"])) for s in states}
         self.texts = {
             s["id"]: _sun_texts(s.get("name") or s["id"], _count_text(s, len(subs.get(s["id"], ())))) for s in states
         }
@@ -476,7 +478,8 @@ def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] 
         inner = {link["machine"] for link in submachines} | children
         subs[submachines[0]["state"]].extend(n for n in machines if n not in ("board", "runs") and n not in inner)
     states = [s for s in board["states"] if not lanes or s["id"] in lanes or s.get("initial") or s.get("final")]
-    return BoardLayout(states, board["transitions"], board.get("mainLine") or (), board.get("tiers") or (), subs)
+    tiers = board.get("tiers") or ()
+    return BoardLayout(states, board["transitions"], board.get("mainLine") or (), tiers, subs, moons=False)
 
 
 #: The code a layout comes from, as part of its version: a release that lays out otherwise reads no older layout.
