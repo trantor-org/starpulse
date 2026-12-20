@@ -57,8 +57,8 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
             "type": "bug",
             "source": source,
             "acceptanceCriteria": [
-                f"The fix for `{source}` is proven by its own pull request: that PR's CI is green and it merges, "
-                "with no rerun of the failed operation after the fix"
+                f"The fix for `{source}` is shown on its branch: a test or replay of the failure passes, "
+                "with no rerun after the merge"
             ],
         }
         try:
