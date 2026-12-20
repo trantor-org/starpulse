@@ -4,14 +4,8 @@ each change its event stream sends."""
 from pydantic import AwareDatetime, Field, JsonValue
 
 from starpulse.contracts.api._base import _Api
-from starpulse.contracts.api.dto.task import Awaiting, Frozen, TaskCriterion
-from starpulse.contracts.api.dto.task_graph import (
-    Dependency,
-    PullRequestCard,
-    StateTime,
-    TaskSkill,
-    Worked,
-)
+from starpulse.contracts.api.dto.task import Awaiting, Frozen
+from starpulse.contracts.api.dto.task_graph import Dependency, PullRequestCard, StateTime
 
 
 class SummaryDependency(Dependency):
@@ -35,43 +29,33 @@ class TaskFields(_Api):
     title: str
     state: str = Field(..., description="The lane, lower-cased, spaces as `_`.")
     previousLane: str | None
-    phase: str | None
-    substate: str | None
-    skill: TaskSkill | None
     assignee: str = Field(..., description="The session holding the Task, empty for none.")
     milestone: str | None
     tier: str
     type: str
-    kind: str | None
     size: int | None
     follows: str | None = Field(..., description="The Task this one follows, null for none.")
     source: str
-    impact: str
-    urgency: str
     model: str | None
     effort: str | None
     labels: list[str]
     dependencies: list[SummaryDependency]
-    finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
     created: AwareDatetime
     entered: AwareDatetime = Field(..., description="When the Task entered its lane.")
     updatedAt: AwareDatetime
     workable: bool
-    waitingForRoom: bool | None
     awaiting: Awaiting | None
     frozen: Frozen | None
     startCriteria: list[JsonValue]
     pauseReason: str
-    worked: Worked | None
     stateTime: StateTime = Field(..., description="The closed stays in the lane the Task is in now.")
     completeTime: AwareDatetime | None = Field(..., description="When the Task reached a done lane, null for none.")
     archiveTime: AwareDatetime | None = Field(..., description="When the Task was archived, null for none.")
 
 
 class TaskSummary(TaskFields):
-    """A Task as a list answers it: identity, state and the values its card draws. It holds no record and no history."""
+    """A Task as a list answers it: what the Board writes of it. It holds no record, history or other context's data."""
 
-    criteria: list[TaskCriterion] = Field(..., description="The acceptance criteria, in order.")
     rel: TaskSummaryRel
     timeBudget: float | None = Field(
         ...,

@@ -4,15 +4,16 @@ import type { BoardLevel, HarnessSession, MachineTaskPage, OutlineRow, ProgressM
 import { apiFetch } from "./apiFetch";
 import { epochResponse } from "./instants";
 import { openHealth, type Health, type Watch } from "./health";
-import { KANBAN_READS, kanbanCard, kanbanReads, type Ask } from "./kanbanReads";
+import { dayBefore, KANBAN_READS, kanbanCard, kanbanReads, type Ask } from "./kanbanReads";
 import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead } from "./jobs";
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
 import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
-import { dayBefore, progressRead, starRead, traceUrl, type Rounds } from "./starReads";
+import { progressRead, starRead, traceUrl, type Rounds } from "./starReads";
 import { foldTaskChange } from "./taskChange";
+import { newestByTask } from "../render/sky";
 
 /** One event of `GET /api/stream`, which holds one of the three. */
 type PageEvent = { health?: Health; task?: TaskChange; session?: HarnessSession };
@@ -58,8 +59,6 @@ export type GqlTask = Pick<RawTask, "id" | "title" | "state" | "created" | "ente
   prs: GqlPull[];
   previousLane?: string | null;
   startCriteria?: RawTask["start_criteria"];
-  phase?: string | null;
-  substate?: string | null;
 };
 export type GqlSettled = Omit<Settled, "model" | "effort"> & { id: string; model: string | null; effort: string | null };
 type GqlMachineTask = Pick<RawTask, "id" | "title" | "model" | "task" | "state" | "steps" | "active" | "trail">;
@@ -96,9 +95,9 @@ export const parksOf = (dependencies: Waited[]) => {
   return parks.length ? parks : undefined;
 };
 
-/** A task as the page's card holds it: the view's fields renamed to the card's, its stored phase and substate under `stored`. */
-const taskOf = ({ model, effort, prs, previousLane, startCriteria, milestone, dependencies, phase, substate, pauseReason, ...t }: GqlTask): RawTask => ({
-  ...t, stored: { phase, substate }, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
+/** A task as the page's card holds it: the view's fields renamed to the card's. */
+const taskOf = ({ model, effort, prs, previousLane, startCriteria, milestone, dependencies, pauseReason, ...t }: GqlTask): RawTask => ({
+  ...t, model: model ?? "", effort: effort ?? "", milestone: milestone?.key ?? "", dependencies: dependencies.map(dependencyOf), incident_parks: parksOf(dependencies), workable_since: t.workable ? t.entered : null,
   previous: previousLane, pause_reason: pauseReason, prs: prs.map((p) => p.url), start_criteria: startCriteria,
 });
 export const settledOf = (s: GqlSettled): Settled => ({ at: s.at, created: s.created, labels: s.labels, milestone: s.milestone, model: s.model ?? "", effort: s.effort ?? "", state: s.state, title: s.title });
@@ -172,7 +171,8 @@ export const hold = (read: Read, jobs: JobsRead | null): Held => {
 
 export function upsertCard(held: Held, t: GqlTask): boolean {
   const before = held.cards.get(t.id);
-  const card = keep<RawTask | undefined>(before, taskOf(t))!;
+  // the phase and side machine come from the rows (`rephase`), which a card's change does not touch
+  const card = keep<RawTask | undefined>(before, { ...taskOf(t), ...(before?.stored !== undefined && { stored: before.stored, skill: before.skill }) })!;
   const pulls = keep(held.pulls[t.id], t.prs.map(pullOf));
   const pullsChanged = pulls !== held.pulls[t.id];
   if (pullsChanged) held.pulls = pulls.length ? { ...held.pulls, [t.id]: pulls } : Object.fromEntries(Object.entries(held.pulls).filter(([id]) => id !== t.id));
@@ -213,6 +213,33 @@ function holdRows(held: Held, rows: GqlRow[]): boolean {
   return changed;
 }
 
+/**
+ * Each card's phase, substate and side machine, from the rows held: a listed Task carries none of them. A Task in the
+ * working lane takes them as the server's `phase_of` picks them, one in any other lane has none.
+ */
+function rephase(held: Held) {
+  const inner = held.machines.find((m) => m.name === held.machines.find((b) => b.name === "board")?.submachines?.[0]?.machine);
+  if (!inner) return;
+  const indexed = new Map<string, Map<string, RawTask>>();
+  /** A Task's newest row on `machine`. */
+  const rowOf = (machine: string, task: string) => {
+    let rows = indexed.get(machine);
+    if (!rows) indexed.set(machine, (rows = newestByTask(held.others.get(machine)?.values() ?? [])));
+    return rows.get(task);
+  };
+  const links = (inner.submachines ?? []).filter((l) => l.machine !== inner.name);
+  for (const [id, card] of held.cards) {
+    const working = card.state === held.roles.working, row = working ? rowOf(inner.name, id) : undefined;
+    const holding = (among: typeof links) =>
+      among.flatMap((link) => { const at = rowOf(link.machine, id); return at ? [{ link, at }] : []; }).sort((a, b) => (b.at.active ?? 0) - (a.at.active ?? 0))[0];
+    const found = working ? holding(links.filter((l) => l.state === row?.state)) ?? holding(links) : undefined;
+    const phase = found?.link.state ?? row?.state ?? null, substate = found?.at.state ?? null, side = found?.link.machine ?? null;
+    const now = (card.stored ?? {}) as { phase?: string | null; substate?: string | null };
+    if ((now.phase ?? null) === phase && (now.substate ?? null) === substate && (card.skill?.name ?? null) === side) continue;
+    held.cards.set(id, { ...card, stored: { phase, substate }, skill: (side ? { name: side } : null) as RawTask["skill"] });
+  }
+}
+
 /** `held` with one harness session as the stream sends it; whether it differs. */
 function holdSession(held: Held, row: HarnessSession): boolean {
   const rows = held.sessions ?? [];
@@ -236,6 +263,7 @@ function foldJobs(held: Held, model: JobsModel): boolean {
 
 /** The snapshot the page draws from what is held, at `now`. */
 function skyOf(held: Held, reading: boolean, now: number): Snapshot {
+  rephase(held);
   const flows = held.machines.map((machine) => ({
     name: machine.name,
     machine,
@@ -466,14 +494,15 @@ export function openStream(
         return bodyOf<T>(head ? timed(head) : post(url, { signal: limit }));
       };
       machines = kanbanReads(ask);
+      const since = ahead?.since ?? dayBefore(Date.now() / 1000 + skew);
       if (name === "kanban") {
         kanban = machines;
-        ({ read, later } = await kanban.first());
+        ({ read, later } = await kanban.first(since));
         if (asked.jobs) {
           await kanban.every();
           read.board.machines = kanban.machines();
         }
-      } else read = await starRead(ask, machines, ahead?.since ?? dayBefore(Date.now() / 1000 + skew));
+      } else read = await starRead(ask, machines, since);
       opened = true;
       if (jobsRead) jobs = await jobsRead.catch(() => null);
     } catch {
@@ -502,7 +531,7 @@ export function openStream(
       if (over) return;
     }
     held = next;
-    [fresh, attempts] = [true, 0];
+    fresh = true;
     let progressAsked = false;
     /** `read` run one at a time; a call that lands during a run asks for one more. */
     const coalesced = (read: () => Promise<void>) => {
@@ -522,6 +551,7 @@ export function openStream(
     // the Board's read holds no trail a level needs: each working Task in qa has its rows read for its round and lenses
     const rounds: Rounds = new Map();
     const loadProgress = coalesced(async () => {
+      rephase(held!);
       const model = await progressRead(own, machines, held!.cards.values(), held!.roles.working, rounds).catch(() => null);
       if (over) return;
       if (!model) return end();
@@ -545,6 +575,7 @@ export function openStream(
       held!.machines = keep(held!.machines, machines.machines(), (m) => m.name);
       const was = held!.cards.get(c.id)?.state;
       const moved = foldTaskChange(held!, kanban && c.card ? { ...c, card: kanbanCard(c.card) } : c);
+      rephase(held!);
       // a lane change lengthens the lane path of a Task already traced: read it again
       if (held!.cards.get(c.id)?.state !== was && traced.delete(c.id)) readTraceNow!(c.id);
       fold(moved);
@@ -577,6 +608,8 @@ export function openStream(
     // connections to a cleartext origin, which every tab of it shares. The sessions are sent as they stand, then as they change.
     health.close();
     const follow = (e: PageEvent) => {
+      // only a stream that answers resets the backoff: good reads ahead of a refused one do not
+      attempts = 0;
       if (e.health) onHealth(e.health);
       else if (e.task) change(e.task);
       else if (e.session) fold(holdSession(held!, e.session));

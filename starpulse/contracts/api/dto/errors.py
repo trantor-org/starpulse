@@ -647,6 +647,20 @@ class NoBlocks(Conflict):
         return "this board takes no blocks: it has no feed to check the blocked tasks against"
 
 
+class OpenTwin(Conflict):
+    """A create whose title and description an open task already holds."""
+
+    code: Literal["open_twin"] = "open_twin"
+    task: str
+    lane: str
+
+    def _message(self) -> str:
+        return (
+            f"REFUSED: {self.task} ({self.lane}) is an open task with this title and text;"
+            " resume it instead of creating a task."
+        )
+
+
 class SessionClaimed(Conflict):
     """A second claim by one session in a batch."""
 
@@ -1452,6 +1466,7 @@ REFUSED: dict[int, tuple[type[ApiError], ...]] = {
         UnclaimableLane,
         RefusedPosition,
         NoBlocks,
+        OpenTwin,
         SessionClaimed,
         OnlyDoneReopens,
         NotMoved,

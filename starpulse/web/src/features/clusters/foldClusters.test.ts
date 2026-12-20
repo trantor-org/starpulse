@@ -26,11 +26,11 @@ describe("foldClusters", () => {
     expect([model.open, model.linked]).toEqual([8, 2]);
   });
 
-  it("takes whether a dependency has finished from its done, never from the listed finishedDependencies", () => {
+  it("takes whether a dependency has finished from its done", () => {
     const waits = (id: string, done: boolean) => waitsOn(id).map((d) => ({ ...d, done }));
     const model = fold(
       task("T-1"), task("T-2", [], { dependencies: waits("T-1", true) }),
-      task("T-3"), task("T-4", [], { dependencies: waits("T-3", false), finishedDependencies: ["T-3"] }),
+      task("T-3"), task("T-4", [], { dependencies: waits("T-3", false) }),
     );
 
     expect(all(model).map((c) => c.id).sort()).toEqual(["T-3", "T-4"]);

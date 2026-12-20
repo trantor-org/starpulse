@@ -22,6 +22,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from starpulse.board.adapters.holder_idle import started as started_by
+from starpulse.board.model.feed.summaries import OTHER_FIELDS
 from starpulse.contracts.api.declared import BODIES, Op
 from starpulse.contracts.api.dto.errors import (
     ApiError,
@@ -74,6 +75,8 @@ if TYPE_CHECKING:  # annotation only
 
 
 _tracer = trace.get_tracer("starpulse")
+#: The fields the Detail adds to the Summary's on the read that draws them.
+_DETAIL = tuple(name for _, name, _ in OTHER_FIELDS)
 
 
 def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
@@ -114,7 +117,6 @@ def listed(request: Request) -> TaskCount | Encoded:
     found = task_list(
         asked,
         api.feed,
-        api.history.worked,
         api.clock(),
         partial(stream_position, api),
         lambda rows: span.set_attribute("starpulse.rows", rows),
@@ -132,7 +134,7 @@ def changes(request: Request) -> Response:
 
 def changes_of(api: Api, asked: TaskStreamRequest) -> Callable[[int, str, dict], bytes | None]:
     """The `TaskChange` a stream of `asked` sends for each change of the Board."""
-    return TaskChanges(asked, api.feed, api.history.worked, api.clock).change
+    return TaskChanges(asked, api.feed, api.clock).change
 
 
 def history_key(task: str, feed: BoardFeed) -> str:
@@ -187,7 +189,7 @@ def detail(request: Request) -> TaskDetail:
         key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
         past, rows = history_key(key, feed), machine_rows(feed, key)
         return TaskDetail.model_validate(
-            from_json(feed.summaries(Selection(ids=[key]), 1, history.worked, also=("sessionActivity",))[0])[0]
+            from_json(feed.summaries(Selection(ids=[key]), 1, also=_DETAIL, worked=history.worked)[0])[0]
             | {
                 "record": record,
                 **owned_fields(record),

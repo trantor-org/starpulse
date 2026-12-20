@@ -384,8 +384,7 @@ SUMMARY_ONLY = frozenset({"finishedDependencies", "rel", "completeTime", "archiv
 @dataclass(frozen=True)
 class Selection:
     """Which Tasks a Task list keeps: every field named must hold, and None names none. `states` are state keys, `pull`
-    the change ref a `delivers` or `cites` link names, `holders` the assignees kept, and `finished` the earliest a done Task may have entered its
-    done lane, which also reaches the archived Tasks changed since. `completed` and `shelved` are the earliest a Task may
+    the change ref a `delivers` or `cites` link names and `holders` the assignees kept. `completed` and `shelved` are the earliest a Task may
     have been completed or archived, which reach every such Task, drawn or not."""
 
     ids: Collection[str] | None = None
@@ -397,7 +396,6 @@ class Selection:
     q: str | None = None
     pull: str | None = None
     archived: bool | None = None
-    finished: float | None = None
     completed: float | None = None
     shelved: float | None = None
 
@@ -438,26 +436,12 @@ def _timed_sides(selection: Selection) -> list[str]:
 def _scope(selection: Selection) -> str:
     if _timed(selection):
         return _union(_timed_sides(selection))
-    changed = "" if selection.finished is None else f" AND {_column('updated_on')} >= :finished"
-    archived = f"{_column('archived_on')} IS NOT NULL{changed}"
+    archived = f"{_column('archived_on')} IS NOT NULL"
     if selection.archived:
         return archived
     if selection.archived is None and selection.ids is not None:
         return f"(({_LIVE}) OR ({archived}))"
-    if selection.finished is None:
-        return _LIVE
-    return _union(_finished_sides(selection))
-
-
-def _finished_sides(selection: Selection) -> list[str]:
-    """The conditions on the live and, unless `selection` refuses them, the archived Tasks finished since `:finished`: a
-    Task entered its lane no later than it last changed, so each side is one range of an index, never every row."""
-    changed = f"{_column('updated_on')} >= :finished"
-    done = (
-        f"{_column('archived_on')} IS NULL AND {_column('state_id')} = {_DONE} "
-        f"AND {_column('updated_on')} >= :since AND {changed}"
-    )
-    return [done] if selection.archived is False else [done, f"{_column('archived_on')} IS NOT NULL AND {changed}"]
+    return _LIVE
 
 
 def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
@@ -472,9 +456,6 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
             'ON m."id" = s."machine_id" WHERE m."name" = :machine AND s."key" IN (SELECT value FROM json_each(:states)))'
         )
         params["states"] = to_json(list(selection.states)).decode()
-    if selection.finished is not None:
-        where.append(f"{_column('state_id')} = {_DONE} AND {_column('entered_on')} >= :finished")
-        params["finished"] = stored(selection.finished)
     if selection.completed is not None:
         where.append(f"{_column('completed_on')} >= :completed")
         params["completed"] = stored(selection.completed)
@@ -544,9 +525,6 @@ def count(selection: Selection) -> tuple[str, dict[str, Any]]:
     scopes = where[:1]
     if selection.ids is None and _timed(selection):
         scopes = _timed_sides(selection) or scopes
-    elif selection.ids is None and selection.finished is not None and selection.archived is None:
-        # counted a side at a time, the archived one from its index alone: through `id IN (...)` every match's row is read
-        scopes = _finished_sides(selection)
     counts = " + ".join(f"(SELECT count(*) FROM {_T} WHERE {' AND '.join([scope, *where[1:]])})" for scope in scopes)
     return f"SELECT {counts}", params
 

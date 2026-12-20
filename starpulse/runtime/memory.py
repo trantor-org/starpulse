@@ -31,7 +31,7 @@ _MB = 1 << 20
 
 
 def _pss(pid: int) -> int:
-    """Proportional bytes of `pid`; psutil falls back to `smaps` on a kernel without the rollup."""
+    """Proportional bytes of `pid`; psutil falls back to `smaps` on older kernels."""
     return psutil.Process(pid).memory_full_info().pss
 
 

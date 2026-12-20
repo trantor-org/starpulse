@@ -30,7 +30,6 @@ def prime(api: Api) -> None:
                 task_list,
                 asked,
                 api.feed,
-                api.history.worked,
                 time.time(),
                 position=lambda: 0,
                 rows=lambda _: None,

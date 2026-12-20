@@ -17,7 +17,7 @@ They are the `settings` of its `adapter_config` row (`PUT /api/admin/adapters/gi
   until that process acked it.
 - `head_checks`: checks required of a pull request by its head branch, beside what its base's rules require (default
   none). Each is `{repository, branch, check}`: an `owner/name`, a glob of the head branch and the check's name. Until
-  the check passes, the head's rollup is not `passed`.
+  the check passes, the head's verdict is not `passed`.
 """
 
 import re

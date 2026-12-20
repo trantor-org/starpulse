@@ -336,7 +336,7 @@ The dot does not pulse under `prefers-reduced-motion`.
 The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s and 3 s between tries and keeps trying at 3 s.
 Each connect replaces the page's Board with a fresh snapshot.
 
-The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `doneWithinDays=1` part and `GET /api/machines/<name>`,
+The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `completeTime=` list of the last day and `GET /api/machines/<name>`,
 then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for each working task, `GET /api/tasks/<id>/rows`; the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's record and `GET /api/machines/-/rows`.
 A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
@@ -460,15 +460,14 @@ GET /api/stream    the page's one event stream: `from=<position>` is required an
                    422 for no usable query, 410 `{error, code: "REREAD"}` when the position is no longer held, 503 when no
                    stream can be opened now
 GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary shape (identity, state, Card fields and `rel.pull_requests`; no
-                   record or history), in id order, and with `archived=true` newest first. The query names what every row must
+                   record, history or other context's data), in id order, and with `archived=true` newest first. The query names what every row must
                    hold: `ids` and `state` (comma-separated), `label`, `milestone`, `assignee`, `source`, `q` (id, title or label,
-                   case aside), `pull` (`owner/name#N`), `archived` and `doneWithinDays`, the Tasks that entered the Done lane
-                   within that many days; `completeTime` and `archiveTime` (ISO 8601 with an offset), the Tasks completed or
+                   case aside), `pull` (`owner/name#N`), and `archived`; `completeTime` and `archiveTime` (ISO 8601 with an offset), the Tasks completed or
                    archived at or after it, however long ago the Board stopped drawing them; `limit` (50 by default, at most
                    250) and `cursor`, a page's `next`, walk it. Each row carries `stateTime` (`{seconds, stays}`, the closed stays
                    in its lane), `completeTime`, `archiveTime` and, on each dependency, `done`. `limit=0` answers only `{total}`. Any other parameter is 422. With no `archived` the list, and so its
                    total, holds the open Tasks and the Done ones changed in the last 24 hours, plus archived ones that
-                   `ids` or `doneWithinDays` names: an older Done Task is otherwise left out. `position` is the stream position
+                   `ids` or `completeTime` names: an older Done Task is otherwise left out. `position` is the stream position
                    the page was read at; 503 when the Board's changes are unavailable. With `Accept: text/event-stream` and
                    `from=<position>`: a `next` event holding `{position, id, event, card}` for each later change to a Task the
                    filters keep. `event` is the machine event that moved it (`{task, machine, event, from, to, at}`), and then
@@ -477,7 +476,9 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    read. A Task an edit takes out of a filter is sent nothing, so a filtered reader keeps its old card until it
                    reads again; an archived one is sent to every stream whose filters other than `state` and `pull` held it. 422 for no usable
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
-GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row plus `sessionActivity`, `record`, the fields the
+GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row (without `criteria`, numbered below) plus
+                   `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`,
+                   `sessionActivity`, `record`, the fields the
                    Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
                    `documentation`, `criteria` and `definitionOfDone` numbered, `mode`), `model` and `effort` as the Task itself names
                    them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
@@ -1633,8 +1634,7 @@ publishes nothing, so a page keeps a card until it reloads. The page's snapshot 
   criteria reads the Detail's `record`.
 
 `GET /api/tasks?archived=true` pages the archived tasks
-newest first from one range of `ix_tasks_archived_on`, and `doneWithinDays` keeps the Done ones that entered a done lane
-in that many days. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
+newest first from one range of `ix_tasks_archived_on`, and `completeTime` keeps those completed at or after an instant. Task search by meaning is memory-search's (`POST /tasks/search`), not the task list's. A Done task is dated by its `entered` and `created`, never `updated_on`. A cold task has no
 `moves`, so moving it is a 409; `task show` and the held stream read it whole through its record.
 
 ## Machine rows

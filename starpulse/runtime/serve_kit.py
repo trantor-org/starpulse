@@ -17,7 +17,7 @@ from starpulse.board.model.writes import Written
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.github import GITHUB_MACHINES
-from starpulse.github.adapters.outbound.pull_store import rollups
+from starpulse.github.adapters.outbound.pull_store import check_standings
 from starpulse.history.adapters.outbound.history import HistoryStore
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -54,6 +54,7 @@ _NULL = {
     **dict.fromkeys(("create_doc", "edit_doc", "archive_doc", "restore_doc", "move_doc"), _refused),
     **dict.fromkeys(("read", "read_archived", "read_milestone", "read_doc", "comment", "read_pulls_with"), _nothing),
     "filed_task": _nothing,
+    "open_twin": _nothing,
     "machines": lambda qualify, workflows: {},
     "cues": lambda qualify: (),
     "standing": lambda *_: {},
@@ -132,7 +133,7 @@ def serve(
             served,
             snapshots,
             static,
-            history or HistoryStore(kept, machines, rollups=rollups),
+            history or HistoryStore(kept, machines, check_standings=check_standings),
             board,
             Services(display=DisplaySettings(log), **services),
             clock,

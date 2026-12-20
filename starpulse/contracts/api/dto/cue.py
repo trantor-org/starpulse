@@ -31,7 +31,7 @@ class Pull(_Api):
     number: int
     repo: str = Field(description="The `org/repo` the PR belongs to; a number alone repeats across repositories.")
     url: str
-    checks: Literal["pass", "failing", "pending", "none"] = Field(description="The head commit's check rollup.")
+    checks: Literal["pass", "failing", "pending", "none"] = Field(description="The head commit's checks verdict.")
     merged: bool
     closed: bool = Field(default=False, description="The PR closed without merging.")
     conflicting: bool = Field(default=False, description="The open PR conflicts with its base branch.")

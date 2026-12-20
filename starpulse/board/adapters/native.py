@@ -421,6 +421,7 @@ class NativeBoard:
         self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
         self._assign = history.recorded(assign)
         self._filed_task = history.filed_again
+        self._open_twin = history.open_twin
         self._create = history.recorded(_creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))))
         self._edit = edit_recorded
         self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
@@ -579,6 +580,11 @@ class NativeBoard:
         """The id of the first task `created_by` filed as `title` since `since`, epoch seconds, one archived without
         being Done and one `besides` names left out, or None; inside `one_write`, read in that write."""
         return self._filed_task(title, created_by, since=since, besides=besides)
+
+    def open_twin(self, title: str, description: str) -> tuple[str, str] | None:
+        """The id and lane of the first task, neither Done nor archived, holding this title and description, or None;
+        inside `one_write`, read in that write."""
+        return self._open_twin(title, description.replace("\r\n", "\n").strip())  # as a create stores it
 
     def create(self, title: str, details: Mapping[str, Any], /, actor: str = OPERATOR, cohort: bool = False) -> Written:
         """Create a task with this title and details in the starting lane. `details` holds only the fields the page filled

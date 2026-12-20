@@ -6,16 +6,10 @@ import { midnight } from "../render/sky";
 import type { GqlRow, GqlSettled, Read } from "./stream";
 import { taskOfSummary } from "./taskChange";
 
-/** How far back the finished and archived Tasks are read, in seconds: the day whose arrivals the Board counts. */
-const DAY = 86_400;
-
 /** A task's rows on every machine, each with its whole trail, which a hover or a click on it draws. */
 export const traceUrl = (task: string) => one(KANBAN_READS.taskRows, task);
 
 type Machines = ReturnType<typeof kanbanReads>;
-
-/** The instant the day's finished and archived Tasks are read from, at `now` seconds. */
-export const dayBefore = (now: number) => new Date((now - DAY) * 1000).toISOString();
 
 /** The Board as the Star Map draws it, reading the finished and archived Tasks since `since`; throws when a read is refused. */
 export async function starRead(ask: Ask, machines: Machines, since: string): Promise<Read> {

@@ -1,6 +1,6 @@
 """The verdict record: the forge-neutral facts the task actor, the Board and the views judge a pull request on.
 
-It is a closed type: a key outside these fields (a per-check list, a rollup, a required set) is refused, so no forge term
+It is a closed type: a key outside these fields (a per-check list, a required set) is refused, so no forge term
 reaches a reader through it. Each field is the fact a machine event of the `pull-request` machine reports.
 """
 

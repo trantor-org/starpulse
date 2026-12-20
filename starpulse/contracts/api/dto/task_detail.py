@@ -18,6 +18,8 @@ from starpulse.contracts.api.dto.task_graph import (
     MachineRow,
     PullRequestCard,
     StateTime,
+    TaskSkill,
+    Worked,
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
@@ -113,6 +115,15 @@ class TaskDetail(TaskFields):
     """A Task with everything it owns."""
 
     sessionActivity: GraphSessionActivity | None
+    phase: str | None
+    substate: str | None
+    skill: TaskSkill | None
+    kind: str | None
+    impact: str
+    urgency: str
+    finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
+    waitingForRoom: bool | None
+    worked: Worked | None
     record: dict[str, JsonValue] = Field(
         ..., description="Every field the board stores, with the pull requests it cites as `pulls`: an edit's base."
     )

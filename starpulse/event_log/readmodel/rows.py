@@ -264,6 +264,20 @@ def filed_again(db: Connection, created_by: str, title: str, since: float, besid
     return db.execute(found.order_by(tasks.c.uuid).limit(1)).scalar()
 
 
+def open_twin(db: Connection, title: str, description: str) -> tuple[str, str] | None:
+    """The key and lane of the first open Task, neither Done nor archived, holding this `title` and `description`, or
+    None."""
+    lane = select(machine_states.c.label).where(machine_states.c.id == tasks.c.state_id).scalar_subquery()
+    found = select(tasks.c.id, lane).where(
+        tasks.c.archived_on.is_(None),
+        tasks.c.title == title,
+        tasks.c.description == description,
+        text(f"NOT {_HOLDS.format('done')} AND NOT {ARCHIVED_SQL}"),
+    )
+    row = db.execute(found.order_by(tasks.c.uuid).limit(1)).first()
+    return None if row is None else (row[0], row[1])
+
+
 def swap_version(db: Connection, uuid: str, expected: int, version: int) -> bool:
     """Move the row stored under `uuid` from version `expected` to `version`; false when it holds another version."""
     return db.exec_driver_sql(_SWAP, {"version": version, "uuid": uuid, "expected": expected}).rowcount == 1

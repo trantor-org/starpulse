@@ -1,5 +1,5 @@
 # The checks of a pull request's current head against its base branch's required checks. CHECK_REPORTED is one check's
-# state (`name`, `state`, `sha`, `required` in its data); ROLLUP_* is the head's rollup, which is `passed` only when every
+# state (`name`, `state`, `sha`, `required` in its data); ROLLUP_* is the head's verdict, which is `passed` only when every
 # required check passed, and `pending` while one has posted nothing. The bridge publishes them as
 # `pr.<n>.check.<name>` and `pr.<n>.checks.<passed|failing|pending>`.
 name: pr-checks

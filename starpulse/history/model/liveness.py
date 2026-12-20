@@ -10,8 +10,8 @@ once both are older than the threshold, and the events say why:
 - `slow_process`: a machine outside the work (a check, a pipeline) moved the task inside the threshold, or the session's
   turn is still open (it sent a record since its turn ended, or none ended it); `waits_in` names that machine's state, or the stage the task
   works in.
-- `waiting_checks`: the session's turn ended and the last check rollup of the task's stay, whatever its age, is
-  pending; a rollup from before the stay is not read.
+- `waiting_checks`: the session's turn ended and the last checks verdict of the task's stay, whatever its age, is
+  pending; a verdict from before the stay is not read.
 - `idle`: the session's turn ended and nothing outside moves the task.
 - `unattributed`: no harness event names the task, so its commands cannot be seen.
 
@@ -47,7 +47,7 @@ __all__ = [
 #: The machine a session's own events move, and what its events mean here.
 HARNESS = "harness"
 _TURN_ENDED = frozenset({"SESSION_STOPPED", "SESSION_SETTLED"})
-#: The machine a pull request's check rollup moves, and its state while a required check has not reported.
+#: The machine a pull request's checks verdict moves, and its state while a required check has not reported.
 _CHECKS = "pr-checks"
 _PENDING = "pending"
 _HOUR_S = 3600.0

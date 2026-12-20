@@ -43,7 +43,7 @@ lazy from starpulse.bridge.metrics import ConsumerLag
 lazy from starpulse.event_log.readmodel import retention
 lazy from starpulse.event_log.readmodel.machine_place import MachinePlacer
 lazy from starpulse.github.adapters.outbound.github import GITHUB_MACHINES, GitHubAdapter
-lazy from starpulse.github.adapters.outbound.pull_store import rollups
+lazy from starpulse.github.adapters.outbound.pull_store import check_standings
 lazy from starpulse.history.adapters.outbound.history import HistoryStore
 lazy from starpulse.intake.consume import dead_letter_metrics
 
@@ -237,7 +237,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
     """StarPulse's store at `database_url` or beside the config: the one history `serve` records into and the page reads.
 
     Opening it puts every StarPulse table, the event log's included, on that database. It reads the pull request,
-    `pr-checks` and milestone machines beside the board's, so a task's check rollup is in its events and a pull request's
+    `pr-checks` and milestone machines beside the board's, so a task's checks verdict is in its events and a pull request's
     and a milestone's moves are known.
     """
 
@@ -248,7 +248,7 @@ def history_store(config: Config, base: Path, machines: Mapping[str, dict]) -> H
             **{name: GITHUB_MACHINES[name] for name in ("pull-request", "pr-checks")},
             **MILESTONE_MACHINES,
         },
-        rollups=rollups,
+        check_standings=check_standings,
     )
 
 

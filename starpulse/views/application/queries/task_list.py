@@ -7,7 +7,7 @@ from dataclasses import replace
 from pydantic_core import from_json, to_json
 
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.feed.summaries import Phase, Worked
+from starpulse.board.model.feed.summaries import Phase
 from starpulse.contracts.api.dto.errors import BadCursor, BadPull
 from starpulse.contracts.api.dto.requests import TaskListRequest
 from starpulse.contracts.api.dto.task_list import TaskCount
@@ -17,13 +17,10 @@ from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.machine_engine.model.transitions import Table
 from starpulse.sessions.identity import assignees_naming
 
-_DAY = 86400.0
-
 
 def task_list(
     asked: TaskListRequest,
     feed: BoardFeed,
-    worked: Worked,
     now: float,
     position: Callable[[], int],
     rows: Callable[[int], None],
@@ -38,7 +35,7 @@ def task_list(
         return TaskCount(total=feed.summary_count(selection))
     after = _after(asked.cursor)
     at = position()  # before the rows: a change after it is replayed, none is missed
-    items, following = feed.summary_rows(selection, asked.limit, worked, after, phase=phase)
+    items, following = feed.summary_rows(selection, asked.limit, after, phase=phase)
     rows(len(items))
     with phase("encode"):
         return b'{"items":[%s],"next":%s,"position":%d}' % (",".join(items).encode(), to_json(_cursor(following)), at)
@@ -51,10 +48,9 @@ class TaskChanges:
         self,
         asked: TaskListRequest,
         feed: BoardFeed,
-        worked: Worked,
         clock: Callable[[], float],
     ) -> None:
-        self._asked, self._feed, self._worked, self._clock = asked, feed, worked, clock
+        self._asked, self._feed, self._clock = asked, feed, clock
         self._narrowed = bool(asked.model_dump(exclude={"from_", "limit", "cursor"}, exclude_none=True))
         selection_of(asked, feed, clock())  # a filter the list refuses is refused before the stream opens
 
@@ -67,16 +63,14 @@ class TaskChanges:
         if selection.ids is not None and task not in selection.ids:
             return None
         # naming ids reaches archived Tasks too, which the list asked for holds only when it names them itself
-        narrowed = (selection.archived, selection.finished, selection.completed, selection.shelved, selection.ids)
+        narrowed = (selection.archived, selection.completed, selection.shelved, selection.ids)
         live = all(each is None for each in narrowed)
         one = replace(selection, ids=[task], archived=False if live else selection.archived)
         if kind == "move":
             if not self._feed.summary_count(one):
                 return None
             return _change(position, task, self._event(task, data), b"null")
-        card = self._feed.summaries(one, 1, self._worked)[0][
-            1:-1
-        ].encode()  # the one row of the array, empty when it holds none
+        card = self._feed.summaries(one, 1)[0][1:-1].encode()  # the one row of the array, empty when it holds none
         if not card and self._narrowed and not (data["agent"] is None and self._left(one)):
             return None
         return _change(position, task, b"null", card or b"null")
@@ -116,7 +110,6 @@ def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selecti
         q=asked.q,
         pull=pull,
         archived=asked.archived,
-        finished=None if asked.doneWithinDays is None else now - asked.doneWithinDays * _DAY,
         completed=None if asked.completeTime is None else asked.completeTime.timestamp(),
         shelved=None if asked.archiveTime is None else asked.archiveTime.timestamp(),
     )

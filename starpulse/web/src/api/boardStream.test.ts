@@ -43,11 +43,11 @@ const recorded = (name: string, ids: string[], record: object) => ({ ...MACHINE,
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
 const PHASED = {
   ...READ,
-  tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "in_progress"), phase: "qa" }, task("TASK-2", "in_progress")] as ReturnType<typeof task>[] },
+  tasks: { ...READ.tasks, items: [task("TASK-1", "in_progress"), task("TASK-2", "in_progress")] as ReturnType<typeof task>[], machineTasks: [{ machine: "in-progress", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "qa", steps: 1, active: 1, trail: [] }] as never },
   board: {
     ...READ.board, roles: { ...READ.board.roles, working: "in_progress" },
     machines: [
-      MACHINE,
+      { ...MACHINE, record: { children: [{ machine: "in-progress", state: "in_progress" }] } },
       recorded("in-progress", ["build", "qa"], { geometry: { levels: [{ name: "in-progress", branches: [], edges: [] }] }, children: [{ machine: "qa", state: "qa" }] }),
       recorded("qa", ["ux", "code", "done"], { starMap: { round: "ROUND_STARTED", starts: {}, labels: {} } }),
     ],
@@ -66,7 +66,7 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   const page = (items: object[]) => Response.json({ position: tasks.position, items, next: null });
   const [path, query = ""] = url.split("?");
   if (path === "/api/board") return Response.json({ taskPrefix: board.taskPrefix, roles: board.roles, views: {} });
-  if (path === "/api/tasks" && /^(doneWithinDays|completeTime)=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at, completeTime: at })));
+  if (path === "/api/tasks" && /^completeTime=/.test(query)) return page((tasks.settled as { id: string; at: number }[]).map(({ at, ...done }) => ({ ...summary({ ...task(done.id, "done"), ...done, entered: at }), updatedAt: at, completeTime: at })));
   if (path === "/api/tasks" && query.startsWith("archiveTime=")) return page(Array.from({ length: tasks.archivedToday }, (_, i) => ({ ...summary(task(`TASK-${900 + i}`, "ready")), archiveTime: Date.now() / 1000 })));
   if (path === "/api/tasks" && query === "limit=250") return page(tasks.items.map(summary));
   if (path === "/api/milestones") return Response.json({ items: [], total: 0 });
@@ -231,7 +231,7 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"], [], ["TASK-1:ready"], true]);
+    expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${(win.__earlyRead as { since: string }).since}&limit=250`, "/api/machines/board", "/api/machines/harness", "/api/machines/ci"], [], ["TASK-1:ready"], true]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
@@ -239,6 +239,21 @@ describe("openStream", () => {
     expect(s.reads()).toBe(1);
     stream.close();
     vi.unstubAllGlobals();
+  });
+
+  it("reconnects with no delay after each drop of a stream that had answered", async () => {
+    const s = server();
+    const stream = openStream({ snapshot: () => {}, live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+    for (const reads of [2, 3]) {
+      s.push("health", HEALTH);
+      await vi.advanceTimersByTimeAsync(0);
+      s.end("tasks");
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(s.reads()).toBe(reads);
+    }
+    stream.close();
   });
 
   /** What index.html's head leaves in `__earlyRead` when it opens on `search`, its reads answered over `read`. */
@@ -682,12 +697,23 @@ describe("openStream", () => {
       stream.close();
     });
 
+    it("draws each working Task's phase, substate and side machine from its rows, none of them listed", async () => {
+      const row = (machine: string, at: string, active: number) => ({ machine, id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: at, steps: 1, active, trail: [] });
+      const { last, stream } = await open({ ...PHASED, tasks: { ...PHASED.tasks, machineTasks: [row("in-progress", "qa", 1), row("qa", "code", 2)] as never } });
+
+      const cards = last().flows.find((f) => f.name === "board")!.agents;
+
+      expect(cards.map((c) => [c.id, c.stored, c.skill?.name])).toEqual([["TASK-1", { phase: "qa", substate: "code" }, "qa"], ["TASK-2", undefined, undefined]]);
+      stream.close();
+    });
+
     it("reads the In Progress level again on a qa step or a phase change, never on another machine's step, and not before it is asked for", async () => {
       const { s, last, stream } = await open(PHASED);
       s.push("health", HEALTH);
       const reads = () => s.seen.filter((q) => q === TRACE).length;
       const step = (machine: string, position: number) => ({ position, id: "TASK-1", card: null, event: { id: `e${position}`, machine, event: "ROUND_STARTED", actor: "agent", from: "a", to: "b", at: 5 } });
-      const phased = (phase: string, position: number) => ({ position, id: "TASK-2", event: null, card: summary({ ...task("TASK-2", "in_progress"), phase: phase as never }) });
+      // the in-progress machine's step is what says a Task's phase: no card does
+      const phased = (phase: string, position: number) => ({ position, id: "TASK-2", card: null, event: { id: `e${position}`, machine: "in-progress", event: "PHASED", actor: "agent", from: "build", to: phase, at: position } });
 
       s.push("tasks", step("qa", 8));
       await settle();

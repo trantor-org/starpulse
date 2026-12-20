@@ -14,7 +14,7 @@ changes and how the record's verdict then reads, and says of the verdict only wh
 
 A task's events cannot say which of two open pull requests they are about, so one that closes a pull request is
 applied only when the task cites a single open one, unless its `repository` and `pr` fields name the pull request it
-closed: it then applies to that one alone, and to none once the store holds it closed. A head's rollup
+closed: it then applies to that one alone, and to none once the store holds it closed. A head's verdict
 (`ROLLUP_*` of the `pr-checks` machine) is applied the same way, to the pull request it names, whatever the record's age.
 A reopen
 (`PR_REOPENED`) is the reverse: it applies to a closed record, never a merged one, by the same naming. A record a webhook delivery
@@ -200,7 +200,7 @@ class RecordProjection:
         def change(found: Record | None) -> Record | None:
             read = self._read_at(found) if found else at
             stale = bool(found) and (
-                (at < read and name != MERGING and name not in ROLLUPS)  # the record already holds what a later event or delivery says; a merge or a rollup, which names its head, is never older than that
+                (at < read and name != MERGING and name not in ROLLUPS)  # the record already holds what a later event or delivery says; a merge or a head verdict, which names its head, is never older than that
                 or (name in self._deltas and self._forge.stale(found, name, at))
             )  # fmt: skip
             record = found or self._forge.opened(repo, number, self._body(key), at)
@@ -236,7 +236,7 @@ class RecordProjection:
 
     @staticmethod
     def _rolled(fields: Mapping[str, Any]) -> bool:
-        """Whether a rollup event carries the head and state it stores."""
+        """Whether a head verdict event carries the head and state it stores."""
         data = fields.get("data")
         return isinstance(data, Mapping) and bool(data.get("sha")) and bool(data.get("state"))
 
