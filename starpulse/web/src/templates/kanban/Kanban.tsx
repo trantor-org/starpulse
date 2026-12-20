@@ -544,6 +544,7 @@ const TYPE_MARKS: Record<string, ReactNode> = {
   initial: <path className="f" d="M3.3 2.2v5.6L8 5z" />,
   ready: <><circle cx="5" cy="5" r="3.8" /><path d="M5 2.9v2.3l1.5 1" /></>,
   working: <circle className="f" cx="5" cy="5" r="3" />,
+  waiting: <circle className="f" cx="5" cy="5" r="1.4" />,
   review: <><circle cx="5" cy="5" r="3.8" /><path d="M5 2.9v2.3l1.5 1" /></>,
   attention: <><circle className="f" cx="5" cy="3.2" r="1.7" /><path className="f" d="M1.8 9.2c.3-2.1 1.6-3.3 3.2-3.3s2.9 1.2 3.2 3.3z" /></>,
   done: <><circle cx="5" cy="5" r="3.8" /><path d="M3.2 5.1l1.3 1.3 2.4-2.6" /></>,

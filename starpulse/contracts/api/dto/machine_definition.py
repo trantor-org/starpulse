@@ -91,7 +91,7 @@ class MachineState(_Request):
     priority: Annotated[StrictInt, Field(ge=0)] | None = None
     hidden: StrictBool | None = None
     sle: MachineSle | None = None
-    role: Literal["ready", "working", "review", "attention", "done"] | None = None
+    role: Literal["ready", "waiting", "working", "review", "attention", "done"] | None = None
     uuid: Annotated[str, Field(pattern=_UUID)] | None = None
 
 

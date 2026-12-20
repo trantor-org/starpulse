@@ -9,7 +9,7 @@ import { MoveStore } from "./move";
 import { StartStore } from "./start";
 
 const LANES = { ready: "Ready", waiting: "Waiting", in_progress: "In Progress", review: "Review", needs_attention: "Needs attention", done: "Done" };
-const TYPES = { ready: "initial", waiting: null, in_progress: "working", review: "review", needs_attention: "attention", done: "final" };
+const TYPES = { ready: "initial", waiting: "waiting", in_progress: "working", review: null, needs_attention: "attention", done: "final" };
 const board = () => ({ cards: [], names: LANES, types: TYPES, roles: LIFECYCLE_ROLES, settled: [] }) as unknown as HudState;
 
 let host: HTMLDivElement, root: Root;
@@ -40,10 +40,11 @@ describe("a column header's type glyph", () => {
     expect(sel("in_progress")?.dataset.type).toBe("working");
     expect(sel("in_progress")?.getAttribute("aria-label")).toBe("Type: working");
     expect(sel("needs_attention")?.getAttribute("aria-label")).toBe("Type: attention");
+    expect(sel("waiting")?.getAttribute("aria-label")).toBe("Type: waiting");
   });
 
   it.each([["#cols section"], ["#kb .lanes button"]])("marks a state that declares no type in the %s", (site) => {
-    const mark = host.querySelector<SVGElement>(`${site}[data-lane=waiting] svg.rg`);
+    const mark = host.querySelector<SVGElement>(`${site}[data-lane=review] svg.rg`);
     expect(mark?.dataset.type).toBe("none");
     expect(mark?.getAttribute("aria-label")).toBe("No declared type");
   });

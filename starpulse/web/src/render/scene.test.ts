@@ -6,8 +6,10 @@ import { fitLevel } from "./zoom";
 import type { Level } from "./levels";
 import { merge, Moves } from "./sky";
 import { emptyNote } from "../features/level/machineRows";
-import type { Cue, Snapshot } from "../api";
+import type { Cue, Roles, Snapshot } from "../api";
 import { dag, machine, laidOut, layoutOf, savedBoardSky } from "../tests/sceneFixtures";
+import { RENAMED_ROLES } from "../features/kanban/rolesFixtures";
+import { LIFECYCLE_ROLES } from "../tests/lifecycleRoles";
 
 const sky = () => {
   const snap: Snapshot = {
@@ -113,6 +115,27 @@ describe("the Board's open suns", () => {
 
     expect(Object.keys(scene.galaxies)).toContain("ready");
     expect(Object.keys(scene.galaxies)).not.toContain("review");
+  });
+});
+
+describe("a Board sun's colour", () => {
+  const colors = (roles: Roles) => {
+    const ids = (["initial", "ready", "waiting", "working", "review", "attention", "done", "final"] as const).map((point) => roles[point]!);
+    const board = machine(ids);
+    for (const st of board.states) {
+      st.final = st.id === roles.done || st.id === roles.final;
+      // done rests there, so the server types it final
+      st.role = st.final ? "final" : (["initial", "ready", "waiting", "working", "review", "attention"] as const).find((type) => roles[type] === st.id);
+    }
+    const S = merge(laidOut({ graphs: ["board"], flows: [{ name: "board", agents: [], machine: board }], dags: [], domains: [], settled: {}, error: null, now: 1000, roles }));
+    const scene = build({ S, moves: new Moves(), W: 1920, H: 1080, T: 1000 }, { kind: "board" });
+    return ids.map((id) => scene.galaxies[id].color);
+  };
+  it("comes from the point its state holds, so a renamed board is coloured as the native one is", () => {
+    const native = colors(LIFECYCLE_ROLES);
+
+    expect(new Set(native).size).toBe(8);
+    expect(colors(RENAMED_ROLES)).toEqual(native);
   });
 });
 

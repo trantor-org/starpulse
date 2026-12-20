@@ -1,7 +1,7 @@
 """Compile a YAML machine definition to a `Machine` class.
 
 A machine is declared in YAML and validated against `machine.schema.json`, the
-published schema. States carry `initial` or `final`, or a `role` (`ready`, `working`, `review`, `attention`, `done`; each optional) that `role_of` answers by state, so code reads roles and never a deployment's state names; each event lists
+published schema. States carry `initial` or `final`, or a `role` (`ready`, `waiting`, `working`, `review`, `attention`, `done`; each optional) that `role_of` answers by state, so code reads roles and never a deployment's state names; each event lists
 transitions from one or more states to one state. A guard is a `when:` field match on the event that fires the
 transition (`equals`, `in`, `exists`). Config holds no expressions or code, so a shared definition is never executable.
 
