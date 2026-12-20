@@ -39,6 +39,7 @@ class ClaudeCodeSessions:
         self._process = claude_sessions.live_process(self._sessions)
         self._socket = claude_sessions.live_socket(self._sessions)
         self._started = claude_sessions.live_started(self._sessions)
+        self._socket_runs = claude_sessions.socket_runs(self._sessions)
         self._identity = ClaudeCodeIdentity(self.transcripts, self._sessions)
 
     def identity(self) -> ClaudeCodeIdentity:
@@ -108,6 +109,9 @@ class ClaudeCodeSessions:
 
     def socket(self, session: str) -> str | None:
         return self._socket(self._identity.resolve(session))
+
+    def socket_runs(self, socket: str) -> bool:
+        return self._socket_runs(socket)
 
     def started(self, session: str) -> float | None:
         return self._started(self._identity.resolve(session))

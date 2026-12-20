@@ -94,6 +94,9 @@ class CursorAgentSessions:
     def socket(self, session: str) -> str | None:
         return None  # Cursor Agent opens no inbox socket.
 
+    def socket_runs(self, socket: str) -> bool:
+        return False
+
     def notifier(
         self,
         resume: Sequence[str],

@@ -396,7 +396,7 @@ def route(
             key, registration = registered(kept, name)
             if registration is None:
                 return None
-            if harness.socket(registration.session) != registration.socket:
+            if not _routes(harness, registration):
                 logger.warning("registration %s was routed before and is gone: nothing in this process removed it", key)
                 kept.delete(key)
                 return None
@@ -489,17 +489,22 @@ def route(
     return find
 
 
+def _routes(harness: SessionHarness, registration: Registration) -> bool:
+    return harness.socket(registration.session) == registration.socket or harness.socket_runs(registration.socket)
+
+
 def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Collection[str]], None]:
     """Remove the registration of every session that is not running and is either named by no consumer in `names` or
     has lost its directory, so no resume can reach it: nothing is delivered to it, and a session that returns
-    registers again at its next prompt, by the `session_register` hook. A routed copy whose session no longer runs on
+    registers again at its next prompt, by the `session_register` hook. A registration whose socket a running process
+    carries stays, whatever id the process holds yet. A routed copy whose session no longer runs on
     its socket is removed too, so nothing puts it back."""
     kept = registry.routed()
 
     def forget(names: Collection[str]) -> None:
         for key in kept.keys():
             copy = kept.get(key)
-            if not (copy and harness.socket(copy.session) == copy.socket):
+            if not (copy and _routes(harness, copy)):
                 kept.delete(key)
         wanted = set(names)
         wanted |= harness.consumer_ids(names)
@@ -507,7 +512,11 @@ def forget_ended(registry: Registry, harness: SessionHarness) -> Callable[[Colle
             registration = registry.get(key)
             if not (
                 registration
-                and (harness.socket(registration.session) or (key in wanted and Path(registration.cwd).is_dir()))
+                and (
+                    harness.socket(registration.session)
+                    or harness.socket_runs(registration.socket)
+                    or (key in wanted and Path(registration.cwd).is_dir())
+                )
             ):
                 logger.info(
                     "registration %s removed: its session is not running and cannot be resumed for a consumer", key
