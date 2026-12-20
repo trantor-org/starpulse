@@ -202,6 +202,11 @@ type = "forbidden"
 source_modules = ["starpulse.*", "starpulse.event_log.*"]
 forbidden_modules = ["starpulse.event_log.store.tables"]
 allow_indirect_imports = true
+# The store package's own imports: the wildcards name it and its parent as sources.
+ignore_imports = [
+    "starpulse.event_log.store -> starpulse.event_log.store.tables",
+    "starpulse.event_log.store.** -> starpulse.event_log.store.tables",
+]
 
 [[tool.importlinter.contracts]]
 id = "readmodel-table-private"
@@ -212,6 +217,11 @@ type = "forbidden"
 source_modules = ["starpulse.*", "starpulse.event_log.*"]
 forbidden_modules = ["starpulse.event_log.readmodel.tables"]
 allow_indirect_imports = true
+# The readmodel package's own imports: the wildcards name it and its parent as sources.
+ignore_imports = [
+    "starpulse.event_log.readmodel -> starpulse.event_log.readmodel.tables",
+    "starpulse.event_log.readmodel.** -> starpulse.event_log.readmodel.tables",
+]
 
 [[tool.importlinter.contracts]]
 id = "context-layers"

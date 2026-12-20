@@ -49,11 +49,12 @@ describe("index.html's early reads", () => {
     const win: {
       location: { search: string; pathname: string; hash: string };
       matchMedia: (q: string) => { matches: boolean };
+      addEventListener: () => void;
       __boot?: { opensOn: string };
       __earlyRecord?: { id: string; read: unknown };
       __earlyList?: Record<string, Early>;
       __earlyRead?: { name: string; since?: string; jobs?: Early; urls?: Record<string, Early> };
-    } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }) };
+    } = { location: { search, pathname, hash }, matchMedia: (q) => ({ matches: phone && q === "(max-width: 900px)" }), addEventListener: () => {} };
     if (filled) win.__boot = { opensOn };
     const asked: { url: string; query?: string; operationName?: string; variables?: object }[] = [];
     const parsed: string[] = [];
@@ -102,7 +103,7 @@ describe("index.html's early reads", () => {
 
   it("asks for each machine the list names once it answers, under the URL the stream reads it by", async () => {
     const head = inline[0]!;
-    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } = { location: { search: "?view=star-map" }, __boot: {} };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: { urls: Record<string, Early> } } = Object.assign({ location: { search: "?view=star-map" }, __boot: {} }, { addEventListener: () => {} });
     new Function("window", "fetch", head)(win, (url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(url === "/api/machines?limit=250" ? { items: [{ name: "board" }, { name: "qa" }] } : {}) }));
 
     await vi.waitFor(() => expect(Object.keys(win.__earlyRead!.urls)).toEqual(expect.arrayContaining(["/api/machines/board", "/api/machines/qa"])));
@@ -157,7 +158,7 @@ describe("index.html's early reads", () => {
 
   it("asks for each next page of the Clusters view's list as the one before names it, held for the view and the stream alike", async () => {
     const bodies: Record<string, unknown> = { "/api/tasks?limit=250": { next: "TASK 2" }, "/api/tasks?limit=250&cursor=TASK%202": { next: null } };
-    const win: { location: { search: string }; __boot: object; __earlyList?: Record<string, Early>; __earlyRead?: { urls: Record<string, Early> } } = { location: { search: "?view=clusters" }, __boot: {} };
+    const win: { location: { search: string }; __boot: object; __earlyList?: Record<string, Early>; __earlyRead?: { urls: Record<string, Early> } } = Object.assign({ location: { search: "?view=clusters" }, __boot: {} }, { addEventListener: () => {} });
     const asked: string[] = [];
     new Function("window", "fetch", inline[0]!)(win, (url: string) => (asked.push(url), Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url] ?? {}) })));
     await win.__earlyList!["/api/tasks?limit=250"];
@@ -204,5 +205,72 @@ describe("index.html's frames", () => {
   it("leaves the navigator and crumb inside #root, where the React page replaces them at its first commit", () => {
     const root = body.slice(at("root"), at("tip"));
     for (const id of ["nav", "crumb"]) expect(root).toContain(`id="${id}"`);
+  });
+});
+
+describe("index.html after a load the browser aborted", () => {
+  const inline = page.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+  /** One load of the page in a tab: `kept` is the tab's session storage, which a reload keeps. */
+  const load = (kept = new Map<string, string>(), storage = true) => {
+    const heard: { type: string; fn: (e: unknown) => void; capture: boolean }[] = [];
+    const reload = vi.fn();
+    const win = {
+      location: { search: "", pathname: "/", hash: "", reload },
+      addEventListener: (type: string, fn: (e: unknown) => void, capture = false) => void heard.push({ type, fn, capture }),
+      get sessionStorage() {
+        if (!storage) throw new Error("storage off");
+        return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+      },
+    };
+    new Function("window", "fetch", inline)(win, vi.fn());
+    const fire = (type: string, event: unknown, resource = false) =>
+      heard.filter((h) => h.type === type && (h.capture || !resource)).forEach((h) => h.fn(event));
+    // a resource's error does not bubble: only a listener in the capture phase hears it on the window
+    return { reload, kept, failed: (tagName: string) => fire("error", { target: { tagName } }, true), viewFailed: () => fire("starpulse:view-failed", {}), preloadFailed: () => fire("vite:preloadError", {}) };
+  };
+
+  it.each([
+    ["the entry script or a chunk it imports", (tab: ReturnType<typeof load>) => tab.failed("SCRIPT")],
+    ["a chunk the view needs", (tab: ReturnType<typeof load>) => tab.viewFailed()],
+  ])("reloads when the load of %s fails", (_, fail) => {
+    const tab = load();
+
+    fail(tab);
+
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the page alone when something it draws without fails, as an image, a font or a chunk no view waits on", () => {
+    const tab = load();
+
+    tab.failed("IMG");
+    tab.failed("LINK");
+    tab.preloadFailed();
+
+    expect(tab.reload).not.toHaveBeenCalled();
+  });
+
+  it("does not reload again when the load it reloaded for fails too, and does for one a minute later", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const first = load();
+    first.viewFailed();
+
+    now.mockReturnValue(1_059_000);
+    const second = load(first.kept);
+    second.failed("SCRIPT");
+    expect(second.reload).not.toHaveBeenCalled();
+
+    now.mockReturnValue(1_061_000);
+    second.viewFailed();
+    expect(second.reload).toHaveBeenCalledTimes(1);
+    now.mockRestore();
+  });
+
+  it("does not reload where storage is off, since it could not tell a second failure from the first", () => {
+    const tab = load(new Map(), false);
+
+    tab.failed("SCRIPT");
+
+    expect(tab.reload).not.toHaveBeenCalled();
   });
 });

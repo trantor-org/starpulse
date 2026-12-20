@@ -64,8 +64,8 @@ that no row times. It exits 1 on either, so a new page request is measured befor
 record reads the first one the task query (`GET /api/tasks`) lists. The task detail and its rows are timed as
 `/api/tasks/<id>` and `/api/tasks/<id>/rows` rows. `--no-requests` leaves every request and stream row out and times the page alone: the live server's request spans and the `StarPulse Request p95 Slow` alert judge a request.
 A route the server does not
-serve reports its status in the row's note. Wall-clock times on a busy host carry its load: run it more than once
-before reading one slow row as a regression.
+serve reports its status in the row's note. Wall-clock times on a busy host carry its load: a slow row is not a
+regression until [`--against`](#comparing-a-change-with-main) says so.
 
 `--repeat N` times every surface N times and judges each row on the median run's p95 (the lower median for an even
 count), so one starved run on a loaded runner neither fails a row nor hides a slow one; the row's note lists every
@@ -78,13 +78,48 @@ interaction rows but can hold its routes and stream deliveries. An untimed reque
 `--fail-non-2xx` fails the run when a judged request row answered with a non-2xx status (the row still notes
 `answered [...]` without the flag).
 
+## Comparing a change with main
+
+`--against URL` answers one question, whether the change at `url` is slower than the baseline at `URL`, in one pass at
+whatever load the host runs at. Do not run the harness twice and compare two tables: on a loaded host, two separate runs
+of one tree differ by more than most regressions. Serve main's tree and the branch's, each with `ci/seeded_server.py`
+(from a checkout of each), then:
+
+```sh
+uv run --group bench python bench/page_latency.py http://127.0.0.1:8767 --against http://127.0.0.1:8766 --samples 10
+```
+
+For a page-only change one server serves both sides, and each side draws its own local build, so both pages reach the
+browser the same way:
+
+```sh
+uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --assets .tmp/branch-build \
+    --against http://127.0.0.1:8766 --against-assets .tmp/main-build
+```
+
+It runs both sides at once, each with its own browser, and they take turns: the baseline times one sample, then the
+candidate times the same one, so a load swing lands on both (the waiting side's page still records its stream and frame
+rows). It does this for `--repeat` rounds (5, the fewest it
+accepts), and calls a row `SLOWER` or `FASTER` only when its p50 moved the same way in every round and by more than
+`CHANGE_SHARE` (30%) at the median. A row the baseline times and the candidate never does is `LOST`, and one the candidate answers
+with a non-2xx status the baseline never did is `FAILING`. The exit status is the verdict: 1 on a `SLOWER`, `LOST` or
+`FAILING` row or an untimed request, else 0.
+Budgets are not judged here, since a loaded host puts main over them too; the latency gate and the request alert judge
+those. `--judge`, `--no-page` and `--no-requests` narrow the run and its time.
+
+What a pass can see, measured on one tree served twice at load1 39 to 134 (68 cores): no row was called in any five of
+six rounds, a row made 1.5 times slower was caught 94% of the time and one 1.3 times slower 43%. A row with fewer than
+`MIN_SAMPLES` (5) samples a run is printed and not judged: a view's first open (one sample) always, and the Star Map's
+fly-to start below `--samples 20`. A pass of the whole page at `--samples 10` takes about 16 minutes.
+
 ## Latency gate
 
 Trantor's nightly `starpulse-latency` Temporal command job runs `ci/latency_gate.sh` against main; pull requests do not, because on the shared `validate` lane it was the slowest job and
 red from host load alone. It builds the page, serves `ci/seeded_server.py` (`ci/preview.toml`'s workspace with the real
 request handler, a month of lane history for about 160 tasks, 16 milestones and 24 docs on a native board,
 and an scheduler with one capacity sample, and the live board's `machineTasks` rows and trail steps, so the page's first read is about 2 MB; `ci/tasks_read_size.py` prints its size beside the live read's before the rows run), runs `page_latency.py --repeat 3 --no-requests` against it with one ceiling (the main-thread row at 250 ms because the page's startup JavaScript is one 50-85 ms task on every load)
-and fails on a row over budget. `ci/seeded_server.py` runs the same server by hand:
+and fails on a row over budget. Before that it runs `ci/cold_star_map.py`, which starts a seeded server of its own for each of five samples and times the slowest read the Star Map opens with,
+the draw after its last read and the first switch to it, each against 200 ms. `ci/seeded_server.py` runs the same server by hand:
 
 ```sh
 uv run python -m ci.seeded_server --port 8766 --dir .tmp/gate

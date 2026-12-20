@@ -156,8 +156,9 @@ class MemoryStream:
                 self.messages.remove(message)
 
     def lag(self, consumer: str) -> Lag:
-        held = self.unacked[consumer]
-        return Lag(len(held), time.time() - held[0].at if held else 0.0)
+        with self.arrived:
+            held = self.unacked[consumer]
+            return Lag(len(held), time.time() - held[0].at if held else 0.0)
 
     def consumers(self) -> Sequence[str]:
         return [name for name in self.filters if not name.startswith("live-")]

@@ -12,6 +12,7 @@ so rather than answer from an empty one.
 import json
 import logging
 import threading
+from bisect import bisect_left, insort
 from collections.abc import Callable, Collection
 from typing import Any
 from weakref import WeakKeyDictionary
@@ -51,9 +52,9 @@ def of(engine: Engine) -> Latest:
         return held
 
 
-def warm(engine: Engine) -> None:
-    """Load every row of `engine`'s database in the background, so the first reader finds them held: the load takes
-    seconds over a full bucket, which a reader on a start's critical path would wait out. A reader that comes first waits
+def warm(engine: Engine) -> threading.Thread:
+    """Load every row of `engine`'s database in the background, on the thread returned, so the first reader finds them held:
+    the load takes seconds over a full bucket, which a reader on a start's critical path would wait out. A reader that comes first waits
     on the one load; a failed load is logged, and the first reader loads again."""
 
     def load() -> None:
@@ -63,7 +64,9 @@ def warm(engine: Engine) -> None:
         except Exception:
             logger.warning("the latest rows were not warmed; the first read loads them", exc_info=True)
 
-    threading.Thread(target=load, name="latest-warm", daemon=True).start()
+    loading = threading.Thread(target=load, name="latest-warm", daemon=True)
+    loading.start()
+    return loading
 
 
 class Latest:
@@ -71,6 +74,8 @@ class Latest:
         self._bucket = bucket
         self._lock = threading.RLock()
         self._held: dict[str, dict[str, Any]] | None = None
+        #: Each row held as when it was last active and its name, oldest first: a window of them walks no older row.
+        self._recent: list[tuple[float, str]] = []
 
     def get(self, machine: str, task: str) -> dict[str, Any] | None:
         """The agent `machine` holds for `task`, read from the bucket itself: a caller that follows a write sees it."""
@@ -88,22 +93,23 @@ class Latest:
                 found = {task: held.get(kept.key(machine, task)) for task in dict.fromkeys(tasks)}
         return {task: agent for task, agent in found.items() if agent is not None}
 
-    def agents(self, machine: str, since: float | None = None) -> list[dict[str, Any]]:
+    def agents(self, machine: str, since: float | None = None, tasks: Collection[str] = ()) -> list[dict[str, Any]]:
         """Every agent `machine` holds, as the bucket's watch last applied them: a caller must not change them. With `since`,
-        only those active at or after it; until every row is held, those are the rows the bucket saw written since, so the
-        window is read without the load."""
+        only those active at or after it, and those of `tasks` whenever they were; until every row is held, a window without
+        `tasks` is the rows the bucket saw written since, read without the load."""
         prefix = f"{machine}."
-        if since is not None and self._held is None:
+        if since is not None and not tasks and self._held is None:
             written = self._bucket.entries(f"{prefix}>", since)
             agents = (json.loads(raw) for raw in written.values())
             return [agent for agent in agents if agent["active"] >= since]
         with self._lock:
             held = self._follow()
-            return [
-                agent
-                for name, agent in held.items()
-                if name.startswith(prefix) and (since is None or agent["active"] >= since)
-            ]
+            names = (name for name in (held if since is None else self._since(since)) if name.startswith(prefix))
+            named = (kept.key(machine, task) for task in tasks)
+            return [held[name] for name in dict.fromkeys([*names, *named]) if name in held]
+
+    def _since(self, since: float) -> list[str]:
+        return [name for _, name in self._recent[bisect_left(self._recent, (since, "")) :]]
 
     def swap(self, machine: str, task: str, change: Callable[[dict[str, Any] | None], dict[str, Any] | None]) -> None:
         """Replace the agent `machine` holds for `task` with `change` of it (None when it holds none), dropping it when
@@ -120,6 +126,7 @@ class Latest:
         kept current by a watch from then on."""
         if self._held is None:
             self._held = {name: json.loads(raw) for name, raw in self._bucket.entries().items()}
+            self._recent = sorted((agent["active"], name) for name, agent in self._held.items())
             self._bucket.watch(self._apply, StopEvent(), ">")
         return self._held
 
@@ -127,7 +134,8 @@ class Latest:
         with self._lock:
             held = self._follow()
             for name, raw in changes.items():
-                if raw is None:
-                    held.pop(name, None)
-                else:
-                    held[name] = json.loads(raw)
+                if (old := held.pop(name, None)) is not None:
+                    del self._recent[bisect_left(self._recent, (old["active"], name))]
+                if raw is not None:
+                    held[name] = agent = json.loads(raw)
+                    insort(self._recent, (agent["active"], name))

@@ -32,6 +32,7 @@ from starpulse.event_log.store.machine_registry import TASK_MACHINE, StrandedTas
 from starpulse.machine_engine.adapters.machine_loader import read_document
 from starpulse.machine_engine.model.machine_definition import MachineDefinitionError
 from starpulse.runtime.config import Config, discover, load
+from starpulse.runtime.geometry import lay_out
 
 __all__ = ["REFUSED", "STRANDED", "export_definitions", "import_definitions", "main"]
 
@@ -123,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             for name, digest in import_definitions(config, base, args.paths or None).items():
                 print(f"{name} {digest}")
+            lay_out(config, base, EventLog(database_url(config.database_url, base)).engine)
     except StrandedTasks as exc:
         print(exc, file=sys.stderr)
         return STRANDED

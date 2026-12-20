@@ -200,7 +200,7 @@ describe("openStream", () => {
     const s = server();
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: {} };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search: "?view=kanban" }, __boot: {} }, { addEventListener: () => {} });
     const written = { ...READ, tasks: { ...READ.tasks, items: [{ ...task("TASK-1", "ready"), created: "1970-01-01T00:01:40.000000Z", entered: "1970-01-01T00:03:20Z" } as never] } };
     new Function("window", "fetch", head)(win, (url: string) => Promise.resolve(listed(url, written)!));
     vi.stubGlobal("__earlyRead", win.__earlyRead);
@@ -220,7 +220,7 @@ describe("openStream", () => {
     const skies: Snapshot[] = [];
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
     const asked: string[] = [];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search: "?view=kanban" }, __boot: {} };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search: "?view=kanban" }, __boot: {} }, { addEventListener: () => {} });
     new Function("window", "fetch", head)(win, (url: string, init: RequestInit) => {
       asked.push(url === "/graphql" ? JSON.parse(String(init.body)).operationName : url);
       return Promise.resolve(listed(url, READ)!);
@@ -244,7 +244,7 @@ describe("openStream", () => {
   /** What index.html's head leaves in `__earlyRead` when it opens on `search`, its reads answered over `read`. */
   const headRead = (search: string, read = READ) => {
     const head = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
-    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = { location: { search }, __boot: { opensOn: "star-map" } };
+    const win: { location: { search: string }; __boot: object; __earlyRead?: unknown } = Object.assign({ location: { search }, __boot: { opensOn: "star-map" } }, { addEventListener: () => {} });
     new Function("window", "fetch", head)(win, (url: string) => Promise.resolve(listed(url, read) ?? Response.json(JOBS)));
     return win.__earlyRead;
   };
@@ -337,6 +337,22 @@ describe("openStream", () => {
     await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + RETRY_CAP_MS);
 
     expect(s.reads()).toBe(1);
+    stream.close();
+    vi.unstubAllGlobals();
+  });
+
+  it("draws the board when the browser aborted the read index.html's head started", async () => {
+    const s = server();
+    const skies: Snapshot[] = [];
+    const aborted = Promise.reject(new TypeError("Failed to fetch"));
+    aborted.catch(() => {});
+    vi.stubGlobal("__earlyRead", { name: "kanban", urls: { "/api/board": aborted } });
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, s.post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+    s.push("health", HEALTH);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lanes(skies.at(-1)!)).not.toEqual([]);
     stream.close();
     vi.unstubAllGlobals();
   });

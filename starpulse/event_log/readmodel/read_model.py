@@ -710,8 +710,10 @@ class ReadModel:
         if names and since is not None and keep_open is not None:
             with self._reading() as db:
                 if only_task is None:
-                    alive = select(queries.ID).where(queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0)))
-                    live = set(db.execute(alive).scalars())
+                    alive = select(func.json_group_array(queries.ID)).where(
+                        queries.UUID.in_(queries.live_uuids(keep_open, live_since or 0))
+                    )
+                    live = set(json.loads(db.execute(alive).scalar_one()))
                 else:
                     live = set(
                         db.execute(_live_of(keep_open), {"task": only_task, "live_since": live_since or 0}).scalars()
@@ -720,9 +722,9 @@ class ReadModel:
             (name, agent)
             for name in sorted(names)
             for agent in (
-                self._latest.agents(name, since if keep_open is None else None)
-                if only_task is None
-                else self._latest.many(name, [only_task]).values()
+                self._latest.many(name, [only_task]).values()
+                if only_task is not None
+                else self._latest.agents(name, since, live)
             )
             if (part is None or zlib.crc32(agent["id"].encode()) % part[1] == part[0])
             and (since is None or agent["active"] >= since or agent["id"] in live)

@@ -6,6 +6,10 @@ body, the adapter's signature over the raw body (nothing parsed before it matche
 type it does not declare is refused, and the body is cut to the paths it keeps), then the publish. The answer is 202
 only once the stream acked the message, so a provider's retry covers every outage; a bad signature never reaches the
 stream. `GET /metrics` answers the per-adapter series.
+
+The process exits right after `Receiver.stop`, which would reset every connection still open, so `stop` first waits for
+the requests in hand, and an `/ingest` reply closes its connection: a proxy that kept one would send its next POST to a
+process about to exit.
 """
 
 import logging
@@ -14,9 +18,10 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from prometheus_client import CONTENT_TYPE_LATEST
 from sqlalchemy import Engine, text
@@ -37,6 +42,8 @@ Route = Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]
 log = logging.getLogger("starpulse.intake")
 _ROUTE = re.compile(r"/ingest/([\w-]+)")
 _TOKEN = re.compile(r"[\w-]+")
+#: Seconds `Receiver.stop` waits for the requests in hand: inside the supervisor's 10 s grace and GitHub's 10 s.
+_DRAIN_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -61,8 +68,58 @@ def store_readable(engine: Engine) -> bool:
     return True
 
 
+def _hang_up(connection: socket.socket) -> None:
+    with suppress(OSError):  # its client closed it first
+        connection.shutdown(socket.SHUT_RD)
+
+
+class _Draining(ThreadingHTTPServer):
+    """Knows its open connections and which of them wait between two requests, so `drain` ends those at once and waits
+    for the rest."""
+
+    daemon_threads = True
+
+    def __init__(self, address: Any, handler: type[BaseHTTPRequestHandler], bind_and_activate: bool = True) -> None:
+        self.draining = False
+        self._open: set[Any] = set()
+        self._idle: set[socket.socket] = set()
+        self._changed = threading.Condition()
+        super().__init__(address, handler, bind_and_activate)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        with self._changed:  # on the accepting thread, so a drain that follows `shutdown` misses none
+            self._open.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request: Any) -> None:
+        super().shutdown_request(request)
+        with self._changed:
+            self._open.discard(request)
+            self._idle.discard(request)
+            self._changed.notify_all()
+
+    def rest(self, connection: socket.socket) -> None:
+        with self._changed:
+            self._idle.add(connection)
+            if self.draining:
+                _hang_up(connection)
+
+    def resume(self, connection: socket.socket) -> None:
+        with self._changed:
+            self._idle.discard(connection)
+
+    def drain(self) -> None:
+        with self._changed:
+            if self.draining:  # a worker sets its stop event twice: the bound is one, not one a call
+                return
+            self.draining = True
+            for connection in self._idle:
+                _hang_up(connection)
+            self._changed.wait_for(lambda: not self._open, _DRAIN_S)
+
+
 class Receiver:
-    def __init__(self, server: ThreadingHTTPServer, metrics: Metrics) -> None:
+    def __init__(self, server: _Draining, metrics: Metrics) -> None:
         self._server, self.metrics = server, metrics
         self.port: int = server.server_address[1]
         self._thread: threading.Thread | None = None
@@ -73,10 +130,12 @@ class Receiver:
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop accepting and return once the requests in hand are answered, or `_DRAIN_S` later."""
         if self._thread is None:  # `shutdown` would wait forever for a `serve_forever` that never ran
             self._server.server_close()
             return
         self._server.shutdown()
+        self._server.drain()
         self._server.server_close()
         self._thread.join()
 
@@ -143,6 +202,15 @@ def _handler(
         #: A client that declares a body and stops sending it frees its thread when the read times out.
         timeout = limits.read_timeout_s
 
+        def handle_one_request(self) -> None:
+            super().handle_one_request()
+            if not self.close_connection:
+                cast(_Draining, self.server).rest(self.connection)
+
+        def parse_request(self) -> bool:
+            cast(_Draining, self.server).resume(self.connection)
+            return super().parse_request()
+
         def do_GET(self) -> None:
             if served := routes.get(("GET", self.path)):
                 return self._reply(*served(self))
@@ -188,7 +256,8 @@ def _handler(
 
         def _reply(self, status: int, content_type: str = "", body: bytes = b"") -> None:
             self.send_response(status)
-            self.send_header("Connection", "close" if status >= 400 else "keep-alive")
+            close = status >= 400 or self.path.startswith("/ingest/") or cast(_Draining, self.server).draining
+            self.send_header("Connection", "close" if close else "keep-alive")
             if content_type:
                 self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -201,7 +270,7 @@ def _handler(
     return Ingest
 
 
-class _Held(ThreadingHTTPServer):
+class _Held(_Draining):
     """A receiver on a socket `serve` bound and keeps open: closing it ends this process's copy, and a POST sent before
     the next receiver accepts waits in the socket's backlog."""
 
@@ -232,8 +301,7 @@ def bind(
     the socket meanwhile. Raises `OSError` for an address that cannot be bound."""
     metrics = metrics or Metrics()
     handler = _handler(adapters, intake, readable, limits, metrics, routes or {}, exposition)
-    server = _Held(listening, handler) if listening is not None else ThreadingHTTPServer((host, port), handler)
-    server.daemon_threads = True
+    server = _Held(listening, handler) if listening is not None else _Draining((host, port), handler)
     receiver = Receiver(server, metrics)
     if serving:
         receiver.serve()
