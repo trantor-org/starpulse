@@ -145,8 +145,9 @@ Each tool call's seconds are also the series `starpulse_command_seconds_{count,s
 is told apart from other tool time. `command` is the first name of `[analytics] commands` the call ran: the first operand
 of `command_runner` in a shell command (`acme lint`, past flags and wrappers such as `uv run`), or the `name` a
 `command_run` call gave. A call of a tool `[project.tools]` declares on the StarPulse MCP server is named by the tool,
-listed or not. Every other call is `other`, so the label takes only those names. A shell call that ran several is counted
-once, under the first. A `command_run` call is named only with `OTEL_LOG_TOOL_DETAILS` on.
+listed or not. Any other call is labelled by its tool, an MCP tool by its server alone, which keeps the labels few. A
+shell call that ran several is counted once, under the first. A `command_run` call and an MCP server are named only with
+`OTEL_LOG_TOOL_DETAILS` on.
 
 ```toml
 [analytics]

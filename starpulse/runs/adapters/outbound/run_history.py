@@ -2,7 +2,8 @@
 
 `record` appends an entry to the history, folds it onto `runs` and `workflows`, and publishes it to `runs:events` in one
 transaction: all three happen or none does, so the stream never holds an entry the history lacks, and `refold` rebuilds
-the read model from the history alone, reading no stream.
+the read model from the history alone, reading no stream. `record` and `import_report` are named writes: the store's
+writer makes them (`rust/writer/src/runs.rs`, which folds as `run_fold` does), and a process that routes to none here.
 """
 
 import json
@@ -11,7 +12,7 @@ import uuid
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic_core import from_json
 from sqlalchemy import Connection, Engine, Select, bindparam, delete, select
@@ -21,6 +22,8 @@ from sqlalchemy.dialects.sqlite import Insert
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import queue_event
 from starpulse.event_log.tables import run_history, runs, workflows
+from starpulse.event_log.writer.client import write
+from starpulse.event_log.writer.writes import Write
 from starpulse.runs.model import job_rows, run_events, run_fold
 from starpulse.runs.model.run_fold import UNSETTLED, Rows
 
@@ -48,17 +51,38 @@ _LEGACY = "runs."
 _IMPORT = "import:"
 
 
+class _AppendRun(Write):
+    name: ClassVar[str] = "append_run"
+    repeatable: ClassVar[bool] = True  # the history and the outbox keep one row an event id
+    event_id: str
+    entry: dict[str, Any]
+
+    def apply(self, db: Connection) -> None:
+        queue_event(db, run_events.STREAM, self.entry, self.event_id)
+        append(db, self.event_id, self.entry)
+
+
+class _ImportRuns(Write):
+    name: ClassVar[str] = "import_runs"
+    repeatable: ClassVar[bool] = True
+    instance: str
+    entries: list[dict[str, Any]]
+
+    def apply(self, db: Connection) -> None:
+        if not _imported(db, self.instance):
+            for number, entry in enumerate(self.entries):
+                append(db, f"{_IMPORT}{self.instance}:{number}", entry)
+
+
 def record(log: EventLog, event_id: str, fields: Mapping[str, Any]) -> bool:
     """Append `fields`, a `runs:events` entry with its `instance`, to the history and publish it, in one transaction;
-    false, with nothing written, when the store would not take it. An entry that would leave every row as the store holds
-    it is not written."""
+    false when the store would not take it, or the writer did not say it had, which leaves the entry perhaps written:
+    sending the same event id again is safe. An entry that would leave every row as the store holds it is not written."""
     try:
         with log.engine.connect() as db:  # a read, so a reading that says nothing new never takes the write lock
             if not _moves(db, fields):
                 return True
-        with log.engine.begin() as db:
-            queue_event(db, run_events.STREAM, fields, event_id)
-            append(db, event_id, fields)
+        write(log.engine, _AppendRun(event_id=event_id, entry=dict(fields)))
     except Exception as exc:
         logger.warning("run history: append of %s failed: %s", event_id, exc)
         return False
@@ -131,13 +155,16 @@ def import_report(engine: Engine, instance: str, dags: list[dict[str, Any]], sta
     written, when the instance was imported before, whatever its report says now, or the report names no workflow. The
     events are not published to `runs:events`: no reader of the stream would draw them twice."""
     entries = job_rows.report_entries(instance, dags, start_url, now)
-    first = f"{_IMPORT}{instance}:0"
-    with engine.begin() as db:
-        if not entries or db.scalar(select(run_history.c.event_id).where(run_history.c.event_id == first)):
+    with engine.connect() as db:
+        if not entries or _imported(db, instance):
             return False
-        for number, entry in enumerate(entries):
-            append(db, f"{_IMPORT}{instance}:{number}", entry)
+    write(engine, _ImportRuns(instance=instance, entries=entries))
     return True
+
+
+def _imported(db: Connection, instance: str) -> bool:
+    first = f"{_IMPORT}{instance}:0"
+    return db.scalar(select(run_history.c.event_id).where(run_history.c.event_id == first)) is not None
 
 
 def import_state(engine: Engine, bucket: Bucket, start_urls: Mapping[str, str], now: float) -> list[str]:

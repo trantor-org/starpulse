@@ -11,6 +11,7 @@ delivery does not wait on the drain's wake or on a delete; the drain stays as th
 Each of those rows names its relay in `claimed_by`, and the drain leaves it alone while that process holds the lock file of
 that name beside the database. A relay that could not publish a row clears the name; the kernel drops the lock of a process
 that died, where the drain waits for it and then clears the name itself. Either way the drain publishes the row.
+A row the store's writer queued (a run history append) names no relay, so the drain publishes it.
 """
 
 import fcntl

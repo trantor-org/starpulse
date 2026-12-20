@@ -1,4 +1,5 @@
-"""Starts a worker's event relay: the worker publishes the events it appends to JetStream itself, right after each commit."""
+"""Starts a worker's event relay: the worker publishes the events it appends to JetStream itself, right after each commit.
+The drain publishes those the store's writer appends for it."""
 
 from typing import Any
 
