@@ -1,0 +1,51 @@
+"""The Star Map geometry, worked out when a machine or the layout code changes and saved, so a start only reads it."""
+
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy import Engine
+
+from starpulse.event_log import geometry
+from starpulse.views.model.board_layout import board_level
+from starpulse.views.model.held_layout import Level
+from starpulse.views.model.progress_level import progress_of
+
+__all__ = ["hold", "save", "saved"]
+
+type Machines = Mapping[str, Mapping[str, Any]]
+
+
+def _levels(machines: Machines, roles: Mapping[str, Any], phase: str | None) -> list[Level]:
+    progress = progress_of(machines, roles, phase)
+    return [board_level(machines, roles.get("lanes")), *([progress] if progress else [])]
+
+
+def saved(engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: str | None) -> bool:
+    """Whether the store holds every level as these machines and this code lay it out."""
+    stored = geometry.versions(engine)
+    return all(stored.get(level.name) == level.version for level in _levels(machines, roles, phase))
+
+
+def save(
+    engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: str | None, *, serving: bool = False
+) -> None:
+    """Work out and store each level the store holds for other machines or code. With `serving`, this process draws these
+    machines, so it holds what it works out too; without, what it holds stays as it was."""
+    stored = geometry.versions(engine)
+    for level in _levels(machines, roles, phase):
+        if stored.get(level.name) != level.version:
+            layout = level.layout() if serving else level.work()
+            geometry.keep(engine, level.name, level.version, layout)
+
+
+def hold(engine: Engine, machines: Machines, roles: Mapping[str, Any], phase: str | None) -> bool:
+    """Hold each level the store has for these machines, for the requests to read; whether it had every one."""
+    stored = geometry.layouts(engine)
+    whole = True
+    for level in _levels(machines, roles, phase):
+        version, layout = stored.get(level.name, ("", []))
+        if version == level.version:
+            level.held.keep(version, layout)
+        else:
+            whole = False
+    return whole

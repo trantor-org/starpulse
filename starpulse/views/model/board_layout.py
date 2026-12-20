@@ -3,13 +3,15 @@
 import hashlib
 import json
 import math
-import threading
 from collections.abc import Collection, Mapping, Sequence
-from concurrent import interpreters
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import Any
 
+from starpulse.views.model import board_route
 from starpulse.views.model.board_route import Body, Drawn, route, sample
+from starpulse.views.model.held_layout import HeldLayout, Level, apart
 
 SUN_R = 34
 SUN_FIT = 0.8
@@ -477,29 +479,23 @@ def _board_of(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] 
     return BoardLayout(states, board["transitions"], board.get("mainLine") or (), board.get("tiers") or (), subs)
 
 
-_held: dict[str, list[dict[str, Any]]] = {}
-_computing = threading.Lock()
+#: The code a layout comes from, as part of its version: a release that lays out otherwise reads no older layout.
+CODE = hashlib.sha256(b"".join(Path(file).read_bytes() for file in (__file__, board_route.__file__))).hexdigest()
+HELD = HeldLayout()
+
+
+def board_level(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None = None) -> Level:
+    """The Board's level for the machines the page draws and the board's open lanes."""
+    spec = json.dumps([CODE, _board_of(machines, lanes).spec], sort_keys=True, default=str)
+    return Level("board", hashlib.sha256(spec.encode()).hexdigest(), partial(apart, _levels, machines, lanes), HELD)
 
 
 def board_layout(
     machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
     """The Board laid out for each line count at each canvas shape (32:9, 9:4, 16:9, 4:3, 1:1), from the machines the page draws and the board's open lanes.
-    It is worked out once per version of them and held in memory; a caller during the work waits for it.
-
-    The work runs in its own interpreter, under its own GIL: beside the Page API's start its search made every row the
-    start read wait for the GIL, which cost a reload 3 to 5 seconds."""
-    board = _board_of(machines, lanes)
-    key = hashlib.sha256(json.dumps(board.spec, sort_keys=True, default=str).encode()).hexdigest()
-    with _computing:
-        if key not in _held:
-            _held.clear()
-            apart = interpreters.create()
-            try:
-                _held[key] = apart.call(_levels, machines, lanes)
-            finally:
-                apart.close()
-        return _held[key]
+    A start holds the one saved when a machine last changed (`commands.geometry`); one held for no such version is worked out here."""
+    return board_level(machines, lanes).layout()
 
 
 def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | None) -> list[dict[str, Any]]:
@@ -507,4 +503,4 @@ def _levels(machines: Mapping[str, Mapping[str, Any]], lanes: Collection[str] | 
     return [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
 
 
-__all__ = ["BoardLayout", "board_layout", "pick_rows"]
+__all__ = ["BoardLayout", "board_layout", "board_level", "pick_rows"]

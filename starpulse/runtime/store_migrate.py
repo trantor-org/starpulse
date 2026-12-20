@@ -4,6 +4,8 @@ Opening a store runs none of this (`HistoryStore` refuses one the chain has not 
 migrated here before `serve` opens it. Besides the schema and the summaries it moves the operator state once kept in
 files (the scheduler switch) into the store, each once: the file is logged as
 imported and renamed with `RETIRED_SUFFIX`, so a second run finds the schema at the chain's head and nothing to import.
+It then saves the Star Map geometry the store lacks for the config's machines and this release's layout code, so no start
+works it out; `--check` finds a store lacking it unsettled.
 With `--downgrade REV` it only takes the store back to that revision, for a rollback past a revision that renames or
 drops; it assembles no board, since a board this release cannot assemble is itself a reason to roll back.
 It prints one JSON line: `store` (the database URL, password hidden). The exit code is 2 for a flag the command does
@@ -13,10 +15,12 @@ not allow, a config that cannot be read, a board the config does not assemble, o
 import argparse
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+lazy from sqlalchemy import Engine
 lazy from sqlalchemy.engine import make_url
 
 lazy from starpulse.contracts.stamps import utc
@@ -26,6 +30,7 @@ lazy from starpulse.event_log.migrate import settled as at_head
 lazy from starpulse.event_log.opening import database_url
 lazy from starpulse.runtime.assembly import declared
 lazy from starpulse.runtime.config import ConfigError, discover, load
+lazy from starpulse.runtime.geometry import laid_out, lay_out
 lazy from starpulse.scheduler.model import toggle
 
 __all__ = ["RETIRED_SUFFIX", "main", "maintain", "settled"]
@@ -75,7 +80,7 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     url = database_url(config.database_url, base)
     shown = make_url(url).render_as_string(hide_password=True)
     if args.downgrade:
-        _take_back(url, args.downgrade)
+        _with_store(url, partial(downgrade, to=args.downgrade), busy_timeout=_BUSY_TIMEOUT)
         print(json.dumps({"store": shown, "revision": args.downgrade}))
         return 0
     try:
@@ -83,37 +88,26 @@ def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except (OSError, ValueError) as exc:
         parser.error(f"the board does not assemble: {exc}")
     if args.check:
-        done = settled(url)
-        print(json.dumps({"store": shown, "settled": done, "renames_or_drops": _pending_renames(url)}))
+        done = settled(url) and _with_store(url, partial(laid_out, config, base))
+        print(json.dumps({"store": shown, "settled": done, "renames_or_drops": _with_store(url, pending_marked)}))
         return 0 if done else 1
     maintain(url, base=base)
+    _with_store(url, partial(lay_out, config, base), busy_timeout=_BUSY_TIMEOUT)
     print(json.dumps({"store": shown}))
     return 0
 
 
-def _pending_renames(url: str) -> list[str]:
-    engine = store_engine(url)
+def _with_store[T](url: str, use: Callable[[Engine], T], **opened: float) -> T:
+    engine = store_engine(url, **opened)
     try:
-        return pending_marked(engine)
-    finally:
-        engine.dispose()
-
-
-def _take_back(url: str, to: str) -> None:
-    engine = store_engine(url, busy_timeout=_BUSY_TIMEOUT)
-    try:
-        downgrade(engine, to)
+        return use(engine)
     finally:
         engine.dispose()
 
 
 def settled(url: str) -> bool:
     """Whether `maintain` has nothing to change: the store is at the chain's head. It writes nothing."""
-    engine = store_engine(url)
-    try:
-        return at_head(engine)
-    finally:
-        engine.dispose()
+    return _with_store(url, at_head)
 
 
 def maintain(url: str, *, base: Path | None = None) -> None:

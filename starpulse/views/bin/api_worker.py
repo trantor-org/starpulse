@@ -38,7 +38,7 @@ from starpulse.board.adapters.native import DEFAULT_PATH
 from starpulse.board.model import declared_views
 from starpulse.bridge import down_incidents
 from starpulse.bridge.requests import metrics_of as bridge_metrics_of
-from starpulse.event_log import incident_requests, served_tools, start_requests
+from starpulse.event_log import incident_requests, latest, served_tools, start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.child_cpu import metrics_of as child_cpu_metrics_of
 from starpulse.event_log.follower_lag import metrics_of as follower_lag_metrics_of
@@ -83,11 +83,9 @@ from starpulse.views.adapters.outbound.storage_metrics import (
     docs_exposition,
     storage_exposition,
 )
-from starpulse.views.application.commands import guard
+from starpulse.views.application.commands import geometry, guard
 from starpulse.views.application.queries.jobs_read import read_job_names
 from starpulse.views.bin.blocks import ApiConfig
-from starpulse.views.model.board_layout import board_layout
-from starpulse.views.model.progress_level import progress_layout
 from starpulse.views.ports.services import Services
 lazy from starpulse.bridge.board_changes import BoardChanges
 lazy from starpulse.cli import board_tools
@@ -232,16 +230,15 @@ def serve_page(
     # the history dates the lanes the board adapter replays, so it is open before the adapter starts
     store = host.history_store(config, base, feed.machines)
     feed.record_lanes(store, log)
-    # the Board and its In Progress level are laid out once at start, so the first read of either finds it held
-    threading.Thread(
-        target=board_layout, args=(feed.machines, feed.roles.wire().get("lanes")), name="board-layout", daemon=True
-    ).start()
-    threading.Thread(
-        target=progress_layout,
-        args=(feed.machines, feed.roles.wire(), feed.phase_machine),
-        name="progress-layout",
-        daemon=True,
-    ).start()
+    rows_held = latest.warm(log.engine)  # every harness row: seconds, beside the rest of the start
+    # `starpulse migrate` and `machines import` saved these levels; only a machine file or config edited since, with neither
+    # run, leaves one to work out here, at the change itself
+    drawn = (feed.machines, feed.roles.wire(), feed.phase_machine)
+    if not geometry.hold(log.engine, *drawn):
+        logger.warning("the store lacks the Star Map geometry of its machines: working it out")
+        threading.Thread(
+            target=partial(geometry.save, log.engine, *drawn, serving=True), name="geometry", daemon=True
+        ).start()
     stop = StopEvent()
     bound_wal(log.engine, stop, store.engine)  # this thread checkpoints, so no request's COMMIT here does
     board.attach(log, drawn=feed.machines)
@@ -416,6 +413,13 @@ def serve_page(
         fresh = host.readiness(log, feed, config, restarted=True)  # `/api/health` stays ready through a reload
         host.serve_ready(fresh, config.bridge.port, config.bridge.board, stop)
 
+    rows_held.join()  # so the Star Map's first rows read waits for no load
+    try:
+        app.prime()
+    except Exception:
+        logger.warning(
+            "the Star Map's opening reads were not answered ahead: its first viewer's are slower", exc_info=True
+        )
     try:
         httpd = PageServer(
             app,

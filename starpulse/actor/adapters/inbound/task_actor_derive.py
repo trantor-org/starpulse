@@ -224,10 +224,12 @@ class DeriveMixin:
                         continue
                     held = (held[0], operator_ask.render(ask))
                 elif held is not None and fact == "ask_requested":
-                    asked = derivation.asked_as(agent, held[1])
+                    self._feed.repin()  # the request is read past the pass's rows: reread the ask its park stored with it
+                    parked = self._feed.task(name, lean=True) or agent
+                    asked = derivation.asked_as(parked, held[1])
                     if any(each["met"] for each in asked):
                         continue
-                    ask = next((each["ask"] for each in asked if isinstance(each["ask"], dict)), agent.get("ask"))
+                    ask = next((each["ask"] for each in asked if isinstance(each["ask"], dict)), parked.get("ask"))
                 elif held is not None and fact == "deps_done_asked":
                     ask = agent.get("ask")
             except Exception as error:

@@ -56,6 +56,7 @@ from starpulse.views.adapters.inbound.api.answering import (
 )
 from starpulse.views.adapters.inbound.api.fast_route import DocumentedApp, FastRoute
 from starpulse.views.adapters.inbound.api.openapi import swagger
+from starpulse.views.adapters.inbound.api.prime import prime
 from starpulse.views.adapters.inbound.api.routing import Api, api_routes
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import refuse, refuse_locked, refuse_unknown, write_guard
@@ -469,6 +470,10 @@ class PageApp:
         self._app.state.workers = self._workers  # and the threads they run on
         self._app.state.resolvers = self._resolvers  # a GraphQL query's fields run on these instead
         self._app.state.pump = self.pump  # and a stream writes its frames through this
+
+    def prime(self) -> None:
+        """Answer the Star Map's opening reads once, so the first viewer of a server just started waits for no set-up."""
+        prime(self._app.state.api)
 
     @contextlib.asynccontextmanager
     async def _scrape_rendered(self, _: FastAPI) -> AsyncIterator[None]:

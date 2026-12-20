@@ -1,6 +1,7 @@
 // The views the Board does not draw first, each loaded the first time it is shown. The entry chunk then evaluates only what the
 // Board draws; `prefetchViews` fetches the rest once the Board is on screen, so the first switch to a view finds it loaded.
 import { lazy } from "react";
+import { needed } from "./shared/needed";
 
 const load = {
   kanban: () => import("./templates/kanban/Kanban"),
@@ -9,10 +10,10 @@ const load = {
   admin: () => import("./AdminPage"),
 };
 
-export const Kanban = lazy(async () => ({ default: (await load.kanban()).Kanban }));
-export const Dags = lazy(async () => ({ default: (await load.dags()).Dags }));
-export const Clusters = lazy(async () => ({ default: (await load.clusters()).Clusters }));
-export const AdminPage = lazy(async () => ({ default: (await load.admin()).AdminPage }));
+export const Kanban = lazy(async () => ({ default: (await needed(load.kanban())).Kanban }));
+export const Dags = lazy(async () => ({ default: (await needed(load.dags())).Dags }));
+export const Clusters = lazy(async () => ({ default: (await needed(load.clusters())).Clusters }));
+export const AdminPage = lazy(async () => ({ default: (await needed(load.admin())).AdminPage }));
 
 /** Starts loading every view not loaded yet, when the browser has nothing else to do. Returns the cancel. */
 export function prefetchViews(): () => void {

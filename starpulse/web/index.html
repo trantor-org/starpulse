@@ -8,6 +8,22 @@
 <!--starpulse:boot-->
 <script>
 (function () {
+  // A browser that aborts a script's request (Chrome does on a network change) leaves the page blank, and it keeps the failed module, so only a
+  // reload asks again: for the entry script or a chunk it imports, whose script element errs, and for a chunk a view needs (src/shared/needed.ts).
+  // A chunk the page draws without, as the telemetry one, reloads nothing.
+  // One reload a minute, kept in the tab's storage, so a load that goes on failing is not reloaded in a loop; without storage, none.
+  var reload = function () {
+    try {
+      var kept = window.sessionStorage, now = Date.now();
+      if (now - Number(kept.getItem("starpulse.loadReloadedAt")) < 60000) return;
+      kept.setItem("starpulse.loadReloadedAt", String(now));
+    } catch (e) {
+      return;
+    }
+    window.location.reload();
+  };
+  window.addEventListener("error", function (e) { if (e.target && e.target.tagName === "SCRIPT") reload(); }, true);
+  window.addEventListener("starpulse:view-failed", reload);
   // The Board's first reads, asked for now so they run while the bundle loads: the Kanban's or the Star Map's list reads. The server writes the Admin's
   // "Opens on" over the comment above as it sends the page (views/adapters/inbound/asgi_app.py). The view is the Star
   // Map when the address, else "Opens on", picks it at a desktop width, and the Kanban otherwise, as src/boot.ts chooses (viewOf, retired and

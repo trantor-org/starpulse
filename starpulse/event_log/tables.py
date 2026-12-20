@@ -405,6 +405,17 @@ machine_active = Table(
     ForeignKeyConstraint(["machine_id", "machine_version_id"], ["machine_versions.machine_id", "machine_versions.id"]),
 )
 
+#: The Star Map geometry worked out from the active machines, one row per level of the map, so a start reads it and works
+#: none out. `version` names the machines and the layout code it came from: a row of another version is worked out again.
+machine_geometry = Table(
+    "machine_geometry",
+    metadata,
+    Column("level", String, primary_key=True),
+    Column("version", String, nullable=False),
+    Column("layout", JSON, nullable=False),
+    Column("updated_on", UtcDateTime, nullable=False),
+)
+
 #: One row per state a machine has declared in a version it activated: a state a later version drops keeps its row, so
 #: the history that names it still points at it. Written in the activating transaction. `(machine_id, id)` is unique so
 #: a row that names a state beside its machine can be held to a state that machine declares.

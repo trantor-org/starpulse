@@ -276,8 +276,8 @@ class RestartMixin:
         """Keep the restart of `session`: it has its one resume anew, and one not started within the start bound is
         lost."""
         self._memory.keep(name, resumes=None, resumed=True, restarting=session)
-        self._withdraw_restart_checkpoint(name)
         self._deadlines.arm(_RESTARTED + name, self._wall() + shared._START_BOUND_S)
+        self._withdraw_restart_checkpoint(name)
 
     def _restart_unstarted(self: TaskActor, name: str) -> None:
         """The start bound on a restart fell with no `SESSION_STARTED` heard: its session, unless seen live, is lost."""

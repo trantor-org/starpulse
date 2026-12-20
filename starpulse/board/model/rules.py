@@ -288,10 +288,9 @@ def _acyclic(spec: Mapping[str, Any], where: str) -> Primitive:
             return True  # only an added value can close a loop; an older one is not this write's
         seen, frontier = {own.casefold()}, [own]
         while frontier:
-            frontier = [
-                task for value in frontier for task in record.holders(name, value) if task.casefold() not in seen
-            ]
-            seen.update(task.casefold() for task in frontier)
+            reached = {task.casefold(): task for value in frontier for task in record.holders(name, value)}
+            frontier = [task for key, task in reached.items() if key not in seen]
+            seen.update(reached)
         return not held & seen
 
     return holds

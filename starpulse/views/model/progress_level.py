@@ -6,14 +6,18 @@ import hashlib
 import itertools
 import json
 import math
-import threading
 from collections.abc import Mapping, Sequence
+from functools import partial
+from pathlib import Path
 from typing import Any
 
-from starpulse.board.model.board_feed import BoardFeed
-from starpulse.views.model.board_layout import CANVAS_SHAPES, BoardLayout
+from starpulse.views.model.board_layout import CANVAS_SHAPES, CODE, BoardLayout
 from starpulse.views.model.board_route import Body, rim
-from starpulse.views.model.machine_shape import BOARD
+from starpulse.views.model.held_layout import HeldLayout, Level, apart
+
+# lazy: the layout's own interpreter loads this module, and these load extensions it cannot
+lazy from starpulse.board.model.board_feed import BoardFeed
+lazy from starpulse.views.model.machine_shape import BOARD
 
 #: How far a branch's first station stands off its sun's rim, and the gap between its stations, in sky units.
 BRANCH_GAP = 26
@@ -22,8 +26,8 @@ STATION_GAP = 22
 EDGE_GAP = 36
 #: How far past a sun's footprint its edge paths start, as the Board's paths do.
 _RIM = 4
-_held: dict[str, list[dict[str, Any]]] = {}
-_computing = threading.Lock()
+_CODE = hashlib.sha256(CODE.encode() + Path(__file__).read_bytes()).hexdigest()
+HELD = HeldLayout()
 
 
 def progress_model(feed: BoardFeed, cards: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -67,15 +71,21 @@ def progress_model(feed: BoardFeed, cards: Sequence[Mapping[str, Any]]) -> dict[
                 else None,
             }
         )
-    return {"layout": _layout(inputs), "lenses": inputs["lenses"], "tasks": tasks}
+    return {"layout": _level(inputs).layout(), "lenses": inputs["lenses"], "tasks": tasks}
 
 
 def progress_layout(
     machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], phase: str | None
 ) -> list[dict[str, Any]]:
     """The level's layout for these machines, held once worked out; empty when the Board declares no phase machine."""
+    level = progress_of(machines, roles, phase)
+    return [] if level is None else level.layout()
+
+
+def progress_of(machines: Mapping[str, Mapping[str, Any]], roles: Mapping[str, Any], phase: str | None) -> Level | None:
+    """The In Progress level for these machines; none when the Board declares no phase machine."""
     inputs = _inputs(machines, roles, phase)
-    return [] if inputs is None else _layout(inputs)
+    return None if inputs is None else _level(inputs)
 
 
 def lens_states(trail: Sequence[Mapping[str, Any]], lenses: Sequence[str], qa: Mapping[str, Any]) -> dict[str, str]:
@@ -170,17 +180,15 @@ def _branches(machines: Mapping[str, Mapping[str, Any]], flow: Mapping[str, Any]
     return found
 
 
-def _layout(inputs: dict[str, Any]) -> list[dict[str, Any]]:
-    key = hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
-    with _computing:
-        if key not in _held:
-            _held.clear()
-            board = BoardLayout(inputs["states"], inputs["transitions"], (), (), _moons(inputs))
-            levels = [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
-            _held[key] = [
-                {**level, "branches": _stations(level, inputs), "edges": _edges(level, inputs)} for level in levels
-            ]
-        return _held[key]
+def _level(inputs: dict[str, Any]) -> Level:
+    version = hashlib.sha256(json.dumps([_CODE, inputs], sort_keys=True, default=str).encode()).hexdigest()
+    return Level("in-progress", version, partial(apart, _laid_out, inputs), HELD)  # lane-rule: a level's name, no lane
+
+
+def _laid_out(inputs: dict[str, Any]) -> list[dict[str, Any]]:
+    board = BoardLayout(inputs["states"], inputs["transitions"], (), (), _moons(inputs))
+    levels = [level for canvas in CANVAS_SHAPES for level in board.levels(canvas)]
+    return [{**level, "branches": _stations(level, inputs), "edges": _edges(level, inputs)} for level in levels]
 
 
 def _moons(inputs: dict[str, Any]) -> dict[str, list[str]]:

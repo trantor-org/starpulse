@@ -49,7 +49,11 @@ def listed(request: Request) -> MachinePage:
 
 @answers("machine")
 def record(request: Request) -> Encoded:
-    api, name = seams(request), request.path_params["name"]
+    return held_record(seams(request), request.path_params["name"])
+
+
+def held_record(api: Api, name: str) -> Encoded:
+    """The encoded record of the machine `name`, built again only when what it is built from changed."""
     services = api.services
     # Read before the record: a write between the two leaves older inputs held, so the next read builds it again.
     inputs = record_inputs(services.machines)
