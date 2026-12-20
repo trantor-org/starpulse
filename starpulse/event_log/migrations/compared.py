@@ -9,7 +9,7 @@ METADATA = [metadata, store_metadata]  # the read model's tables are in the firs
 #: Columns the release before this one still reads, so a later migration drops them (expand/contract).
 _LEGACY_COLUMNS = {
     ("tasks", "meta"),
-    *(("tasks", name) for name in ("created_at", "updated_at", "entered_at", "archived_at")),
+    *(("tasks", name) for name in ("created_at", "updated_at", "entered_at", "archived_at", "completed_at")),
     ("machine_tasks", "active_at"),
     ("adapter_config", "updated_at"),
     ("machine_active", "activated_at"),

@@ -14,7 +14,7 @@ describe("the New task form", () => {
 
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-label="New task"');
-    for (const field of ["Title", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
+    for (const field of ["Title", "Kind", "Size", "Model", "Effort", "Priority", "Labels", "Milestone", "Dependencies", "Outcome", "Why", "Current state", "Scope", "Out of scope", "Stop conditions", "Rollback", "Blast radius reach", "Blast radius note", "Acceptance criterion #1"]) {
       expect(html).toContain(`aria-label="${field}"`);
     }
     expect(html).toContain("Lands in To Do");
@@ -38,7 +38,7 @@ describe("the New task form", () => {
     expect(main).toContain('<div class="tvcol tvleft">');
     expect(at[0]).toBeGreaterThan(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    for (const field of ["Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
+    for (const field of ["Kind", "Size", "Model", "Effort", "Priority", "Impact", "Urgency", "Labels", "Milestone", "Dependencies"]) {
       expect(rail).toContain(`aria-label="${field}"`);
     }
   });
@@ -82,9 +82,11 @@ describe("the New task form", () => {
     expect(html).toContain("the board is read-only");
   });
 
-  it("will not create without a title or a criterion, nor anything while a create runs", () => {
-    const named = { ...EMPTY_DRAFT, title: "x", acceptanceCriteria: ["Names every lane"] };
+  it("will not create without a title, a kind, a size or a criterion, nor anything while a create runs", () => {
+    const named = { ...EMPTY_DRAFT, title: "x", kind: "execute", size: "2", acceptanceCriteria: ["Names every lane"] };
     expect(draw({ draft: { ...named, title: "  " } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+    expect(draw({ draft: { ...named, kind: "" } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
+    expect(draw({ draft: { ...named, size: "" } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
     expect(draw({ draft: { ...named, acceptanceCriteria: [] } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
     expect(draw({ draft: { ...named, acceptanceCriteria: ["  "] } })).toMatch(/<button[^>]*disabled=""[^>]*>Create/);
     expect(draw({ draft: named, busy: true })).toMatch(/<button[^>]*disabled=""[^>]*>Creating/);

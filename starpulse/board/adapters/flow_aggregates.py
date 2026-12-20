@@ -8,6 +8,9 @@ each task reaching done, per phase, and `starpulse_task_phase_time_seconds` thos
 while its session's records left a silence (`session_activity.quiet`) with no job of it running in the background, else
 `working`. A task whose silences were not all kept observes no split. The jobs' intervals, from a settle that lists one
 running to the session's next settle, end or replacement, are kept in the `state` bucket until the task is done.
+`starpulse_task_budget_total` counts each task at the move that first takes it from the working lane to review or done,
+`within` or `over` its kind and size's time budget by all its working-lane seconds till then, or `none` for a cell
+with no budget.
 `starpulse_task_step_seconds` is the seconds of the `qa` and `deliver` phases per state of the phase's machine.
 `starpulse_in_progress_idle_seconds{event}` is the seconds of each silence over
 `GAP_S` in a stay that ended in Review, charged to the event before it (`CLAIMED` for the claim), and
@@ -33,7 +36,7 @@ from sqlalchemy.exc import OperationalError
 
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.board.adapters.holder_idle import waiting
-from starpulse.contracts.classification import TaskType
+from starpulse.contracts.classification import Kind, Size, TaskType
 from starpulse.event_log import events, kept, lane_events, readers, session_activity
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
@@ -69,6 +72,11 @@ PHASE_TIME_HELP = (
     "The seconds of starpulse_task_phase_seconds split by time: working while the holder's session sent records or ran "
     "a tool call or background job, else silent."
 )
+BUDGET_METRIC = "starpulse_task_budget_total"
+BUDGET_HELP = (
+    "Tasks first leaving the working lane for review or done, by kind, size and budget: within or over the cell's time "
+    "budget by all their working-lane seconds till then, or none for a cell with no budget."
+)
 STEP_SECONDS_METRIC = "starpulse_task_step_seconds"
 STEP_SECONDS_HELP = (
     "In Progress seconds of a task per step of its qa and deliver phases, the states of each phase's machine, "
@@ -101,6 +109,10 @@ GAP_S = session_activity.QUIET_S
 #: The `type` label of a done task whose type the task type enum does not name.
 OTHER_TYPE = "other"
 _HARNESS = "harness"
+_UNKNOWN = "unknown"
+#: The `kind` and `size` label values of the budget counter; a task's value outside them counts as unknown.
+_KINDS = (*get_args(Kind), _UNKNOWN)
+_SIZES = (*map(str, get_args(Size)), _UNKNOWN)
 #: The harness events at which a session's background jobs are over, unless a settle lists one still running.
 _JOBS_OVER = frozenset({"SESSION_SETTLED", "SESSION_ENDED", "SESSION_DISPATCHED"})
 
@@ -125,7 +137,9 @@ class FlowAggregates:
     harness machines whose states only the no-event gauge reads. `moved` answers, for a task first seen, the lane it left
     for the move recorded at a time and when it had entered that lane, both None for its creation. `phase_time` answers,
     for a task that reached done at a time, its labels, its seconds per phase, the silent ones of each (None when not
-    known) and its seconds per (phase, step), or None. `background` holds the job intervals kept before; a task's are
+    known) and its seconds per (phase, step), or None. `finished` answers, for the move at a time that first takes a task
+    from the working lane to review or done, its kind, size and working-lane seconds, else None, and `time_budget` the
+    seconds a kind and size are budgeted. `background` holds the job intervals kept before; a task's are
     dropped at `done` or `final`."""
 
     def __init__(
@@ -142,6 +156,8 @@ class FlowAggregates:
         review: str = "",
         final: str = "",
         background: Mapping[str, list] = {},
+        finished: Callable[[str, float], tuple[str | None, object, float] | None] = lambda _task, _at: None,
+        time_budget: Callable[[str, str], float | None] = lambda _kind, _size: None,
     ) -> None:
         self._working, self._done, self._types, self._work = working, done, set(get_args(TaskType)), set(work)
         self._running, self._open_tasks, self._moved = running, open_tasks, moved
@@ -179,6 +195,12 @@ class FlowAggregates:
         )
         idle_hist = Histogram(IDLE_METRIC, IDLE_HELP, ["event"], buckets=IDLE_BOUNDS_S, registry=self.registry)
         self._stay_seconds = Counter(STAY_METRIC, STAY_HELP, registry=self.registry)
+        self._finished, self._time_budget = finished, time_budget
+        self._budgets = Counter(BUDGET_METRIC, BUDGET_HELP, ["kind", "size", "budget"], registry=self.registry)
+        for kind in _KINDS:  # each series made at 0, so an increase over it sees the first task
+            for size in _SIZES:
+                for verdict in ("within", "over") if time_budget(kind, size) else ("none",):
+                    self._budgets.labels(kind, size, verdict)
         #: The events of the gap machines the tables declare, and the claim: the `event` label's whole vocabulary.
         gap_events = {CLAIMED, *(e for name in GAP_MACHINES & self._tables.keys() for e in self._tables[name].moves)}
         self._idle_hist = {event: idle_hist.labels(event) for event in sorted(gap_events)}
@@ -209,6 +231,7 @@ class FlowAggregates:
         at = entry.fields.get("time", entry.at)  # the move's own time, as the History holds it
         # read before anything is counted, so a read that fails leaves the entry to be taken again
         timed = self._phase_time(task, at) if lane == self._done else None
+        finished = self._finished(task, at) if lane in (self._review, self._done) else None
         with self._lock:
             source, since = self._lanes.get(task), self._lane_since.get(task)
             if source is None:
@@ -230,6 +253,8 @@ class FlowAggregates:
                 self._lane_hist[source].observe(max(0.0, at - since))
             if (BOARD, source, lane) in self._transitions:
                 self._transitions[BOARD, source, lane].inc()
+            if finished:
+                self._count_budget(*finished)
             if lane == self._done:
                 kind = entry.fields.get("type") or ""
                 self._done_types["" if not kind else kind if kind in self._types else OTHER_TYPE].inc()
@@ -243,6 +268,13 @@ class FlowAggregates:
                     self._step_hist.labels(phase, step).observe(spent)
             if lane in self._over:
                 self._background.pop(task, None)
+
+    def _count_budget(self, kind: str | None, size: object, worked: float) -> None:
+        kind = str(kind) if str(kind) in _KINDS else _UNKNOWN
+        size = str(size) if str(size) in _SIZES else _UNKNOWN
+        budget = self._time_budget(kind, size)
+        verdict = "none" if budget is None else "within" if worked <= budget else "over"
+        self._budgets.labels(kind, size, verdict).inc()
 
     def handle_event(self, entry: Entry) -> None:
         machine, event = entry.fields.get("machine"), entry.fields.get("event")
@@ -311,12 +343,14 @@ def start(
     work: Collection[str] = (),
     sessions: Mapping[str, dict] = {},
     phase_time: Callable[..., PhaseTime | None] | None = None,
+    finish_time: Callable[..., tuple[str | None, object, float] | None] | None = None,
 ) -> FlowAggregates:
     """Follow the lane and machine streams until `stop`, each from where its consumer last acked, keeping the last
     activity and the background jobs in `state` after each batch that changed them, and once at start; the aggregates it
     counts in are returned.
-    `lane_path` answers a task's recorded lane changes, and `phase_time` (`HistoryStore.phase_time`) its time per phase
-    and step; a board naming no phase machine observes none."""
+    `lane_path` answers a task's recorded lane changes, `phase_time` (`HistoryStore.phase_time`) its time per phase and
+    step, of which a board naming no phase machine observes none, and `finish_time` (`HistoryStore.finish_time`) its
+    time at the move that first finished it."""
 
     def moved(task: str, at: float) -> tuple[str | None, float | None]:
         path = lane_path(task)
@@ -334,6 +368,11 @@ def start(
                 quiet = session_activity.without(quiet, start, math.inf if end is None else end)
         return phase_time(task, at, feed.phase_machine, feed.roles.working, feed.roles.done, quiet)
 
+    def finished(task: str, at: float) -> tuple[str | None, object, float] | None:
+        if finish_time is None:
+            return None
+        return finish_time(task, at, feed.roles.working, (feed.roles.review, feed.roles.done))
+
     jobs = kept.load_map(state, BACKGROUND)
     aggregates = FlowAggregates(
         feed.machines,
@@ -348,6 +387,8 @@ def start(
         review=feed.roles.review,
         final=feed.roles.final,
         background=jobs,
+        finished=finished,
+        time_budget=feed.time_budget,
     )
     written: dict[str, float] | None = None
     guard = threading.Lock()  # a thread reads each stream

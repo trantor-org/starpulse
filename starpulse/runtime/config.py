@@ -20,7 +20,7 @@ import math
 import os
 import tomllib
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Network, IPv6Network
 from itertools import combinations
 from pathlib import Path
@@ -601,6 +601,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
     _default_profiles(board, harnesses)
     _time_budgets(board)
     rows = _adapters(file, path) if adapters else {}
+    project = _project(file.project)
     config = Config(
         tuple(_instance(table) for table in file.runs),
         harnesses,
@@ -615,7 +616,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         repos=_repos(file.repos),
         ci=tuple(file.ci.states) if file.ci is not None else (),
         scheduler=_scheduler(file.scheduler),
-        analytics=_analytics(file.analytics),
+        analytics=replace(_analytics(file.analytics), tools=frozenset(project.tools)),
         release=_release(file),
         task_actor="actor" in file.board,
         board_repo=file.board.get("actor", {}).get("repo"),
@@ -627,7 +628,7 @@ def load(path: Path | None, *, adapters: bool = True) -> Config:
         awaits=tuple(file.awaits or ()),
         account_room_alert=file.account_room_alert,
         board_fault_deploy=file.board_fault_deploy,
-        project=_project(file.project),
+        project=project,
         claude_code=_claude_code(rows.get("claude_code")),
         github=_github(rows.get("github")),
         producer_intakes=tuple(name for name in ("job", "deploy") if name in rows),

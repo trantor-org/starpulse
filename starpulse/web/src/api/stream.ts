@@ -9,7 +9,7 @@ import { applyJobsChange, followJobs, READ_TIMEOUT_MS, readJobs, type JobsRead }
 import { GRACE_MS, LOST_MS, retryWait } from "./retry";
 import { keep } from "./same";
 import { setTaskPrefix } from "./taskPrefix";
-import { followEvents, type Post } from "./subscribe";
+import { followEvents, type Ended, type Post } from "./subscribe";
 import { deriveTies } from "./ties";
 import { dayBefore, progressRead, starRead, traceUrl, type Rounds } from "./starReads";
 import { foldTaskChange } from "./taskChange";
@@ -17,8 +17,8 @@ import { foldTaskChange } from "./taskChange";
 /** One event of `GET /api/stream`, which holds one of the three. */
 type PageEvent = { health?: Health; task?: TaskChange; session?: HarnessSession };
 
-/** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. */
-export type Link = "live" | "restarting" | "retrying" | "offline" | "stale";
+/** What the connection is doing: up, down after the server announced a restart, down with no announcement, or down for LOST_MS. `stale` is the page still showing the Board it held when the connection dropped, until the new read is handed over. `outdated` is a page the served release refuses, which hears nothing more. */
+export type Link = "live" | "restarting" | "retrying" | "offline" | "stale" | "outdated";
 
 export interface StreamHandlers {
   /** The sky as it stands: the read, then that read folded with every change after it. */
@@ -355,6 +355,14 @@ export function openStream(
     show(old ? "stale" : "live");
     handlers.live(true);
   };
+  /** End every connection and timer for good. */
+  function halt() {
+    stop.abort();
+    clearTimeout(timer);
+    clearTimeout(lost);
+    clearTimeout(grace);
+    open?.close();
+  }
   const drop = () => {
     old ||= shown;
     handlers.live(false);
@@ -373,6 +381,13 @@ export function openStream(
     if (pending === null || reading) return;
     handlers.build?.((told = pending));
     pending = null;
+  };
+
+  /** The served release no longer takes this page's requests: nothing more is asked of it, and `served` is reported as the build to reload onto unless one already was. */
+  const retire = (served: string) => {
+    halt();
+    say("outdated");
+    if (told === null) handlers.build?.((told = served));
   };
 
   /** What the server's health says: a restart it announced, whether its board is read, the build it serves and its clock. */
@@ -401,11 +416,12 @@ export function openStream(
   async function connect() {
     const streams: { close(): void }[] = [];
     let over = false;
-    const end = (why: "closed" | "reread" = "closed") => {
+    const end = (why: Ended = "closed", served = "") => {
       if (over) return;
       over = true;
       streams.forEach((s) => s.close());
       if (why === "reread") void connect();
+      else if (why === "outdated") retire(served);
       else drop();
     };
     open = { close: () => ((over = true), streams.forEach((s) => s.close())) };
@@ -617,13 +633,7 @@ export function openStream(
     wantTrace(task) {
       readTraceNow?.(task);
     },
-    close() {
-      stop.abort();
-      clearTimeout(timer);
-      clearTimeout(lost);
-      clearTimeout(grace);
-      open?.close();
-    },
+    close: halt,
     /** Read `next` from now on: an open connection ends and reads it at once, the Board it drew held until the new read is handed over. */
     view(next) {
       if (next === view) return;

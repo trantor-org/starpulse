@@ -8,7 +8,7 @@ from starpulse.github.adapters.outbound.rest import GitHubError, Transport
 from starpulse.github.model.checks import rollup
 from starpulse.github.model.events import Fact, cloudevent
 from starpulse.github.ports.events import Ingest, Links
-from starpulse.pulls.model.verdicts import Verdicts
+from starpulse.pulls.model.verdicts import ReviewThread, Verdicts
 from starpulse.pulls.ports.forge import PullMissing
 
 __all__ = ["GitHubReads"]
@@ -22,8 +22,14 @@ _CONFLICT: dict[bool | None, Literal["mergeable", "conflicted", "unknown"]] = {
 _THREADS = (
     "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name)"
     "{pullRequest(number:$number){reviewThreads(first:100,after:$after)"
-    "{pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
+    "{pageInfo{hasNextPage endCursor} nodes{isResolved comments(first:1){nodes{fullDatabaseId author{__typename login}}}}}}}}"
 )
+
+
+def _thread(comment: dict[str, Any]) -> ReviewThread:
+    author = comment["author"]  # null once its account is deleted
+    bot = "[bot]" if author and author["__typename"] == "Bot" else ""  # as a delivery names a bot
+    return ReviewThread(str(comment["fullDatabaseId"]), author["login"] + bot if author else None)
 
 
 class GitHubReads:
@@ -60,18 +66,19 @@ class GitHubReads:
         self._post_end(repo, number, pull, found)
         return found
 
-    def _threads(self, repo: str, number: int) -> int:
+    def _threads(self, repo: str, number: int) -> tuple[ReviewThread, ...]:
         owner, name = repo.split("/")
-        unresolved, after = 0, None
+        unresolved: list[ReviewThread] = []
+        after = None
         while True:
             variables = {"owner": owner, "name": name, "number": number, "after": after}
             status, body = self._transport("POST", "/graphql", {"query": _THREADS, "variables": variables})
             if status != 200 or body.get("errors"):
                 raise GitHubError(status, "/graphql", str(body.get("errors", "")))
             page = body["data"]["repository"]["pullRequest"]["reviewThreads"]
-            unresolved += sum(not each["isResolved"] for each in page["nodes"])
+            unresolved += [_thread(each["comments"]["nodes"][0]) for each in page["nodes"] if not each["isResolved"]]
             if not page["pageInfo"]["hasNextPage"]:
-                return unresolved
+                return tuple(unresolved)
             after = page["pageInfo"]["endCursor"]
 
     def _post_end(self, repo: str, number: int, pull: dict[str, Any], found: Verdicts) -> None:

@@ -154,8 +154,22 @@ export function kanbanReads(ask: Ask) {
     return pages.flatMap((page) => page.items as GqlRow[]).filter((r) => (r.steps ?? 0) > 0);
   }
 
-  /** Every machine's rows of each Task of `ids`, their steps with them: one read a Task. */
-  const taskRows = async (ids: string[]) => (await Promise.all(ids.map((id) => ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id)).catch(() => undefined)))).flatMap((page) => (page?.items ?? []) as GqlRow[]);
+  /**
+   * Every machine's rows of each Task of `ids`, their steps with them: one read a Task, sent one at a time, as reads sent
+   * at once wait on each other. A read that never answers ends them, so a hung server is waited on once, not once a Task.
+   */
+  async function taskRows(ids: string[]): Promise<GqlRow[]> {
+    const found: GqlRow[] = [];
+    try {
+      for (const id of ids) {
+        const page = await ask<MachineTaskPage>(one(KANBAN_READS.taskRows, id));
+        found.push(...((page?.items ?? []) as GqlRow[]));
+      }
+    } catch {
+      // the rows read so far draw
+    }
+    return found;
+  }
 
   /**
    * The rows of `read` a phase track climbs, those of no status machine, with their machines read. None carries a trail or

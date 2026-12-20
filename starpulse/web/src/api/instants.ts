@@ -9,12 +9,17 @@ const read = (value: unknown): unknown => (typeof value === "string" && INSTANT.
 export function epochs<T>(value: T): T {
   if (Array.isArray(value)) return value.map(epochs) as T;
   if (value === null || typeof value !== "object") return value;
-  const entries = Object.entries(value).map(([key, item]): [string, unknown] => {
-    if (TIME_FIELDS.has(key)) return [key, read(item)];
-    if (TIME_MAPS.has(key) && item !== null && typeof item === "object" && !Array.isArray(item)) return [key, Object.fromEntries(Object.entries(item).map(([name, at]) => [name, read(at)]))];
-    return [key, epochs(item)];
-  });
-  return Object.fromEntries(entries) as T;
+  // A copy, then only the values that change: a pair a key made this the largest script cost of the first paint.
+  const out: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+  for (const key in out) {
+    const item = out[key];
+    let next: unknown;
+    if (TIME_FIELDS.has(key)) next = read(item);
+    else if (TIME_MAPS.has(key) && item !== null && typeof item === "object" && !Array.isArray(item)) next = Object.fromEntries(Object.entries(item).map(([name, at]) => [name, read(at)]));
+    else next = item !== null && typeof item === "object" ? epochs(item) : item;
+    if (next !== item) out[key] = next;
+  }
+  return out as T;
 }
 
 /** An ISO 8601 time with a `Z`, as the server reads a time an argument holds, of epoch `seconds`. */

@@ -38,7 +38,7 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
   const criteria = draft.acceptanceCriteria.length ? draft.acceptanceCriteria : [""];
   const setCriteria = (items: string[]) => change({ ...draft, acceptanceCriteria: items });
   const bad = refusedField(refused);
-  const ready = !busy && !!draft.title.trim() && hasCriterion(draft);
+  const ready = !busy && !!draft.title.trim() && !!draft.kind && !!draft.size && hasCriterion(draft);
   // the form's keys are heard only inside the dialog, and the disabled Create button drops the focus on a refused create
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => { if (refused) dialog.current?.focus(); }, [refused]);
@@ -105,9 +105,9 @@ export function NewTaskForm({ draft, busy, refused, lane, milestones, change, ca
           </div>
           <div className="tvcol tvrail">
             <table className="props"><tbody>
-              {(["model", "effort"] as const).map((field) => (
+              {(["kind", "size", "model", "effort"] as const).map((field) => (
                 <tr key={field}><td>{field}</td><td>
-                  <select className="fv" value={draft[field]} aria-label={field === "model" ? "Model" : "Effort"} disabled={busy} onChange={set(field)}>
+                  <select className="fv" value={draft[field]} aria-label={{ kind: "Kind", size: "Size", model: "Model", effort: "Effort" }[field]} disabled={busy} onChange={set(field)}>
                     {["", ...FIELD_VALUES[field]].map((v) => <option key={v} value={v}>{v || "—"}</option>)}
                   </select>
                 </td></tr>

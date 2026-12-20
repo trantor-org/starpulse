@@ -49,6 +49,8 @@ reach 1 · data 0 · undo 0 · detect 0. Sessions the fault blocks stay waiting.
 - The cause lies outside this network."""
         details: dict[str, Any] = {
             "description": description,
+            "kind": "execute",
+            "size": 2,
             "model": "standard",
             "effort": "high",
             "labels": ["incident"],

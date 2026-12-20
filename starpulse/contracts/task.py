@@ -168,7 +168,7 @@ EXTRA: dict[str, frozenset[str]] = {
             "version",
             "plan_revisions",
             "state_times",
-            "completed_at",
+            "completed_on",
             "pins",
             "lane_request",
             "seed",

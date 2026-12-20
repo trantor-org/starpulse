@@ -22,6 +22,8 @@ export interface NewTaskDraft {
   urgency: string;
   labels: string;
   milestone: string;
+  kind: string;
+  size: string;
   model: string;
   effort: string;
   dependencies: string;
@@ -29,7 +31,7 @@ export interface NewTaskDraft {
 }
 
 export const EMPTY_DRAFT: NewTaskDraft = {
-  title: "", outcome: "", why: "", currentState: "", scope: "", outOfScope: "", stopConditions: "", reach: "", data: "", undo: "", detect: "", blastNote: "", rollback: "", priority: "", impact: "", urgency: "", labels: "", milestone: "", model: "", effort: "", dependencies: "", acceptanceCriteria: [],
+  title: "", outcome: "", why: "", currentState: "", scope: "", outOfScope: "", stopConditions: "", reach: "", data: "", undo: "", detect: "", blastNote: "", rollback: "", priority: "", impact: "", urgency: "", labels: "", milestone: "", kind: "", size: "", model: "", effort: "", dependencies: "", acceptanceCriteria: [],
 };
 
 export type CreateResult = { ok: true; task: string } | { ok: false; reason: string; skill: string };
@@ -69,9 +71,10 @@ export const hasCriterion = (draft: NewTaskDraft) => draft.acceptanceCriteria.so
 /** `POST /api/tasks`'s body: the trimmed title, the page's actor, the description the fields write and every other field the draft filled, lists split and blank criteria dropped. */
 export function createBody(draft: NewTaskDraft): Record<string, unknown> {
   const body: Record<string, unknown> = { description: descriptionBody(draft), title: draft.title.trim(), actor: PAGE_ACTOR };
-  for (const field of ["priority", "impact", "urgency", "milestone", "model", "effort"] as const) {
+  for (const field of ["priority", "impact", "urgency", "milestone", "kind", "model", "effort"] as const) {
     if (draft[field].trim()) body[field] = draft[field].trim();
   }
+  if (draft.size) body.size = Number(draft.size);
   for (const [field, values] of [["labels", list(draft.labels)], ["dependencies", list(draft.dependencies)],
     ["acceptanceCriteria", draft.acceptanceCriteria.map((v) => v.trim()).filter(Boolean)]] as const) {
     if (values.length) body[field] = values;

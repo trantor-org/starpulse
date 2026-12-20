@@ -70,7 +70,8 @@ class TaskSeed:
 
     def body(self) -> dict[str, Any]:
         lists = {"acceptanceCriteria": list(self.criteria), "labels": list(self.labels)}
-        return {"description": self.description or DEFAULT_DESCRIPTION, **lists, **self.fields}
+        cell = {"kind": "execute", "size": 2}  # a create names both
+        return {"description": self.description or DEFAULT_DESCRIPTION, **cell, **lists, **self.fields}
 
 
 @dataclass(frozen=True)

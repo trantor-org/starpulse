@@ -3,7 +3,15 @@
 from dataclasses import dataclass
 from typing import Literal
 
-__all__ = ["Verdicts"]
+__all__ = ["ReviewThread", "Verdicts"]
+
+
+@dataclass(frozen=True)
+class ReviewThread:
+    """One review conversation, keyed by its first comment as the forge's deliveries name it."""
+
+    id: str
+    author: str | None
 
 
 @dataclass(frozen=True)
@@ -20,7 +28,7 @@ class Verdicts:
     settled: bool
     """False until every required check has finished, so a failure is final only once it is settled."""
     conflict: Literal["mergeable", "conflicted", "unknown"]
-    threads: int
+    threads: tuple[ReviewThread, ...]
     """The unresolved review conversations."""
     merge_commit: str | None
     merged_at: str | None

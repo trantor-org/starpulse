@@ -206,8 +206,8 @@ class CreateSpec(_Request):
         | None
     ) = Field(None, description="The change that caused a bug: a task key (TASK-N) or a pull request (owner/name#N).")
     task: str | None = None
-    kind: Kind | None = Field(None, description="The kind of work the task is.")
-    size: Size | None = Field(None, description="The task's size in points.")
+    kind: Kind = Field(description="The kind of work the task is.")
+    size: Size = Field(description="The task's size in points.")
     mode: Mode | None = Field(None, description="Whether a person attends the task's session.")
     model: Model | None = Field(None, description="The class of model the task's sessions run on.")
     effort: Effort | None = Field(None, description="The effort the task's sessions run at.")

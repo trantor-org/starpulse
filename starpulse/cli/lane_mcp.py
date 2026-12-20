@@ -1,4 +1,5 @@
-"""The MCP server the StarPulse service serves its agent sessions: the board tools, and for a session holding a task the exit tools of its lane.
+"""The MCP server the StarPulse service serves its agent sessions: the board tools, for a session holding a task the exit
+tools of its lane, and the tools its worktree's `starpulse.toml` declares.
 
 A lane's `tools` scope the harness's own tools (`lane_scope`); its exit tools are served here, generated from the lane's
 exits in the policy `/api/machines` serves. A call to any other tool is refused before anything runs, and an exit that
@@ -49,6 +50,7 @@ lazy from starpulse.cli import agent_commands, agent_wire, board_tools
 lazy from starpulse.cli.agent_tasks import start_criteria
 lazy from starpulse.cli.lane_api import ApiTool, api_tools, missed, send, writer_of
 lazy from starpulse.cli.lane_scope import scope
+lazy from starpulse.cli.project import reserved
 lazy from starpulse.contracts.stopping import STOPPING
 lazy from starpulse.contracts.task_keys import native_keys
 lazy from starpulse.event_log.served_tools import fingerprint
@@ -85,7 +87,7 @@ _SERVICE_ONLY = (
     "PYTHONPATH",
     "PROMETHEUS_MULTIPROC_DIR",
 )
-#: The tools that run a step as a process of its own, which a reload's exit of the server leaves running.
+#: StarPulse's own tools that run a step as a process of its own, which a reload's exit of the server leaves running.
 _STEPS = frozenset({"command_run", "deliver"})
 # Claude Code aborts a tool call that sends nothing for 300 s, so a step that may be called again is answered first
 ANSWER_WITHIN_S = 240.0
@@ -119,10 +121,14 @@ class LaneTools:
         send: Callable[[ApiTool, dict[str, Any]], tuple[int, Any]] = lambda tool, arguments: (501, "no server"),
         local: Mapping[str, LocalTool] | None = None,
         unread: bool = False,
+        declared: Callable[[], Mapping[str, agent_commands.ServedTool]] = dict,
     ) -> None:
         self.unread = unread  # the board could not be read, so these tools are a stopgap no caller keeps
         self._task, self._lanes, self._lane_of, self._write, self._skill_text = task, lanes, lane_of, write, skill_text
         self._scoped, self._api, self._send, self._local = scoped, api, send, local or {}
+        self._declared = (
+            declared  # read on each request, so an edit of the worktree's config is served as `command_run` reads it
+        )
         self._scoping = threading.Lock()  # calls run in threads, and a scope is a read, change and write of one file
         self._keying = threading.Lock()  # a call's key is read, set and cleared by overlapping calls
         self._unanswered: dict[str, str] = {}  # the `request_key` of each write sent and not answered, by its call
@@ -138,11 +144,27 @@ class LaneTools:
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:
         """The name, description and input schema of each tool the held lane serves."""
         lane = self._lane_of()
+        declared, fault = self._declarations()
+        if fault:
+            logging.getLogger(__name__).warning("the declared tools are not served: %s", fault)
         return [
             *((t["name"], f"Fire {t['event']}: the task moves to {t['to']}.", t["schema"]) for t in self._exits(lane)),
             *((t.name, t.description, t.schema) for t in self._api(lane)),
             *((name, t.description, t.schema) for name, t in self._local.items()),
+            *((name, t.description, t.schema) for name, t in declared.items()),
         ]
+
+    def _declarations(self) -> tuple[Mapping[str, agent_commands.ServedTool], str]:
+        """The declared tools, or none and why they cannot be served: a faulty config takes no other tool away."""
+        try:
+            return self._declared(), ""
+        except agent_wire.CliError as exc:
+            return {}, str(exc)
+
+    def runs_step(self, name: str) -> bool:
+        """Whether a call of `name` may run a step as a process of its own, which a reload's exit of the server leaves
+        running: a name that is neither a local tool's nor one StarPulse's take is a declared tool's, or answers at once."""
+        return name in _STEPS or (name not in self._local and not reserved(name))
 
     def _scope(self) -> str | None:
         """Scope the harness's tools to the task's lane and return it; a lane that cannot be read leaves the scope as it was."""
@@ -172,9 +194,8 @@ class LaneTools:
         api = self._api(lane)
         tool = next((tool for tool in api if tool.name == name), None)
         if tool is None:
-            held = (
-                ", ".join([t["name"] for t in self._exits(lane)] + [t.name for t in api] + list(self._local)) or "none"
-            )
+            served = [t["name"] for t in self._exits(lane)] + [t.name for t in api]
+            held = ", ".join([*served, *self._local, *self._declarations()[0]]) or "none"
             holder = f"of the lane {self._task} holds" if self._task else "served to a session on no task"
             gone = f"{name} is not a tool {holder}; its tools: {held}"
             if self.unread:
@@ -267,6 +288,18 @@ class LaneTools:
                 return read, True, False
             document, error = local.call(read)
             return json.dumps(document), error, False
+        if not reserved(name):  # no StarPulse tool's name, so a declared one or none
+            declared, fault = self._declarations()
+            if tool := declared.get(name):
+                try:
+                    if faults := agent_commands.faults(name, tool, arguments):
+                        return InvalidArguments(tool=name, detail=faults), True, False
+                    document = tool.call(arguments)
+                except agent_wire.CliError as exc:
+                    return json.dumps({"error": str(exc), "code": exc.code}), True, False
+                return json.dumps(document), not document["ok"], False
+            if fault:
+                return f"{name}: {fault}", True, False
         tool = next((tool for tool in self._exits(self._lane_of()) if tool["name"] == name), None)
         if tool is None:
             return self._call_api(name, arguments)
@@ -295,7 +328,7 @@ class _LaneTool(Tool):
 
     async def run(self, arguments: dict[str, Any]) -> ToolResult:
         # off the event loop: a command step can run for minutes while the session calls other tools
-        if self.name in _STEPS and (stopping := _stopping()):
+        if self.lane.runs_step(self.name) and (stopping := _stopping()):
             call, unanswered = self.lane.call, self.lane.unanswered
             text, error, entered = await _unless(
                 stopping, partial(call, self.name, arguments), partial(unanswered, self.name, arguments)
@@ -758,6 +791,7 @@ def session_tools(
         lane_api,
         lambda tool, arguments: send(server, tool, arguments, environ),
         local,
+        declared=partial(agent_commands.declared_tools, root, environ) if root else dict,
     )
 
 

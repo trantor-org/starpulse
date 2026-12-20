@@ -94,7 +94,7 @@ tasks = Table(
     #: leaves the state; the stay it holds is not one yet.
     Column("state_times", JSON, nullable=False, server_default="{}"),
     #: When the Task reached a done state, kept once it is archived from there; null while it is in none.
-    Column("completed_at", UtcDateTime, nullable=True),
+    Column("completed_on", UtcDateTime, nullable=True),
     #: The session each claim pinned to the Task, once, at its first pin, oldest first: `[{session, pinned_at}]`.
     Column("pins", JSON, nullable=False, server_default="[]"),
     #: The lane request the task actor has yet to answer (`{kind, by, reason, lane, version, at}`, `version` the row version

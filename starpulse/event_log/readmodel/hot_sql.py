@@ -371,7 +371,7 @@ _SUMMARY_JSON = {
     "milestone": _milestone_key(),
     "finishedDependencies": f"CASE WHEN {_DEPENDS} THEN json(({_FINISHED})) ELSE json_array() END",
     "rel": f"json_object('pull_requests', json({_column('prs')}))",
-    "completeTime": iso_sql(_column("completed_at")),
+    "completeTime": iso_sql(_column("completed_on")),
     "archiveTime": iso_sql(_column("archived_on")),
     # the closed stays in the lane the Task is in now, which the stay it is in is not among
     "stateTime": f"json(coalesce({_column('state_times')} -> ('$.\"' || {_key_of(_column('state_id'))} || '\"'), "
@@ -476,7 +476,7 @@ def _selected(selection: Selection) -> tuple[list[str], dict[str, Any]]:
         where.append(f"{_column('state_id')} = {_DONE} AND {_column('entered_on')} >= :finished")
         params["finished"] = stored(selection.finished)
     if selection.completed is not None:
-        where.append(f"{_column('completed_at')} >= :completed")
+        where.append(f"{_column('completed_on')} >= :completed")
         params["completed"] = stored(selection.completed)
     if selection.shelved is not None:
         params["shelved"] = stored(selection.shelved)

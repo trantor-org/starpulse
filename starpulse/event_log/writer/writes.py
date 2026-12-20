@@ -15,6 +15,7 @@ from starpulse.contracts.settings import HarnessConfig, SchedulerSettings, UiPre
 from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
 
 __all__ = [
+    "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
     "PutAdapterConfig",
@@ -190,3 +191,19 @@ class PutAdapterConfig(Write):
         row = {"name": self.adapter, **self.model_dump(exclude={"adapter", "unreadable"})}
         upsert = sqlite.insert(adapter_config).values(row)
         db.execute(upsert.on_conflict_do_update(index_elements=[adapter_config.c.name], set_=row))
+
+
+class JudgeTaskWrite(Write):
+    """Judge the write `actor` makes of `task` (None for a create) under the governing policies' rules, keeping nothing:
+    `WriteInvalid` when they refuse it. `changes` name record fields, `comment` adding one. The writer judges before the
+    batch and judges again when the task's row has moved. `board` is what the caller's board declares (`names`,
+    `statuses`, `done`, `types`, `waiting`, `ready`, `entry`, `matrix`, `warn_actors`) and `conflicts` the forge's
+    conflict verdict by `repo#number`, a read the writer leaves to its caller."""
+
+    name: ClassVar[str] = "judge_task_write"
+    repeatable: ClassVar[bool] = True
+    task: str | None
+    actor: str
+    changes: dict[str, Any]
+    board: dict[str, Any]
+    conflicts: dict[str, str] = {}

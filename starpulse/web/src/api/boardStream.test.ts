@@ -444,6 +444,52 @@ describe("openStream", () => {
     stream.close();
   });
 
+  it("reads each working task's rows one at a time on a Kanban load, and draws every one's phase row", async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `TASK-${i + 1}`);
+    const working = {
+      ...BUILT,
+      tasks: { ...READ.tasks, items: ids.map((id) => task(id, "in_progress")) },
+      board: { ...BUILT.board, roles: { ...READ.board.roles, working: "in_progress" } },
+    };
+    const s = server(working);
+    let flying = 0, peak = 0;
+    const post = async (url: string, init?: RequestInit) => {
+      const id = /^\/api\/tasks\/([^/]+)\/rows$/.exec(url)?.[1];
+      if (!id) return s.post(url, init);
+      peak = Math.max(peak, ++flying);
+      await new Promise((answered) => setTimeout(answered, 10));
+      flying--;
+      return Response.json({ position: 7, items: [{ ...ROWS[0], id, task: id, title: id }] });
+    };
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const phased = skies.at(-1)!.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
+    expect([peak, phased.sort()]).toEqual([1, [...ids].sort()]);
+    stream.close();
+  });
+
+  it("sends no further rows read once one never answers, so a hung server is waited on once", async () => {
+    const s = server({
+      ...BUILT,
+      tasks: { ...READ.tasks, items: ["TASK-1", "TASK-2", "TASK-3"].map((id) => task(id, "in_progress")) },
+      board: { ...BUILT.board, roles: { ...READ.board.roles, working: "in_progress" } as typeof READ.board.roles },
+    });
+    const sent: string[] = [];
+    const post = async (url: string, init?: RequestInit) => {
+      if (/^\/api\/tasks\/[^/]+\/rows$/.test(url) && sent.push(url) === 2) throw new Error("timeout");
+      return s.post(url, init);
+    };
+    const skies: Snapshot[] = [];
+    const stream = openStream({ snapshot: (sky) => void skies.push(sky), live: () => {} }, post, undefined, "kanban");
+    await vi.advanceTimersByTimeAsync(0);
+
+    const phased = skies.at(-1)!.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
+    expect([sent, phased]).toEqual([["/api/tasks/TASK-1/rows", "/api/tasks/TASK-2/rows"], ["TASK-1"]]);
+    stream.close();
+  });
+
   it("draws the Kanban's cards before its rows answer, partial, then fills the rows in", async () => {
     const step = { state: "working", event: "TURN", at: 300 };
     const row = { machine: "harness", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "working", steps: 1, active: 300 };

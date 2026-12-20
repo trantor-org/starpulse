@@ -120,17 +120,22 @@ def _call(attributes: dict[str, Any]) -> dict[str, Any]:
 
 
 def _ran(attributes: dict[str, Any], reading: Analytics) -> str:
-    """The first of the instance's `commands` a tool call ran: a `command_runner` subcommand of a shell call, or the
-    name a `command_run` call gave. Empty for any other call."""
-    if not reading.commands:
+    """The declared tool a call was of, else the first of the instance's `commands` it ran: a `command_runner` subcommand
+    of a shell call, or the name a `command_run` call gave. Empty for any other call."""
+    if not (reading.commands or reading.tools):
         return ""
     tool = str(attributes.get("tool_name") or "")
     tool_input = _input(attributes)[0]
     names: Iterable[Any] = ()
+    # the export names a configured server's tool `mcp_tool`, and the tool itself only in its parameters
+    server, _, name = tool.rpartition("__")
+    called = _parameter(attributes, "mcp_tool_name") or (name if server else "")
+    server = _parameter(attributes, "mcp_server_name") or server
     if tool in SHELLS:
         names = subcommands(_command(tool_input), reading.command_runner)
-    # the export names a configured server's tool `mcp_tool`, and the tool itself only in its parameters
-    elif "command_run" in (tool.rpartition("__")[2], _parameter(attributes, "mcp_tool_name")):
+    elif called in reading.tools and server.endswith("starpulse"):
+        return called
+    elif called == "command_run":
         names = (tool_input.get("name"),)
     return next((name for name in names if isinstance(name, str) and name in reading.commands), "")
 

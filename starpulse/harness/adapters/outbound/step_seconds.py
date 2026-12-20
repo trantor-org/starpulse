@@ -3,8 +3,8 @@
 The seconds a `request`, `tool` or `hook` signal took are observed in `starpulse_step_seconds{harness,kind}` as the
 fold consumes the signal; the intake receiver serves them at `/metrics` for Prometheus to scrape, under `serve` from the
 multiprocess files its children share. A `tool` signal's seconds are
-also observed in `starpulse_command_seconds{harness,command}`, `command` being the configured command it ran
-(`[analytics] commands`) or `other`. The signal itself,
+also observed in `starpulse_command_seconds{harness,command}`, `command` being the declared tool it called
+(`[project.tools]`), the configured command it ran (`[analytics] commands`) or `other`. The signal itself,
 seconds included, goes to `TelemetryLog`; this is the aggregate Grafana reads. Each `request` signal also adds one to
 `starpulse_model_requests_total`, its five token counts to `starpulse_model_*_tokens_total` and its cost to
 `starpulse_model_cost_usd_total`, labelled by `model`, `origin` and `entrypoint` only, so the series count stays bounded.
@@ -39,7 +39,7 @@ _step_seconds = Histogram(
 
 _command_seconds = Summary(
     "starpulse_command_seconds",
-    "Seconds a tool call took, by harness and the configured command it ran, else other",
+    "Seconds a tool call took, by harness and the declared tool or configured command it ran, else other",
     ["harness", "command"],
     registry=_registry,
 )
