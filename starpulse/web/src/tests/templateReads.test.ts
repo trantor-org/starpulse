@@ -6,12 +6,12 @@ const lists = import.meta.glob<{ READS: string[] }>("/src/templates/*/reads.ts",
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 const templates = [...new Set(Object.keys(import.meta.glob("/src/templates/*/*.tsx")).map(folderOf))];
 
-/** Each path of a Template's fetch list the OpenAPI document does not hold, and each `/api/views` one; a Template with no list is named too. */
+/** Each path of a Template's fetch list the OpenAPI document does not hold; a Template with no list is named too. */
 function offenders(folders: string[], fetched: Record<string, { READS: string[] }>): string[] {
   return folders.flatMap((folder) => {
     const reads = fetched[`${folder}/reads.ts`]?.READS;
     if (!reads?.length) return [`${folder} lists no reads`];
-    return reads.filter((path) => !(path in openapi.paths) || path.startsWith("/api/views")).map((path) => `${folder} fetches ${path}`);
+    return reads.filter((path) => !(path in openapi.paths)).map((path) => `${folder} fetches ${path}`);
   });
 }
 
@@ -45,12 +45,12 @@ describe("each Template's fetch list", () => {
     expect(offenders(templates, lists)).toEqual([]);
   });
 
-  it("is refused a path the document lacks, a View model read, and no list at all", () => {
+  it("is refused a path the document lacks and no list at all", () => {
     const folder = "/src/templates/own";
-    const fed = { [`${folder}/reads.ts`]: { READS: ["/api/tasks", "/api/cards", "/api/views/{key}/model"] } };
+    const fed = { [`${folder}/reads.ts`]: { READS: ["/api/tasks", "/api/cards"] } };
 
     expect(offenders([folder, "/src/templates/bare"], fed)).toEqual([
-      `${folder} fetches /api/cards`, `${folder} fetches /api/views/{key}/model`, "/src/templates/bare lists no reads",
+      `${folder} fetches /api/cards`, "/src/templates/bare lists no reads",
     ]);
   });
 });

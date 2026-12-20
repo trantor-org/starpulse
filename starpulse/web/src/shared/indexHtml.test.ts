@@ -140,7 +140,7 @@ describe("index.html's early reads", () => {
   it.each([
     ["the address names Clusters", "?view=clusters", {}],
     ["the Admin opens on Clusters", "", { opensOn: "clusters" }],
-  ])("reads the Kanban's lists, which the Clusters feed takes over, and no View model when %s", (_, search, where) => {
+  ])("reads the Kanban's lists, which the Clusters feed takes over, when %s", (_, search, where) => {
     const { win, asked } = start(search, where);
 
     expect(win.__earlyRead!.name).toBe("kanban");

@@ -43,6 +43,13 @@ class Intake(JetStreamStream):
         self.add(configs)
         self._open[adapter] = [str(config.durable_name) for config in configs]
 
+    def accept(self, adapter: str) -> None:
+        """Accept `adapter`'s messages for consumers another process created, creating none; raises `Unavailable` while no
+        consumer filters its subjects, since the stream would drop what is published."""
+        if not (held := self._link.run(lambda js: _filtering(js, subject(adapter, "")))):
+            raise Unavailable(f"intake: {adapter} has no consumers yet")
+        self._open[adapter] = held
+
     def retire(self, adapter: str) -> None:
         """Stop accepting `adapter`'s messages, then delete each consumer filtering its subjects, whichever start created it."""
         self._open.pop(adapter, None)

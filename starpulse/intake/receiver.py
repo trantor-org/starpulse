@@ -31,7 +31,7 @@ from starpulse.event_log.stream import Rejected, Unavailable
 from starpulse.history.adapters.outbound import sieve
 from starpulse.intake import envelope
 from starpulse.intake.metrics import Metrics
-from starpulse.intake.port import Adapter, Delivery, Refusal
+from starpulse.intake.port import Admits, Delivery, Refusal
 
 __all__ = ["Limits", "Receiver", "Route", "bind", "store_readable"]
 
@@ -156,7 +156,7 @@ def _checked(outcome: Delivery | Refusal) -> Delivery | Refusal:
     return outcome
 
 
-def _published(intake: Publishes, metrics: Metrics, adapter: Adapter, delivery: Delivery, event: bytes) -> int:
+def _published(intake: Publishes, metrics: Metrics, adapter: Admits, delivery: Delivery, event: bytes) -> int:
     """The status of publishing `event`, its message id scoped to the adapter so another adapter's equal delivery id is no duplicate: 202 once the stream acked it, 503 while it cannot, 413 over its size limit."""
     try:
         intake.publish(f"intake.{adapter.name}.{delivery.type}", event, f"{adapter.name}/{delivery.id}")
@@ -188,7 +188,7 @@ def _read(rfile: Any, length: int, timeout_s: float) -> bytes:
 
 
 def _handler(
-    adapters: Mapping[str, Adapter],
+    adapters: Mapping[str, Admits],
     intake: Publishes,
     readable: Callable[[], bool],
     limits: Limits,
@@ -239,7 +239,7 @@ def _handler(
                 return self._reply(400)
             self._reply(_published(intake, metrics, adapter, outcome, event))
 
-        def _admit(self, adapter: Adapter) -> tuple[Delivery | Refusal, bytes]:
+        def _admit(self, adapter: Admits) -> tuple[Delivery | Refusal, bytes]:
             length = self.headers.get("Content-Length")
             if refusal := _declared(length, limits):
                 return refusal, b""
@@ -282,7 +282,7 @@ class _Held(_Draining):
 
 
 def bind(
-    adapters: Mapping[str, Adapter],
+    adapters: Mapping[str, Admits],
     intake: Publishes,
     readable: Callable[[], bool],
     limits: Limits,

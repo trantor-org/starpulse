@@ -166,18 +166,6 @@ describe("a task's step", () => {
     expect(phased([], [], [session("PROJ-1", "active", 300)]).steps["PROJ-1"]).toBeUndefined();
   });
 
-  it("is the step the server sent with its card, whatever rows the page holds of it", () => {
-    const base = snap(5000, [{ ...task("PROJ-1", "in_progress"), step: { machine: "deliver", state: "pushed", at: 200 } }], [session("PROJ-1", "worktree_ready", 300)]);
-
-    expect(merge(base).steps["PROJ-1"]).toEqual({ flow: "deliver", state: "pushed", at: 200 });
-  });
-
-  it("is none when the server sent none with its card, whatever rows the page holds of it", () => {
-    const base = snap(5000, [{ ...task("PROJ-1", "in_progress"), step: null }], [session("PROJ-1", "worktree_ready", 300)]);
-
-    expect(merge(base).steps["PROJ-1"]).toBeUndefined();
-  });
-
   it("is the newest linked machine's step when the In Progress machine holds no row for it, the harness row older or newer", () => {
     const sky = phased([], [session("PROJ-1", "pushed", 200)], [session("PROJ-1", "active", 300)]);
 
@@ -186,19 +174,7 @@ describe("a task's step", () => {
 });
 
 describe("the rows counted on a machine", () => {
-  const counted = { ...snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])]), counts: { in_progress: { "in-progress": { pr_opened: 2 }, ci: { passing: 1 } }, review: { ci: { passing: 4 } }, "": { "in-progress": { worktree_ready: 1 } } } };
-
-  it("are the server's counts where the read sent them, not the rows the page holds", () => {
-    const S = merge(counted);
-
-    expect([countOn(S, "in-progress"), countOn(S, "in-progress", "in_progress", "pr_opened"), countOn(S, "in-progress", "in_progress", "worktree_ready")]).toEqual([3, 2, 1]);
-  });
-
-  it("are CI's under the Board state asked for alone, as the rows hosted there are", () => {
-    expect([countOn(merge(counted), "ci", "review"), countOn(merge(counted), "ci")]).toEqual([4, 5]);
-  });
-
-  it("are the rows held where the read sent no counts", () => {
+  it("are the rows the page holds at the state asked for", () => {
     expect(countOn(merge(snap(1000, [], [placed("PROJ-9", [["worktree_ready", "WORKTREE_READY", 900]])])), "in-progress", "in_progress", "worktree_ready")).toBe(1);
   });
 });

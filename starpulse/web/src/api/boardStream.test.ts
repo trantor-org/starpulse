@@ -31,13 +31,13 @@ const LEVEL = {
   ],
 };
 const JOBS = { position: 3, items: [], total: 0, error: null, domains: [], cues: [], pools: [] };
-/** A task's row on the build machine with a trail longer than the five steps a View model's row keeps. */
+/** A task's row on the build machine with a trail longer than the five steps a streamed row keeps. */
 const ROWS = [{ machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: Array.from({ length: 7 }, (_, i) => ({ state: `s${i}`, event: `E${i}`, at: 100 + i })) }];
 const TRACE = "/api/tasks/TASK-1/rows";
 const LANE_ROW = { machine: "board", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "ready", steps: 1, active: 100, trail: [{ state: "ready", event: "to_ready", at: 100 }] };
 /** A board whose rows a build machine holds. */
 const BUILT = { ...READ, board: { ...READ.board, machines: [MACHINE, { ...MACHINE, name: "build" }] } };
-/** A machine with what its record adds to a View model's: the fields are read by the Star Map alone. */
+/** A machine with what its record adds to a list's: the fields are read by the Star Map alone. */
 const recorded = (name: string, ids: string[], record: object) => ({ ...MACHINE, name, states: ids.map((id, i) => state(id, i === 0)), record });
 /** READ with the role that says which State a finished Task settles in. */
 const FINISHING = { ...READ, board: { ...READ.board, roles: { ...READ.board.roles, done: "done" } } };
@@ -58,7 +58,7 @@ const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build
 const PING_MS = 15_000; // the server's `_PING_S`: every subscription sends a byte at least this often
 const PING = new TextEncoder().encode(": ping\n\n");
 
-/** The GraphQL fake's task in the Summary shape the View model and the Tasks stream carry. */
+/** The GraphQL fake's task in the Summary shape the list reads and the Tasks stream carry. */
 const summary = ({ milestone, prs, ...t }: ReturnType<typeof task>) => ({ ...t, milestone: milestone?.key ?? null, rel: { pull_requests: prs } });
 
 /** What a list or detail read at `url` answers over the same tasks; undefined for any other URL. */
@@ -231,7 +231,7 @@ describe("openStream", () => {
     s.push("health", HEALTH);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect([asked, s.seen.filter((q) => q === "read" || q.startsWith("/api/views")), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"], [], ["TASK-1:ready"], true]);
+    expect([asked, s.seen.filter((q) => q === "read"), lanes(skies.at(-1)!), s.seen.includes("tasks")]).toEqual([["/api/board", "/api/tasks?limit=250", "/api/tasks?doneWithinDays=1&limit=250", "/api/machines/board", "/api/machines/harness", "/api/machines/ci"], [], ["TASK-1:ready"], true]);
     expect((globalThis as { __earlyRead?: unknown }).__earlyRead).toBeUndefined();
 
     s.end("tasks");
@@ -679,7 +679,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("asks no /api/views route for the Star Map's first load, its In Progress level, a hover or a change", async () => {
+    it("reads the board, the machine rows and a trace for the Star Map's first load, its In Progress level, a hover and a change", async () => {
       const { s, stream } = await open(PHASED);
       s.push("health", HEALTH);
       await settle();
@@ -689,7 +689,6 @@ describe("openStream", () => {
       s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "qa", event: "ROUND_STARTED", from: "ux", to: "ux", at: 5 } });
       await settle();
 
-      expect(s.seen.filter((q) => q.startsWith("/api/views"))).toEqual([]);
       expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows", TRACE]));
       stream.close();
     });
@@ -1218,7 +1217,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("starts a job run and shows its row change from the jobs stream alone, with no request after the first View model read", async () => {
+    it("starts a job run and shows its row change from the jobs stream alone, with no request after the first jobs read", async () => {
       const { s, last, stream } = await shown();
       const deliver = (status: string, active: object[]) => ({ name: "deliver", status, runId: "", startedAt: "", finishedAt: "", schedule: [], rerun: null, startUrl: "", steps: [], active, failed: [], closed: [] });
       const model = (status: string, active: object[]) => ({ position: 4, rows: jobsData({ now: 1, dags: [deliver(status, active) as never] }).model.rows, pools: [], error: null });
@@ -1235,7 +1234,7 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("reads the jobs View model again when the server no longer holds the position the jobs stream asked from", async () => {
+    it("reads the jobs again when the server no longer holds the position the jobs stream asked from", async () => {
       const { s, stream } = await shown();
       s.gone.add("jobs");
       s.end("jobs");

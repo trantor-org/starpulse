@@ -25,7 +25,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.inbound.github_intake import GitHubAdapter
 from starpulse.github.adapters.inbound.head_checks import MACHINE as CHECKS_MACHINE
 from starpulse.github.adapters.inbound.head_checks import HeadChecks
-from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, redeliver_on_start
+from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client, redeliver_on_start
 from starpulse.github.adapters.outbound.app_jwt import app_jwt
 from starpulse.github.adapters.outbound.kv_cursors import KvCursors
 from starpulse.github.adapters.outbound.pull_reads import KeptReader, PullReads, kept_required
@@ -254,13 +254,9 @@ def _github(
         merged=merged,
         checked=checked,
         kept=kept,
-        arrived=RedeliverOnArrival(_deliveries(env)) if env else None,
+        arrived=RedeliverOnArrival(app_client(env)) if env else None,
     )
     return adapter, bucket
-
-
-def _deliveries(env: str) -> Client:
-    return connect_client(lambda: os.environ.get(env), app_jwt, caller="redeliver")
 
 
 def _redeliver(config: Any) -> None:
@@ -268,5 +264,5 @@ def _redeliver(config: Any) -> None:
     if not env:
         log.warning("intake start: no reconcile_token_env, so no failed delivery is redelivered")
         return
-    args = (_deliveries(env), buckets.github(config), time.time())
+    args = (app_client(env), buckets.github(config), time.time())
     threading.Thread(target=redeliver_on_start, args=args, name="github-redeliver", daemon=True).start()

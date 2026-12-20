@@ -1,0 +1,120 @@
+"""The `github-listen` child of `serve`: it verifies each signed GitHub delivery and holds it in the `intake` stream
+before it answers, so `starpulse reload`, a migrate hold included, leaves GitHub answered.
+
+It reads the store only for its config as it starts, so `Supervisor.hold` leaves it and the NATS server running, and a
+reload keeps the running child while `runs_on` is unchanged. The `pulls` child creates the stream's consumers and reads
+what the child holds once it runs again.
+"""
+
+import argparse
+import dataclasses
+import hashlib
+import json
+import logging
+import os
+from collections.abc import Sequence
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+from starpulse.runtime import launch
+from starpulse.runtime.hold import GITHUB_LISTEN_FD_ENV, hold, watch_supervisor
+from starpulse.runtime.listen import handed_socket
+lazy from starpulse.bridge.intake import Intake
+lazy from starpulse.event_log.stream import Unavailable
+lazy from starpulse.event_log.wake import StopEvent
+lazy from starpulse.github.adapters.inbound.github_route import GitHubRoute
+lazy from starpulse.github.adapters.inbound.redeliver import RedeliverOnArrival, app_client
+lazy from starpulse.intake.receiver import Limits, Receiver, bind
+lazy from starpulse.runtime import buckets, wiring
+
+CHILD = "github-listen"
+#: The files under the package whose change replaces a running child: what a delivery passes through.
+_SOURCES = (
+    "bridge/consumers.py",
+    "bridge/durable.py",
+    "bridge/intake.py",
+    "bridge/publisher.py",
+    "contracts/github_config.py",
+    "github/adapters/inbound/github_route.py",
+    "github/adapters/inbound/redeliver.py",
+    "github/adapters/outbound/app_jwt.py",
+    "github/adapters/outbound/rest.py",
+    "github/model/delivery.py",
+    "github/model/keeps.py",
+    "github/model/reconcile.py",
+    "history/adapters/outbound/sieve.py",
+    "intake/declaration.py",
+    "intake/envelope.py",
+    "intake/metrics.py",
+    "intake/port.py",
+    "intake/receiver.py",
+    "runtime/github_listen.py",
+)
+#: Seconds between tries while the NATS server or the address is not there.
+_RETRY_S = 2.0
+
+log = logging.getLogger(__name__)
+
+
+def command(config: Path | None) -> list[str]:
+    """The `github-listen` child `serve` supervises."""
+    return [launch.interpreter(), "-m", __name__, *(["--config", str(config)] if config else [])]
+
+
+def runs_on(child: Sequence[str], port: int, settings: Any) -> str:
+    """A digest of what the child `child` starts runs on: the sources a delivery passes through, the NATS and HTTP clients, its
+    flags, its `port` and the `github` adapter's `settings`. The interpreter is left out, as each release has its own."""
+    read = json.dumps(
+        [*(version(name) for name in ("nats-py", "httpx2")), port, dataclasses.asdict(settings), *child[1:]],
+        sort_keys=True,
+        default=list,
+    )
+    package = Path(__file__).parents[1]
+    return hashlib.sha256(read.encode() + b"".join((package / name).read_bytes() for name in _SOURCES)).hexdigest()
+
+
+def _open(config: Any, intake: Intake, listening: Any) -> Receiver:
+    """The receiver, accepting once the stream has the consumers that read a delivery."""
+    settings, env = config.github, config.github.reconcile_token_env
+    arrived = RedeliverOnArrival(app_client(env)) if env else None
+    route = GitHubRoute(settings, os.environ[settings.secret_env].encode(), arrived)
+    intake.accept(route.name)
+    return bind(
+        {route.name: route},
+        intake,
+        lambda: True,
+        Limits(),
+        host=settings.host,
+        port=config.bridge.github_listen_port,
+        listening=listening,
+    )
+
+
+def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO)
+    parser = argparse.ArgumentParser(
+        prog=CHILD, description="Hold GitHub's deliveries in the intake stream for `serve`."
+    )
+    parser.add_argument("--config", type=Path)
+    args = parser.parse_args(argv)
+    watch_supervisor()
+    config = wiring.read_config(parser, args.config)
+    listening = handed_socket(GITHUB_LISTEN_FD_ENV)
+    stop, intake = StopEvent(), Intake(buckets.url(config))  # one link across the tries: each starts a thread
+    while True:
+        try:
+            receiver = _open(
+                config, intake, listening.dup() if listening else None
+            )  # a failed try closes what it was given
+        except (Unavailable, OSError) as exc:
+            log.warning("the listener is not open yet (%s); trying again in %.0f s", exc, _RETRY_S)
+            stop.wait(_RETRY_S)
+        else:
+            break
+    hold(stop, lambda: None)
+    receiver.stop()
+
+
+if __name__ == "__main__":
+    main()

@@ -53,6 +53,9 @@ WRITER_FD_ENV = "STARPULSE_WRITER_FD"
 #: `serve` that re-executes itself, whose next image adopts it (`held_socket`).
 GITHUB_FD_ENV = "STARPULSE_GITHUB_FD"
 
+#: As `GITHUB_FD_ENV`, for the socket `serve` holds for the `github-listen` child.
+GITHUB_LISTEN_FD_ENV = "STARPULSE_GITHUB_LISTEN_FD"
+
 #: Set to a descriptor number in the Page API child a replacing `serve` starts beside the old one: the child writes a byte
 #: to it when it is about to serve, and `serve` ends the old child on that byte (`announce_ready`).
 READY_FD_ENV = "STARPULSE_READY_FD"

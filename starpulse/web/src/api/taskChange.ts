@@ -1,34 +1,18 @@
-// A View model as the page holds it, and one `TaskChange` of the Tasks stream applied to what a page holds.
+// A Task's Summary as the page holds it, and one `TaskChange` of the Tasks stream applied to what a page holds.
 
-import type { Card, TaskChange, TaskEvent, TaskSummary, ViewModel } from ".";
-import { recount, settledOf, upsertCard, type GqlTask, type Held, type Read } from "./stream";
+import type { TaskChange, TaskEvent, TaskSummary } from ".";
+import { recount, settledOf, upsertCard, type GqlTask, type Held } from "./stream";
 
 /** The newest steps a row's trail keeps. */
 export const TRAIL = 5;
 
-/** What a field a Card leaves out holds. */
-const BLANK = {
-  title: "", previousLane: null, phase: null, substate: null, skill: null, assignee: "", milestone: null, tier: "", type: "", source: "", impact: "", urgency: "",
-  model: null, effort: null, labels: [], dependencies: [], waitingForRoom: null, awaiting: null, frozen: null, startCriteria: [],
-  pauseReason: "", worked: null, timeBudget: null, rel: { pull_requests: [] },
-} satisfies Partial<TaskSummary>;
-
 /** The Summary's fields no card draws, blanked so a write that moves only them leaves the card as it was. */
 const UNDRAWN = { uuid: undefined, key: undefined, updatedAt: undefined, finishedDependencies: undefined, profile: undefined, kind: undefined, size: undefined, follows: undefined, criteria: undefined };
 
-/** A Card, or a whole Summary, as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
-export function taskOfCard(card: Card): GqlTask {
-  const { milestone, rel, ...t } = { ...BLANK, ...card, ...UNDRAWN };
+/** A Summary as the page holds a task. Spreads, not a filter over its fields: the first read builds every card. */
+export function taskOfSummary(summary: TaskSummary): GqlTask {
+  const { milestone, rel, ...t } = { ...summary, ...UNDRAWN };
   return { ...t, milestone: milestone ? { key: milestone } : null, prs: rel.pull_requests } as unknown as GqlTask;
-}
-
-export function readOfModel({ position, model }: ViewModel): Read {
-  const star = model as Extract<ViewModel["model"], { stars: unknown }>;
-  return {
-    tasks: { position, items: (star.stars as Card[]).map(taskOfCard), settled: star.settled, milestoneDone: star.milestoneDone, archivedToday: star.archivedToday, machineTasks: [] },
-    board: { taskPrefix: star.taskPrefix, roles: star.roles, machines: star.machines, layout: star.layout, review: star.review },
-    counts: star.counts,
-  } as Read;
 }
 
 /** A machine's move as the row the Task holds on it. */
@@ -39,7 +23,7 @@ function moveRow(held: Held, id: string, { machine, event, to, at, id: step }: T
   // a change replayed over rows read after it was made: the row already holds its step
   if (before && (at < before.active || (at === before.active && before.state === to))) return false;
   held.others.set(machine, rows);
-  // a trail the page read whole for a hover keeps every step; any other keeps the newest the View model sends
+  // a trail the page read whole for a hover keeps every step; any other keeps only its newest TRAIL steps
   const whole = (before?.trail?.length ?? 0) > TRAIL;
   const trail = [...(before?.trail ?? []), { state: to, event, at, ...(step ? { id: step } : {}) }];
   rows.set(id, {
@@ -74,6 +58,6 @@ export function foldTaskChange(held: Held, { id, event, card }: TaskChange): boo
     held.done = recount(held.done, held.roles.final, reopened, undefined);
     held.settled = Object.fromEntries(Object.entries(held.settled).filter(([task]) => task !== id));
   }
-  const upserted = upsertCard(held, taskOfCard(card));
+  const upserted = upsertCard(held, taskOfSummary(card));
   return upserted || !!reopened;
 }

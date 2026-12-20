@@ -8,6 +8,7 @@ costs the next one nothing it had. An arriving delivery (`RedeliverOnArrival`) a
 check, so one lost while the receiver runs waits for the next delivery, not for the next start."""
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -15,10 +16,11 @@ from datetime import UTC, datetime
 from functools import partial
 
 from starpulse.contracts.bucket import Bucket
-from starpulse.github.adapters.outbound.rest import Client, GitHubError
+from starpulse.github.adapters.outbound.app_jwt import app_jwt
+from starpulse.github.adapters.outbound.rest import Client, GitHubError, connect_client
 from starpulse.github.model.reconcile import epoch, redeliveries
 
-__all__ = ["GAP_S", "SETTLE_S", "WINDOW_S", "RedeliverOnArrival", "redeliver", "redeliver_on_start"]
+__all__ = ["GAP_S", "SETTLE_S", "WINDOW_S", "RedeliverOnArrival", "app_client", "redeliver", "redeliver_on_start"]
 
 log = logging.getLogger("starpulse.github")
 
@@ -33,6 +35,11 @@ SETTLE_S = 15.0
 _PASS = "redelivery"
 _DELIVERIES = "/app/hook/deliveries?per_page=100"
 _FAILED = f"{_DELIVERIES}&status=failure"
+
+
+def app_client(env: str) -> Client:
+    """The client redelivery asks GitHub with, its token read from the environment variable `env` at each call."""
+    return connect_client(lambda: os.environ.get(env), app_jwt, caller="redeliver")
 
 
 def _pages(client: Client, path: str | None = _DELIVERIES) -> Iterator[list[dict]]:

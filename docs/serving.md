@@ -995,6 +995,7 @@ unless Admin sets its cap; the older switch file is read beside the config. `sta
 - `unpause` (list of text): The command a policy's `resume_session` runs to thaw a paused session; `{task}` as in `pause`. Empty fails the action.
 - `restart` (list of text): The command the bridge runs, before it posts an event to a live task session, when that session's process started before the MCP tool set the service serves last changed: a running client keeps the tools it listed at its start. `{task}` in an element is replaced by the task id. The command restarts the session in place and exits nonzero while it is mid-turn, so the next event asks again. Empty restarts none.
 - `mcp_listen_port` (whole number, 1 or more): The loopback port of the `mcp-listen` child `serve` then supervises, which holds sessions' MCP `subscriptions/listen` streams across reloads and tells them of a changed tool set, so `restart` is left for a session with no open stream. A proxy in front of `serve` must send `/mcp` requests whose `Mcp-Method` header is `subscriptions/listen` to it. Unset starts none.
+- `github_listen_port` (whole number, 1 or more): The port of the `github-listen` child `serve` then supervises while the `github` adapter is enabled, on that adapter's `host`: it verifies each delivery at `/ingest/github` and holds it in the `intake` stream while every worker is stopped for a migrate. A reload keeps it running until what it runs on changes. Point GitHub's webhook at this port. Unset starts none.
 
 #### [ci]
 
