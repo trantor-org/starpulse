@@ -10,7 +10,7 @@ The task's reads take the paths back from here.
 """
 
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from typing import Any
 from uuid import uuid7
@@ -56,7 +56,7 @@ from starpulse.history.adapters.outbound.stays import (
     totals_in,
 )
 from starpulse.history.adapters.outbound.stays import of_tasks as task_stays
-from starpulse.history.model.spend import time_in_phases
+from starpulse.history.model.spend import time_in_phases, worked_at_finish
 from starpulse.machine_engine.model.transitions import Table as Transitions
 
 __all__ = ["HistoryStore", "machine_row", "machine_steps"]
@@ -601,6 +601,17 @@ class HistoryStore:
         facts = self._facts([task], *names).get(task, {})
         labels = {name: str(facts.get(name) or "unknown") for name in names}
         return labels | {"model": model or "unknown"}, seconds, silent, stepped
+
+    def finish_time(
+        self, task: str, at: float, working: str, ends: Collection[str | None]
+    ) -> tuple[str | None, object, float] | None:
+        """The task's `kind`, `size` and `working`-lane seconds, when the move at `at` is the first to take it from
+        `working` to a lane of `ends` (`spend.worked_at_finish`); None for any other move."""
+        worked = worked_at_finish(self.lane_path(task), at, working, ends)
+        if worked is None:
+            return None
+        facts = self._facts([task], "kind", "size").get(task, {})
+        return facts.get("kind"), facts.get("size"), worked
 
     def creation(self, task: str) -> dict | None:
         """`{at, by}` of the task's creation, `by` the session its `created_by` names; None for a task with no row."""

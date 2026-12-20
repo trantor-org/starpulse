@@ -290,6 +290,7 @@ def default_starters(
             work=work_machines(feed.machines, flows.BOARD, feed.roles.working),
             sessions=SESSION_MACHINES,
             phase_time=store.phase_time,
+            finish_time=store.finish_time,
         )
         return lambda: logger.info("flow-aggregates: the board config is read at start; restart to apply a change")
 

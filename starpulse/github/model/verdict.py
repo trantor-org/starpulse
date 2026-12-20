@@ -4,6 +4,7 @@ A record of the adapter holds GitHub's fields and, under `said`, the verdict the
 says something)."""
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict
 from typing import Any
 
 from starpulse.contracts.stamps import iso_utc
@@ -163,7 +164,7 @@ def opened(repo: str, number: int, body: str, at: float) -> dict[str, Any]:
 
 def as_read(record: dict[str, Any], found: Verdicts, at: float) -> dict[str, Any]:
     """`record` with what GitHub answered of its open pull request, asked at `at`; a field an event has said of it
-    since then keeps the event's."""
+    since then keeps the event's. The thread list goes with the count, so later deliveries edit what was counted."""
     said = {
         "draft": found.draft,
         "head": found.head_sha,
@@ -171,7 +172,7 @@ def as_read(record: dict[str, Any], found: Verdicts, at: float) -> dict[str, Any
         "base": found.base_branch,
         "checks": READ_CHECKS[found.checks],
         "settled": found.settled,
-        "unresolved": found.threads,
+        "unresolved": len(found.threads),
     } | ({} if found.conflict == "unknown" else {"conflict": found.conflict})
     if not (patch := told(record, at, lambda _current: said)):
         return record
@@ -183,4 +184,6 @@ def as_read(record: dict[str, Any], found: Verdicts, at: float) -> dict[str, Any
         "baseRefName": verdict["base"],
         "threads": verdict["unresolved"],
     }
+    if patch["detail"]["verdictAt"]["unresolved"] == at:  # no newer event said the count
+        fields["unresolvedThreads"] = [asdict(thread) for thread in found.threads]
     return record | patch | fields | {"fetchedAt": max(at, record["fetchedAt"])}

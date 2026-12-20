@@ -183,8 +183,8 @@ class CreateTaskAction(_Request):
     kind: Literal["create_task"]
     title: Text
     type: TaskType | None = None
-    task_kind: Kind | None = None
-    size: Size | None = None
+    task_kind: Kind
+    size: Size
     labels: list[Text] = Field(default_factory=list)
     description: str = ""
     start_criteria: StartCriteria = Field(default_factory=list)

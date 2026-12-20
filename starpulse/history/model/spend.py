@@ -23,10 +23,10 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
-from math import inf
+from math import inf, isclose
 from statistics import median
 from typing import Any
 
@@ -168,6 +168,20 @@ def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, 
             "profile": profile_of(main[0], main[1] or ""),
         }
     return rows
+
+
+def worked_at_finish(path: list[dict], at: float, working: str, ends: Collection[str | None]) -> float | None:
+    """The seconds a task of `lane_path` `path` held `working` up to the move at `at`, when that move is the first to take
+    it from there to a lane of `ends`; None for any other move."""
+    worked = 0.0
+    for entered, left in pairwise(path):
+        if entered["to"] != working:
+            continue
+        worked += left["at"] - entered["at"]
+        if left["to"] in ends:
+            # the store keeps a time to the microsecond, the lane entry's `at` as the clock read it
+            return worked if isclose(left["at"], at, rel_tol=0, abs_tol=1e-5) else None
+    return None
 
 
 def time_in_phases(

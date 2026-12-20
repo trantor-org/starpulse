@@ -124,6 +124,11 @@ class SummaryMethods(ViewMethods):
         """How many Tasks `selection` keeps."""
         return self._read_model.count(self._roles.done or "", self.done_since(), selection)
 
+    def time_budget(self, kind: str | None, size: object) -> float | None:
+        """The seconds a task of `kind` and `size` is meant to take in the working lane, None for a cell with none."""
+        minutes = self._time_budgets.get(kind or "", {}).get(str(size))
+        return minutes and minutes * 60
+
     def _held_fields(self, row: Any, stays: Mapping[str, Mapping[str, Any]], names: tuple[str, ...]) -> str:
         """The Summary fields only the feed holds, as the rest of a JSON object: `_card_field`'s, but model and effort
         drawn together, since a page holds hundreds of rows."""
@@ -131,8 +136,8 @@ class SummaryMethods(ViewMethods):
         model, effort = assigned(
             {"model": row.model, "effort": row.effort, "kind": row.kind, "size": row.size}, self._default_profiles
         )
-        minutes = self._time_budgets.get(row.kind, {}).get(str(row.size))
-        fields = {"model": model, "effort": effort, "worked": stays.get(row.id), "timeBudget": minutes and minutes * 60}
+        budget = self.time_budget(row.kind, row.size)
+        fields = {"model": model, "effort": effort, "worked": stays.get(row.id), "timeBudget": budget}
         for name in names:
             fields[name] = _project(self._card_field(name, row, held), _SHAPES[name])
         return to_json(fields).decode()[1:]

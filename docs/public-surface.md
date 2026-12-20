@@ -46,7 +46,8 @@ internal and can change in any release.
   `start_stored_adapters` (false serves a store without starting its stored adapters or binding their ports, for a copy of
   another server's store), the `[analytics]` table's `roots`, `injected_openings`, `operator_tools`, `claims`,
   `completion_skill`, `completion_call`, `command_runner`, `commands`, `eval_attribute`, `ladder`, `phases`, `default_repo`, the `[analytics.weights]` table, the optional `[analytics.labeller]` table's `url`, `model`, `instructions`,
-  `criteria` and `timeout` ([Config file](serving.md#config-file)),
+  `criteria` and `timeout` ([Config file](serving.md#config-file)), the `[project.tools.<name>]` tables' `description`,
+  `schema` and `argv`, which the MCP server serves as tools ([cli.md](cli.md)),
   and the machine YAML with its JSON Schema (`machine.schema.json`).
 - A machine state's optional `label` (the name a person reads, the id when absent) and `aliases` (names retired from the state that
   history still holds), which the `machine_lanes` board tool returns.
@@ -88,6 +89,9 @@ mid-build lint) is booked to none.
 `starpulse_in_progress_idle_seconds{event}` is a histogram observed when an In Progress stay moves to Review: each silence over 60 s
 between the events of the `harness`, `in-progress`, `build`, `deliver`, `review-fix` and `qa` machines (and the tail to Review),
 by the event before it, or `CLAIMED` for the claim; `starpulse_in_progress_review_seconds_total` adds those stays' seconds.
+`starpulse_task_budget_total{kind,size,budget}` counts each task once, at the move that first takes it from the working lane
+to review or done: `budget` is `within` or `over` the `[board.time_budgets]` minutes of its kind and size, by all its
+working-lane seconds till then, or `none` for a cell with no budget. A park is no such move. Nothing is backfilled.
 The open tasks are also exported one series each, labelled `task` and `lane` as `starpulse_alert_owner_task` is, so a task that is Done or
 Archived has none: `starpulse_board_task_info{task,lane,title,gate,held_by_person,waiting_on}` (1; a table joins the rest to it on `task`),
 `starpulse_board_task_{wait_seconds,age_seconds,waiting_depth,open_dependencies,dead_dependencies,downstream_points,waiting_behind,deepest_chain,sessions}`
@@ -293,7 +297,7 @@ score passes. Each board task also carries the rules' standing verdict as `reada
 its line, so a page can badge a description written before the rules without refusing it until its next edit.
 
 A task has three write paths: `POST /api/tasks` creates it, `PATCH /api/tasks/{id}` changes or archives it (`changes.archived`) and `POST /api/tasks/batch` carries `{creates, patches, request_key}`, at most 25 of each and at least one in
-all, answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
+all (every create names its `kind` and `size`, else 422), answering 200 with `{creates, patches}`, one result per item in order. The creates are filed first, in one write
 transaction under one write lock with a savepoint each, so a refused one leaves the others filed; a create's
 `dependsOnNew` lists the positions of earlier creates it waits on, each below its own, and is refused naming a position
 whose create was refused. Each `blocks` and `claim` runs after that commit. The patches then run as

@@ -112,6 +112,26 @@ hooks and a lane's denial of `Bash` do not apply to it. It runs an argv `[projec
 mapping is the checkout's `starpulse.toml` as it is on disk, uncommitted edits included: a session that can edit the file
 can map any command and run it. The endpoint answers only a caller on the service's host, and serves these tools only to a session trusted with the service's own reach.
 
+A project declares typed tools of its own in `[project.tools.<name>]`, each with `description`, `schema` and `argv`:
+
+```toml
+[project.tools.run_tests]
+description = "Run the tests of the files named."
+schema = "tools/run_tests.json"
+argv = ["./run-tests", "--input", "{input}"]
+```
+
+A session whose worktree's `starpulse.toml` declares a tool is served it in every lane, under `<name>`, with that
+description and with the JSON Schema in the `schema` file (relative to the config's directory, of `"type": "object"`) as
+its argument schema. The config is read on each request. A call that breaks the schema is refused naming the field, and
+runs nothing. A valid call runs `argv` as `command_run` runs a step (no shell, in the worktree, behind `prefix`, with the
+same environment and reply document), its one `{input}` placeholder taking the arguments as JSON; `argv` holds no other
+placeholder, and `[project.pending]` does not apply to it. A `name` is at most 48 characters of lowercase words joined
+by underscores or hyphens, and may not be a StarPulse tool's: `command_run`, `command_show`, `deliver` or one beginning
+`board_` or `machine_`. A malformed table is refused naming the key, as for `[project.commands]`; a table or schema file
+that cannot be used serves the session no declared tool, and a call of one answers with the fault. A session with no
+worktree is served none.
+
 The endpoint is opt-in per project (`mcpServers` in `.mcp.json`, named in `enabledMcpjsonServers`), so a project that does not name it
 sees no change. It is the service's own, so a service that is down serves no tool, `board_incident` included, so a board-down incident has no MCP path while the service is down. A project that sets `ENABLE_TOOL_SEARCH=true` defers the tool schemas: a session holds the tool names and
 fetches a schema on first use.

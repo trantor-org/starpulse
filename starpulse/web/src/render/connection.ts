@@ -10,6 +10,7 @@ export const UPDATING = "updating when idle";
  * note that replaces the stats line keeps visible: the Board is as of then. A live dot keeps `updating` while a reload is waiting.
  */
 export function linkHud(link: Link, at: string | null, updating: boolean): Pick<HudState, "live" | "note"> {
+  if (link === "outdated") return { live: "wait", note: UPDATING };
   if (link === "live") return { live: "on", note: updating ? UPDATING : "" };
   const note = at ? `${link} · ${at} MST` : link;
   return { live: link === "offline" ? "off" : "wait", note };

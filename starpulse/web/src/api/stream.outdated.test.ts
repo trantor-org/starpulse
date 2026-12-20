@@ -1,0 +1,62 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UPDATING } from "../render/connection";
+import { HudStore } from "../render/hud";
+import { linkHandlers } from "../render/hudCompose";
+import { pageBuild } from "./pageBuild";
+import { RETRY_CAP_MS } from "./retry";
+import { openStream } from "./stream";
+
+const MACHINE = { name: "board", states: [{ id: "ready", initial: true, final: false, role: null, priority: 0 }], transitions: [], children: [], parents: [], geometry: { levels: [], review: null } };
+const HEALTH = { components: [{ name: "board", ready: true, detail: "" }], build: "b1", restarting: false, at: 1000 };
+/** The 422 of a release newer than the page, which no longer takes a field the page's stream query sends. */
+const REFUSAL = { code: "unknown_field", field: "view", accepts: ["from", "sessions"], client_stale: { client: "", served: "f00dfeed" }, error: "invalid request: view" };
+
+/** A server whose reads answer and whose stream connect is refused with `refusal`. */
+function server(refusal: object) {
+  const seen: string[] = [];
+  const post = async (url: string) => {
+    seen.push(url);
+    if (url.startsWith("/api/stream?")) return Response.json(refusal, { status: 422 });
+    if (url === "/api/board") return Response.json({ taskPrefix: "TASK", roles: { initial: "ready", final: "ready", startable: [], lanes: ["ready"] }, views: {} });
+    const [, name] = /^\/api\/machines\/([^/]+)$/.exec(url) ?? [];
+    if (name) return Response.json({ ...MACHINE, name });
+    return Response.json({ position: 7, items: url === "/api/machines" ? [{ name: "board" }] : [], total: 0, next: null });
+  };
+  return { post, streams: () => seen.filter((u) => u.startsWith("/api/stream?")).length, reads: () => seen.filter((u) => u === "/api/board").length };
+}
+
+function open(refusal: object) {
+  const s = server(refusal), hud = new HudStore();
+  const notes = linkHandlers(hud, { link: "live", lastAt: null, updating: false }, () => true);
+  const watch = (on: { health(h: typeof HEALTH): void }) => (on.health(HEALTH), { close() {} });
+  const stream = openStream({ snapshot: () => {}, live: () => {}, ...notes }, s.post, watch, "kanban");
+  return { ...s, hud, stream };
+}
+
+describe("openStream on a page older than the served release", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("keeps reconnecting after a 422 that does not call the client stale", async () => {
+    const s = open({ ...REFUSAL, client_stale: null });
+    await vi.advanceTimersByTimeAsync(2 * RETRY_CAP_MS);
+
+    expect(s.streams()).toBeGreaterThan(1);
+    expect(pageBuild.outdated()).toBe(false);
+    s.stream.close();
+  });
+
+  it("opens no further connection, marks the page outdated and draws the reload note", async () => {
+    const s = open(REFUSAL);
+    await vi.advanceTimersByTimeAsync(2 * RETRY_CAP_MS);
+    s.stream.view("star-map");
+    s.stream.wantJobs();
+    await vi.advanceTimersByTimeAsync(2 * RETRY_CAP_MS);
+
+    expect([s.streams(), s.reads()]).toEqual([1, 1]);
+    expect(pageBuild.outdated()).toBe(true);
+    expect(s.hud.get()).toMatchObject({ live: "wait", note: UPDATING });
+    await vi.dynamicImportSettled();
+    s.stream.close();
+  });
+});

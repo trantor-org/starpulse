@@ -5,7 +5,7 @@ const answer = (status: number, body: unknown) => async () => new Response(JSON.
 const FULL: NewTaskDraft = {
   title: " Write the quickstart ", outcome: " Explain the lanes ", why: "Readers get lost", currentState: "No quickstart", scope: "Write it\n\n Link it ", outOfScope: "Translations", stopConditions: "A lane is unnamed",
   reach: "1", data: "0", undo: "2", detect: "1", blastNote: "Docs only", rollback: "Revert the doc", priority: "High", impact: "high", urgency: " low ", labels: "docs, ui ,", milestone: "m-1",
-  model: "deep", effort: "high", dependencies: "task-1", acceptanceCriteria: ["Names every lane", " ", "Creates a task"],
+  kind: "execute", size: "2", model: "deep", effort: "high", dependencies: "task-1", acceptanceCriteria: ["Names every lane", " ", "Creates a task"],
 };
 
 describe("the field a refusal names", () => {
@@ -28,7 +28,7 @@ describe("the body of a create", () => {
         "## Out of Scope\n\n- Translations", "## Blast Radius\n\nreach 1 · data 0 · undo 2 · detect 1. Docs only", "## Rollback\n\nRevert the doc",
         "## Stop Conditions\n\n- A lane is unnamed",
       ].join("\n\n"), priority: "High", impact: "high", urgency: "low", labels: ["docs", "ui"], milestone: "m-1",
-      model: "deep", effort: "high", dependencies: ["task-1"], acceptanceCriteria: ["Names every lane", "Creates a task"], actor: "operator",
+      kind: "execute", size: 2, model: "deep", effort: "high", dependencies: ["task-1"], acceptanceCriteria: ["Names every lane", "Creates a task"], actor: "operator",
     });
   });
 

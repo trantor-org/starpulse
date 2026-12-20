@@ -5,8 +5,8 @@
 Open <http://localhost:8766>. The first serve creates `.starpulse/board/` in the working directory (beside the config file when `--config`
 names one): a `config.yml`
 holding the project name (that directory's name, the team its tasks are in), the lanes (To Do, In Progress, Done) and an empty `tasks/` directory, one Markdown file per task. The
-Kanban view starts with no tasks: **New task**, at the top right beside the task count, opens a form for its title, description, priority, impact, urgency, labels,
-milestone, assignee, dependencies and acceptance criteria (at least one, or **Create** stays off) and adds it to the first column. The `starpulse` verbs, `task create`
+Kanban view starts with no tasks: **New task**, at the top right beside the task count, opens a form for its title, description, kind, size, priority, impact, urgency, labels,
+milestone, assignee, dependencies and acceptance criteria (at least one). **Create** stays off until it has a title, a kind, a size and a criterion, and adds it to the first column. The `starpulse` verbs, `task create`
 among them, are written for an agent to run ([the Agent CLI](cli.md)) and work the same typed by hand; the page and the verbs write the
 same board. While a board that can create tasks (the native one) has none, the Star Map says so under the breadcrumb, naming the `board_create` tool
 and **New task** as the two ways to add one. StarPulse keeps its event log and history in
@@ -561,7 +561,7 @@ PUT /api/policies/{name}
                    apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
                    `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
                    condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
-                   point. A `task_change` field is not checked.
+                   point, or a `create_task` with no `task_kind` or `size`. A `task_change` field is not checked.
                    A `write` hook with no key judges every write.
                    503 where the server keeps no policy store (the reads then answer empty and 404)
 DELETE /api/policies/{name}
@@ -606,7 +606,7 @@ only record. The `EventStore` name stays because the board still speaks in Event
   actor has yet to settle, with its version and time) and `seed` (the `SeedReopened` that reopened the task, with the
   `SeedCleared` that cleared it once one did; the task's entry to Done again empties it). The task record serves it as `seed`.
 - `state_times` holds the closed time the task spent in each state, `{seconds, stays}` by state key, a stay's length added
-  when the task leaves the state (`import-history` totals it again from the machine events); `completed_at` is when it reached a done state, kept once archived from there and null
+  when the task leaves the state (`import-history` totals it again from the machine events); `completed_on` is when it reached a done state, kept once archived from there and null
   again once reopened; `task_dependencies.done` is whether the task waited on is archived or done, restated by a save of
   either end.
 - `EventStore.row(kind, id)` reads the row as stored and `head(kind, id)` its version. `StoredEvent.position` is the

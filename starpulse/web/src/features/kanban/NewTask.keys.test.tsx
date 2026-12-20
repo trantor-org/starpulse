@@ -26,6 +26,10 @@ describe("the New task form's keys", () => {
     };
     type("Title", "Write the docs");
     type("Acceptance criterion #1", "Names every lane");
+    for (const [label, value] of [["Kind", "execute"], ["Size", "2"]]) {
+      const select = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+      act(() => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    }
     // a browser drops the focus to the body when the pressed Create button is disabled; jsdom keeps it, so drop it here
     act(() => (document.activeElement as HTMLElement).blur());
     act(() => button("Create").click());

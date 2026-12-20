@@ -79,7 +79,7 @@ def _blank(event: StoredEvent) -> Row:
     return row | {
         "plan_revisions": 0,
         "state_times": {},
-        "completed_at": None,
+        "completed_on": None,
         "pins": [],
         "lane_request": None,
         "seed": None,
@@ -332,9 +332,9 @@ def apply(row: Row | None, event: StoredEvent, *, strict: bool = True, states: S
         role = states.role_of(row["state_id"])
         if role == "done":  # lane-rule: a role name; the reopen is over, so a later one is no seed's
             row["seed"] = None
-            row["completed_at"] = row["completed_at"] or utc(event.at)
+            row["completed_on"] = row["completed_on"] or utc(event.at)
         elif role != "final":  # lane-rule: an archive from done stays complete
-            row["completed_at"] = None
+            row["completed_on"] = None
         if row["previous"] != was:
             row["previous_id"], row["previous_key"] = held, states.key_of_id(held)
             if (
