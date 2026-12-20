@@ -403,40 +403,6 @@ export function build(ctx: Ctx, l: Level): Scene {
     const initial = new Set(states.filter(entry).map((s) => s.id)), final = new Set(states.filter((s) => s.final).map((s) => s.id));
     board.agents.forEach((a) => initial.has(a.state) || stale(S, a) || (byState[a.state] ||= []).push(a));
     for (const [sid, list] of Object.entries(S.today)) if (final.has(sid)) (byState[sid] ||= []).push(...list.filter((t) => !byState[sid]?.some((a) => a.id === t.id)));
-    // A state's sun holds only the tasks no deeper body has: the sub-state a task's ride holds (a CHILD entry, pr_opened while a PR is open),
-    // else the machine it works when that is not its state's primary.
-    const flowsOf = (sid: string) => (SUBS[sid] || []).filter((f) => S.flows[f]);
-    const subStatesOf = (f: string) => S.flows[f].machine.states.filter((q) => S.child[f]?.[q.id]);
-    const deepest = (a: RawTask): { flow: string; state?: string } | null => {
-      const q = S.steps[a.id], fs = flowsOf(a.state);
-      if (a.today || !q || !fs.includes(q.flow)) return null;
-      if (S.child[q.flow]?.[q.state]) return { flow: q.flow, state: q.state };
-      return fs.indexOf(q.flow) > 0 ? { flow: q.flow } : null;
-    };
-    const FREE = SUN_R + 7;
-    // A state's primary machine whose states open child machines is drawn as its phases: each phase's steps are its child's states.
-    const phasesOf = (sid: string) => {
-      const f = flowsOf(sid)[0];
-      if (!f) return [];
-      // a phase opening several machines (Deliver opens deliver and triaging-cr-reviews) steps through the one named for it; the others are side machines
-      return subStatesOf(f).map((q) => {
-        const kids = (S.tree.children[f] ?? []).filter((c) => c.state === q.id), main = kids.find((c) => c.machine === q.id) ?? kids[0];
-        return { q, child: { machine: main.machine, when: main.when && `while ${main.when}` }, side: kids.filter((c) => c !== main).map((c) => c.machine), steps: S.flows[main.machine]?.machine.states ?? [] };
-      }).filter((p) => p.steps.length);
-    };
-    const phased = (sid: string, ps: ReturnType<typeof phasesOf>, a: RawTask) => {
-      const q = S.steps[a.id], f = flowsOf(sid)[0];
-      return !!q && !a.today && ps.some((p) => (q.flow === f && p.q.id === q.state) || p.child.machine === q.flow);
-    };
-    // a state's tasks split the same at every zoom, so the zoom search below sizes each state from one split
-    const held = new Map(
-      states.map((st) => {
-        const all = byState[st.id] || [], fs = flowsOf(st.id), ps = phasesOf(st.id), sides = ps.flatMap((p) => p.side);
-        // the sun's own tasks: none in a phase, a side machine or a lifecycle's sub-state
-        const here = all.filter((a) => !sides.includes(S.steps[a.id]?.flow ?? "") && !phased(st.id, ps, a) && !deepest(a));
-        return [st.id, { fs, ps, here }];
-      }),
-    );
     // The server laid the Board out once per machine version at several canvas shapes: the page takes the shape nearest its canvas's, then the line
     // count whose zoom best fits the canvas, and places on it.
     const fit = fitted(S.layout, W, H);
@@ -463,27 +429,15 @@ export function build(ctx: Ctx, l: Level): Scene {
     for (const st of states) {
       const q = at.get(st.id);
       if (!q) continue;
-      const { ps: phs, here } = held.get(st.id)!, x = ease(`${st.id}.x`, q.x + ox), y = ease(`${st.id}.y`, q.y + oy), r = ease(`${st.id}.r`, q.r), R = ease(`${st.id}.R`, q.R), outer = FOOT.task1 + q.r - SUN_R;
+      const x = ease(`${st.id}.x`, q.x + ox), y = ease(`${st.id}.y`, q.y + oy), r = ease(`${st.id}.r`, q.r), R = ease(`${st.id}.R`, q.R), outer = FOOT.task1 + q.r - SUN_R;
       target.set(st.id, { x: q.x + ox, y: q.y + oy });
       const g: Galaxy = { id: st.id, name: st.name, x, y, r, n: stateCount(S, st.id), color: BOARD_COLOR[st.id] ?? MUTED, final: st.final, today: daily(st) ? todayCount(S, st.id) : undefined, subs: SUBS[st.id] || [], R, hangarR: 0, visR: 0, edge: R, text: textOf(st, q), loops: [] };
-      const d = q.r - SUN_R, r0 = phs.length ? FREE + d : FOOT.task0 + d, r1 = phs.length ? SUN_R + d + 12 : outer;
-      // a task on a machine step rides that machine's branch (transit.ts places it); only the rest orbit the sun
-      const hOf = new Map<RawTask, HPlace>(), f0 = flowsOf(st.id)[0];
-      if (f0)
-        for (const a of byState[st.id] || []) {
-          const q = S.steps[a.id];
-          if (!q || a.today) continue;
-          const ph = phs.find((p) => q.flow === f0 && p.q.id === q.state), sd = phs.find((p) => p.side.includes(q.flow)), m = S.flows[q.flow]?.machine.states.map((x) => x.id);
-          if (ph) hOf.set(a, { machine: ph.child.machine, steps: ph.steps.map((x) => x.id), j: 0, ring1: true, skill: skillOf(S.flows, ph.child.machine) });
-          else if (m) hOf.set(a, { machine: q.flow, steps: m, j: Math.max(0, m.indexOf(q.state)), config: [q.state], ring1: !phs.length || phs.some((p) => p.child.machine === q.flow), skill: skillOf(S.flows, q.flow), side: sd && { machine: sd.child.machine, steps: sd.steps.map((x) => x.id), j: Math.max(0, sd.steps.findIndex((x) => x.id === "pr_opened")), skill: skillOf(S.flows, sd.child.machine) } });
-        }
-      const free = (byState[st.id] || []).filter((a) => !hOf.has(a) && (!a.today || here.includes(a)));
-      const fit = pack(free.length, r0, r1, 11, 12), ring = free.length ? attach(free, g, r0, fit.gap, fit.ringGap, false) : q.r;
+      const d = q.r - SUN_R, r0 = FOOT.task0 + d, here = byState[st.id] || [];
+      const fit = pack(here.length, r0, outer, 11, 12), ring = here.length ? attach(here, g, r0, fit.gap, fit.ringGap, false) : q.r;
       g.hangarR = ease(`${st.id}.hangarR`, outer + 16);
-      g.edge = ease(`${st.id}.edge`, f0 ? Math.max(52 + d, ring + 10) : ring + 10);
+      g.edge = ease(`${st.id}.edge`, ring + 10);
       g.visR = outer + 7; // a task hopping in orbits on the outer edge
       scene.galaxies[st.id] = g;
-      for (const [a, h] of hOf) scene.tasks.push({ ...a, host: g, R: 0, a0: 0, w: 0, big: false, s: 1, x, y, ang: 0, moving: false, arrive: null, gone: false, via: null, bev: [], h });
     }
     // One path per ordered pair of states, carrying every event between them; the layout holds where each bends.
     const bendOf = new Map(level.paths.map((q) => [`${q.source}>${q.target}`, q.bends[1]]));
@@ -547,7 +501,7 @@ export function build(ctx: Ctx, l: Level): Scene {
     // a task running a side machine the level branches stands on that branch's station, off the sun of the phase the branch grows from
     const rides = (a: RawTask) => {
       const branch = level.branches.find((b) => b.machine === a.skill?.name), steps = branch && S.flows[branch.machine]?.machine.states.map((x) => x.id), station = storedOf(a).substate;
-      return branch && steps?.length ? { phase: branch.phase, h: { machine: branch.machine, steps, j: Math.max(0, steps.indexOf(station ?? "")), config: station ? [station] : undefined, ring1: true, skill: skillOf(S.flows, branch.machine) } } : null;
+      return branch && steps?.length ? { phase: branch.phase, h: { machine: branch.machine, steps, j: Math.max(0, steps.indexOf(station ?? "")), config: station ? [station] : undefined, skill: skillOf(S.flows, branch.machine) } } : null;
     };
     const working = board.agents.filter((a) => a.state === S.roles.working && !stale(S, a)), by: Record<string, RawTask[]> = {}, riding = new Map<RawTask, NonNullable<ReturnType<typeof rides>>>();
     for (const a of working) {

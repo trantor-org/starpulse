@@ -109,7 +109,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   let skew: number | null = null;
   let T = Date.now() / 1000, clock = 0, liveTasks = new Set<string>(), hotEdge = new Set<string>(), ZS = 1, K = 1;
   let away = false, stopped = false, saveT = 0, tick = 0;
-  /** The snapshot after a resync is still to come; then the next Board frame places the phase branches and dots as they stand, not from where they last drew. */
+  /** The snapshot after a resync is still to come; then the next frame places the branches and dots as they stand, not from where they last drew. */
   let resynced = false, replace = false;
   // a snapshot or delta behind another view skips the Star Map layout nothing draws, and lays it out when the map is shown or asked for
   let unlaid = false;
@@ -353,12 +353,12 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     if (e.key === "Escape" || e.key === "Backspace") back();
     if (e.key === "0" && scene) flyToFit();
   };
-  /** The next snapshot is read as a page load: the moves and the phase branches place everyone where it puts them, replaying nothing missed. */
+  /** The next snapshot is read as a page load: the moves and the branches place everyone where it puts them, replaying nothing missed. */
   const resync = () => {
     moves.resync();
     resynced = true;
   };
-  /** The moves and the phase branches place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
+  /** The moves and the branches place everyone where the sky now puts them: a frame that comes back after a long gap replays nothing it banked. */
   const placeAsStands = () => {
     replace = true;
     moves.resync();
@@ -472,16 +472,16 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     // the phase machines keep off every hangar's name and orbiters, drawn or not, so a DAG starting never moves a machine
     const orb = 7 / fit.k;
     if (board) sc.hangars = (ties()?.pivots ?? []).flatMap((h) => [{ of: `hangar:${h.state}`, x0: h.box[0], y0: h.box[1], x1: h.box[2], y1: h.box[3] }, ...h.orbs.map((o) => ({ of: `hangar:${o.dag}`, x0: o.x - orb, y0: o.y - orb, x1: o.x + orb, y1: o.y + orb }))]);
-    // the phase branches draw only on the Board: one shown again after it drew no frame stands as the sky now puts it
+    // the branches and the glides between suns run on the Board and the In Progress level: one shown again after it drew no frame stands as the sky now puts it
     if (board && replace) resyncBranches();
     replace = !board;
     if (shown) gliding = board && placeBranches(sc, performance.now() / 1000);
     else for (const k of sc.tasks) if (k.h) k.alpha = 0; // a phase task rides its branch, so it waits unseen for it
     liveTasks = new Set(EVENTS().filter((e) => e.task && e.at <= T && T - e.at < TRAVEL).map((e) => e.task!));
   }
-  /** A phase branch is still growing, retracting or gliding a dot, so the next frame is needed. */
+  /** A branch is still growing, retracting or gliding a dot, so the next frame is needed. */
   let gliding = false;
-  /** Frames that drew a level, counted to 2: the first, the page's first paint, leaves out the phase branches and DAG hangars; the second adds them. */
+  /** Frames that drew a level, counted to 2: the first, the page's first paint, leaves out the branches and DAG hangars; the second adds them. */
   let shown = 0;
 
   // where an orbiting task was at page time tt
@@ -629,7 +629,6 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
     const rows = stepsOn(s.id, s.flow), m = S!.flows[s.flow]?.machine;
     return m ? machineRun(rows.path, m, rows.steps, T) : "unavailable";
   }
-  const walked = (task: string, machines: string[]) => Object.fromEntries(machines.map((m) => [m, stepsOn(task, m).path]));
   const SLOT = '<div id="trace-slot"></div>';
   /** The pinned panel's hop table, once the history has it. */
   function paintTable() {
@@ -810,7 +809,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
   };
   const { drawTrace, drawSource } = traceDraw(dc, pen, {
     get S() { return S; }, get scene() { return scene; }, get hover() { return hover; }, get pin() { return pin; }, get mouse() { return mouse; },
-    get spotted() { return spotted; }, get W() { return W; }, get H() { return H; }, level, pinnable, runFor, sourceOf, walked,
+    get spotted() { return spotted; }, get W() { return W; }, get H() { return H; }, level, pinnable, runFor, sourceOf,
   });
   // ---- the machine ledger's scroll, the footer that loads older machines, and the 24 h strip along the bottom ----
   let railHover: Rail | null = null, railMoving = false;

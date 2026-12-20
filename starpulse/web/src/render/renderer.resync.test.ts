@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// The Star Map's first frame draws without the phase branches and DAG hangars, which come in the next. And it shows the sky as it stands when it is seen again: the phase branches drew no frame while the tab was hidden, another view was
+// The Star Map's first frame draws without the branches and DAG hangars, which come in the next. And it shows the sky as it stands when it is seen again: the branches drew no frame while the tab was hidden, another view was
 // shown or the stream dropped, so the first Board frame after places every dot where the sky now puts it instead of playing the steps it missed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { held } from "../tests/ledgerOf";
 import type { RawTask, Snapshot } from "../api";
 import { laidOut } from "../tests/sceneFixtures";
-// the board snapshot with phase tasks that transit.test.ts places
-import capture from "./fixtures/events-snapshot.json";
+// the In Progress level as the server lays it out
+import layouts from "./fixtures/progress-layout.json";
 import { HudStore } from "./hud";
 import type { Probe } from "./rendererTypes";
 import type { Scene } from "./scene";
@@ -28,7 +28,7 @@ vi.mock("../api/stream", async (original) => ({
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
     push.opened++;
-    return { close: () => void push.closed++, wantJobs: vi.fn(), view: vi.fn() };
+    return { close: () => void push.closed++, wantJobs: vi.fn(), view: vi.fn(), wantProgress: vi.fn() };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -82,7 +82,7 @@ const setHidden = (on: boolean) => {
   hidden = on;
   document.dispatchEvent(new Event("visibilitychange"));
 };
-/** Let the page draw its frames, then hand back what the phase branches were asked to do meanwhile. */
+/** Let the page draw its frames, then hand back what the branches were asked to do meanwhile. */
 const frames = async () => {
   log.length = 0;
   await vi.advanceTimersByTimeAsync(200);
@@ -107,23 +107,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.innerHTML = "";
+  localStorage.clear();
 });
 
 describe("the Star Map's first frame", () => {
-  it("draws without the phase branches and DAG hangars, whose tasks wait unseen, and adds them in the next frame", async () => {
+  /** The page opened on `snapshot`: what its first frame asked for and how its branch riders stood in it, then everything by the frames after. */
+  async function opened(snapshot: Snapshot) {
     const { renderer } = await import("./renderer");
     const { ADMIN_DEFAULTS } = await import("../features/admin/adminPrefs");
     const cv = document.getElementById("c") as HTMLCanvasElement;
     stubContext(cv);
-    // the capture's In Progress rows are cleared, so its tasks ride the newest phase machine they hold
-    const snapshot = laidOut(structuredClone(capture) as unknown as Snapshot);
-    for (const f of snapshot.flows) {
-      if (f.name === "in-progress") f.agents = [];
-      if (f.name === "board") f.agents = f.agents.filter((a) => a.state === "in_progress");
-    }
-    const riders = () => laid.scene!.tasks.filter((k) => k.h);
+    const alphas = () => laid.scene!.tasks.filter((k) => k.h).map((k) => k.alpha);
     let first = { log: [] as string[], alphas: [] as (number | undefined)[] };
-    const drawn = () => (first = { log: [...log], alphas: riders().map((k) => k.alpha) });
+    const drawn = () => (first = { log: [...log], alphas: alphas() });
     // motion off paces frames a second apart: the second one must not wait for that
     const r = renderer(cv, new HudStore(), { tip: document.getElementById("tip")!, panel: document.getElementById("panel")! }, () => ({ ...ADMIN_DEFAULTS, motion: false }), drawn);
     r.start();
@@ -131,14 +127,30 @@ describe("the Star Map's first frame", () => {
     log.length = 0;
     push.handlers!.snapshot(snapshot);
     await vi.advanceTimersByTimeAsync(50);
-    expect(first.alphas.length).toBeGreaterThan(0);
-    expect(first.alphas.every((alpha) => alpha === 0)).toBe(true);
+    r.stop();
+    return { first, log: [...log], alphas: alphas() };
+  }
+
+  it("draws the Board without its DAG hangars and adds them in the next frame", async () => {
+    const { first, log: after } = await opened(snap("in_progress"));
     expect(first.log).not.toContain("place");
     expect(first.log).not.toContain("ties");
-    expect(log).toContain("place");
-    expect(log).toContain("ties");
-    expect(riders().some((k) => k.alpha !== 0)).toBe(true);
-    r.stop();
+    expect(after).toContain("place");
+    expect(after).toContain("ties");
+  });
+
+  it("draws the In Progress level without its branches, whose tasks wait unseen, and adds them in the next frame", async () => {
+    localStorage.setItem("fv.path", JSON.stringify([{ kind: "board" }, { kind: "state", id: "in_progress" }]));
+    const rider = { ...task("TASK-1", "in_progress"), stored: { phase: "build", substate: "mockup" }, skill: { name: "ui-design" } };
+    const { first, log: after, alphas } = await opened(laidOut({
+      ...snap("in_progress"),
+      flows: [{ name: "board", agents: [rider], machine: machine(["ready", "in_progress", "review"]) }, { name: "ui-design", agents: [], machine: machine(["canvas", "mockup"]) }],
+      roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"] }, progress: { layout: layouts },
+    } as unknown as Snapshot));
+    expect(first.alphas).toEqual([0]);
+    expect(first.log).not.toContain("place");
+    expect(after).toContain("place");
+    expect(alphas).toEqual([1]);
   });
 });
 

@@ -6,9 +6,9 @@ import { EXT, MUTED, OFF, TRACE, rgba, tierColor, type Drawing, type DrawCtx, ty
 import type { Level } from "./levels";
 import { BOARD_COLOR, bez, curveOf, stateR, textW, type Pt, type Scene } from "./scene";
 import type { Sky } from "./sky";
-import { HOVER_RING, mix, routeOf, type RouteOf } from "./transit";
+import { HOVER_RING } from "./transit";
 import type { Target } from "../features/level/search";
-import { draws, layout as traceLayout, type Lit, type MachineStep, type Place, type Run, type Subject } from "../features/level/trace";
+import { draws, layout as traceLayout, type Lit, type Place, type Run, type Subject } from "../features/level/trace";
 
 /** What the renderer owns and the trace's drawing reads as it draws; each is read when a frame draws, so the renderer's own state is never copied. */
 export interface TraceIO {
@@ -24,41 +24,10 @@ export interface TraceIO {
   level(): Level;
   pinnable(s: Subject): boolean;
   runFor(s: Subject): Run | "loading" | "unavailable";
-  /** The machine paths the sky holds for a task, by machine. */
-  walked(task: string, machines: string[]): Record<string, MachineStep[]>;
   sourceOf(flow: string | null | undefined): string | undefined;
 }
 
 type Mode = "board" | "state" | "machine";
-
-/** A dot's path back through its phase tree: the line it rode, shaded machine into machine, the stations it walked and the machines in the order it walked them. */
-export interface Trail {
-  pts: (Pt & { c: string; k?: string })[];
-  stations: (Pt & { c: string; k?: string })[];
-  machines: string[];
-}
-/** A dot's route out of its sun's hub, up its own branch from the station it forked from, lit as the sky's rows say it was walked: a station shows
- *  only where its machine's path landed in its step, and the fork and the dot's own stay lit; the machines it rode come in the order their first events
- *  came (the route's own order while none has history). Where the machine changes, the colour blends over the stretch between the stations either side. */
-export function trailOf({ run, end }: RouteOf, walked: Record<string, MachineStep[]>): Trail {
-  const isStation = (p: { k?: string }) => /:\d+$/.test(p.k ?? ""), pts: (Pt & { c: string; k?: string; machine: string })[] = [...run, end], seen = [...new Set(run.map((n) => n.machine).filter(Boolean))];
-  const first = (m: string) => walked[m]?.[0]?.at ?? Infinity, read = seen.filter((m) => walked[m]?.length);
-  const machines = read.length ? read.sort((a, b) => first(a) - first(b)) : seen;
-  const cum = pts.reduce<number[]>((c, q, i) => (c.push(i ? c[i - 1] + Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) : 0), c), []);
-  const blended = [...pts];
-  for (let j = 1; j < pts.length; j++) {
-    if (pts[j].c === pts[j - 1].c) continue;
-    const from = Math.max(0, pts.slice(0, j).findLastIndex(isStation)), next = pts.findIndex((p, i) => i >= j && isStation(p)), to = next < 0 ? pts.length - 1 : next;
-    for (let i = from + 1; i < to; i++) blended[i] = { ...pts[i], c: mix(pts[from].c, pts[to].c, (cum[i] - cum[from]) / (cum[to] - cum[from] || 1)) };
-  }
-  const last = (i: number) => !run.slice(i + 1).some((n) => isStation(n) && n.machine === run[i].machine);
-  const stations = run.filter((n, i) => {
-    if (!isStation(n)) return false;
-    const states = walked[n.machine]?.map((r) => r.state);
-    return !states || states.includes(n.step ?? "") || last(i);
-  });
-  return { pts: blended, stations, machines };
-}
 
 export interface TraceDrawing {
   drawTrace(): void;
@@ -161,28 +130,6 @@ export function traceDraw(dc: DrawCtx, pen: Drawing, io: TraceIO): TraceDrawing 
     }
     // a spotted task the level draws no dot for still has its path
     if (!body) return;
-    // a dot out on a phase or sub-machine branch lights the line it rode there as a state route is lit: each leg shaded from the colour
-    // of the place it leaves to the one it reaches (hub, then the machine's), each station it passed firmed up, an arrow into the dot
-    const route = board ? routeOf(t.subject.id, sc) : null;
-    const trail = route ? trailOf(route, io.walked(t.subject.id.split("~")[0], [...new Set(route.run.map((n) => n.machine).filter(Boolean))])) : null;
-    if (trail) {
-      const thick = 2.6 / Math.max(1, ZS);
-      cx.lineCap = "round";
-      for (let i = 1; i < trail.pts.length; i++) {
-        const p = trail.pts[i - 1], q = trail.pts[i], g = cx.createLinearGradient(p.x, p.y, q.x, q.y);
-        g.addColorStop(0, rgba(p.c, 0.95));
-        g.addColorStop(1, rgba(q.c, 0.95));
-        cx.strokeStyle = g;
-        cx.lineWidth = thick;
-        cx.beginPath();
-        cx.moveTo(p.x, p.y);
-        cx.lineTo(q.x, q.y);
-        cx.stroke();
-      }
-      for (const s of trail.stations) circle(s.x, s.y, 4 / K, rgba(s.c, 1), 2.2 / Math.max(1, ZS));
-      const n = trail.pts.length, a = trail.pts[n - 2], b = trail.pts[n - 1], l = Math.hypot(b.x - a.x, b.y - a.y);
-      if (l > 10 / K) arrow(a, { x: b.x - ((b.x - a.x) / l) * (9 / K), y: b.y - ((b.y - a.y) / l) * (9 / K) }, rgba(b.c, 0.95), 9);
-    }
     circle(body.x, body.y, HOVER_RING.r / K, rgba(TRACE, 0.9), HOVER_RING.w / K);
     dot(body.x, body.y, 4.5 / K, rgba(tierColor(body.model), 1));
   }

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import capture from "./fixtures/events-snapshot.json";
-// the board snapshot read from the live board on 2026-11-14, trimmed to its In Progress tasks, their titles replaced by their ids
-import liveCapture from "./fixtures/live-snapshot.json";
+// the In Progress level as the server lays it out for the phases and side machines below, at three canvas shapes
+import layouts from "./fixtures/progress-layout.json";
 import type { Snapshot } from "../api";
-import type { Galaxy, Pt, Scene } from "./scene";
+import type { Body, Galaxy, Pt, Scene } from "./scene";
 import type { Drawing, Hover } from "./draw";
 import { fitLevel } from "./zoom";
 import { hits } from "../features/level/machineLedger";
-import { laidOut } from "../tests/sceneFixtures";
+import { laidOut, machine } from "../tests/sceneFixtures";
 
 // transit.ts keeps its branches and dots between frames, so each case loads it afresh
 let T: typeof import("./transit"), sc: typeof import("./scene"), sky: typeof import("./sky");
@@ -21,41 +21,53 @@ beforeEach(async () => {
 // the page draws at 60 fps; a layout or a glide is as sure at 12, so a case steps a fifth of the frames
 const FRAME = 1 / 12;
 
-/** The Board level the renderer lays out for `snap` at `scale`% text size, with its branches grown for `secs` seconds of frames. */
-function board(snap: Snapshot, { scale = 100, secs = 3, from = 0, W = 1920, H = 1080 } = {}): Scene {
-  const S = sky.merge(laidOut(snap)), moves = new sky.Moves();
-  moves.observe(S, snap.now ?? 0);
-  const scene = sc.build({ S, moves, W, H, T: snap.now ?? 0, scale }, { kind: "board" });
-  run(scene, from, secs);
-  return scene;
-}
 const run = (scene: Scene, from: number, secs: number) => {
   for (let t = from; t <= from + secs; t += FRAME) T.placeBranches(scene, t);
 };
-// the capture's In Progress rows are cleared, so its tasks ride the newest phase machine they hold (build), the premise of the tests below that force their own deliver steps
-const live = () => {
-  const snap = structuredClone(capture) as unknown as Snapshot;
-  for (const f of snap.flows) if (f.name === "in-progress") f.agents = [];
-  // the Board's 698 tasks cost every frame and few of them put a branch in the sky, so each state keeps the tasks a phase machine holds and two more
-  const board = snap.flows.find((f) => f.name === "board")!, held = new Set(snap.flows.flatMap((f) => (f.name === "board" ? [] : f.agents.map((a) => a.id))));
-  const seen = new Map<string, number>();
-  board.agents = board.agents.filter((a) => held.has(a.id) || seen.set(a.state, (seen.get(a.state) ?? 0) + 1).get(a.state)! <= 2);
-  return snap;
+/** The side machines and their steps, as many as the layout has stations for, and the phase each runs beside. */
+const SIDES: Record<string, { phase: string; steps: string[] }> = {
+  "ui-design": { phase: "build", steps: ["start", "interviewed", "canvas_drawn", "canvas_approved", "mockup_built", "approval_asked", "note_recorded", "approved"] },
+  "doc-audit": { phase: "build", steps: ["scoped", "read", "claims_checked", "findings_ranked", "reported"] },
+  ci: { phase: "deliver", steps: ["queued", "running", "failing", "passing"] },
+  "cr-triage": { phase: "deliver", steps: ["threads_read", "verified", "replies_posted", "fixes_pushed", "resolved"] },
+  "dependency-review": { phase: "deliver", steps: ["opened", "compared", "tested", "weighed", "decided"] },
 };
-/** The preview's `?mock=1&extra=8&sim=3` at `scale`% on a `W`-wide canvas: phase tasks on build, deliver and review_fix, and the pair walked from Deliver into the
- *  CI it opens, which branches off Deliver's station. */
-function mock(scale = 100, W = 1920, H = 1080, snap: Snapshot = live(), search = "?mock=1&extra=8&sim=3"): Scene {
-  vi.stubGlobal("location", { search });
-  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-  board(snap, { scale, W, H });
-  clock.mockReturnValue(60_000);
-  return board(snap, { scale, W, H, from: 3, secs: 6 });
+/** A working task: the phase it is in, or the side machine it runs and the step it is on. */
+type Ride = [string, number?];
+const RIDES: Ride[] = [["ui-design", 2], ["ui-design", 2], ["ui-design", 5], ["doc-audit", 1], ["ci", 1], ["ci", 1], ["ci", 2], ["cr-triage", 2], ["dependency-review", 3], ["build"], ["build"], ["build"], ["qa"], ["qa"], ["deliver"], ["deliver"], ["review_fix"]];
+/** The In Progress level the renderer lays out for `rides`, with no frame drawn yet. */
+function level(rides: Ride[] = RIDES, { scale = 100, W = 1920, H = 1080, skills = false } = {}): Scene {
+  const agents = rides.map(([on, step], i) => ({
+    id: `PROJ-${10 + i}`, title: "t", state: "in_progress", model: "", labels: [],
+    stored: { phase: SIDES[on]?.phase ?? on, substate: step === undefined ? null : SIDES[on].steps[step] }, skill: on in SIDES ? { name: on } : null,
+  }));
+  const submachines = Object.entries(SIDES).map(([m, { phase }]) => ({ state: phase, machine: m, exits: {}, parent: "in-progress", when: "", ...(skills ? { skill: `skill-${m}` } : {}) }));
+  const snap = {
+    graphs: ["board"], dags: [], domains: [], settled: {}, error: null, now: 0, progress: { layout: layouts }, roles: { working: "in_progress", lanes: ["ready", "in_progress", "review"], done: "done" },
+    flows: [
+      { name: "board", agents, machine: machine(["ready", "in_progress", "review", "done"], { transitions: [{ source: "ready", target: "in_progress", event: "CLAIM" }, { source: "in_progress", target: "review", event: "REVIEW" }] }) },
+      { name: "in-progress", agents: [], machine: machine(["build", "qa", "deliver", "review_fix"], { submachines }) },
+      ...Object.entries(SIDES).map(([name, { steps }]) => ({ name, agents: [], machine: machine(steps) })),
+    ],
+  } as unknown as Snapshot;
+  const S = sky.merge(laidOut(snap)), moves = new sky.Moves();
+  moves.observe(S, 0);
+  return sc.build({ S, moves, W, H, T: 0, scale }, { kind: "state", id: "in_progress" });
 }
-/** The share of phase branch `l`'s line, from the hub, out to its station `s`. */
-// a sub-machine's points leave out the parent station it forks from, so it passes that station as `fork`
-const upTo = (l: ReturnType<typeof T.branchLines>[number], s: number, fork?: (typeof l.pts)[number]) => {
-  const pts = fork ? [fork, ...l.pts] : l.pts, cum = pts.map((_, i) => pts.slice(1, i + 1).reduce((a, p, k) => a + dist(pts[k], p), 0));
-  return cum[pts.findIndex((p) => p.k === `${l.key}:${s}`)] / cum.at(-1)!;
+/** The level once its branches have grown and its dots have settled. */
+function mock(scale = 100, W = 1920, H = 1080, rides = RIDES, skills = false): Scene {
+  const scene = level(rides, { scale, W, H, skills });
+  run(scene, 0, 6);
+  return scene;
+}
+const sunOf = (k: Body) => (k.host as Galaxy).id;
+/** The tasks riding branch `key`. */
+const ridersOf = (scene: Scene, key: string) => scene.tasks.filter((k) => k.h && `${sunOf(k)}|${k.h.machine}` === key);
+const CI = "deliver|ci", lineOf = (key: string, min = 1) => T.branchLines(min).find((l) => l.key === key)!;
+/** The share of branch `l`'s line, from the hub, out to its station `s`. */
+const upTo = (l: ReturnType<typeof T.branchLines>[number], s: number) => {
+  const cum = l.pts.map((_, i) => l.pts.slice(1, i + 1).reduce((a, p, k) => a + dist(l.pts[k], p), 0));
+  return cum[l.pts.findIndex((p) => p.k === `${l.key}:${s}`)] / cum.at(-1)!;
 };
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const stationsOf = (l: ReturnType<typeof T.branchLines>[number]) => l.pts.filter((p) => new RegExp(`^${l.key.replace(/[|]/g, "\\|")}:\\d+$`).test(p.k));
@@ -75,20 +87,27 @@ function boxOf([name, x, y, h, , align]: ReturnType<typeof printedBy>[number], K
 const nameOf = (l: ReturnType<typeof T.branchLines>[number]) => (l.skill ?? l.key.split("|").at(-1)!).replace(/_/g, " ");
 
 describe("placeBranches", () => {
-  it("draws a branch on its sun for every phase machine a live task is in, and only those", () => {
-    const scene = board(live()), lines = T.branchLines();
-    const phased = scene.tasks.filter((k) => k.h).map((k) => `${(k.host as Galaxy).id}|${k.h!.machine}`);
-    expect(phased.length).toBeGreaterThan(0);
-    expect(new Set(lines.filter((l) => l.ring === 1).map((l) => `${l.sun}|${l.key.split("|")[1]}`))).toEqual(new Set(phased));
+  it("draws a branch on its phase's sun for every side machine a task runs, and only those", () => {
+    mock(100, 1920, 1080, [["ui-design", 2], ["ci", 1], ["build"], ["qa"]]);
+    expect(T.branchLines().map((l) => l.key).sort()).toEqual(["build|ui-design", CI]);
+  });
+
+  it("draws no branch on the Board, whose In Progress tasks orbit their sun", () => {
+    const snap = structuredClone(capture) as unknown as Snapshot, moves = new sky.Moves(), S = sky.merge(laidOut(snap));
+    moves.observe(S, 0);
+    const scene = sc.build({ S, moves, W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
+    run(scene, 0, 1);
+    expect(scene.tasks.filter((k) => sunOf(k) === "in_progress").length).toBeGreaterThan(0);
+    expect(T.branchLines(0)).toEqual([]);
   });
 
   it("keeps every branch's line clear of every other branch's on its sun", () => {
     mock();
     const lines = T.branchLines();
-    expect(lines.some((l) => l.ring === 2)).toBe(true);
+    expect(lines).toHaveLength(Object.keys(SIDES).length);
     for (const a of lines)
       for (const b of lines) {
-        if (a.key >= b.key || a.sun !== b.sun || a.parent === b.key || b.parent === a.key) continue;
+        if (a.key >= b.key || a.sun !== b.sun) continue;
         const gap = Math.min(...a.pts.flatMap((p) => b.pts.map((q) => dist(p, q))));
         expect(gap, `${a.key} ~ ${b.key}`).toBeGreaterThan(8);
       }
@@ -137,8 +156,8 @@ describe("placeBranches", () => {
   });
 
   it.each([[460, 1080], [1420, 1080], [1920, 1080]])("prints no stacked count over a name, on a %ix%i canvas", (W, H) => {
-    // enough simulated tasks that a station holds more than it can stack
-    const scene = mock(100, W, H, live(), "?mock=1&extra=24"), K = fitLevel(scene, W, H).k;
+    // enough tasks that a station holds more than it can stack
+    const scene = mock(100, W, H, [...RIDES, ...Array.from({ length: 4 }, (): Ride => ["ci", 1])]), K = fitLevel(scene, W, H).k;
     const all = printedBy(scene, null, null, K), counts = all.filter(([s]) => s.startsWith("+"));
     const over = counts.flatMap((c) => all.filter((l) => l !== c && hits(boxOf(c, K), boxOf(l, K))).map((l) => `${c[0]} ~ ${l[0]}`));
     expect(counts.length).toBeGreaterThan(0);
@@ -147,7 +166,7 @@ describe("placeBranches", () => {
 
   it.each([[1160, 653, 150], [460, 1080, 150], [460, 1080, 100]])("moves a branch name a line aside before further from its branch, on a %ix%i canvas at text size %i", (W, H, scale) => {
     const scene = mock(scale, W, H), K = fitLevel(scene, W, H).k;
-    const [, x, y] = printedBy(scene, null, null, K, scale).find(([s]) => s === "deliver")!;
+    const [, x, y] = printedBy(scene, null, null, K, scale).find(([s]) => s === "cr-triage")!;
     expect(Math.min(...scene.tasks.map((t) => Math.hypot(t.x - x, t.y - y))) * K).toBeLessThan(40);
   });
   // layouts where a skill name printed first leaves a step's name no clear side
@@ -162,37 +181,22 @@ describe("placeBranches", () => {
     expect(over).toEqual([]);
   });
 
-  // the still sky, whose dots bunch their steps closer than any spot a line away from the station clears
-  it.each([[460, 1080, 150], [390, 844, 150], [460, 800, 125], [1366, 768, 150]])("prints no name over another or over a hub ring on a still %ix%i sky at text size %i", (W, H, scale) => {
-    const scene = mock(scale, W, H, live(), "?mock=1&extra=8"), K = fitLevel(scene, W, H).k;
-    const names = printedBy(scene, null, null, K, scale).map((l) => [l[0], boxOf(l, K, scale)] as const);
-    const over = names.flatMap(([a, box], i) => names.slice(i + 1).filter(([, other]) => hits(box, other)).map(([b]) => `${a} ~ ${b}`));
-    const across = names.flatMap(([a, box]) => Object.values(scene.galaxies).filter((g) => hits(box, { x: g.x, y: g.y, r: g.edge })).map((g) => `${a} @ ${g.id}`));
-    expect(names.length).toBeGreaterThan(0);
-    expect([...over, ...across]).toEqual([]);
-  });
-
-  it("labels each phase branch, a side branch too, with the skill its submachine link declares, as the kanban card does", () => {
-    const snap = live();
-    for (const f of snap.flows) for (const l of f.machine.submachines ?? []) l.skill = "skill-" + l.machine;
-    mock(100, 1920, 1080, snap);
-    const lines = T.branchLines();
-    expect(lines.some((l) => l.ring === 1)).toBe(true);
-    expect(lines.some((l) => l.ring === 2)).toBe(true);
-    for (const l of lines) expect(l.skill).toBe("skill-" + l.key.split("|").at(-1));
+  it("labels each branch with the skill its submachine link declares, as the kanban card does", () => {
+    mock(100, 1920, 1080, RIDES, true);
+    expect(T.branchLines().length).toBeGreaterThan(0);
+    for (const l of T.branchLines()) expect(l.skill).toBe(`skill-${l.key.split("|").at(-1)}`);
   });
 
   it("grows no branch into the room of a line still drawn while it leaves the sky", () => {
-    const scene = mock(), line = T.branchLines().find((l) => l.ring === 1)!, st = stationsOf(line)[0];
-    const riders = scene.tasks.filter((k) => k.h?.ring1 && `${(k.host as Galaxy).id}|${k.h.machine}` === line.key);
+    const scene = mock(), line = lineOf(CI), st = stationsOf(line)[0], riders = ridersOf(scene, CI);
     expect(riders.length).toBeGreaterThan(0);
     // a name printed over a station uproots the branch: its line stays drawn while its dots glide back off it
     (scene.hangars ??= []).push({ x0: st.x - 4, y0: st.y - 4, x1: st.x + 4, y1: st.y + 4, of: `${line.sun}/name` });
     T.placeBranches(scene, 9.1);
     expect(T.branchLines(0).find((l) => l.key === line.key)!.leaving).toBe(true);
-    // the name moves off again, so its room is the one the new phase prefers
+    // the name moves off again, so its room is the one the new machine prefers
     scene.hangars.pop();
-    // meanwhile one of its tasks opens a phase of its own, which wants to sit where that line still stands
+    // meanwhile one of its tasks opens a machine of its own, which wants to sit where that line still stands
     const k = riders[0], fresh = `${line.sun}|fresh`;
     k.h = { ...k.h!, machine: "fresh" };
     const drawn = (l: ReturnType<typeof T.branchLines>[number]) => {
@@ -205,102 +209,31 @@ describe("placeBranches", () => {
       const lines = T.branchLines(0), old = lines.find((l) => l.key === line.key && l.leaving), mine = lines.find((l) => l.key === fresh);
       grew ||= !!mine && mine.ext > 0;
       if (old && mine) gap = Math.min(gap, ...drawn(old).flatMap((p) => drawn(mine).map((q) => dist(p, q))));
-      // nothing is left to measure once the line has left the sky and the new phase has grown
+      // nothing is left to measure once the line has left the sky and the new branch has grown
       if (grew && !old) break;
     }
-    expect(grew, "the new phase grows").toBe(true);
+    expect(grew, "the new branch grows").toBe(true);
     expect(gap, "clear of the line leaving").toBeGreaterThan(8);
   });
 
-  // the demo's In Progress: three phases, and five sub-machines, three of them opened off one CI station, the longest thirteen steps
-  it.each([[1920, 1080], [1420, 860]])("gives sub-machines opened off one station their own lanes or sides on a %ix%i canvas, never one arc", (W, H) => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
-    const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
-    for (const k of scene.tasks) k.h = undefined;
-    const steps = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`), phases: [string, number][] = [["ci", 6], ["dependency-review", 5], ["review-triage", 5]];
-    const subs: [string, number, string, number][] = [["harness", 3, "review-triage", 2], ["harness", 3, "dependency-review", 3], ["harness", 3, "ci", 1], ["docs-audit", 5, "ci", 1], ["delivery", 13, "ci", 1]];
-    phases.forEach(([m, n], i) => (mine[i].h = { machine: m, steps: steps(n), j: 1, ring1: true }));
-    subs.forEach(([m, n, p, j], i) => (mine[3 + i].h = { machine: m, steps: steps(n), j: 0, ring1: false, side: { machine: p, steps: steps(phases.find((f) => f[0] === p)![1]), j } }));
-    run(scene, 0, 8);
-    const lines = T.branchLines();
-    expect(lines.filter((l) => l.parent === `${sun}|ci`)).toHaveLength(3);
-    // siblings share the ray out from their station, so their own runs are measured from the turn onto their lanes
-    const run_ = (l: (typeof lines)[number]) => l.pts.filter((p) => !/:(s\d+|r)$/.test(p.k));
-    for (const a of lines)
-      for (const b of lines) {
-        if (a.key >= b.key || a.parent === b.key || b.parent === a.key) continue;
-        const sib = a.parent && a.parent === b.parent && a.pj === b.pj, [pa, pb] = sib ? [run_(a), run_(b)] : [a.pts, b.pts];
-        expect(Math.min(...pa.flatMap((p) => pb.map((q) => dist(p, q)))), `${a.key} ~ ${b.key}`).toBeGreaterThan(8);
-      }
-  });
-
-  it("runs a sub-machine's ray straight out from its parent's station, square to the parent's line", () => {
-    const scene = mock(), lines = T.branchLines(), subs = lines.filter((l) => l.ring === 2);
-    expect(subs.length).toBeGreaterThan(0);
-    for (const s of subs) {
-      const g = scene.galaxies[s.sun], parent = lines.find((l) => l.key === s.parent)!, from = stationsOf(parent)[s.pj], ray = s.pts[0];
-      const out = { x: from.x - g.x, y: from.y - g.y }, step = { x: ray.x - from.x, y: ray.y - from.y };
-      const sin = (out.x * step.y - out.y * step.x) / (Math.hypot(out.x, out.y) * Math.hypot(step.x, step.y));
-      expect(Math.abs(sin), s.key).toBeLessThan(0.02);
-      expect(out.x * step.x + out.y * step.y, s.key).toBeGreaterThan(0);
-    }
-  });
-
   // a 1920 window leaves the canvas 1420 wide
-  it.each([100, 125, 150].flatMap((s) => [1920, 1420].map((w) => [s, w])))("keeps stations off the Board's curves at %i percent text on a %i canvas", (scale, W) => {
+  it.each([100, 125, 150].flatMap((s) => [1920, 1420].map((w) => [s, w])))("keeps stations off the curves between suns at %i percent text on a %i canvas", (scale, W) => {
     const scene = mock(scale, W);
     const curves = scene.bEdges.filter((e) => e.p0 && e.c && e.p1).flatMap((e) => Array.from({ length: 65 }, (_, i) => sc.bez(e.p0!, e.c!, e.p1!, i / 64)));
     for (const l of T.branchLines().filter((x) => !x.loose))
       for (const p of stationsOf(l)) expect(Math.min(...curves.map((q) => dist(p, q))), p.k).toBeGreaterThanOrEqual(12);
   });
 
-  // the demo's In Progress opens seven sub-machines off one phase at once: more than its lanes hold, so those with no room wait on their orbits
-  it.each([[1920, 1080], [1420, 860]])("keeps a crowd of sub-machines within a few lanes of the hub, on the fitted %ix%i canvas and clear of each other", (W, H) => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W, H, T: 0, scale: 100 }, { kind: "board" });
-    run(scene, 0, 3);
-    const deliver = scene.tasks.find((k) => k.h?.ring1 && k.h.machine === "deliver")!.h!, sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id;
-    scene.tasks
-      .filter((k) => (k.host as Galaxy).id === sun)
-      .slice(0, 14)
-      .forEach((k, i) => (k.h = { machine: `sub${i % 7}`, steps: ["queued", "running", "failing", "passing"], j: i % 4, ring1: false, side: { machine: "deliver", steps: deliver.steps, j: i % deliver.steps.length } }));
-    run(scene, 3, 6);
-    const v = fitLevel(scene, W, H), lines = T.branchLines();
-    expect(lines.filter((l) => l.ring === 2).length).toBeGreaterThanOrEqual(5);
-    const run_ = (l: (typeof lines)[number]) => l.pts.filter((p) => !/:(s\d+|r)$/.test(p.k));
-    for (const a of lines)
-      for (const b of lines) {
-        if (a.key >= b.key || a.sun !== b.sun || a.parent === b.key || b.parent === a.key) continue;
-        const sib = a.parent && a.parent === b.parent && a.pj === b.pj, [pa, pb] = sib ? [run_(a), run_(b)] : [a.pts, b.pts];
-        expect(Math.min(...pa.flatMap((p) => pb.map((q) => dist(p, q)))), `${a.key} ~ ${b.key}`).toBeGreaterThan(8);
-      }
-    for (const l of lines)
-      for (const p of l.pts) {
-        const g = scene.galaxies[l.sun];
-        const s = { x: p.x * v.k + v.x, y: p.y * v.k + v.y };
-        expect(s.x > 0 && s.x < W && s.y > 0 && s.y < H, `${p.k} at ${Math.round(s.x)},${Math.round(s.y)}`).toBe(true);
-        // ring-2 lanes start one past their parent's, which takes one of the first three
-        expect(dist(p, g) - g.edge, p.k).toBeLessThanOrEqual(10 + 5 * 14 + 0.5);
-      }
-  });
-
   // a window made shorter keeps the suns where they were on the sky but shows less of it
   it("re-places a branch the window's new shape would leave off the canvas", () => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
     const lay = (H: number, from: number) => {
-      const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1420, H, T: 0, scale: 100 }, { kind: "board" });
-      run(scene, from, 3);
-      const deliver = scene.tasks.find((k) => k.h?.ring1 && k.h.machine === "deliver")!.h!, sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id;
-      scene.tasks
-        .filter((k) => (k.host as Galaxy).id === sun)
-        .slice(0, 14)
-        .forEach((k, i) => (k.h = { machine: `sub${i % 7}`, steps: ["queued", "running", "failing", "passing"], j: i % 4, ring1: false, side: { machine: "deliver", steps: deliver.steps, j: i % deliver.steps.length } }));
-      run(scene, from + 3, 6);
+      const scene = level(RIDES, { W: 1420, H });
+      run(scene, from, 6);
       return scene;
     };
     lay(1080, 0);
     const scene = lay(640, 9), v = fitLevel(scene, 1420, 640);
+    expect(T.branchLines().length).toBeGreaterThan(0);
     for (const l of T.branchLines())
       for (const p of l.pts) {
         const s = { x: p.x * v.k + v.x, y: p.y * v.k + v.y };
@@ -322,17 +255,16 @@ describe("placeBranches", () => {
   });
 
   it("opens a branch after the page has loaded over 0.6 s on an ease, slow at both ends, out to the station its dot is on", () => {
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" }), ext: number[] = [];
+    const scene = level(), ext: number[] = [];
     const held = scene.tasks.filter((k) => k.h).map((k) => [k, k.h] as const);
     for (const [k] of held) k.h = undefined;
     T.placeBranches(scene, 0);
     for (const [k, h] of held) k.h = h;
-    const one = () => T.branchLines(0).filter((l) => l.ring === 1).sort((a, b) => (a.key < b.key ? -1 : 1))[0];
     for (let i = 1; i <= 45; i++) {
       T.placeBranches(scene, i / 60);
-      ext.push(one()?.ext ?? 0);
+      ext.push(lineOf(CI, 0)?.ext ?? 0);
     }
-    // a phase branch's dots sit short of its last station, so it opens part way: each frame is measured as a share of where it stops
+    // the branch's dots sit short of its last station, so it opens part way: each frame is measured as a share of where it stops
     const end = ext.at(-1)!;
     expect(end).toBeLessThan(1);
     ext.forEach((e, i) => (ext[i] = e / end));
@@ -343,164 +275,97 @@ describe("placeBranches", () => {
     expect(ext[36], "0.6 s").toBe(1);
   });
 
-  it("draws every branch, sub-machines too, out to the furthest station a dot or a sub-machine on it has reached on the first frame after the page loads", () => {
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
-    const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
-    const steps = (n: number) => Array.from({ length: n }, (_, i) => `s${i}`);
-    mine[0].h = { machine: "deliver", steps: steps(5), j: 1, ring1: true };
-    mine[1].h = { machine: "ci", steps: steps(4), j: 1, ring1: false, side: { machine: "deliver", steps: steps(5), j: 3 } };
+  it("draws every branch out to the furthest station a dot on it has reached on the first frame after the page loads", () => {
+    const scene = level();
     T.placeBranches(scene, 0);
-    const lines = T.branchLines(0), at = (key: string) => lines.find((l) => l.key === key)!;
-    expect(at(`${sun}|deliver`).ext).toBeCloseTo(upTo(at(`${sun}|deliver`), 3), 6);
-    const fork = at(`${sun}|deliver`).pts.find((p) => p.k === `${sun}|deliver:3`)!;
-    expect(at(`${sun}|deliver|ci`).ext).toBeCloseTo(upTo(at(`${sun}|deliver|ci`), 1, fork), 6);
-    expect(at(`${sun}|deliver|ci`).ext).toBeLessThan(1);
+    expect(T.branchLines(0)).toHaveLength(Object.keys(SIDES).length);
+    for (const l of T.branchLines(0)) expect(l.ext, l.key).toBeCloseTo(upTo(l, Math.max(...ridersOf(scene, l.key).map((k) => k.h!.j))), 6);
     expect(T.offLine(scene, 0.5)).toEqual([]);
   });
 
   it("grows a branch out to the next station only as its dot moves there, over 0.6 s", () => {
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
-    const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
-    const steps = Array.from({ length: 5 }, (_, i) => `s${i}`);
-    mine[0].h = { machine: "deliver", steps, j: 0, ring1: true };
+    const scene = level([["ci", 0]]), [k] = scene.tasks;
     run(scene, 0, 2);
-    const line = () => T.branchLines(0).find((l) => l.key === `${sun}|deliver`)!;
-    const first = line().ext;
-    expect(first).toBeCloseTo(upTo(line(), 0), 6);
-    mine[0].h = { machine: "deliver", steps, j: 2, ring1: true };
+    const first = lineOf(CI, 0).ext;
+    expect(first).toBeCloseTo(upTo(lineOf(CI, 0), 0), 6);
+    k.h = { ...k.h!, j: 2, config: undefined };
     run(scene, 2 + FRAME, 0.25);
-    expect(line().ext).toBeGreaterThan(first);
-    expect(line().ext).toBeLessThan(upTo(line(), 2));
+    expect(lineOf(CI, 0).ext).toBeGreaterThan(first);
+    expect(lineOf(CI, 0).ext).toBeLessThan(upTo(lineOf(CI, 0), 2));
     run(scene, 2.3, 1);
-    expect(line().ext).toBeCloseTo(upTo(line(), 2), 6);
+    expect(lineOf(CI, 0).ext).toBeCloseTo(upTo(lineOf(CI, 0), 2), 6);
   });
 
   it("after a resync, shows the steps a task took while no frame was drawn as they stand, gliding and growing nothing", () => {
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
-    const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
-    const steps = Array.from({ length: 5 }, (_, i) => `s${i}`);
-    mine[0].h = { machine: "deliver", steps, j: 0, ring1: true };
+    const scene = level([["ci", 0]]), [k] = scene.tasks;
     run(scene, 0, 2);
-    // the tab is hidden, or another view is shown, while the task walks on through its phase and into a sub-machine
-    mine[0].h = { machine: "ci", steps: steps.slice(0, 4), j: 2, ring1: false, side: { machine: "deliver", steps, j: 3 } };
+    // the tab is hidden, or another view is shown, while the task walks on to another machine
+    k.h = { machine: "cr-triage", steps: SIDES["cr-triage"].steps, j: 3 };
     T.resyncBranches();
     expect(T.placeBranches(scene, 60), "still animating").toBe(false);
-    expect(mine[0].moving).toBe(false);
-    const lines = T.branchLines(0), at = (key: string) => lines.find((l) => l.key === key)!;
-    expect(at(`${sun}|deliver`).ext).toBeCloseTo(upTo(at(`${sun}|deliver`), 3), 6);
-    const fork = at(`${sun}|deliver`).pts.find((p) => p.k === `${sun}|deliver:3`)!;
-    expect(at(`${sun}|deliver|ci`).ext).toBeCloseTo(upTo(at(`${sun}|deliver|ci`), 2, fork), 6);
+    expect(k.moving).toBe(false);
+    expect(T.branchLines(0).map((l) => l.key)).toEqual(["deliver|cr-triage"]);
+    expect(lineOf("deliver|cr-triage", 0).ext).toBeCloseTo(upTo(lineOf("deliver|cr-triage", 0), 3), 6);
     expect(T.offLine(scene, 0.5)).toEqual([]);
   });
 
-  it("keeps a dot on the lines drawn under it as it rides out onto a sub-machine that is still growing", () => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-    board(live(), { secs: 4 });
-    clock.mockReturnValue(60_000);
-    const scene = board(live(), { secs: 0, from: 4 }), off = new Set<string>();
-    for (let t = 4; t <= 10; t += FRAME) {
+  it("keeps a dot on the lines drawn under it as it rides out onto a branch that is still growing", () => {
+    const scene = level([["ci", 1], ["cr-triage", 2]]), [k] = scene.tasks, off = new Set<string>();
+    run(scene, 0, 2);
+    k.h = { machine: "dependency-review", steps: SIDES["dependency-review"].steps, j: 3 };
+    for (let t = 2 + FRAME; t <= 8; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
     }
-    expect(scene.tasks.some((k) => T.branchLines().some((l) => l.ring === 2 && k.h?.machine === l.key.split("|")[2]))).toBe(true);
+    expect(T.branchLines().map((l) => l.key)).toContain("deliver|dependency-review");
     expect([...off]).toEqual([]);
   });
 
-  it("places the Star Map's sky as it stands after the Kanban's was held, gliding nothing onto its branches", () => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const full = live(), kanban = { ...full, flows: full.flows.filter((f) => ["board", "harness", "ci"].includes(f.name)) };
-    const build = (snap: Snapshot) => sc.build({ S: sky.merge(laidOut(snap)), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
-    run(build(full), 0, 3);
-    // away: the Kanban's read holds the sky, and the frame back draws it as a page load
-    T.resyncBranches();
-    const held = build(kanban);
-    T.placeBranches(held, 10);
-    expect(held.tasks.filter((k) => k.h)).toEqual([]);
-    // the Star Map's read is handed over: read as a page load again
-    T.resyncBranches();
-    const scene = build(full), phased = scene.tasks.filter((k) => k.h);
-    expect(phased.length).toBeGreaterThan(0);
-    expect(T.placeBranches(scene, 10.1), "still animating").toBe(false);
-    expect(phased.filter((k) => k.moving)).toEqual([]);
-    expect(T.offLine(scene, 0.5)).toEqual([]);
-  });
-
-  it("places a branch once and grows it out square from where its parent's tip has reached", () => {
-    vi.stubGlobal("location", { search: "?mock=1&extra=8&sim=3" });
-    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-    let scene = board(live(), { secs: 0 });
-    const first = new Map<string, string>(), bad = new Set<string>();
-    const frame = (t: number) => {
+  it("places a branch once and runs its line straight out from the sun, then round it", () => {
+    const scene = level([["ci", 1], ["build"]]), bad = new Set<string>(), first = new Map<string, string>();
+    for (let t = 0; t <= 8; t += FRAME) {
+      // two more machines open beside the first once it stands
+      if (t > 3) ["cr-triage", "dependency-review"].forEach((m, i) => (scene.tasks[i].h = { machine: m, steps: SIDES[m].steps, j: 2 }));
       T.placeBranches(scene, t);
-      const lines = T.branchLines(0);
-      for (const l of lines) {
-        const g = scene.galaxies[l.sun], was = first.get(l.key) ?? `${l.th}@${l.lane}@${l.dir}`;
+      for (const l of T.branchLines(0)) {
+        const g = scene.galaxies[l.sun], was = first.get(l.key) ?? `${l.th}@${l.lane}`;
         first.set(l.key, was);
-        if (!Number.isFinite(l.th) || was !== `${l.th}@${l.lane}@${l.dir}`) bad.add(`${l.key} moved`);
-        // each stretch of a line runs straight out from the sun or round it, never slantwise
+        if (!Number.isFinite(l.th) || was !== `${l.th}@${l.lane}`) bad.add(`${l.key} moved`);
         l.pts.forEach((q, i) => {
           if (!i) return;
           const p = l.pts[i - 1], da = Math.atan2(q.y - g.y, q.x - g.x) - Math.atan2(p.y - g.y, p.x - g.x);
           if (Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) > 1e-6 && Math.abs(dist(q, g) - dist(p, g)) > 1e-6) bad.add(`${l.key} slant at ${q.k}`);
         });
-        const par = lines.find((o) => o.key === l.parent);
-        if (!par || !l.ext) continue;
-        const cum = par.pts.reduce<number[]>((c, q, i) => [...c, i ? c[i - 1] + dist(q, par.pts[i - 1]) : 0], []), at = par.pts.findIndex((q) => q.k === `${par.key}:${l.pj}`);
-        if (par.ext * cum.at(-1)! < cum[at] - 0.01) bad.add(`${l.key} ahead of ${par.key}`);
       }
-    };
-    for (let t = 0; t <= 4; t += FRAME) frame(t);
-    clock.mockReturnValue(60_000);
-    scene = board(live(), { secs: 0, from: 4 });
-    for (let t = 4; t <= 12; t += FRAME) frame(t);
-    expect(T.branchLines().some((l) => l.ring === 2)).toBe(true);
+    }
+    expect(first.size).toBe(3);
     expect([...bad]).toEqual([]);
   });
 
   it("prints every grown branch's skill name and its riders' steps with no pointer, an empty station's name only under the pointer, and none on a retracting branch", () => {
     const scene = mock(), printed = (hover: Hover | null = null, at: Pt | null = null) => printedBy(scene, hover, at).map((c) => c[0]);
-    const sub = T.branchLines().find((l) => l.ring === 2)!, [, phase, machine] = sub.key.split("|"), k = scene.tasks.find((t) => t.h?.machine === machine)!;
+    const sub = lineOf("deliver|cr-triage"), machine = "cr-triage", k = scene.tasks.find((t) => t.h?.machine === machine)!;
     const ridden = new Set(scene.tasks.filter((t) => t.h?.machine === machine).map((t) => t.h!.j)), empty = k.h!.steps.findIndex((_, s) => !ridden.has(s));
-    expect(printed()).toEqual(expect.arrayContaining([phase, machine, k.h!.steps[k.h!.j].replace(/_/g, " ")]));
+    expect(printed()).toEqual(expect.arrayContaining(["ci", machine, k.h!.steps[k.h!.j].replace(/_/g, " ")]));
     expect(printed()).not.toContain(k.h!.steps[empty].replace(/_/g, " "));
     expect(printed({ kind: "task", o: k })).toContain(k.h!.steps[empty].replace(/_/g, " "));
     expect(printed(null, stationsOf(sub)[0])).toContain(k.h!.steps[empty].replace(/_/g, " "));
     // once no task is on it the branch retracts, and it drops its names with its line
     for (const t of scene.tasks) if (t.h?.machine === machine) t.h = undefined;
     const ext = () => T.branchLines(0).find((l) => l.key === sub.key)?.ext ?? 0;
-    for (let t = 9.1; t < 14 && ext() === sub.ext; t += FRAME) T.placeBranches(scene, t);
+    for (let t = 6.1; t < 14 && ext() === sub.ext; t += FRAME) T.placeBranches(scene, t);
     expect(ext()).toBeGreaterThan(0);
     expect(ext()).toBeLessThan(sub.ext);
     expect(printed(null, stationsOf(sub)[0])).not.toContain(machine);
     expect(printed({ kind: "task", o: k })).not.toContain(machine);
   });
 
-  it.each([100, 125, 150])("prints, over the live capture at the Board level at text size %i, every branch a task rides labelled with its skill name and its riders' steps, with no pointer", (scale) => {
-    const scene = board(structuredClone(liveCapture) as unknown as Snapshot, { scale, secs: 6 }), lines = T.branchLines(), said = new Set(printedBy(scene).map((c) => c[0]));
-    expect(lines.length).toBeGreaterThan(0);
-    expect(lines.map(nameOf).filter((s) => !said.has(s))).toEqual([]);
-    const riding = scene.tasks.filter((t) => t.h && lines.some((l) => l.key === `${(t.host as Galaxy).id}|${t.h!.machine}`));
-    expect(riding.length).toBeGreaterThan(0);
-    expect(riding.map((t) => t.h!.steps[t.h!.j].replace(/_/g, " ")).filter((s) => !said.has(s))).toEqual([]);
-  });
-
-  it("traces a dot on a sub-machine back along the line it rode: hub, its phase's stations, then the sub-machine's", () => {
-    const scene = mock(), sub = T.branchLines().find((l) => l.ring === 2)!, parent = sub.parent!;
-    const k = scene.tasks.find((t) => t.h?.machine === sub.key.split("|")[2])!, route = T.routeOf(k.id, scene)!;
-    expect(route.run[0].k).toBe(`${parent}:h`);
-    expect(route.run.map((n) => n.k)).toContain(`${parent}:${sub.pj}`);
-    expect(route.run.filter((n) => n.step).at(-1)!.k.startsWith(`${sub.key}:`)).toBe(true);
-    expect(dist(route.end, k)).toBeLessThan(0.5);
-  });
-
   it("tears a branch down over 0.6 s on an ease once no task is on its machine, and removes it", () => {
-    const snap = live(), scene = board(snap), lines = T.branchLines();
-    const { key, ext: top } = lines.find((l) => l.ring === 1)!, [sun, machine] = key.split("|"), ext: number[] = [];
-    for (const k of scene.tasks) if (k.h?.machine === machine && (k.host as Galaxy).id === sun) k.h = undefined;
+    const scene = mock(), lines = T.branchLines(), key = CI, top = lineOf(key).ext, ext: number[] = [];
+    for (const k of ridersOf(scene, key)) k.h = undefined;
     // the dots that rode it glide off first, each keeping the branch up until it is clear
     for (let i = 0; i < 720; i++) {
-      T.placeBranches(scene, 3 + i / 60);
+      T.placeBranches(scene, 6 + i / 60);
       ext.push((T.branchLines(0).find((l) => l.key === key)?.ext ?? 0) / top);
     }
     const start = ext.findIndex((e) => e < 1);
@@ -514,7 +379,7 @@ describe("placeBranches", () => {
   });
 
   it("names one station per state in a machine's configuration, in step order, or the one step it is on", () => {
-    const h = { machine: "qa", steps: ["a", "b", "c", "d"], j: 1, ring1: true };
+    const h = { machine: "qa", steps: ["a", "b", "c", "d"], j: 1 };
     expect(T.stationOf({ ...h, config: ["d", "a"] })).toEqual([0, 3]);
     expect(T.stationOf({ ...h, config: ["c", "c"] })).toEqual([2]);
     expect(T.stationOf(h)).toEqual([1]);
@@ -522,11 +387,11 @@ describe("placeBranches", () => {
   });
 
   it("draws one dot on each station of a task in parallel states, and no more", () => {
-    const scene = mock(), k = scene.tasks.find((t) => t.h?.ring1 && t.h.machine === "deliver")!, h = k.h!, sun = (k.host as Galaxy).id;
+    const scene = mock(), k = ridersOf(scene, "deliver|cr-triage")[0], h = k.h!;
     expect(T.dotsOf(k.id)).toHaveLength(1);
     k.h = { ...h, config: [h.steps[0], h.steps.at(-1)!] };
     run(scene, 9, 3);
-    const line = T.branchLines().find((l) => l.key === `${sun}|deliver`)!, dots = T.dotsOf(k.id);
+    const line = lineOf("deliver|cr-triage"), dots = T.dotsOf(k.id);
     expect(dots).toHaveLength(2);
     [0, h.steps.length - 1].forEach((s, n) => expect(dist(dots[n], line.pts.find((p) => p.k === `${line.key}:${s}`)!), `step ${s}`).toBeLessThan(1));
     k.h = { ...h, config: [h.steps[0]] };
@@ -546,26 +411,21 @@ describe("placeBranches", () => {
   });
 
   it("keeps a dot past the third on a crowded station on its line, gliding in or out, never out beyond the branch", () => {
-    const scene = sc.build({ S: sky.merge(laidOut(live())), moves: new sky.Moves(), W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
-    const sun = (scene.tasks.find((k) => k.h)!.host as Galaxy).id, mine = scene.tasks.filter((k) => (k.host as Galaxy).id === sun);
-    const steps = Array.from({ length: 5 }, (_, i) => `s${i}`), crowd = [...mine].sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 7);
-    expect(crowd).toHaveLength(7);
-    for (const k of mine) k.h = undefined;
-    crowd.forEach((k, i) => (k.h = { machine: "deliver", steps, j: i < 6 ? 1 : 3, ring1: true }));
+    const scene = level(Array.from({ length: 7 }, (_, i): Ride => ["cr-triage", i < 6 ? 1 : 3])), crowd = [...scene.tasks].sort((a, b) => (a.id < b.id ? -1 : 1)), { steps } = SIDES["cr-triage"];
     run(scene, 0, 3);
-    const g = scene.galaxies[sun], line = () => T.branchLines().find((l) => l.key === `${sun}|deliver`)!;
+    const g = scene.galaxies.deliver, line = () => lineOf("deliver|cr-triage");
     const beyond = () => crowd.flatMap((k) => (Math.min(...stationsOf(line()).map((s) => dist(T.dotsOf(k.id)[0], s))) > 2 * 5 + 0.5 && !k.moving ? [k.id] : []));
     expect(beyond(), "settled").toEqual([]);
     const off = new Set<string>(), far = (k: (typeof crowd)[number]) => dist(T.dotsOf(k.id)[0], g);
     let reach = 0;
     // the last dot by id rides in onto the crowded station as its seventh, then the sixth leaves it for the far station
-    crowd[6].h = { machine: "deliver", steps, j: 1, ring1: true };
+    crowd[6].h = { machine: "cr-triage", steps, j: 1 };
     for (let t = 3; t <= 6; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
       reach = Math.max(reach, far(crowd[6]));
     }
-    crowd[5].h = { machine: "deliver", steps, j: 3, ring1: true };
+    crowd[5].h = { machine: "cr-triage", steps, j: 3 };
     for (let t = 6; t <= 9; t += FRAME) {
       T.placeBranches(scene, t);
       for (const h of T.offLine(scene, 0.5)) off.add(h);
@@ -578,7 +438,7 @@ describe("placeBranches", () => {
 
   it("glides a dot from one station to the next at 98 px/s", () => {
     const EASE_FRAME = 1 / 60; // it counts the frames of an ease
-    const scene = mock(), k = scene.tasks.find((t) => t.h?.ring1 && t.h.machine === "deliver")!, h = k.h!;
+    const scene = mock(), [k] = ridersOf(scene, "build|ui-design"), h = k.h!; // another task has the line out past the station it goes to
     const j = (h.j + 2) % h.steps.length;
     k.h = { ...h, j, config: [h.steps[j]] };
     const step: number[] = [];
@@ -598,8 +458,7 @@ describe("placeBranches", () => {
 
   it("glides the dots of a branch placed afresh to its new place, never jumping one", () => {
     const EASE_FRAME = 1 / 60; // it counts the frames of an ease
-    const scene = mock(), line = T.branchLines().find((l) => l.ring === 1)!, st = stationsOf(line)[0];
-    const riders = scene.tasks.filter((k) => k.h?.ring1 && `${(k.host as Galaxy).id}|${k.h.machine}` === line.key);
+    const scene = mock(), line = lineOf(CI), st = stationsOf(line)[0], riders = ridersOf(scene, CI);
     expect(riders.length).toBeGreaterThan(0);
     // a hangar name printed over a station leaves the branch no place that fits, so it is placed afresh
     (scene.hangars ??= []).push({ x0: st.x - 4, y0: st.y - 4, x1: st.x + 4, y1: st.y + 4, of: `${line.sun}/name` });
@@ -638,9 +497,8 @@ describe("placeBranches", () => {
   // a window resize reshapes every line, so a dot's station can end up past the tip its line is held at while it is placed afresh
   it("names a rider's step again after its line is placed afresh with its station past the held tip", () => {
     const scene = mock();
-    const rides = (l: ReturnType<typeof T.branchLines>[number]) => scene.tasks.filter((k) => k.h?.ring1 && `${(k.host as Galaxy).id}|${k.h.machine}` === l.key);
-    const line = T.branchLines().find((l) => l.ring === 1 && rides(l).length && rides(l).every((k) => k.h!.j < k.h!.steps.length - 1))!;
-    const g = scene.galaxies[line.sun], rider = rides(line)[0], name = rider.h!.steps[rider.h!.j].replace(/_/g, " ");
+    const line = lineOf(CI);
+    const g = scene.galaxies[line.sun], rider = ridersOf(scene, CI)[0], name = rider.h!.steps[rider.h!.j].replace(/_/g, " ");
     const names = () => printedBy(scene).map(([s]) => s);
     expect(names()).toContain(name);
     // a smaller sun shortens the arc but not the spoke, and a name over the first station leaves the old place unfit
@@ -651,21 +509,6 @@ describe("placeBranches", () => {
     run(scene, 9.1, 20);
     expect(T.branchLines().find((l) => l.key === line.key)!.th, "re-placed").not.toBe(line.th);
     expect(names()).toContain(name);
-  });
-
-  it("draws, for each phase agent of the live snapshot, a dot on the station of every state of its machine's configuration", () => {
-    const scene = mock(), lines = new Map(T.branchLines().map((l) => [l.key, l]));
-    const phased = scene.tasks.filter((k) => k.h && k.alpha !== 0);
-    expect(phased.length).toBeGreaterThan(0);
-    for (const k of phased) {
-      const h = k.h!, sun = h.ring1 || !h.side ? `${(k.host as Galaxy).id}|${h.machine}` : "", stations = T.stationOf(h);
-      expect(T.dotsOf(k.id), k.id).toHaveLength(stations.length);
-      if (!sun || !lines.has(sun)) continue;
-      T.dotsOf(k.id).forEach((d, n) => {
-        const s = lines.get(sun)!.pts.find((p) => p.k === `${sun}:${stations[n]}`)!;
-        expect(dist(d, s), `${k.id} on ${h.steps[stations[n]]}`).toBeLessThan(5 * phased.length);
-      });
-    }
   });
 
   it("keeps every branch clear of the orbiter of whichever DAG has its turn", async () => {
@@ -682,9 +525,11 @@ describe("placeBranches", () => {
     }
   });
   it("draws a moving dot's glowing head only on a drawn ring or line, never over the open space between a sun's ring and its orbiting dots", () => {
-    const snap = live();
+    const snap = structuredClone(capture) as unknown as Snapshot, moves = new sky.Moves();
     snap.flows[0].machine.transitions = [{ event: "start", source: "ready", target: "in_progress" }];
-    const scene = board(snap, { secs: 3 });
+    const S = sky.merge(laidOut(snap));
+    moves.observe(S, 0);
+    const scene = sc.build({ S, moves, W: 1920, H: 1080, T: 0, scale: 100 }, { kind: "board" });
     const orbiters = () => scene.tasks.filter((k) => !k.h && !k.gone);
     // the renderer puts a dot on its orbit before each frame's placement
     const orbit = (t: number) =>
