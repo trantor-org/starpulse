@@ -7,13 +7,13 @@ import type { RawTask, Snapshot } from "../api";
 import { HudStore } from "./hud";
 import { BOARD } from "./levels";
 
-const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantTrace: null as unknown as (t: string) => void }));
+const push = vi.hoisted(() => ({ handlers: null as null | { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }, wantTrace: null as unknown as (t: string) => void, wantRows: null as unknown as (m: string) => void }));
 
 vi.mock("../api/stream", async (original) => ({
   ...(await original<typeof import("../api/stream")>()),
   openStream: (handlers: { snapshot: (s: Snapshot) => void; live: (on: boolean) => void }) => {
     push.handlers = handlers;
-    return { close: vi.fn(), wantJobs: vi.fn(), view: vi.fn(), wantProgress: vi.fn(), wantTrace: push.wantTrace };
+    return { close: vi.fn(), wantJobs: vi.fn(), wantRows: push.wantRows, view: vi.fn(), wantProgress: vi.fn(), wantTrace: push.wantTrace };
   },
 }));
 vi.mock("./fonts", () => ({
@@ -59,6 +59,7 @@ describe("the Star Map's later reads", () => {
     vi.useFakeTimers();
     push.handlers = null;
     push.wantTrace = vi.fn();
+    push.wantRows = vi.fn();
     fetches.length = 0;
     vi.stubGlobal("fetch", (url: string) => {
       fetches.push(String(url));
@@ -92,6 +93,22 @@ describe("the Star Map's later reads", () => {
     await vi.advanceTimersByTimeAsync(200);
     return r;
   }
+
+  it("asks for a machine's whole rows when its ledger opens, and for none on the Board", async () => {
+    const r = await open();
+    expect(push.wantRows).not.toHaveBeenCalled();
+    r.go([...BOARD, { kind: "state", id: "review" }]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(vi.mocked(push.wantRows).mock.calls).toEqual([["ci"]]);
+    r.stop();
+  });
+
+  it("asks for every machine's whole rows when a search is shown", async () => {
+    const r = await open();
+    r.wantRows();
+    expect(vi.mocked(push.wantRows).mock.calls).toEqual([["-"]]);
+    r.stop();
+  });
 
   it("reads a task's whole trail when it is hovered", async () => {
     const r = await open();

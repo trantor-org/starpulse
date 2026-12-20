@@ -60,7 +60,7 @@ requires = ["setuptools>=75", "setuptools-rust>=1.14"]
 build-backend = "clean_setuptools"
 backend-path = ["build_backend"]
 
-# The Clusters layout's Rust extension (rust/, ADR "StarPulse Ships a Rust Extension"), a top-level module beside the
+# The Rust extension (rust/): the Clusters layout's power-diagram `tile`, a top-level module beside the
 # package so a checkout that imports `starpulse` from source still finds the installed build.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_layout"

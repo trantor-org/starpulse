@@ -19,7 +19,7 @@ def prime(api: Api) -> None:
     """Answer the reads the Star Map opens with (`web/index.html`) and keep only what a request would: the machine records,
     the store's connections and its compiled SQL. The first viewer would otherwise wait for each of them."""
     day = utc(time.time() - 86_400)
-    reads: list[Callable[[], object]] = [partial(rows_of_machine, EVERY, (), api.feed, lambda: 0)]
+    reads: list[Callable[[], object]] = [partial(rows_of_machine, EVERY, (), api.feed, lambda: 0, open_only=True)]
     for asked in (
         TaskListRequest(limit=250),
         TaskListRequest(limit=250, completeTime=day),

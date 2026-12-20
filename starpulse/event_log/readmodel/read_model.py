@@ -520,12 +520,14 @@ class ReadModel:
         live_since: float | None = None,
         machine: str | None = None,
         task: str | None = None,
+        open_outside: str | None = None,
     ) -> dict[str, tuple[str, int]]:
         """`machine_lanes` as the JSON a list of `shape` sends, of one `task` alone when it names one: every machine's rows
-        joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget."""
+        joined by commas, and their count. SQLite writes them: fetching each row alone outlasts a read's 50 ms budget.
+        `open_outside` names the done lane and keeps the rows of open Tasks alone (`queries.open_task`), with no window."""
         arrays: dict[str, tuple[str, int]] = {}
         if machine not in latest.MACHINES:
-            placed = self._placed(machine, since, keep_open, live_since, task).subquery()
+            placed = self._placed(machine, since, keep_open, live_since, task, open_outside).subquery()
             written = literal_column(hot_sql.machine_rows(shape))
             grouped = select(placed.c.machine, written.label("rows"), func.count().label("n")).group_by(
                 placed.c.machine
@@ -539,7 +541,12 @@ class ReadModel:
                     found = from_json(db.execute(select(nested)).scalar_one())
             arrays = {name: (joined, count) for name, joined, count in found}
         kept: dict[str, list[dict[str, Any]]] = {}
-        for name, agent in self._latest_rows(machine, since, keep_open, live_since, task):
+        rows = (
+            self._latest_rows(machine, since, keep_open, live_since, task)
+            if open_outside is None
+            else self._latest_open(machine, open_outside)
+        )
+        for name, agent in rows:
             kept.setdefault(name, []).append(agent)
         return arrays | {
             name: (",".join(_shaped(shape, name, a) for a in agents), len(agents)) for name, agents in kept.items()
@@ -552,6 +559,7 @@ class ReadModel:
         keep_open: str | None = None,
         live_since: float | None = None,
         only_task: str | None = None,
+        open_outside: str | None = None,
     ) -> Select | CompoundSelect:
         mt = machine_tasks.c
         statement = select(*_MACHINE_COLUMNS)
@@ -559,6 +567,9 @@ class ReadModel:
             statement = statement.where(mt.machine_id == machine_refs.id_of(machine))
         if only_task is not None:
             statement = statement.where(or_(mt.task_id == task_uuid.of(only_task), mt.run == only_task))
+        if open_outside is not None:
+            opened = select(queries.tasks.c.uuid).where(queries.open_task(open_outside))
+            statement = statement.where(mt.task_id.in_(opened))
         if since is None:
             return statement
         if keep_open is None:
@@ -608,6 +619,17 @@ class ReadModel:
         with self._reading() as db:
             key = db.execute(select(queries.ID).where(queries.UUID.in_((task,)))).scalar()
         return None if key is None else self._latest.get(machine, key)
+
+    def open_keys(self, done: str) -> set[str]:
+        """The keys of the open Tasks (`queries.open_task`)."""
+        with self._reading() as db:
+            return set(db.execute(select(queries.ID).where(queries.open_task(done))).scalars())
+
+    def _latest_open(self, machine: str | None, done: str) -> list[tuple[str, dict[str, Any]]]:
+        """The rows of the machines kept in the `latest` bucket that open Tasks hold (`machine`'s alone when named)."""
+        names = latest.MACHINES if machine is None else latest.MACHINES & {machine}
+        keys = sorted(self.open_keys(done)) if names else []
+        return [(name, agent) for name in sorted(names) for agent in self._latest.many(name, keys).values()]
 
     def _latest_rows(
         self,

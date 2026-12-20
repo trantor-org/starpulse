@@ -18,8 +18,8 @@ export async function starRead(ask: Ask, machines: Machines, since: string): Pro
     every(ask, KANBAN_READS.tasks),
     every(ask, KANBAN_READS.tasks, `completeTime=${since}&`),
     every(ask, KANBAN_READS.tasks, `archiveTime=${since}&`),
-    // every machine's rows at once (AIP-159)
-    need<MachineRowPage>(ask, one(KANBAN_READS.rows, "-")),
+    // every machine's rows of the open Tasks at once (AIP-159): a level or a search reads a machine's whole rows
+    need<MachineRowPage>(ask, `${one(KANBAN_READS.rows, "-")}?open=true`),
     machines.every(),
   ]);
   const geometry = machines.record("board")?.geometry as { levels?: BoardLevel[]; review?: ReviewLevel | null } | undefined;

@@ -39,7 +39,7 @@ describe("index.html's first paint", () => {
 
 const LISTS = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, "/api/machines/board", "/api/machines/harness", "/api/machines/ci"];
 /** The Star Map's list reads that name no machine, then the machine list; its machines' records follow the list's answer. */
-const STAR = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`, "/api/machines/-/rows", "/api/machines?limit=250"];
+const STAR = (since: string) => ["/api/board", "/api/tasks?limit=250", `/api/tasks?completeTime=${since}&limit=250`, `/api/tasks?archiveTime=${since}&limit=250`, "/api/machines/-/rows?open=true", "/api/machines?limit=250"];
 
 type Early = Promise<{ ok: boolean; json: () => Promise<unknown> }>;
 

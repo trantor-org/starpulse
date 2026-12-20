@@ -73,7 +73,8 @@ function listed(url: string, { tasks, board }: typeof READ): Response | undefine
   if (url === "/api/sessions") return page([]);
   if (path === "/api/machines") return page(board.machines.map(({ name }) => ({ name })));
   const [, name, rows] = /^\/api\/machines\/([^/]+)(\/rows)?$/.exec(path) ?? [];
-  if (rows) return page(((tasks.machineTasks ?? []) as { machine: string }[]).filter((r) => name === "-" || r.machine === name));
+  const open = (r: { task?: string }) => query !== "open=true" || tasks.items.some((t) => t.id === r.task);
+  if (rows) return page(((tasks.machineTasks ?? []) as { machine: string; task?: string }[]).filter((r) => (name === "-" || r.machine === name) && open(r)));
   if (name) {
     const machine = board.machines.find((m) => m.name === name) as (typeof MACHINE & { record?: object }) | undefined;
     const geometry = name === "board" ? { levels: [], review: null } : undefined;
@@ -740,14 +741,70 @@ describe("openStream", () => {
       stream.close();
     });
 
-    it("holds every machine's rows from the first read, so a level asks for none", async () => {
-      const held = { machine: "build", id: "TASK-1", task: "TASK-1", title: "TASK-1", model: "", state: "s6", steps: 7, active: 106, trail: [] };
-      const { s, last, stream } = await open({ ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [held] as never } });
+    const ROWS_READ = /^\/api\/machines\/[^/]+\/rows/;
+    const machineRow = (id: string, at: string) => ({ machine: "build", id, task: id, title: id, model: "", state: at, steps: 7, active: 106 });
+    const RAN = { ...BUILT, tasks: { ...BUILT.tasks, machineTasks: [machineRow("TASK-1", "s6"), machineRow("run-1", "s2")] as never } };
+    const built = (sky: Snapshot) => sky.flows.find((f) => f.name === "build")!.agents.map((a) => a.id);
+
+    it("reads the open Tasks' rows alone first, then a machine's whole rows once when a level asks, again after a drop", async () => {
+      const { s, last, stream } = await open(RAN);
+      s.push("health", HEALTH);
+      await settle();
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q))]).toEqual([["TASK-1"], ["/api/machines/-/rows?open=true"]]);
+
+      stream.wantRows("build");
+      stream.wantRows("build");
+      await settle();
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], ["/api/machines/build/rows"]]);
+
+      s.end("health");
+      await vi.advanceTimersByTimeAsync(RETRY_CAP_MS);
+      s.push("health", HEALTH);
+      await settle();
+      expect([built(last()), s.seen.filter((q) => q === "/api/machines/build/rows").length]).toEqual([["TASK-1", "run-1"], 2]);
+      stream.close();
+    });
+
+    it("reads every machine's whole rows once, and none of one machine's after them, when a search asks", async () => {
+      const { s, last, stream } = await open(RAN);
       s.push("health", HEALTH);
       await settle();
 
-      expect(last().flows.find((f) => f.name === "build")!.agents.map((a) => [a.id, a.state])).toEqual([["TASK-1", "s6"]]);
-      expect(s.seen.filter((q) => /\/rows/.test(q))).toEqual(["/api/machines/-/rows"]);
+      stream.wantRows("-");
+      await settle();
+      stream.wantRows("build");
+      await settle();
+
+      expect([built(last()), s.seen.filter((q) => ROWS_READ.test(q)).slice(1)]).toEqual([["TASK-1", "run-1"], ["/api/machines/-/rows"]]);
+      stream.close();
+    });
+
+    it("reads no machine's whole rows for the Kanban's view", async () => {
+      const { s, stream } = await open(RAN, {}, "kanban");
+      s.push("health", HEALTH);
+      await settle();
+
+      stream.wantRows("-");
+      await settle();
+
+      expect(s.seen).not.toContain("/api/machines/-/rows");
+      stream.close();
+    });
+
+    it("reads the rows of a Task that was not open at the first read once it is", async () => {
+      const settled = { id: "TASK-2", state: "done", at: 300, created: 100, title: "TASK-2", model: null, effort: null, milestone: "", labels: [] };
+      const { s, stream } = await open({ ...FINISHING, tasks: { ...READ.tasks, settled: [settled] as never } });
+      s.push("health", HEALTH);
+      await settle();
+      const reads = () => s.seen.filter((q) => q === "/api/tasks/TASK-2/rows").length;
+      expect(reads()).toBe(0);
+
+      s.push("tasks", { position: 8, id: "TASK-2", event: null, card: summary(task("TASK-2", "ready")) });
+      await settle();
+      s.push("tasks", { position: 9, id: "TASK-1", event: null, card: summary(task("TASK-1", "done")) });
+      await settle();
+
+      expect([reads(), s.seen.filter((q) => q === "/api/tasks/TASK-1/rows").length]).toEqual([1, 0]);
       stream.close();
     });
 
@@ -761,7 +818,7 @@ describe("openStream", () => {
       s.push("tasks", { position: 8, id: "TASK-1", card: null, event: { machine: "qa", event: "ROUND_STARTED", from: "ux", to: "ux", at: 5 } });
       await settle();
 
-      expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows", TRACE]));
+      expect(s.seen).toEqual(expect.arrayContaining(["read", "/api/machines/-/rows?open=true", TRACE]));
       stream.close();
     });
 

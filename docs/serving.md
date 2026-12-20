@@ -337,7 +337,7 @@ The page reconnects at once after a drop, then waits 250 ms, 500 ms, 1 s, 2 s an
 Each connect replaces the page's Board with a fresh snapshot.
 
 The page keeps nothing between loads. The Kanban reads `GET /api/board`, the `GET /api/tasks` list and its `completeTime=` list of the last day and `GET /api/machines/<name>`,
-then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for each working task, `GET /api/tasks/<id>/rows`; the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's record and `GET /api/machines/-/rows`.
+then `GET /api/milestones?ids=`, `GET /api/machines/<name>/rows?task=` and, for each working task, `GET /api/tasks/<id>/rows`; the Star Map reads the Board, the open list and the `completeTime=` and `archiveTime=` lists of the last day, every machine's record and `GET /api/machines/-/rows?open=true`; a machine's ledger then reads its whole rows from `GET /api/machines/<name>/rows` (`-` for a machine with machines of its own), and a search `GET /api/machines/-/rows`.
 A view that draws jobs also reads `GET /api/jobs` (`limit=500`, again with `limit` set to `total` when the server lists more) and builds the job rows and panes itself; that list holds the jobs active or run in the last 24 hours (the Star Map also draws the read's `tied` jobs), and opening one reads `GET /api/jobs/<name>`. Until its Board is read the page follows `GET /api/health`'s event stream ({components, build, restarting, at}), which drives the link dot, the
 build check and the clock. It then closes it and follows `GET /api/stream`, which carries the health, each Task change from the list's `position` and, on the Kanban, each session, and follows the `GET /api/jobs` event stream from that read's position. A browser opens six HTTP/1.1 connections to an origin and a
 cleartext port speaks HTTP/1.1 to it, so a tab holds one of them, one more once it reads the jobs and one more on the Clusters view, which follows `GET /api/tasks` itself; a port with `tls_cert` negotiates HTTP/2 and has no such limit. A page holds what it drew through a drop, marked `stale` after `GRACE_MS`, until the next read replaces it; a server
@@ -516,8 +516,10 @@ GET /api/machines/{name}/rows
                    `{position, items}`: the rows a machine other than the Board holds, none with a trail, `task`
                    (repeatable) naming the tasks, each a row in the order named, in the machine's initial state where it
                    places none. A `name` of `-` reads every such machine's rows in one answer (AIP-159), one machine after
-                   another; a run that is no Board task then has a row only where a machine places it. A machine the server
-                   does not serve, or a task it does not hold, is 404
+                   another; a run that is no Board task then has a row only where a machine places it. `open=true` keeps the
+                   rows of open tasks alone, those neither archived nor done, among the ones `task` names when it names
+                   any; a run that is no Board task is none of them. A machine the server does not serve, or a task it does
+                   not hold, is 404
 GET /api/machines/{name}
                    One machine's definition in the structured shape the writes take: `{name, type, skill, source, states,
                    transitions, writers, launches, parents, children, layout, next, hash}`, each state, event
