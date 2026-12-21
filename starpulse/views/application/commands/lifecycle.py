@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from starpulse.board.model import criteria
 from starpulse.board.model.ask_rules import refusal as ask_refusal
 from starpulse.board.model.board_feed import BoardFeed
-from starpulse.board.model.writes import LaneRequest, Written, requesting
+from starpulse.board.model.writes import LaneRequest, Written, awaiting, requesting
 from starpulse.bridge.alert_rules import unpublished
 from starpulse.bridge.last_event import never_fires, readable
 from starpulse.contracts.api.dto.errors import (
@@ -47,6 +47,7 @@ from starpulse.views.application.commands.guard import (
     not_held,
     record_written,
     taken,
+    writer_wait_refusal,
 )
 
 if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler in the Delivery worker's import closure
@@ -67,6 +68,7 @@ def _lifecycle_edit(
     *,
     request: LaneRequest | None = None,
     afresh: Callable[[str], AbstractContextManager[Any]] = nullcontext,
+    waits: Callable[[], Mapping[str, list[str]]] = dict,
 ) -> Parked:
     """Ask for `task` in `column` in one `edit` of the fields `plan` draws from its current record, as `who`.
 
@@ -74,13 +76,13 @@ def _lifecycle_edit(
     event.
 
     The board's rules judge the record the edit makes, so a refusal raises their reason and skill with nothing written;
-    a `plan` that refuses raises its own.
+    a `plan` that refuses raises its own. `waits` names what the plan read of the rest of the store, once it has passed.
     """
     with EDIT_LOCK, afresh(task):  # `plan` builds whole fields, so it draws them from the record as it is now
         if (current := read(task)) is None:
             raise NoRecord(task=task).refused()
         changes = plan(dict(current))
-        with requesting(request) if request else nullcontext():
+        with awaiting(waits(), writer_wait_refusal), requesting(request) if request else nullcontext():
             written = record_written(feed, task, who, lambda: edit(task, changes, comment, actor=who.actor))
     taken(written)
     return Parked(task=task, to=column)
@@ -93,8 +95,7 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
     and the task actor releases the dependent once the criterion is checked, whatever the task still has open."""
     if not (isinstance(ids, list) and ids and all(isinstance(name, str) and name.strip() for name in ids)):
         raise NeedsTaskIds().refused()
-    named = list(dict.fromkeys(name.strip() for name in ids))
-    waits = list(dict.fromkeys(name.partition("#")[0] for name in named))
+    waits, needs = _named_waits(ids)
     for name in waits:
         if name.casefold() == task.casefold():
             raise SelfWait(task=task).refused()
@@ -102,13 +103,18 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
             raise refused
         if route := _route_to(feed, name, task):
             raise WaitCycle(task=task, on=name, chain=[task, *route]).refused()
-    needs = [name for name in named if "#" in name]
     for need in needs:
         _open_criterion(feed, need)
     return {
         "dependencies": list(dict.fromkeys([*current["dependencies"], *waits])),
         **({"dependencyNeeds": list(dict.fromkeys([*current.get("dependencyNeeds", []), *needs]))} if needs else {}),
     }
+
+
+def _named_waits(ids: list[str]) -> tuple[list[str], list[str]]:
+    """The tasks `ids` names, and those of its ids that name one criterion (`TASK-N#K`)."""
+    named = list(dict.fromkeys(name.strip() for name in ids))
+    return list(dict.fromkeys(name.partition("#")[0] for name in named)), [name for name in named if "#" in name]
 
 
 def _closed(feed: BoardFeed, name: str, done: str) -> Refusal | None:
@@ -411,4 +417,12 @@ def park_task(
         "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
         "operator": lambda current: _operators_ask(current, value),
     }
-    return _lifecycle_edit(feed, task, column, who, asked, read, edit, plans[reason], request=request, afresh=afresh)
+
+    def waits() -> Mapping[str, list[str]]:
+        if reason == "untilTask":
+            return dict(zip(("tasks", "needs"), _named_waits(value), strict=True))
+        return {"events": [each["subject"] for each in value]} if reason == "until" else {}
+
+    return _lifecycle_edit(
+        feed, task, column, who, asked, read, edit, plans[reason], request=request, afresh=afresh, waits=waits
+    )

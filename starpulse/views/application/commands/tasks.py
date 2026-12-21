@@ -20,6 +20,7 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     LaneRequest,
     Written,
+    awaiting,
     chain_depth,
     requesting,
     seeding,
@@ -88,6 +89,7 @@ from starpulse.views.application.commands.guard import (
     taken,
     who_of,
     with_request,
+    writer_wait_refusal,
 )
 from starpulse.views.application.commands.lifecycle import block_tasks, blocks_refusal, dependency_refusal, park_task
 from starpulse.views.application.commands.moves import (
@@ -467,9 +469,10 @@ def _edited(
             return Edited(task=task, changed=[])
         write_steps.step("load")
         seed = changes.get(_SEED_REOPENED)
-        written = record_written(
-            feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
-        )
+        with awaiting({"depends": list(todo.get("dependencies") or [])}, writer_wait_refusal):
+            written = record_written(
+                feed, task, who, lambda: _edited_seeded(seed, asked, board.edit, task, todo, comment, who.actor)
+            )
         reply = _edit_reply(task, todo, written)
         # a change sent is not a change stored: a scope the write leaves as it was is not named
         if "startCriteria" in reply.changed and (board.read(task) or {}).get("startCriteria") == current.get(

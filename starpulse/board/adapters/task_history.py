@@ -14,7 +14,7 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from sqlalchemy import Engine
@@ -26,11 +26,13 @@ from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
     OPERATOR,
     Written,
+    awaited,
     chain_depth,
     lane_request,
     moving_event,
     request_settled,
     seed_event,
+    wait_refusal,
 )
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
@@ -297,6 +299,17 @@ def judging(judged: dict[str, Any]) -> Any:
         _judging.reset(token)
 
 
+def _comment_by_writer(engine: Engine, task: str, texts: Sequence[str], actor: str) -> bool | None:
+    """Whether the store's writer added `texts` to `task`'s comments; None when no writer holds the store."""
+    from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.event_log.writer.writes import CommentTask  # noqa: PLC0415 -- same
+
+    if not client.routes(engine.url.database):
+        return None
+    write = CommentTask(task=task, texts=list(texts), actor=actor, by=writer(), depth=str(chain_depth() or ""))
+    return client.send(engine.url.database, write)
+
+
 def appended(
     task: str,
     after: Record | None,
@@ -422,8 +435,12 @@ class TaskHistory:
 
     def writing(self) -> AbstractContextManager[Any]:
         """A block whose History writes on this thread land in one write transaction (`pinned.writing`); none before the
-        History is attached."""
-        return contextlib.nullcontext() if self._engine is None else writing(self._engine)
+        History is attached, and none in a process whose writes the store's writer makes, which would wait on the lock."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        if self._engine is None or client.routes(self._engine.url.database):
+            return contextlib.nullcontext()
+        return writing(self._engine)
 
     def remembered(self, memories: Mapping[str, Mapping[str, Any]], actor: str) -> set[str]:
         """Append to each task's History a `FieldsEdited` of its `actor_memory` and save the row's memory with it, each task in
@@ -433,6 +450,8 @@ class TaskHistory:
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return set(memories)
+        if (left := self._remembered_by_writer(engine, memories, actor)) is not None:
+            return left
         try:
             with engine.connect() as db:
                 heads = {task: rows.head(db, task) for task in memories}
@@ -458,6 +477,40 @@ class TaskHistory:
             left.discard(task)
         return left
 
+    def _remembered_by_writer(
+        self, engine: Engine, memories: Mapping[str, Mapping[str, Any]], actor: str
+    ) -> set[str] | None:
+        """`remembered` made by the store's writer, one write per task; None when no writer holds the store."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+        from starpulse.event_log.writer.writes import RememberTask  # noqa: PLC0415 -- same
+
+        if not client.routes(engine.url.database):
+            return None
+        left = set(memories)
+        for task, memory in memories.items():
+            try:
+                new = self._new("FieldsEdited", {"changes": {"actor_memory": dict(memory)}}, actor)
+                EventStore.check([new])
+                kept = client.send(
+                    engine.url.database,
+                    RememberTask(
+                        task=task,
+                        memory=cast("dict[str, Any]", new.payload["changes"])["actor_memory"],
+                        actor=actor,
+                        by=writer(),
+                        depth=str(chain_depth() or ""),
+                    ),
+                )
+            except OSError, SQLAlchemyError, InvalidPayload, client.WriteFailed, client.WriteOutcomeUnknown:
+                break
+            if kept is None:
+                return None
+            if kept:
+                left.discard(task)
+        if left != set(memories):
+            held_reads.drop(engine)
+        return left
+
     def commented(
         self, task: str, texts: Sequence[str], actor: str, takes: Callable[[Mapping[str, Any]], bool]
     ) -> Written | None:
@@ -467,6 +520,11 @@ class TaskHistory:
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return None
+        if (sent := _comment_by_writer(engine, task, texts, actor)) is not None:
+            if not sent:
+                return None
+            held_reads.drop(engine)
+            return Written(True, f"Updated task {task}")
         try:
             with writing(engine) as db:  # joins the write of a batch on this thread, else a transaction of its own
                 if (row := rows.standing(db, task)) is None or not takes(row):
@@ -545,11 +603,7 @@ class TaskHistory:
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return
-        if (
-            created is None
-            and (judged := _judging.get()) is not None
-            and self._by_writer(task, actor, events, head, comments, judged)
-        ):
+        if created is None and self._by_writer(task, actor, events, head, comments):
             return
         recorder = lane_writes.recorder()
         try:
@@ -595,11 +649,10 @@ class TaskHistory:
         events: Callable[[Record, Callable[[], int]], list[Event]],
         head: int | None,
         comments: bool,
-        judged: dict[str, Any],
     ) -> bool:
         """Have the store's writer save what `events` makes of `task`'s row, composed over the version read, answering
-        whether it did: a process the writer does not hold, and a write that archives or restores the task, make theirs
-        themselves. The lane a move enters is recorded by the feed once it is answered."""
+        whether it did: a process the writer does not hold makes its own. The lane a move enters is recorded by the feed
+        once it is answered."""
         from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
         from starpulse.event_log.writer.writes import SaveTask  # noqa: PLC0415 -- same
 
@@ -617,8 +670,6 @@ class TaskHistory:
             batch = events(row, lambda: row["plan_revisions"])
             if not batch:
                 return True
-            if any(name in ("Archived", "Rehydrated") for name, _ in batch):
-                return False
             new = [self._new(name, payload, actor) for name, payload in batch]
             store.check(new)
             at = time.time()
@@ -646,7 +697,8 @@ class TaskHistory:
             fold_into(appended, folding, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
         folded = folding[uuid][0]
         assert folded is not None
-        moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
+        archived = next((name == "Archived" for name, _ in batch if name in ("Archived", "Rehydrated")), None)
+        judged = _judging.get() or {"earlier": None, "after": None, "typed": {}}
         stamp = datetime.fromtimestamp(at, UTC).replace(tzinfo=None).isoformat(" ", "microseconds")
         write = SaveTask(
             board=board(),
@@ -664,8 +716,10 @@ class TaskHistory:
             fields=_fields(appended),
             comments=[{**note(event), "at": stamp} for event in appended if event.type == "CommentAdded"],
             children=(folded["criteria"], folded["dependencies"], folded["dependency_kinds"]) != children,
-            moved=None if moved is None else {"lane": self.key_of(moved) or moved, "status": moved},
+            moved=None if folded["state"] == row["state"] else {"lane": folded["state_key"], "status": folded["state"]},
             phase=self._writer.restates(row, folded),
+            archived=archived,
+            waits=dict(awaited()),
         )
         try:
             sent = client.send(engine.url.database, write)
@@ -675,6 +729,8 @@ class TaskHistory:
             raise Refused(f"{task}: {refusal}") from refusal
         if sent is None:  # no writer holds the store
             return False
+        if "refused" in sent:
+            raise wait_refusal(sent)
         held_reads.drop(engine)
         return True
 

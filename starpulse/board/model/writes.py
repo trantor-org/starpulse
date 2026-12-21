@@ -1,6 +1,6 @@
 """What a board write records and returns: who made it, the event and request it answers, and its `Written` result."""
 
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, NamedTuple
@@ -17,6 +17,8 @@ __all__ = [
     "TASK_ACTOR",
     "LaneRequest",
     "Written",
+    "awaited",
+    "awaiting",
     "chain_depth",
     "chained",
     "lane_request",
@@ -27,6 +29,7 @@ __all__ = [
     "seed_event",
     "seeding",
     "settling",
+    "wait_refusal",
 ]
 
 #: Who the page acts for, which it names on every write it makes.
@@ -98,7 +101,30 @@ class LaneRequest(NamedTuple):
 
 
 _REQUESTING: ContextVar[LaneRequest | None] = ContextVar("lane_request", default=None)
+_AWAITING: ContextVar[tuple[Mapping[str, list[str]], Callable[[dict[str, Any]], Exception]]] = ContextVar("awaited")
 _SETTLING: ContextVar[int | None] = ContextVar("lane_request_settled", default=None)
+
+
+@contextmanager
+def awaiting(waits: Mapping[str, list[str]], refusal: Callable[[dict[str, Any]], Exception]) -> Generator[None]:
+    """Make the write inside one that adds `waits` (`tasks`, `needs`, `events` or `depends`), which the store's writer
+    checks again over the store as it stands; `refusal` makes the error to raise of the writer's answer refusing one."""
+    token = _AWAITING.set((waits, refusal))
+    try:
+        yield
+    finally:
+        _AWAITING.reset(token)
+
+
+def awaited() -> Mapping[str, list[str]]:
+    """The waits `awaiting` names, empty outside one."""
+    held = _AWAITING.get(None)
+    return held[0] if held else {}
+
+
+def wait_refusal(answer: dict[str, Any]) -> Exception:
+    """The error the enclosing `awaiting` makes of the writer's `answer`; only inside one, which sends the waits."""
+    return _AWAITING.get()[1](answer)
 
 
 @contextmanager
