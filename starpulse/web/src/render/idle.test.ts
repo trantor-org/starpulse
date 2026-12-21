@@ -161,6 +161,11 @@ describe("animating", () => {
     expect(animating({ ...rest, flying: true })).toBe(true);
     expect(animating({ ...rest, transitioning: true })).toBe(true);
   });
+
+  it("is true while the pointer is on a flow line, whose dashes move", () => {
+    expect(animating({ ...rest, onLine: true })).toBe(true);
+    expect(runsOnly({ ...rest, onLine: true, dags: [{ status: "running", finishedAt: "" }] })).toBe(false);
+  });
 });
 
 describe("runsOnly", () => {

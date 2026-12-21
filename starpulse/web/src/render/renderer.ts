@@ -963,7 +963,7 @@ export function renderer(cv: HTMLCanvasElement, hud: HudStore, els: { tip: HTMLE
       heartbeat();
     }
   };
-  const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans, lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")) });
+  const motion = (): Motion => ({ now: T, moves: EVENTS(), dags: S!.dags, flying: !!anim, transitioning: !!trans, onLine: hover?.kind === "bedge" || hover?.kind === "medge", lens: !!scene?.lens && scene.tasks.some((t) => Object.values(t.lensStates ?? {}).includes("running")) });
   /** Eased by the frame itself, whatever the DAGs do. */
   const easing = () => shown === 1 || grown.growing() || !!mled?.sliding || railMoving || gliding || SIM;
   /** Something still needs the next frame: a move or DAG run in flight, a fly-to, a level transition, or a body easing to a new size. */

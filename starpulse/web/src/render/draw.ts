@@ -156,13 +156,20 @@ export function drawing(dc: DrawCtx) {
       circle(x, y, r + (easeO(q) * grow) / dc.ZS, rgba(col, Math.pow(1 - q, 2) * 0.85), (2 * (1 - q) + 0.4) / dc.ZS);
     }
   }
-  function flowLine(a: Pt & { color: string }, b: Pt & { color: string }, alpha: number, heat: number, dash = [2, 5]) {
+  /** Sets the stroke for a dashed flow line from `a` to `b`; a `moving` one, the line under the pointer, streams its dashes toward `b` as the clock runs. */
+  function flowLine(a: Pt & { color: string }, b: Pt & { color: string }, alpha: number, heat: number, dash = [2, 5], moving = false) {
     const g = cx.createLinearGradient(a.x, a.y, b.x, b.y);
     g.addColorStop(0, rgba(a.color, alpha));
     g.addColorStop(1, rgba(b.color, alpha));
     cx.strokeStyle = g;
     cx.lineWidth = (1 + heat * 1.5) / Math.min(1, dc.K) ** 0.5 / Math.max(1, dc.ZS);
     cx.setLineDash(dash.map((d) => (d / dc.K) * 1.2));
+    cx.lineDashOffset = moving ? ((-dc.clock * 12) / dc.K) * 1.2 : 0;
+  }
+  /** Ends a flow line's stroke: solid again, its offset back to rest, so the dashed rings and guides drawn after it never drift. */
+  function undash() {
+    cx.setLineDash([]);
+    cx.lineDashOffset = 0;
   }
   /** `s` cut to `max` px at `size`, ending in an ellipsis when it was cut. */
   function fitText(s: string, max: number, size: number) {
@@ -228,7 +235,7 @@ export function drawing(dc: DrawCtx) {
     for (const R of host.rings || []) circle(host.x, host.y, R, rgba(col, 0.11));
   };
 
-  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, fitText, stroke, arrow, badge, pill, body, drawTrackRings };
+  return { nameWidth, text, labPx, label, sunLabel, circle, dot, isHot, disc, hole, comet, pulse, flowLine, undash, fitText, stroke, arrow, badge, pill, body, drawTrackRings };
 }
 /** The primitives, bound to one frame's context. */
 export type Drawing = ReturnType<typeof drawing>;
