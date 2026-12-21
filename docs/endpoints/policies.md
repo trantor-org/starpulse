@@ -1,0 +1,24 @@
+# Policies endpoints
+
+```text
+GET /api/policies  {items, total}: a page of the policies by name, each `{id, name, on, bindings, version}`, `version`
+                   the hash of the policy as written. The query is `offset`, `limit` (default 50), `name` and `on`
+GET /api/policies/{name}
+                   One policy; 404 for a name no policy has, a deleted one included
+PUT /api/policies/{name}
+                   Write a policy whole, `{name, on, bindings}`, creating or replacing it; `on` false switches it off.
+                   It governs at once, with no `base` and no guard: every running board and task actor judges by its rules
+                   and checks its watches with no reload. Every version is kept by its hash; nothing runs a
+                   binding yet. A binding is `{name, hook, condition?, action}`, whose hook points, condition operators
+                   and action kinds `GET /api/openapi` lists. 422, nothing stored, for a hook or `post_event` action naming a
+                   machine, event or state the server lacks (the message names the binding and the key), a body named
+                   apart from its path, a binding name listed twice, or a `refuse` binding the board cannot load: one with no
+                   `condition`, or one whose pattern or parameters it cannot read, a binding on a `milestone` move with a
+                   condition or an action other than `run_command` or `create_task`, or a `create_task` on any other hook
+                   point, or a `create_task` with no `task_kind` or `size`. A `task_change` field is not checked.
+                   A `write` hook with no key judges every write.
+                   503 where the server keeps no policy store (the reads then answer empty and 404)
+DELETE /api/policies/{name}
+                   Archive a policy, keeping its versions: `{policy}`; 404 with none. A later PUT of the name brings it
+                   back under the same `id`
+```

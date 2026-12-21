@@ -315,8 +315,10 @@ fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>> {
 
 /// The chain of task keys from `start` through the dependencies each names to `target`.
 fn route(db: &Connection, start: &str, target: &str) -> rusqlite::Result<Option<Vec<String>>> {
+    // `start` is a name the caller gave (a key, UUID or alias); the dependencies it leads to are keys
+    let start = held(db, start)?.map_or_else(|| start.to_owned(), |task| task.key);
     let mut seen = HashSet::from([start.to_lowercase()]);
-    let mut pending = VecDeque::from([vec![start.to_owned()]]);
+    let mut pending = VecDeque::from([vec![start]]);
     while let Some(path) = pending.pop_front() {
         let last = path.last().map(String::as_str).unwrap_or_default();
         if last.to_lowercase() == target.to_lowercase() {

@@ -1252,20 +1252,14 @@ class Lost(NamedTuple):
     boot: float
 
 
-def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
-    """The loss of the holder of a task In Progress, Needs attention or Review that has no live session and has not been
-    answered: the session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that
-    resumes nothing are no loss), or an owed start, a release or a nudge no session could take. A task in Needs attention
-    or Review, whose session the operator's answer or review-fix needs, is resumed once whatever work is left; a task In
-    Progress is resumed once while it has work, and parks on the next loss with no progress."""
-    name, roles, state = agent["id"], facts.roles, agent["state"]
-    parked = state == roles.attention
-    operators = parked or state == roles.review
-    if not (operators or state == roles.working) or agent.get("frozen") or not facts.idle_hooked():
-        return None
-    memory = facts.memory(name)
-    seen = facts.session(name)
-    fresh = (
+def _unwatched(facts: TaskFacts, agent: Agent, operators: bool) -> bool:
+    return (
+        not (operators or agent["state"] == facts.roles.working) or bool(agent.get("frozen")) or not facts.idle_hooked()
+    )
+
+
+def _fresh_end(facts: TaskFacts, name: str, seen: SessionEvent | None) -> bool:
+    return (
         seen is not None
         and seen.event == SESSION_ENDED
         and seen.seq > facts.lost_answered(name)
@@ -1277,24 +1271,73 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
             and (not facts.same(held, seen.session) or (held != seen.session and not facts.gone(held)))
         )
     )
-    if not (fresh or memory.get("lost")):
-        return None
+
+
+def _resume_taken(facts: TaskFacts, agent: Agent, memory: Mapping[str, Any], fresh: bool) -> bool:
     if facts.restarting(agent):
-        return None  # the restart's client resumes it, and takes one it never does as lost
-    if not fresh and memory.get("awaited") and facts.awake(name):
-        return None  # a held resume whose holder is at work again by the time its wait ends is dropped
-    boot = seen.boot if fresh and seen is not None else 0.0
+        return True  # the restart's client resumes it, and takes one it never does as lost
+    return (
+        not fresh and bool(memory.get("awaited")) and facts.awake(agent["id"])
+    )  # a held resume whose holder works again
+
+
+def _resumed_once(memory: Mapping[str, Any], operators: bool, rebooted: bool) -> bool:
+    mark = memory.get("resumed")  # a lane's mark, "operator" or an older "review", binds that lane's resume only
+    return bool(mark) and (operators or not isinstance(mark, str)) and not rebooted
+
+
+def _boot_of(seen: SessionEvent | None, fresh: bool) -> float:
+    return seen.boot if fresh and seen is not None else 0.0
+
+
+def _another_holds(facts: TaskFacts, name: str) -> bool:
+    holder = facts.holder(name)
+    return bool(holder) and not facts.gone(holder)
+
+
+def _no_work(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]], unreachable: bool) -> bool:
+    if not agent["prs"]:
+        return not opened and not unreachable
+    return facts.ended_unproved(agent) is False  # a lifecycle rule takes it, or a merge GitHub has not timed settles
+
+
+def _keeps_ending(count: int, reentered: bool, parked: bool) -> bool:
+    return count >= ONE_NUDGE and not (reentered or parked)
+
+
+def _resume_key(
+    agent: Agent, lane: str, progress: Any, opened: list[tuple[int, str]], operators: bool
+) -> tuple[Any, ...]:
+    if operators:
+        return (lane, progress)
+    return (tuple(resolved(item) for item in agent.get("criteria", ())), progress) if opened else progress
+
+
+def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
+    """The loss of the holder of a task In Progress, Needs attention or Review that has no live session and has not been
+    answered: the session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that
+    resumes nothing are no loss), or an owed start, a release or a nudge no session could take. A task in Needs attention
+    or Review, whose session the operator's answer or review-fix needs, is resumed once whatever work is left; a task In
+    Progress is resumed once while it has work, and parks on the next loss with no progress."""
+    name, roles, state = agent["id"], facts.roles, agent["state"]
+    parked = state == roles.attention
+    operators = parked or state == roles.review
+    if _unwatched(facts, agent, operators):
+        return None
+    memory = facts.memory(name)
+    seen = facts.session(name)
+    fresh = _fresh_end(facts, name, seen)
+    if not (fresh or memory.get("lost")) or _resume_taken(facts, agent, memory, fresh):
+        return None
+    boot = _boot_of(seen, fresh)
     rebooted = boot > float(memory.get("rebooted") or 0)
     unreachable = bool(memory.get("unreachable"))
-    entered = bool(memory.get("entered"))
-    mark = memory.get("resumed")  # a lane's mark, "operator" or an older "review", binds that lane's resume only
-    resumed = bool(mark) and (operators or not isinstance(mark, str)) and not rebooted
+    resumed = _resumed_once(memory, operators, rebooted)
     owed = not operators and bool(memory.get("release_due"))
-    reentered = parked and entered
+    reentered = parked and bool(memory.get("entered"))
     seq = seen.seq if seen is not None else 0
     if parked and not reentered:  # the operator's answer needs a session: each end of one is a loss to resume
-        holder = facts.holder(name)
-        if holder and not facts.gone(holder):
+        if _another_holds(facts, name):
             return None  # an earlier session's end heard again: another holds the task
     elif resumed and not owed and not reentered:
         if unreachable and not operators:
@@ -1302,23 +1345,19 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
             failure = StartFailure("its holder is unreachable after its one resume", "has no holder route")
             return Lost(seq, operators, parked, reentered, owed, unreachable, (), 1, failure, boot)
         return None  # its one resume is sent: an end heard before any session started since is the end it answered
-    items = agent.get("criteria", ())
-    opened = unresolved(items)
+    opened = unresolved(agent.get("criteria", ()))
     if not operators:
-        if not owed:  # a release owes its session whatever work is left
-            if not agent["prs"] and not opened and not unreachable:
-                return None
-            if agent["prs"] and facts.ended_unproved(agent) is False:
-                return None  # a lifecycle rule takes it, or a merge GitHub has not timed settles on its next read
+        if not owed and _no_work(facts, agent, opened, unreachable):  # a release owes its session whatever work is left
+            return None
         if awaited := facts.awaiting(agent):
             facts.hold_resume(name, awaited, unreachable)
             return None
     lane = roles.attention if parked else roles.review
     progress = facts.progress(agent)
-    key = (lane, progress) if operators else (tuple(resolved(item) for item in items), progress) if opened else progress
+    key = _resume_key(agent, lane, progress, opened, operators)
     count = 0 if rebooted else facts.resumes(name, key)
     spent = _phase_spent(facts, agent, operators or reentered or rebooted)
-    if count >= ONE_NUDGE and not (reentered or parked):
+    if _keeps_ending(count, reentered, parked):
         if operators:
             return None
         spent = StartFailure(SPENT_RESUME, "keeps ending")
