@@ -131,7 +131,7 @@ def read_lane(
 
 
 #: The Deliver substates a pull request is open in, past the one that opens it; `review_fix` is every phase after.
-_OPENED = ("pr_opened", "ci_green", "pr_ready")
+_OPENED = ("pr_opened", "pr_ready")
 
 
 def ran_deliver(phase: str | None, substate: str | None, delivery: str | None) -> bool:

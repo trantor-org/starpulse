@@ -8,7 +8,7 @@ export function mocked(snap: Snapshot): Snapshot {
   const q = typeof location === "undefined" ? null : new URLSearchParams(location.search);
   if (q?.get("mock") !== "1") return snap;
   const now = snap.now ?? Date.now() / 1000, models = ["deep", "standard", "standard"];
-  const spots: [string, string][] = [["build", "worktree_ready"], ["build", "red_proven"], ["deliver", "lint_green"], ["deliver", "ci_green"], ["review_fix", "start"], ["build", "green"], ["deliver", "pushed"], ["build", "criteria_checked"]];
+  const spots: [string, string][] = [["build", "worktree_ready"], ["build", "red_proven"], ["deliver", "lint_green"], ["deliver", "pr_opened"], ["review_fix", "start"], ["build", "green"], ["deliver", "pushed"], ["build", "criteria_checked"]];
   const extra = Array.from({ length: Number(q.get("extra") ?? 0) }, (_, i) => ({ id: `SIM-${i + 1}`, spot: spots[i % spots.length], model: models[i % models.length] }));
   // the two tasks the mock walks: the Board's first two In Progress tasks
   const pair = (snap.flows.find((f) => f.name === "board")?.agents ?? []).filter((a) => a.state === "in_progress").slice(0, 2).map((a) => a.id);
@@ -23,7 +23,7 @@ export function mocked(snap: Snapshot): Snapshot {
     for (const id of pair) at[id] = performance.now() < SIM_PERIOD * 1000 ? ["deliver", "pr_opened"] : ["ci", "failing"];
     Object.assign(walked, { ci: now, deliver: now - SIM_PERIOD, build: now - 2 * SIM_PERIOD });
   } else if (q.get("sim") === "2") {
-    const walk = [["board", "ready"], ["build", "start"], ["build", "worktree_ready"], ["build", "red_proven"], ["graph-traversal", "oriented"], ["graph-traversal", "anchored"], ["graph-traversal", "expanded"], ["build", "green"], ["build", "criteria_checked"], ["deliver", "lint_green"], ["deliver", "committed"], ["deliver", "pushed"], ["deliver", "pr_opened"], ["ci", "running"], ["ci", "failing"], ["ci", "running"], ["ci", "passing"], ["triaging-cr-reviews", "audit_active"], ["triaging-cr-reviews", "fix_verified"], ["triaging-cr-reviews", "fix_replied"], ["deliver", "ci_green"], ["review_fix", "start"], ["board", "review"]] as [string, string][];
+    const walk = [["board", "ready"], ["build", "start"], ["build", "worktree_ready"], ["build", "red_proven"], ["graph-traversal", "oriented"], ["graph-traversal", "anchored"], ["graph-traversal", "expanded"], ["build", "green"], ["build", "criteria_checked"], ["deliver", "lint_green"], ["deliver", "committed"], ["deliver", "pushed"], ["deliver", "pr_opened"], ["ci", "running"], ["ci", "failing"], ["ci", "running"], ["ci", "passing"], ["triaging-cr-reviews", "audit_active"], ["triaging-cr-reviews", "fix_verified"], ["triaging-cr-reviews", "fix_replied"], ["deliver", "pr_ready"], ["review_fix", "start"], ["board", "review"]] as [string, string][];
     const n = Math.floor(Date.now() / 1000 / SIM_PERIOD);
     pair.forEach((id, i) => {
       const k = (n + i * Math.floor(walk.length / 2)) % walk.length;
