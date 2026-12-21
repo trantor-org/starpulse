@@ -111,6 +111,19 @@ describe("a task's Detail the server never answers", () => {
 
     expect(await read).toBeNull();
   });
+
+  const unanswered = (_url: string, init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+  const stalledBody = async (_url: string, init?: RequestInit) =>
+    ({ ok: true, json: () => new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))) }) as Response;
+
+  it.each([["no answer", unanswered], ["a stalled body", stalledBody]])("settles a milestone, the docs and a doc read with %s on their fallbacks", async (_name, fetcher) => {
+    vi.useFakeTimers();
+    const reads = Promise.all([fetchMilestone("M-1", fetcher as never), fetchDocs(["doc-1"], fetcher as never), fetchDoc("doc-1", fetcher as never)]);
+
+    await vi.advanceTimersByTimeAsync(DETAIL_TIMEOUT_MS);
+
+    expect(await reads).toEqual([null, [], null]);
+  });
 });
 
 describe("records read ahead", () => {

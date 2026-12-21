@@ -356,12 +356,12 @@ export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
 /** Milliseconds a Detail read may wait for the server's answer before it is aborted and counts as failed, so the modal shows its Retry rather than staying busy. */
 export const DETAIL_TIMEOUT_MS = 15_000;
 
-/** One read of the task `id`'s `route`, or null when the board cannot read it, holds no such task or the request failed or was aborted. */
-async function readTask<T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal): Promise<T | null> {
+/** One read of `url`'s JSON, bounded by `DETAIL_TIMEOUT_MS` over the request and its body, or null when it was not answered ok, failed or was aborted. */
+async function readJson<T>(url: string, fetcher: typeof apiFetch, signal?: AbortSignal): Promise<T | null> {
   const limit = new AbortController();
   const timer = setTimeout(() => limit.abort(), DETAIL_TIMEOUT_MS);
   try {
-    const response = await fetcher(route.replace("{id}", encodeURIComponent(id)), { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
+    const response = await fetcher(url, { signal: signal ? AbortSignal.any([signal, limit.signal]) : limit.signal });
     return response.ok ? await response.json() : null;
   } catch {
     return null;
@@ -369,6 +369,10 @@ async function readTask<T>(route: string, id: string, fetcher: typeof apiFetch, 
     clearTimeout(timer);
   }
 }
+
+/** One read of the task `id`'s `route`, or null when the board cannot read it, holds no such task or the request failed or was aborted. */
+const readTask = <T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal) =>
+  readJson<T>(route.replace("{id}", encodeURIComponent(id)), fetcher, signal);
 
 /** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null as `readTask` is. index.html's early read asks the same. */
 export const fetchDetail = (id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal) => readTask<TaskDetail>(KANBAN_READS.task, id, fetcher, signal);
@@ -419,14 +423,9 @@ export interface DocSummary { id: string; key: string; title: string; type: stri
 /** One row of the rail's Docs: `id` is empty for a linked file the board does not serve, and such a row does not open. */
 export interface DocLink { kind: "Milestone" | "Spec" | "Doc"; id: string; title: string; openable: boolean }
 
-async function getJson<T>(url: string, key: string | null, fetcher: typeof apiFetch, init?: RequestInit): Promise<T | null> {
-  try {
-    const response = await fetcher(url, init);
-    const body = response.ok ? (await response.json().catch(() => null)) as unknown : null;
-    return key === null ? (body as T | null) : ((body as Record<string, T> | null)?.[key] ?? null);
-  } catch {
-    return null;
-  }
+async function getJson<T>(url: string, key: string | null, fetcher: typeof apiFetch): Promise<T | null> {
+  const body = await readJson<unknown>(url, fetcher);
+  return key === null ? (body as T | null) : ((body as Record<string, T> | null)?.[key] ?? null);
 }
 
 export const fetchMilestone = (id: string, fetcher: typeof apiFetch = apiFetch) =>
