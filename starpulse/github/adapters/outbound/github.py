@@ -10,7 +10,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from starpulse.contracts.adapters import ChangeRef
-from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.stamps import epoch_of
 from starpulse.machine_engine.adapters.machine_loader import load_machine
 from starpulse.machine_engine.model.snapshot import describe
@@ -58,19 +57,7 @@ class GitHubAdapter:
             raise ValueError(f"{ref.adapter!r} owns this pull request, not the {self.instance!r} adapter")
         if not (pull := _CHANGE_ID.fullmatch(ref.id)):
             raise ValueError(f"{ref.id!r} is a malformed pull request id (owner/name:number)")
-        return pull_url(pull[1], pull[2])
-
-    def link_url(self, ref: str) -> str | None:
-        """A stored link's reference (`change:github:owner/name:7`) as the page of its pull request; None for one this
-        instance does not own. Passed as a bound method, building a board runs none of this module's lines."""
-        kind, _, rest = ref.partition(":")
-        instance, _, identity = rest.partition(":")
-        if kind != "change":
-            return None
-        try:
-            return self.change_url(ChangeRef(adapter=instance, id=identity))
-        except ValueError:
-            return None
+        return f"https://github.com/{pull[1]}/pull/{pull[2]}"
 
     def events(self, repo: str, bundle: dict) -> list[dict]:
         """The events `bundle` (`pull` and `check_runs`, as GitHub answers them) moves the machines by, oldest first."""

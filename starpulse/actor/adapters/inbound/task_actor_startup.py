@@ -12,6 +12,7 @@ from starpulse.actor.adapters.inbound import task_actor_shared as shared
 from starpulse.actor.adapters.inbound.task_actor_shared import _AT_WORK, _RESTARTED, _STOPPED, logger
 from starpulse.actor.model import TaskTouched, Trigger
 from starpulse.board.adapters.holder_idle import DISPATCHED
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log import changes as fact_streams
 from starpulse.event_log import readers
 from starpulse.event_log.wake import StopEvent
@@ -195,7 +196,7 @@ class StartupMixin:
             touched = self._read_pulls() | self._hear_saved_pulls([number for _, number in keys])
             if missed:
                 for repo, number in keys:
-                    touched |= self._open.by_pr.get(f"https://github.com/{repo}/pull/{number}", set())
+                    touched |= self._open.by_pr.get(pull_url(self._feed.changes, repo, number), set())
                 touched |= self._holding("pin_held")  # a pull request no task cites may be a pin bump
             self.touch(self._webhooks(touched, "pull request store saved"), observed)
 

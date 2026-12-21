@@ -26,6 +26,7 @@ from typing import Any, NamedTuple
 from starpulse.board.model import criteria, entry, readable
 from starpulse.board.model.entry import Cells, keyed
 from starpulse.contracts.classification import from_labels
+from starpulse.contracts.pull_urls import NO_FORGE, Changes, pull_at, pull_url
 
 __all__ = [
     "Governing",
@@ -71,6 +72,8 @@ class Record:
     key_of: Callable[[object], str | None] = keyed
     #: Whether another task is archived, whatever state its row still holds; the `dependencies` primitive reads it.
     archived: Callable[[str], bool] = lambda _: False
+    #: The forge's URL translation; the `pull_proof` and `pulls_ready` primitives spell and read pull request URLs by it.
+    changes: Changes = NO_FORGE
 
     @property
     def state(self) -> str:
@@ -459,10 +462,11 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
     except (re.error, TypeError) as error:
         raise ValueError(f"{where}: pull_proof `matches` is not a regular expression: {error}") from error
 
-    def named(line: str, repo: str, number: str, alone: bool) -> bool:
+    def named(changes: Changes, line: str, repo: str, number: str, alone: bool) -> bool:
         owner, _, name = repo.partition("/")
+        page = pull_url(changes, repo, number).partition("://")[2]  # a proof line may name the page with no scheme
         spelled = [
-            rf"github\.com/{re.escape(repo)}/pull/{number}(?!\d)",
+            rf"{re.escape(page)}(?!\d)",
             rf"(?<![\w/#-])(?:{re.escape(owner)}/)?{re.escape(name)}#{number}(?!\d)",
         ]
         if alone:  # a bare number names the one pull request that holds it
@@ -475,7 +479,13 @@ def _pull_proof(spec: Mapping[str, Any], where: str) -> Primitive:
         proof = [line for line in text.splitlines() if selects.search(line)]
         return all(
             any(
-                named(line, link[0], link[1], alone=all(other[0] == link[0] for other in links if other[1] == link[1]))
+                named(
+                    record.changes,
+                    line,
+                    link[0],
+                    link[1],
+                    alone=all(other[0] == link[0] for other in links if other[1] == link[1]),
+                )
                 for line in proof
             )
             for link in links
@@ -545,16 +555,20 @@ def _counted(pulls: list[Mapping[str, Any] | None]) -> list[Mapping[str, Any] | 
     return [pull for pull in pulls if pull is None or pull["state"] != "closed"] or pulls
 
 
-_PULL_PAGE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
+#: What sets a URL off from the text around it: space, brackets, quotes and list separators.
+_APART = re.compile(r"[\s()\[\]<>\"'`,;|]+")
 
 
 def _added_pulls(record: Record) -> list[Mapping[str, Any] | None]:
     """The stored pull request of each one the write's `references` cite that the task's earlier `references` did not."""
-    kept = (
-        set(_PULL_PAGE.findall("\n".join(_values(record.earlier.front.get("references"))))) if record.earlier else set()
-    )
-    cited = _PULL_PAGE.findall("\n".join(_values(record.front.get("references"))))
-    return [record.pull_of(repo, int(number)) for repo, number in dict.fromkeys(cited) if (repo, number) not in kept]
+
+    def cited(of: Record) -> dict[tuple[str, int], None]:
+        words = (word.strip(".:!?*_~") for word in _APART.split("\n".join(_values(of.front.get("references")))))
+        found = (pull_at(record.changes, f"https://{word.split('://')[-1]}") for word in words if word)
+        return dict.fromkeys((at.repo, at.number) for at in found if at)
+
+    kept = cited(record.earlier) if record.earlier else {}
+    return [record.pull_of(repo, number) for repo, number in cited(record) if (repo, number) not in kept]
 
 
 def _pulls_ready(spec: Mapping[str, Any], where: str) -> Primitive:

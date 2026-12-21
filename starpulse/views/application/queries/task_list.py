@@ -97,7 +97,7 @@ def _change(position: int, task: str, event: bytes, card: bytes) -> bytes:
 def selection_of(asked: TaskListRequest, feed: BoardFeed, now: float) -> Selection:
     pull = None
     if asked.pull is not None:
-        if not (named := cited_pull(asked.pull)):
+        if not (named := cited_pull(feed.changes, asked.pull)):
             raise BadPull(pull=asked.pull).refused()
         pull = f"change:github:{named.repo}:{named.number}"
     return Selection(

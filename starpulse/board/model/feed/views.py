@@ -20,6 +20,7 @@ from starpulse.board.model.feed.shared import (
 from starpulse.board.model.view import skill_of
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.operator_ask import pause_reason
+from starpulse.contracts.pull_urls import link_url
 from starpulse.contracts.tiers import derived_tier
 from starpulse.event_log.readmodel.hot_sql import Shape
 from starpulse.machine_engine.model.machine_ties import derive
@@ -350,7 +351,7 @@ class ViewMethods:
         named = {uuid: str(row["id"]) for row in rows if (uuid := row["uuid"]) and uuid != row["id"]}
         found: dict[str, list[tuple[str, str]]] = {}
         for uuid, links in self._read_model.linked(list(named), LINKED).items():
-            if pages := [(role, url) for role, ref in links if (url := self._change_url(ref))]:
+            if pages := [(role, url) for role, ref in links if (url := link_url(self.changes, ref))]:
                 found[named[uuid]] = pages
         return found
 

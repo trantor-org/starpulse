@@ -71,6 +71,7 @@ from starpulse.contracts.api.dto.results import (
 )
 from starpulse.contracts.api.dto.task_fields import LandedRequest
 from starpulse.contracts.classification import ALLOWED
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
 from starpulse.contracts.writer import writer
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -557,7 +558,7 @@ def _landed_requested(
         raise not_held(feed, task)
     if (refused := holder_refusal(feed, agent, task, who)) is not None:
         raise refused
-    url = f"https://github.com/{landed['repo']}/pull/{landed['number']}"
+    url = pull_url(feed.changes, landed["repo"], landed["number"])
     request = LaneRequest("landed", who.created_by, url)
     comment = f"Asked to close as landed by {url}, by {who.created_by}."
     taken(record_written(feed, task, who, lambda: _edited_as(request, edit, task, {}, comment, who.actor)))

@@ -17,6 +17,8 @@ from starpulse.board.model.bindings import Policy, guards_of, policy_of
 from starpulse.board.model.guard import Guard
 from starpulse.board.model.markdown import attention_ask
 from starpulse.contracts.operator_ask import SPENT_NUDGE, SPENT_RESUME, render
+from starpulse.contracts.pull_urls import pull_at
+from starpulse.runtime.forge_changes import FORGE_CHANGES
 
 __all__ = [
     "SPENT_NUDGE",
@@ -65,7 +67,7 @@ def refusal(
     `linked` gives the pull requests a task of a UUID links to, and `pull_of` the verdict record of the pull request of a repository and number.
     """
     earlier = rules.Record(before) if before is not None else None
-    held = rules.Record(after, linked=linked, pull_of=pull_of)
+    held = rules.Record(after, linked=linked, pull_of=pull_of, changes=FORGE_CHANGES)
     refused = rules.evaluate(rules.load(list(declared)), earlier, held, actor).refused
     return refused.reason if refused else None
 
@@ -86,7 +88,7 @@ def created_refusal(
     verdict = rules.evaluate(
         rules.load(list(declared)),
         None,
-        rules.Record(filled(board, front) if board else front, body, matrix=matrix),
+        rules.Record(filled(board, front) if board else front, body, matrix=matrix, changes=FORGE_CHANGES),
         "agent",
     )
     return verdict.refused.reason if verdict.refused else None
@@ -135,7 +137,6 @@ def broken(
     trail: Sequence[Mapping[str, Any]] = (),
     states: Mapping[str, str] | None = None,
     delivers: Sequence[tuple[str, str]] | None = None,
-    pull_url: re.Pattern[str] = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)"),
 ) -> list[str]:
     """The reasons of the declared rules the write by `actor` from `before` (None: a create) to `after` breaks.
 
@@ -155,7 +156,7 @@ def broken(
     cited = (
         delivers
         if delivers is not None
-        else [found.groups() for ref in after.get("references", []) if (found := pull_url.fullmatch(ref))]
+        else [(at.repo, at.number) for ref in after.get("references", []) if (at := pull_at(FORGE_CHANGES, ref))]
     )
     held = dataclasses.replace(
         rules.Record(
@@ -165,6 +166,7 @@ def broken(
             pull_of=lambda _repo, _number: pull,
             trail_of=lambda _machine, _task: trail,
             linked=lambda _uuid: [("delivers", repo, int(number)) for repo, number in cited],
+            changes=FORGE_CHANGES,
         ),
         earlier=earlier,
     )

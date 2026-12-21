@@ -11,6 +11,7 @@ from typing import Any
 from starpulse.board.model import entry, rules
 from starpulse.board.model.entry import Cells, keyed
 from starpulse.board.model.writes import TASK_ACTOR, Written
+from starpulse.contracts.pull_urls import NO_FORGE, Changes
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,8 @@ class Guard:
     effects: tuple[entry.Effect, ...] = ()
     #: The actors a lane rule they break warns instead of refusing (`warn_actors`); the rules that judge every write still refuse them.
     warn_actors: frozenset[str] = frozenset()
+    #: The forge's URL translation (`rules.Record.changes`).
+    changes: Changes = NO_FORGE
 
     def has_waiting(self, state: str | None) -> bool:
         """Whether `state` is the waiting lane; a board with none has no task in it."""
@@ -152,6 +155,7 @@ class Guard:
                 if earlier is not None
                 else lambda _uuid: (),  # a created task has linked no pull request
                 key_of=self.key_of,
+                changes=self.changes,
             )
             verdict = rules.evaluate(self.rules, earlier, after, actor, self.warn_actors)
             if verdict.refused:

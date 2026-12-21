@@ -15,7 +15,7 @@ from functools import cache
 from importlib import metadata
 from typing import Any, Protocol
 
-from starpulse.contracts.pull_urls import PullAt, pull_at, pull_url
+from starpulse.contracts.pull_urls import Changes, pull_url
 
 __all__ = ["Commits", "LiveBuild", "Pins", "Repo", "UnreadPins", "as_linked", "build_commit", "link", "running_commit"]
 
@@ -53,10 +53,11 @@ def running_commit() -> str | None:
     return build_commit(metadata.version("starpulse"))
 
 
-def as_linked(record: Mapping[str, Any]) -> dict[str, Any]:
+def as_linked(changes: Changes, record: Mapping[str, Any]) -> dict[str, Any]:
     """A store record as `link` reads a pull request."""
     return {
-        "url": pull_url(record["repo"], record["number"]),
+        "url": pull_url(changes, record["repo"], record["number"]),
+        "repo": record["repo"],
         "merged": record["state"] == "MERGED",
         "merge_sha": record["verdict"]["merge_commit"] or None,
         "merged_at": record["verdict"]["merged_at"],
@@ -128,31 +129,28 @@ def link(
     """
     pinned = {repo.name: repo.path for repo in repos}
 
-    def path_of(found: PullAt) -> str | None:
-        return pinned.get(found.repo) or pinned.get(found.name)
+    def path_of(repo: str) -> str | None:
+        return pinned.get(repo) or pinned.get(repo.partition("/")[2])
 
     merged = sorted(
         (
-            (record["merged_at"], found, record)
+            record
             for record in pulls.values()
-            if record.get("merged")
-            and record.get("merge_sha")
-            and record.get("merged_at")
-            and (found := pull_at(record["url"]))
+            if record.get("merged") and record.get("merge_sha") and record.get("merged_at")
         ),
-        key=lambda item: item[0],
+        key=lambda record: record["merged_at"],
     )
-    parents = [(at, found, record) for at, found, record in merged if path_of(found) is None]
+    parents = [record for record in merged if path_of(record["repo"]) is None]
     out = {url: dict(record) for url, record in pulls.items()}
-    for at, found, child in merged:
-        if (path := path_of(found)) is None:
+    for child in merged:
+        if (path := path_of(child["repo"])) is None:
             continue
         applied = None
-        for later, parent_found, parent in parents:
-            if later < at:
+        for parent in parents:
+            if parent["merged_at"] < child["merged_at"]:
                 continue
-            at_parent = commits.pointer(parent_found.repo, parent["merge_sha"], path)
-            if at_parent and commits.reaches(found.repo, child["merge_sha"], at_parent):
+            at_parent = commits.pointer(parent["repo"], parent["merge_sha"], path)
+            if at_parent and commits.reaches(child["repo"], child["merge_sha"], at_parent):
                 applied = parent["merge_sha"]
                 break
         out[child["url"]]["applied_by"] = applied

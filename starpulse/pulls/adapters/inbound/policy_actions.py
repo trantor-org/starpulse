@@ -231,7 +231,7 @@ class PolicyActions:
             facts["session"] = [] if held is None else [held]
         if "pull_request" in subjects:
             facts["pull_request"] = [  # a policy names a pull request's fields as its card does
-                {**record, **card(record, pull_url(record["repo"], record["number"]))}
+                {**record, **card(record, pull_url(self._feed.changes, record["repo"], record["number"]))}
                 for record in self._pulls_of(task, pull)
             ]
         return facts

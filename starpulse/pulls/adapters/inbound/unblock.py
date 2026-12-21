@@ -76,7 +76,7 @@ class PinGate:
                 owner = found[1].partition("/")[0]
                 if (owner, path) not in bumped:
                     bumped[owner, path] = self._pins.bumps(owner, path, self._pinned)
-                records = [as_linked(child), *bumped[owner, path]]
+                records = [as_linked(self._feed.changes, child), *bumped[owner, path]]
                 projected = {record["url"]: record for record in records}
                 linked = link(projected, self._repos, self._pins)
                 applied = linked[records[0]["url"]].get("applied_by")

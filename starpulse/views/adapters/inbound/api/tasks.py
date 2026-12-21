@@ -87,7 +87,7 @@ def stored_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
         except Refusal as refused:  # a read answers a refusal as its status and body
             answer = refused.status, refused.model.model_dump(by_alias=True, exclude_unset=True)
         links = api.feed.cited(name) if answer[0] == 200 else []
-    if pulls := cited_pulls(api.services.pulls, links):
+    if pulls := cited_pulls(api.feed.changes, api.services.pulls, links):
         answer[1]["record"]["pulls"] = pulls
     return answer
 
@@ -194,7 +194,7 @@ def detail(request: Request) -> TaskDetail:
                 "finishedRounds": finished_rounds(feed.machines, history.trajectory(past), rows),
                 "incident": incident_row(record, feed.delivered(key)),
                 "rel": {
-                    "pull_requests": task_pulls(api.services.pulls, feed.cited(key), feed.delivered(key)),
+                    "pull_requests": task_pulls(feed.changes, api.services.pulls, feed.cited(key), feed.delivered(key)),
                     "sessions": session_tasks.links(history.engine, past),
                 },
             }
