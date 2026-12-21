@@ -89,13 +89,12 @@ pub(crate) struct Judged {
     verdicts: Vec<Option<(String, Verdict, Task)>>,
 }
 
-pub(crate) const TEXTS: [&str; 22] = [
+pub(crate) const TEXTS: [&str; 21] = [
     "title",
     "type",
     "priority",
     "assignee",
     "kind",
-    "mode",
     "model",
     "effort",
     "impact",

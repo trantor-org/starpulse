@@ -127,7 +127,6 @@ SUMMARY = (
     tasks.c.labels,
     tasks.c.kind,
     tasks.c.size,
-    tasks.c.mode,
     tasks.c.start_criteria,
     tasks.c.ask,
     tasks.c.created_on,

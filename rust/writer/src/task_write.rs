@@ -32,7 +32,7 @@ pub(crate) struct TaskWrite {
     conflicts: HashMap<String, String>,
 }
 
-const TEXTS: [&str; 23] = [
+const TEXTS: [&str; 22] = [
     "causedBy",
     "adrNeeded",
     "duplicateSearch",
@@ -45,7 +45,6 @@ const TEXTS: [&str; 23] = [
     "urgency",
     "tier",
     "kind",
-    "mode",
     "model",
     "effort",
     "milestone",
@@ -81,10 +80,9 @@ const SCALARS: [(&str, &str); 14] = [
     ("follows", "follows"),
     ("causedBy", "caused_by"),
 ];
-const WHOLE: [(&str, &str); 9] = [
+const WHOLE: [(&str, &str); 8] = [
     ("kind", "kind"),
     ("size", "size"),
-    ("mode", "mode"),
     ("model", "model"),
     ("effort", "effort"),
     ("actorMemory", "actor_memory"),

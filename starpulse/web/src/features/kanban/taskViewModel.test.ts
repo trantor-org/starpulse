@@ -254,7 +254,7 @@ describe("saving one section", () => {
 
     await saveSection("TASK-9", "details", base, draft, {}, fetcher);
 
-    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "mode", "model", "effort", "tier", "labels", "milestone"]);
+    expect(SECTION_FIELDS.details).toEqual(["kind", "size", "model", "effort", "tier", "labels", "milestone"]);
     expect(Object.keys(sent(fetcher).changes)).toEqual(["model", "effort", "tier", "labels", "milestone"]);
   });
 

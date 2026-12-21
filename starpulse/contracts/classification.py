@@ -1,8 +1,8 @@
-"""A task's classification: the kind of work it is, its size in points, whether a person attends it, and the model and
-effort its sessions run on.
+"""A task's classification: the kind of work it is, its size in points, and the model and effort
+its sessions run on.
 
-Each of kind, size and mode was a `kind-*`, `size-*` or `mode-*` label, named by the field and a hyphen, before it was a
-field; model and effort were one `@agent-<model>-<effort>` profile string.
+Each of kind and size was a `kind-*` or `size-*` label, named by the field and a hyphen, before it was a field;
+model and effort were one `@agent-<model>-<effort>` profile string.
 """
 
 import re
@@ -16,17 +16,15 @@ Kind = Literal["mechanical", "execute", "diagnose", "decide", "spike", "one-off"
 TaskType = Literal["spike", "story", "bug", "chore", "incident", "check", "retro"]
 Priority = Literal["urgent", "high", "medium", "low"]
 Size = Literal[1, 2, 3, 5, 8]
-Mode = Literal["attended", "unattended"]
 Model = Literal["standard", "deep"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 #: The fields a label named by its prefix before they were fields; `model` and `effort` never were labels.
-LABELLED = ("kind", "size", "mode")
+LABELLED = ("kind", "size")
 #: Each field's allowed values, in the order a refusal names them.
 ALLOWED: dict[str, tuple[str | int, ...]] = {
     "kind": get_args(Kind),
     "size": get_args(Size),
-    "mode": get_args(Mode),
     "model": get_args(Model),
     "effort": get_args(Effort),
 }
@@ -81,7 +79,7 @@ def shape_of(label: str) -> str | None:
 
 
 def refuse_shape(labels: Iterable[str]) -> None:
-    """Raise for the first of `labels` that names a field by its prefix: a task carries its kind, size and mode as fields."""
+    """Raise for the first of `labels` that names a field by its prefix: a task carries its kind and size as fields."""
     for label in labels:
         if field := shape_of(label):
             raise ValueError(f"label `{label}` names the `{field}` field: set `{field}`, not a label")

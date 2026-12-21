@@ -135,7 +135,7 @@ describe("editing one section at a time", () => {
     expect((await wrote(fetcher)).changes).toEqual({ plan: "1. Write the test\n2. Ship it", planReason: "scope grew" });
   });
 
-  it("edits the title and Details with their own bars, Details as kind, size, area, mode, tier, model, effort and milestone selects", async () => {
+  it("edits the title and Details with their own bars, Details as kind, size, area, tier, model, effort and milestone selects", async () => {
     const fetcher = stubWriter();
     const host = taskView({ milestones: ["m-89", "m-90"] });
 
@@ -144,7 +144,7 @@ describe("editing one section at a time", () => {
     expect(q(host, ".tvhead")?.textContent).toContain("Ctrl+Enter saves · Esc cancels");
     click(pen(host, "details"));
     expect(open(host)).toHaveLength(1);
-    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual(["Kind", "Size", "Area", "Mode", "Tier", "Model", "Effort", "Milestone"]);
+    expect([...host.querySelectorAll(".sec.on select")].map((x) => x.getAttribute("aria-label"))).toEqual(["Kind", "Size", "Area", "Tier", "Model", "Effort", "Milestone"]);
     const milestone = q<HTMLSelectElement>(host, '.sec.on select[aria-label="Milestone"]')!;
     act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(milestone, "m-90"); milestone.dispatchEvent(new Event("change", { bubbles: true })); });
     await key("Enter", { ctrlKey: true });
@@ -220,13 +220,13 @@ describe("editing one section at a time", () => {
     });
   });
 
-  const labelled = { ...props().record!, labels: ["area-starpulse", "follow-up", "needs-review"], kind: "execute" as const, size: 5 as const, mode: "attended" as const, type: "story" };
+  const labelled = { ...props().record!, labels: ["area-starpulse", "follow-up", "needs-review"], kind: "execute" as const, size: 5 as const, type: "story" };
 
   it("details: a row per field, area from its label, and no area label among the chips", () => {
     const host = taskView({ record: labelled });
 
     expect(inRail(host)).toEqual([
-      ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["mode", "attended"], ["tier", "bug"],
+      ["kind", "execute"], ["size", "5"], ["area", "starpulse"], ["tier", "bug"],
       ["model", "standard"], ["effort", "high"], ["type", "story"], ["labels", "follow-upneeds-review"], ["milestone", "m-89"], ["created", "15m ago"],
     ]);
     expect([...host.querySelectorAll(".tvrail .props .chip")].map((c) => c.textContent)).toEqual(["follow-up", "needs-review"]);

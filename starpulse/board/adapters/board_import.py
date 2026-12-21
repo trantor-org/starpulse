@@ -14,7 +14,7 @@ from pydantic import ConfigDict, JsonValue, TypeAdapter, ValidationError
 
 from starpulse.board.adapters.task_history import KIND, WRITER, Record, seed
 from starpulse.board.model.writes import OPERATOR
-from starpulse.contracts.classification import Effort, Kind, Mode, Model, Size
+from starpulse.contracts.classification import Effort, Kind, Model, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.contracts.task_events import StartCriteria
@@ -73,7 +73,6 @@ class _Record(TypedDict, total=False):
     definitionOfDone: list[dict[str, JsonValue]]
     kind: Kind | None
     size: Size | None
-    mode: Mode | None
     model: Model | None
     effort: Effort | None
 

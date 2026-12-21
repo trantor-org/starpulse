@@ -36,7 +36,6 @@ export interface TaskRecord {
   /** The fields a task holds beside its labels, each null when it names none. */
   kind?: RawTask["kind"];
   size?: RawTask["size"];
-  mode?: RawTask["mode"];
   labels: string[];
   milestone: string;
   /** The files of the docs the task links, as the board writes them. Read-only: an edit never carries it. */
@@ -205,7 +204,7 @@ export async function saveTask(
 export type Section = "title" | "description" | "acceptanceCriteria" | "definitionOfDone" | "plan" | "notes" | "details";
 export const SECTION_FIELDS: Record<Section, TaskField[]> = {
   title: ["title"], description: ["description"], acceptanceCriteria: ["acceptanceCriteria"], definitionOfDone: ["definitionOfDone"],
-  plan: ["plan"], notes: ["notes"], details: ["kind", "size", "mode", "model", "effort", "tier", "labels", "milestone"],
+  plan: ["plan"], notes: ["notes"], details: ["kind", "size", "model", "effort", "tier", "labels", "milestone"],
 };
 
 /** How a section is named in its ✎ label and in the toast that confirms its save. */
@@ -239,16 +238,16 @@ export const PRIORITIES = ["High", "Medium", "Low"];
 /** The tier a task stores, each with the label its Select draws: blank derives it from the type and kind. */
 export const TIERS: [string, string][] = [["", "derived"], ["regression", "regression"]];
 
-/** The values the Details selects offer for the kind, size and mode fields (doc-3051 D4). */
-export const FIELD_VALUES: { [F in "kind" | "size" | "mode" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
+/** The values the Details selects offer for the kind and size fields (doc-3051 D4). */
+export const FIELD_VALUES: { [F in "kind" | "size" | "model" | "effort"]: NonNullable<TaskRecord[F]>[] } = {
   model: ["standard", "deep"], effort: ["low", "medium", "high", "xhigh", "max"],
-  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"], size: [1, 2, 3, 5, 8], mode: ["attended", "unattended"],
+  kind: ["mechanical", "execute", "diagnose", "decide", "spike", "one-off", "docs"], size: [1, 2, 3, 5, 8],
 };
 /** The label rule as the Add label control states it before anything is typed (doc-993 D11). */
 export const LABEL_RULE = "kebab-case · 3 words · 24 chars · no dates or ids";
 
 /** The prefixes a free-form label cannot take: each names a field Details draws above the labels. */
-const LABEL_FIELD_NAMES = ["kind", "size", "area", "mode"];
+const LABEL_FIELD_NAMES = ["kind", "size", "area"];
 const isArea = (label: string) => label.startsWith("area-");
 
 /** A record's labels as Details draws them: the area (the first `area-` label, "" when none) and the free-form labels as chips. */
@@ -292,7 +291,6 @@ export interface TaskDetail {
   type: string;
   kind: TaskRecord["kind"];
   size: TaskRecord["size"];
-  mode: TaskRecord["mode"];
   follows: string | null;
   /** The model and effort the task itself names, null for none: what an edit diffs against, not the board's default the card draws. */
   model: TaskRecord["model"];
@@ -343,7 +341,7 @@ const sessionLink = (d: TaskDetail): string => d.assignee
 /** The record the view draws and an edit diffs against, from the Detail's fields; `roles` say which lane holds which Start Criteria. */
 export function recordOf(d: TaskDetail, roles?: CriteriaLanes): TaskRecord {
   return {
-    title: d.title, model: d.model, effort: d.effort, priority: "", tier: d.tier, kind: d.kind, size: d.size, mode: d.mode,
+    title: d.title, model: d.model, effort: d.effort, priority: "", tier: d.tier, kind: d.kind, size: d.size,
     labels: d.labels, milestone: d.milestone ?? "", documentation: d.documentation, type: d.type,
     dependencies: d.dependencies.flatMap((x) => (x.task ? [dependencyOf(x)] : [])),
     description: d.description, plan: d.plan, notes: d.notes, acceptanceCriteria: d.criteria, definitionOfDone: d.definitionOfDone,

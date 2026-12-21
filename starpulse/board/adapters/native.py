@@ -112,7 +112,7 @@ _SETTINGS = {
     "cohort_milestone",
     "phase_machine",
     "delivery_phase",
-    "attended_label",  # retired: a task's `mode` field says it is attended, the setting does nothing
+    "attended_label",  # retired: the setting does nothing
 }
 #: The keys that once ran a command or imported a function for the board. The loader refuses each: a policy bound
 #: through the API does what each did.
