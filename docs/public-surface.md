@@ -73,7 +73,7 @@ count each lane move when it is appended (`started` counts a task's first entry 
 `sendbacks` Review back to work or Ready), `starpulse_board_{cycle,merge_latency,working,lead}_seconds{type,kind,size}`
 are histograms observed at each entry into Done (first In Progress, last Review entry, time In Progress, and first lane entry to
 Done), and `starpulse_board_open_tasks{lane,held_by_person,dependency_gated}`, `starpulse_board_waiting_depth_tasks{depth}`,
-`starpulse_board_waiting_depth_max` and `starpulse_board_stale_waiting_tasks` count the open board at the scrape. The counters carry on across a worker replacement.
+`starpulse_board_waiting_depth_max`, `starpulse_board_stale_waiting_tasks` and `starpulse_board_open_asks` (open tasks holding an operator ask) count the open board at the scrape. The counters carry on across a worker replacement.
 `starpulse_task_phase_seconds{phase,kind,size,effort,model}` is a histogram observed once when a task reaches Done: the
 seconds it held the working lane since its last Done in each phase of the `[board] phase_machine` (`implement`, `qa`,
 `deliver`, `review_fix`; a resumed task continues in the phase it left), under the task's `kind`, `size` and `effort`

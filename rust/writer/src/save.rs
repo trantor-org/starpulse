@@ -1,0 +1,241 @@
+//! A stored task's edit, move or criterion check: the caller composes its row, from the one it read at `head`, and the
+//! writer judges the guard's rules over the store as it stands, then saves the row, its criteria, dependencies and
+//! comments, and queues what follows. A task that moved past `head` is refused, for the caller to read again.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use rusqlite::types::Value as Sql;
+use rusqlite::{OptionalExtension, Transaction, params_from_iter};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::board::{self, Stored};
+use crate::create::{
+    DOCUMENTS, NUMBERS, TEXTS, add_comment, child_rows, mark_done, newest, raise, state_of,
+};
+use crate::events;
+use crate::guard::{Config, Task};
+use crate::machines::Machines;
+use crate::refusal::Invalid;
+use crate::runs;
+use crate::store::{Cache, loaded};
+use crate::task_write::now;
+use crate::writes::{Stop, to_text};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SaveTask {
+    board: Config,
+    /// The task's key, and the row version the caller composed its write over.
+    task: String,
+    head: i64,
+    actor: String,
+    /// Who the row names as writer.
+    by: String,
+    /// The policy actions that led to the write, "" for a person's.
+    depth: String,
+    /// The task as the caller read it, and as the write leaves it, as the guard's rules judge them.
+    earlier: Option<Judged>,
+    after: Judged,
+    typed: Map<String, Value>,
+    /// The row the write's events fold to.
+    row: Map<String, Value>,
+    milestone: String,
+    /// The `(type, payload)` of each event the write appends, and the fields it sets.
+    events: Vec<(String, Value)>,
+    fields: Vec<String>,
+    /// The comments the events add, as `{at, actor, text}`.
+    comments: Vec<Map<String, Value>>,
+    /// Whether the criteria and dependency rows are saved from the row.
+    children: bool,
+    moved: Option<Moved>,
+    /// Whether the card's phase is restated: the task is, or was, in the working lane.
+    phase: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Judged {
+    front: Map<String, Value>,
+    body: String,
+}
+
+/// The lane the write moves the task to; the feed records the move in the lane history once it is answered.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Moved {
+    lane: String,
+    status: String,
+}
+
+fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
+    let shown = stored.map_or_else(|| "none".to_owned(), |version| version.to_string());
+    Stop::Invalid(Invalid::new(
+        "stale_version",
+        format!("{task} moved from {head} to {shown}"),
+    ))
+}
+
+impl SaveTask {
+    /// Save the write, answering `{version, warnings}`.
+    pub(crate) fn apply(
+        &self,
+        transaction: &Transaction,
+        machines: &mut Machines,
+        cache: &mut Cache,
+    ) -> Result<Value, Stop> {
+        let held = board::version(transaction, &self.task)?;
+        if held != Some(self.head) {
+            return Err(stale(&self.task, self.head, held));
+        }
+        let warnings = self.judge(transaction, cache)?;
+        let uuid = board::found(transaction, &self.task)?
+            .ok_or_else(|| Stop::Malformed(format!("{} is not on the board", self.task)))?;
+        let at = runs::stored(transaction, now())?;
+        let version = self.head + i64::try_from(self.events.len()).unwrap_or(0);
+        self.update(transaction, &uuid, &at, version)?;
+        if self.children {
+            self.save_children(transaction, &uuid)?;
+        }
+        self.add_comments(transaction, &uuid)?;
+        mark_done(transaction, &uuid)?;
+        if !self.events.is_empty() {
+            let events = (self.head + 1..).zip(&self.events);
+            let events = events.map(|(at, (kind, payload))| (at, kind.as_str(), payload.clone()));
+            raise(
+                transaction,
+                (&self.depth, &self.actor),
+                (&self.task, &uuid),
+                &self.fields,
+                events.collect(),
+            )?;
+        }
+        if self.phase {
+            events::restate_phase(transaction, machines, &self.task)?;
+        }
+        Ok(json!({ "version": version, "warnings": warnings }))
+    }
+
+    /// The warnings of the board's rules on the write, or why they refuse it.
+    fn judge(&self, db: &Transaction, cache: &mut Cache) -> Result<Vec<String>, Stop> {
+        let rules = loaded(db, cache)?.map_err(Stop::Malformed)?;
+        let conflicts = HashMap::new();
+        let board = Stored {
+            db,
+            config: &self.board,
+            conflicts: &conflicts,
+            failed: RefCell::new(None),
+        };
+        let task = |judged: &Judged| Task {
+            front: judged.front.clone(),
+            body: judged.body.clone(),
+        };
+        let earlier = self.earlier.as_ref().map(task);
+        let judged = rules.judge(
+            &self.board,
+            &board,
+            earlier.as_ref(),
+            task(&self.after),
+            &self.typed,
+            &self.actor,
+        );
+        if let Some(error) = board.failed.into_inner() {
+            return Err(error.into());
+        }
+        let (verdict, _) = judged.map_err(Stop::Malformed)?;
+        if !verdict.ok {
+            let mut invalid = Invalid::new("rule_refused", verdict.message);
+            invalid.skill = verdict.skill;
+            return Err(invalid.into());
+        }
+        Ok(verdict.warnings)
+    }
+
+    fn update(&self, db: &Transaction, uuid: &str, at: &str, version: i64) -> Result<(), Stop> {
+        let text =
+            |value: Option<&str>| value.map_or(Sql::Null, |value| Sql::Text(value.to_owned()));
+        let milestone: Option<String> = db
+            .query_row(
+                "SELECT id FROM milestones WHERE \"key\" = ?1",
+                [&self.milestone],
+                |found| found.get(0),
+            )
+            .optional()?;
+        let mut columns: Vec<(&str, Sql)> = vec![
+            ("version", Sql::Integer(version)),
+            ("seq", Sql::Integer(newest(db)? + (version - self.head))),
+            ("updated_on", Sql::Text(at.to_owned())),
+            ("updated_by", Sql::Text(self.by.clone())),
+            ("milestone_id", text(milestone.as_deref())),
+        ];
+        if let Some(moved) = &self.moved {
+            let state = state_of(db, &moved.lane, &moved.status)?;
+            let done: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id = ?1 AND role = 'done')",
+                [&state],
+                |found| found.get(0),
+            )?;
+            columns.push(("state_id", text(state.as_deref())));
+            columns.push(("entered_on", Sql::Text(at.to_owned())));
+            columns.push((
+                "completed_on",
+                if done {
+                    Sql::Text(at.to_owned())
+                } else {
+                    Sql::Null
+                },
+            ));
+        }
+        for name in TEXTS {
+            columns.push((name, text(self.row.get(name).and_then(Value::as_str))));
+        }
+        for name in NUMBERS {
+            let held = self.row.get(name).and_then(Value::as_i64);
+            columns.push((name, held.map_or(Sql::Null, Sql::Integer)));
+        }
+        for name in DOCUMENTS {
+            let held = self.row.get(name).unwrap_or(&Value::Null);
+            columns.push((name, Sql::Text(to_text(held))));
+        }
+        let set: Vec<String> = columns
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| format!("\"{name}\" = ?{}", at + 2))
+            .collect();
+        let values = std::iter::once(Sql::Text(uuid.to_owned()))
+            .chain(columns.into_iter().map(|(_, value)| value));
+        db.execute(
+            &format!("UPDATE tasks SET {} WHERE id = ?1", set.join(", ")),
+            params_from_iter(values),
+        )?;
+        Ok(())
+    }
+
+    /// Make the task's criteria and dependency rows the ones its row lists.
+    fn save_children(&self, db: &Transaction, uuid: &str) -> Result<(), Stop> {
+        let listed = |name: &str| self.row.get(name).and_then(Value::as_array);
+        let dependencies: Vec<String> = listed("dependencies")
+            .into_iter()
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect();
+        let marks = self.row.get("dependency_kinds").and_then(Value::as_object);
+        child_rows(
+            db,
+            uuid,
+            listed("criteria").map_or(&[], Vec::as_slice),
+            &dependencies,
+            marks.unwrap_or(&Map::new()),
+        )?;
+        Ok(())
+    }
+
+    fn add_comments(&self, db: &Transaction, uuid: &str) -> Result<(), Stop> {
+        for note in &self.comments {
+            let text = |name: &str| note[name].as_str().unwrap_or_default();
+            add_comment(db, uuid, (text("at"), text("actor"), text("text")))?;
+        }
+        Ok(())
+    }
+}

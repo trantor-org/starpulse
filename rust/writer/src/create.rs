@@ -89,7 +89,7 @@ pub(crate) struct Judged {
     verdicts: Vec<Option<(String, Verdict, Task)>>,
 }
 
-const TEXTS: [&str; 22] = [
+pub(crate) const TEXTS: [&str; 22] = [
     "title",
     "type",
     "priority",
@@ -113,8 +113,8 @@ const TEXTS: [&str; 22] = [
     "notes",
     "final_summary",
 ];
-const NUMBERS: [&str; 2] = ["size", "plan_revisions"];
-const DOCUMENTS: [&str; 14] = [
+pub(crate) const NUMBERS: [&str; 2] = ["size", "plan_revisions"];
+pub(crate) const DOCUMENTS: [&str; 14] = [
     "start_criteria",
     "ask",
     "frozen",
@@ -132,7 +132,7 @@ const DOCUMENTS: [&str; 14] = [
 ];
 
 /// The position of the row written last: every task write moves it on.
-fn newest(db: &Connection) -> rusqlite::Result<i64> {
+pub(crate) fn newest(db: &Connection) -> rusqlite::Result<i64> {
     db.prepare_cached("SELECT coalesce(max(seq), 0) FROM tasks")?
         .query_row([], |row| row.get(0))
 }
@@ -695,12 +695,12 @@ impl Filing<'_> {
         let dependencies: Vec<String> = item.dependencies.iter().chain(waits).cloned().collect();
         seed.insert("dependencies".to_owned(), json!(dependencies));
         let now = now();
-        let state = self.state(&item.lane, &item.status)?;
+        let state = state_of(db, &item.lane, &item.status)?;
         insert(db, item, key, &uuid, state.as_deref(), &row, now)?;
         children(db, &uuid, key, &row, &dependencies)?;
         raise(
             db,
-            item,
+            (&item.depth, &item.actor),
             (key, &uuid),
             &["TaskCreated".to_owned(), "TaskKeyed".to_owned()],
             vec![
@@ -713,29 +713,6 @@ impl Filing<'_> {
         }
         self.moved(item, key, now)?;
         Ok(())
-    }
-
-    /// The id of the board state of the new task's lane, declared with no role when the machine has none.
-    fn state(&self, lane: &str, status: &str) -> rusqlite::Result<Option<String>> {
-        if status.is_empty() {
-            return Ok(None);
-        }
-        let db = self.transaction;
-        let board = machine_id(db, "board")?;
-        let find = || {
-            db.query_row(
-                "SELECT id FROM machine_states WHERE machine_id = ?1 AND \
-                 (key = ?2 OR lower(label) = lower(?3) OR lower(key) = lower(?3)) ORDER BY key != ?2 LIMIT 1",
-                [board.as_str(), lane, status],
-                |row| row.get(0),
-            )
-            .optional()
-        };
-        if let Some(found) = find()? {
-            return Ok(Some(found));
-        }
-        declare_state(db, &board, status)?;
-        find()
     }
 
     /// Record the move into the lane the task is created in.
@@ -858,38 +835,14 @@ fn children(
     row: &Map<String, Value>,
     dependencies: &[String],
 ) -> rusqlite::Result<()> {
-    for item in row
-        .get("criteria")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        db.prepare_cached(
-            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        )?
-        .execute(params![
-            uuid,
-            item["kind"].as_str(),
-            item["n"].as_i64(),
-            item["text"].as_str(),
-            truthy(&item["checked"]),
-            item["evidence"].as_str().unwrap_or_default(),
-            Uuid::now_v7().to_string(),
-        ])?;
-    }
-    let mut targets: Vec<String> = Vec::new();
-    for name in dependencies {
-        if let Some(target) = board::found(db, name)?
-            && target != uuid
-            && !targets.contains(&target)
-        {
-            targets.push(target);
-        }
-    }
-    for (n, target) in (0_i64..).zip(&targets) {
-        depend(db, uuid, target, n)?;
-    }
+    let criteria = row.get("criteria").and_then(Value::as_array);
+    child_rows(
+        db,
+        uuid,
+        criteria.map_or(&[], Vec::as_slice),
+        dependencies,
+        &Map::new(),
+    )?;
     mark_done(db, uuid)?;
     for (table, extra) in [
         ("machine_events", ""),
@@ -948,11 +901,7 @@ fn edited(
         )?;
         depend(db, uuid, &target, n)?;
     }
-    db.execute(
-        "INSERT INTO task_comments (task_id, n, at, actor, text, id) SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5 \
-         FROM task_comments WHERE task_id = ?1",
-        params![uuid, at, item.actor, comment, Uuid::now_v7().to_string()],
-    )?;
+    add_comment(db, uuid, (&at, &item.actor, comment))?;
     let seq = newest(db)? + 2;
     let version: i64 = db.query_row(
         "UPDATE tasks SET version = version + 2, seq = ?2, updated_on = ?3, updated_by = ?4 WHERE id = ?1 \
@@ -966,7 +915,7 @@ fn edited(
     names.sort();
     raise(
         db,
-        item,
+        (&item.depth, &item.actor),
         (key, uuid),
         &names,
         vec![
@@ -978,7 +927,7 @@ fn edited(
 }
 
 /// Make the task `uuid` wait on `target`, its `n`th dependency.
-fn depend(db: &Connection, uuid: &str, target: &str, n: i64) -> rusqlite::Result<()> {
+pub(crate) fn depend(db: &Connection, uuid: &str, target: &str, n: i64) -> rusqlite::Result<()> {
     db.prepare_cached(
         "INSERT INTO task_dependencies (task_id, depends_on_task_id, n, kind, source, id) \
          VALUES (?1, ?2, ?3, 'task', NULL, ?4)",
@@ -988,7 +937,7 @@ fn depend(db: &Connection, uuid: &str, target: &str, n: i64) -> rusqlite::Result
 }
 
 /// Restate `done` on the dependency rows of the task `uuid` and on those of the tasks waiting on it.
-fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
+pub(crate) fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
     db.execute(
         "UPDATE task_dependencies SET done = NOT done WHERE (task_id = ?1 OR depends_on_task_id = ?1) AND done IS NOT \
          (SELECT t.archived_on IS NOT NULL OR EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id \
@@ -1000,9 +949,9 @@ fn mark_done(db: &Connection, uuid: &str) -> rusqlite::Result<()> {
 
 /// Queue the change entry of a task write and, while a policy is on, the moment each of its `events` raises, each a
 /// `(version, type, payload)`; `changed` names the fields set and the other events.
-fn raise(
+pub(crate) fn raise(
     db: &Transaction,
-    item: &NewTask,
+    (depth, actor): (&str, &str),
     (key, uuid): (&str, &str),
     changed: &[String],
     events: Vec<(i64, &str, Value)>,
@@ -1022,15 +971,123 @@ fn raise(
     for (version, kind, payload) in events.into_iter().filter(|_| on) {
         let mut fields =
             json!({ "task": uuid, "type": kind, "payload": payload, "version": version });
-        if let Ok(depth) = item.depth.parse::<u64>() {
+        if let Ok(depth) = depth.parse::<u64>() {
             fields["depth"] = json!(depth);
         }
         let id = format!("moment:{}", Uuid::now_v7().simple());
         events::queue(db, "task:moments", &id, &fields)?;
     }
-    let fields =
-        json!({ "task": key, "writer": item.actor, "fields": changed, "version": version });
+    let fields = json!({ "task": key, "writer": actor, "fields": changed, "version": version });
     let id = format!("task:changes:{}", Uuid::now_v7().simple());
     events::queue(db, "task:changes", &id, &fields)?;
+    Ok(())
+}
+
+/// The id of the board state of `lane`, declared with no role when the machine has none.
+pub(crate) fn state_of(
+    db: &Connection,
+    lane: &str,
+    status: &str,
+) -> rusqlite::Result<Option<String>> {
+    if status.is_empty() {
+        return Ok(None);
+    }
+    let board = machine_id(db, "board")?;
+    let find = || {
+        db.query_row(
+            "SELECT id FROM machine_states WHERE machine_id = ?1 AND \
+             (key = ?2 OR lower(label) = lower(?3) OR lower(key) = lower(?3)) ORDER BY key != ?2 LIMIT 1",
+            [board.as_str(), lane, status],
+            |row| row.get(0),
+        )
+        .optional()
+    };
+    if let Some(found) = find()? {
+        return Ok(Some(found));
+    }
+    declare_state(db, &board, status)?;
+    find()
+}
+
+/// Add `text` to the comments of the task `uuid`, numbered after the ones it holds.
+pub(crate) fn add_comment(
+    db: &Connection,
+    uuid: &str,
+    (at, actor, text): (&str, &str, &str),
+) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO task_comments (task_id, n, at, actor, text, id) SELECT ?1, coalesce(max(n), 0) + 1, ?2, ?3, ?4, ?5 \
+         FROM task_comments WHERE task_id = ?1",
+        params![uuid, at, actor, text, Uuid::now_v7().to_string()],
+    )?;
+    Ok(())
+}
+
+/// Make the criteria and dependency rows of the task `uuid` the ones `criteria` and `dependencies` list, `marks` naming
+/// the kind and source of a dependency by its lowercased key.
+pub(crate) fn child_rows(
+    db: &Connection,
+    uuid: &str,
+    criteria: &[Value],
+    dependencies: &[String],
+    marks: &Map<String, Value>,
+) -> rusqlite::Result<()> {
+    let mut kept = Vec::new();
+    for item in criteria {
+        db.prepare_cached(
+            "INSERT INTO task_criteria (task_id, kind, n, text, checked, evidence, id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (task_id, kind, n) DO UPDATE SET \
+             text = excluded.text, checked = excluded.checked, evidence = excluded.evidence",
+        )?
+        .execute(params![
+            uuid,
+            item["kind"].as_str(),
+            item["n"].as_i64(),
+            item["text"].as_str(),
+            truthy(&item["checked"]),
+            item["evidence"].as_str().unwrap_or_default(),
+            Uuid::now_v7().to_string(),
+        ])?;
+        kept.push(json!([item["kind"], item["n"]]));
+    }
+    db.execute(
+        "DELETE FROM task_criteria WHERE task_id = ?1 AND (kind, n) NOT IN \
+         (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?2))",
+        params![uuid, to_text(&kept)],
+    )?;
+    let mut targets: Vec<(String, Option<&Value>)> = Vec::new();
+    for name in dependencies {
+        if let Some(target) = board::found(db, name)?
+            && target != uuid
+            && !targets.iter().any(|(held, _)| *held == target)
+        {
+            targets.push((target, marks.get(&name.to_lowercase())));
+        }
+    }
+    for (n, (target, mark)) in (0_i64..).zip(&targets) {
+        let kind = mark
+            .and_then(|mark| mark["kind"].as_str())
+            .unwrap_or("task");
+        let source = mark.and_then(|mark| mark["source"].as_str());
+        db.prepare_cached(
+            "INSERT INTO task_dependencies (task_id, depends_on_task_id, n, kind, source, id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (task_id, depends_on_task_id) DO UPDATE SET \
+             n = excluded.n, kind = excluded.kind, source = excluded.source",
+        )?
+        .execute(params![
+            uuid,
+            target,
+            n,
+            kind,
+            source,
+            Uuid::now_v7().to_string()
+        ])?;
+    }
+    let kept: Vec<&String> = targets.iter().map(|(target, _)| target).collect();
+    db.execute(
+        "DELETE FROM task_dependencies WHERE task_id = ?1 AND depends_on_task_id NOT IN \
+         (SELECT value FROM json_each(?2))",
+        params![uuid, to_text(&kept)],
+    )?;
     Ok(())
 }

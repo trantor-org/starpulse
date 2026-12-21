@@ -48,7 +48,7 @@ from starpulse.board.adapters.native_scan import (
     BacklogConfig,
     _strings,
 )
-from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, revises_plan
+from starpulse.board.adapters.task_history import ARCHIVED_PREFIX, TaskHistory, appended, judging, revises_plan
 from starpulse.board.adapters.task_view import TaskView
 from starpulse.board.model import criteria, rules, write_steps
 from starpulse.board.model.guard import Guard
@@ -186,15 +186,21 @@ def _land(
     write_steps.step("guard")
     if audit or not judged.ok:
         return judged
+    judged_over = {
+        "earlier": None if earlier is None else {"front": dict(earlier.front), "body": earlier.body},
+        "after": {"front": _plain(frontmatter), "body": text},
+        "typed": _typed(record),
+    }
     try:
-        _commit(
-            task,
-            record,
-            actor,
-            was,
-            head,
-            shelf.spelled.key_of(frontmatter.get("status")) != shelf.done,
-        )
+        with judging(judged_over):
+            _commit(
+                task,
+                record,
+                actor,
+                was,
+                head,
+                shelf.spelled.key_of(frontmatter.get("status")) != shelf.done,
+            )
     except StaleVersion:
         return _STALE
     write_steps.step("land")

@@ -26,6 +26,7 @@ mod refusal;
 mod rules;
 mod runner;
 mod runs;
+mod save;
 mod scheduler;
 mod schema;
 mod server;

@@ -80,15 +80,10 @@ class Filing:
         """The key of the lane `status` names, else the status itself."""
         return self._roles.key_of(status) or status
 
-    def send(self, tasks: list[dict[str, Any]], since: float) -> list[dict[str, Any]] | None:
-        """What the writer answered for each of `tasks`, None when no writer holds the store."""
-        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
-        from starpulse.event_log.writer.writes import CreateTasks  # noqa: PLC0415 -- same
-
-        engine = self._history.engine
-        assert engine is not None
+    def board(self) -> dict[str, Any]:
+        """The board's lanes, statuses and rules as the writer's `Config` takes them."""
         guard, roles = self._guard, self._roles
-        board = {
+        return {
             "names": roles.names(),
             "statuses": dict(self._spelled),
             "done": roles.done,
@@ -99,6 +94,16 @@ class Filing:
             "matrix": guard.matrix,
             "warn_actors": sorted(guard.warn_actors),
         }
+
+    def send(self, tasks: list[dict[str, Any]], since: float) -> list[dict[str, Any]] | None:
+        """What the writer answered for each of `tasks`, None when no writer holds the store."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+        from starpulse.event_log.writer.writes import CreateTasks  # noqa: PLC0415 -- same
+
+        engine = self._history.engine
+        assert engine is not None
+        roles = self._roles
+        board = self.board()
         blockable = (roles.ready, roles.waiting, roles.working, roles.review, roles.attention)
         write = CreateTasks(
             board=board,
