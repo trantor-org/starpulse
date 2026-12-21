@@ -16,7 +16,7 @@ if TYPE_CHECKING:  # annotation only
     from starpulse.pulls.adapters.outbound.pulls import PullStore
 
 #: The deliver states after its pull request opened.
-_DELIVERED = frozenset({"pr_opened", "ci_green", "pr_ready"})
+_DELIVERED = frozenset({"pr_opened", "pr_ready"})
 
 
 def _run_ended(delivery: Mapping[str, Any]) -> bool:

@@ -3,11 +3,11 @@ import { glideStarts, hits, ledgerTop, reach, type LedgerFrame, type LedgerLabel
 import { held } from "../../tests/ledgerOf";
 
 // The live In Progress machine: one spine, Checkpointed reachable straight from Worktree ready or through Red proven.
-const ids = ["start", "worktree_ready", "red_proven", "green", "checkpointed", "docs_reconciled", "lint_green", "committed", "pushed", "pr_opened", "ci_green", "pr_ready", "review_recorded", "needs_attention"];
+const ids = ["start", "worktree_ready", "red_proven", "green", "checkpointed", "docs_reconciled", "lint_green", "committed", "pushed", "pr_opened", "pr_ready", "review_recorded", "needs_attention"];
 const name = (id: string) => id.replace(/^./, (c) => c.toUpperCase()).replace(/_/g, " ");
 const edges = [
   "start>worktree_ready", "worktree_ready>red_proven", "worktree_ready>checkpointed", "red_proven>green", "green>checkpointed", "checkpointed>docs_reconciled", "docs_reconciled>lint_green",
-  "lint_green>committed", "committed>pushed", "pushed>pr_opened", "pr_opened>ci_green", "pr_opened>needs_attention", "ci_green>needs_attention", "ci_green>pr_ready", "pr_ready>review_recorded",
+  "lint_green>committed", "committed>pushed", "pushed>pr_opened", "pr_opened>needs_attention", "pr_opened>pr_ready", "pr_ready>review_recorded",
 ];
 const TASKS = { worktree_ready: 9, checkpointed: 27, docs_reconciled: 9, lint_green: 2, pushed: 6, pr_opened: 29 };
 
@@ -63,7 +63,7 @@ describe("the machine ledger's top", () => {
 
   it("lays every state in the same place whatever tasks sit on it, and every name too while the orbits keep to their room", () => {
     const f = frame(125, 1600), still = ledgerTop({ ...machine(6), tasks: {} }, f);
-    const moves: Record<string, number>[] = [{ start: 29 }, { start: 1 }, { ...TASKS, pr_opened: 28, ci_green: 1 }, { spike_run: 4, checkpointed: 40 }];
+    const moves: Record<string, number>[] = [{ start: 29 }, { start: 1 }, { ...TASKS, pr_opened: 28, pr_ready: 1 }, { spike_run: 4, checkpointed: 40 }];
     for (const tasks of moves) {
       const moved = ledgerTop({ ...machine(6), tasks }, f);
       expect(moved.hdrB).toBe(still.hdrB);
