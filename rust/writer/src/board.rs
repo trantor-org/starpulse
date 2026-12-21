@@ -24,11 +24,11 @@ static BOARD_DOC: LazyLock<Pattern> = LazyLock::new(|| {
 
 /// Whether a task row is archived: it holds a final state, or, on a Board that declares none, it has an archive time and
 /// is not Done.
-const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'final') OR \
+pub(crate) const ARCHIVED: &str = "(EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'final') OR \
     (t.archived_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM machine_states s WHERE s.id = t.state_id AND s.role = 'done') \
     AND NOT EXISTS (SELECT 1 FROM machine_states s JOIN machines m ON m.id = s.machine_id \
     WHERE m.name = 'board' AND s.role = 'final')))";
-const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
+pub(crate) const DEPENDENCIES: &str = "(SELECT json_group_array(target.\"key\" ORDER BY d.n) FROM task_dependencies d \
     JOIN tasks target ON target.id = d.depends_on_task_id WHERE d.task_id = t.id)";
 
 /// The UUID of the row `task` names: by its key or UUID, then by an alias, then by its key in any case.

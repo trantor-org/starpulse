@@ -401,7 +401,7 @@ fn phase_of(
 }
 
 /// Set the card of task `key` from the machine rows it holds; null off the working lane.
-fn restate_phase(
+pub(crate) fn restate_phase(
     transaction: &Transaction,
     machines: &mut Machines,
     key: &str,

@@ -20,6 +20,7 @@ from starpulse.board.model.writes import (
     TASK_ACTOR,
     LaneRequest,
     Written,
+    chain_depth,
     requesting,
     seeding,
 )
@@ -72,6 +73,7 @@ from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.task_events import FrozenRequest, SeedCleared, SeedReopened
 from starpulse.contracts.writer import writer
 from starpulse.machine_engine.model.state_roles import StateRoles
+from starpulse.views.application.commands.create_filing import NEW_TASK, Filed, file_by_writer
 from starpulse.views.application.commands.guard import (
     EDIT_LOCK,
     REPLAY_WAIT_S,
@@ -648,13 +650,21 @@ def _claim_check(spec: CreateRequest, into: _Into) -> Callable[[], Refusal | Non
     of the check for the write: why the session may not file a task as held by it, asked before the create so a refused
     one leaves no task."""
     session = who_of(spec).session
+    barred = _claim_barred(spec, session, into)
+    if barred is not None or into.feed is None:
+        return lambda: barred
+    feed = into.feed
+    return lambda: holding_refusal(feed, NEW_TASK, session)
+
+
+def _claim_barred(spec: CreateRequest, session: str, into: _Into) -> Refusal | None:
+    """Why `spec`'s claim is refused for a reason that needs no store."""
     if into.feed is None or into.dispatch is None:
-        return NoDispatchEvents(claim=True).refused
-    feed, roles, status, task = into.feed, into.feed.roles, spec.status, "the new task"
+        return NoDispatchEvents(claim=True).refused()
+    roles, status = into.feed.roles, spec.status
     if roles.ready is None or (status and roles.key_of(status) not in (roles.ready, roles.attention, roles.working)):
-        return UnclaimableLane().refused
-    refused = claimer_refusal(task, session, False, into.entrypoint, into.live)
-    return lambda: refused or holding_refusal(feed, task, session)
+        return UnclaimableLane().refused()
+    return claimer_refusal(NEW_TASK, session, False, into.entrypoint, into.live)
 
 
 def _locked(error: OperationalError) -> Refusal:
@@ -740,13 +750,18 @@ def _filed(
     return written.output
 
 
-def _settled(spec: CreateRequest, task: str, into: _Into) -> Created:
+def _settled(spec: CreateRequest, task: str, into: _Into, waits: Mapping[str, str] | None = None) -> Created:
     """`task`, filed for `spec`, added to the dependencies of each task its `blocks` names, and its `claim` published;
-    what could not be done is named under `unblocked` and `unheld`."""
+    what could not be done is named under `unblocked` and `unheld`. With `waits`, the store's writer made the blocked
+    tasks wait in the create's own write, and `waits` names the ones it could not."""
     who, feed, board = who_of(spec), into.feed, into.board
     left: dict[str, Any] = {}  # what could not be done: a field the answer omits when nothing was
     if spec.blocks and feed is not None and board is not None:
-        if unblocked := block_tasks(feed, task, spec.blocks, who, board.read, board.edit):
+        if (
+            unblocked := waits
+            if waits is not None
+            else block_tasks(feed, task, spec.blocks, who, board.read, board.edit)
+        ):
             left["unblocked"] = unblocked
         write_steps.step("blocks")
     if spec.claim and feed is not None:
@@ -758,12 +773,52 @@ def _settled(spec: CreateRequest, task: str, into: _Into) -> Created:
     return Created(task=task, **left)
 
 
+def _by_writer(specs: Sequence[CreateRequest], into: _Into, replays: Replays | None) -> list[Created | Refusal] | None:
+    """`_creates` with the store's writer filing them; None when this process files them itself."""
+    board, feed = into.board, into.feed
+    if board is None or feed is None or board.filing() is None:
+        return None
+    keys = [] if replays is None else [spec.request_key for spec in specs if spec.request_key]
+    first: dict[str, int] = {}
+    with nullcontext(dict[str, Any]()) if replays is None else replays.holding(keys) as kept:
+        sent: list[Filed] = []
+        for at, spec in enumerate(specs):
+            who = who_of(spec)  # names the writer, whom `writer` and the row then answer to
+            barred = _claim_barred(spec, who.session, into) if spec.claim else None
+            key = None if replays is None else spec.request_key
+            repeats = None if key is None or (earlier := first.setdefault(key, at)) == at else earlier
+            held = None if key is None else kept.get(key)
+            sent.append(Filed(spec, who, writer(), chain_depth(), _create_details(spec), barred, held, repeats))
+        try:
+            answers = file_by_writer(sent, board, feed, again_since())
+        except OperationalError as error:
+            raise _locked(error) from error
+        if answers is None:
+            return None
+        for key, answer in zip((one.spec.request_key for one in sent), answers, strict=True):
+            if key is not None and not isinstance(answer, Refusal):
+                kept[key] = answer.task
+    write_steps.step("land")
+    made: list[Created | Refusal] = []
+    for one, answer in zip(sent, answers, strict=True):
+        if isinstance(answer, Refusal):
+            made.append(answer)
+            continue
+        earlier = None if one.repeats is None else answers[one.repeats]
+        replayed = one.filed is not None or (not isinstance(earlier, Refusal | None) and earlier.task == answer.task)
+        made.append(Created(task=answer.task) if replayed else _settled(one.spec, answer.task, into, answer.unblocked))
+    return made
+
+
 def _creates(specs: Sequence[CreateRequest], into: _Into, replays: Replays | None) -> list[Created | Refusal]:
     """File `specs` in one write transaction under one write lock, each in a savepoint of it, so a refused one leaves the
     others filed, then do each filed one's `blocks` and `claim` once it commits: per spec, in order, its answer or its
     refusal. A `dependsOnNew` position names an earlier spec's task, and a session claims one task of them.
 
-    With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more."""
+    With `replays`, a spec's `request_key` an earlier send carried answers that send's task and files nothing more.
+    A process that routes to the store's writer has it file them (`_by_writer`)."""
+    if (answers := _by_writer(specs, into, replays)) is not None:
+        return answers
     # before the write lock: a session question leaves the store, and every other write waits behind the lock's holder
     claims = [_claim_check(spec, into) if spec.claim else None for spec in specs]
     cohort = len(specs) > 1

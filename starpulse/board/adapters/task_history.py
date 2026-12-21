@@ -382,6 +382,11 @@ class TaskHistory:
 
         return run
 
+    @property
+    def engine(self) -> Engine | None:
+        """The store's engine; None before the History is attached."""
+        return self._engine
+
     def writing(self) -> AbstractContextManager[Any]:
         """A block whose History writes on this thread land in one write transaction (`pinned.writing`); none before the
         History is attached."""

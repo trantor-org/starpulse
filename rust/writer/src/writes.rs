@@ -7,11 +7,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::create::CreateTasks;
 use crate::machines::Machines;
 use crate::refusal::Invalid;
+use crate::store::Cache;
 use crate::task_write::TaskWrite;
 use crate::{
-    adapters, events, harness, history, links, preferences, pulls, runs, scheduler, sessions,
+    adapters, create, events, harness, history, links, preferences, pulls, runs, scheduler,
+    sessions,
 };
 
 /// Why a write was not made.
@@ -51,6 +54,7 @@ pub(crate) enum Write {
     AdapterConfig(AdapterConfig),
     /// Judged before its batch; no task write keeps a row of it yet.
     Judged(Box<TaskWrite>),
+    CreateTasks(Box<CreateTasks>),
     AppendRun(AppendRun),
     ImportRuns(ImportRuns),
     AppendEvent(AppendEvent),
@@ -78,6 +82,7 @@ impl Write {
             "patch_harness_config" => typed(record).map(Self::HarnessConfig),
             "put_adapter_config" => typed(record).map(Self::AdapterConfig),
             "judge_task_write" => typed(record).map(Self::Judged),
+            "create_tasks" => typed(record).map(Self::CreateTasks),
             "append_run" => typed(record).map(Self::AppendRun),
             "import_runs" => typed(record).map(Self::ImportRuns),
             "append_event" => typed(record).map(Self::AppendEvent),
@@ -100,10 +105,17 @@ impl Write {
         }
     }
 
+    /// Whether its rules are read before its batch.
+    pub(crate) fn prejudged(&self) -> bool {
+        matches!(self, Self::Judged(_) | Self::CreateTasks(_))
+    }
+
     pub(crate) fn apply(
         &self,
         transaction: &Transaction,
         machines: &mut Machines,
+        rules: &mut Cache,
+        judged: Option<create::Judged>,
     ) -> Result<Value, Stop> {
         let made = match self {
             Self::SchedulerSettings(record) => scheduler::put(transaction, &record.changes.named()),
@@ -146,6 +158,9 @@ impl Write {
                 &record.updated_on,
             ),
             Self::Judged(_) => Ok(()),
+            Self::CreateTasks(record) => {
+                return record.apply(transaction, machines, rules, judged);
+            }
             Self::AppendRun(record) => runs::publish(transaction, &record.event_id, &record.entry),
             Self::ImportRuns(record) => {
                 runs::import(transaction, &record.instance, &record.entries)

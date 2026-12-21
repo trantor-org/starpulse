@@ -10,7 +10,7 @@ use crate::rules::strip;
 const RENDER_APPROVAL: &str = "operator approved the render:";
 
 /// On entering `lane`, a task with no `field` takes its matrix cell's.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Effect {
     lane: String,
     field: String,

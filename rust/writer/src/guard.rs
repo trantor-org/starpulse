@@ -14,7 +14,7 @@ use crate::rules::{self, Board, Explain, Primitive, Record, strip};
 const TASK_ACTOR: &str = "starpulse/task-actor";
 
 /// What the caller's board declares, which no table holds.
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Config {
     /// The key of the state each name (label, alias or key, lower case) spells.

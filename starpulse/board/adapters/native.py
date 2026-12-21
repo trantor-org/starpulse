@@ -22,6 +22,7 @@ from sqlalchemy.engine import Engine
 
 from starpulse.board.adapters import native_docs, stored_milestones
 from starpulse.board.adapters.native_doc_index import index_of
+from starpulse.board.adapters.native_filing import Filing
 from starpulse.board.adapters.native_reads import _archived_from, _served, _standing, _state_from, _statuses
 from starpulse.board.adapters.native_record import (
     _set_front,
@@ -284,6 +285,8 @@ class NativeBoard:
     source: str
     """What the page says the Board is read from until the board is ready."""
 
+    _filing: Filing | None = None
+
     def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
@@ -421,7 +424,9 @@ class NativeBoard:
         self._assign = history.recorded(assign)
         self._filed_task = history.filed_again
         self._open_twin = history.open_twin
-        self._create = history.recorded(_creator(shelf, config, gate, link, bool(settings.get("cohort_milestone"))))
+        cohort = bool(settings.get("cohort_milestone"))
+        self._create = history.recorded(_creator(shelf, config, gate, link, cohort))
+        self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
         self._edit = edit_recorded
         self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
         self._comment = _commenter(shelf, history)
@@ -592,6 +597,10 @@ class NativeBoard:
         `acceptanceCriteria`); a caller in the same process may pass any other field `edit` sets. `cohort` says the task is
         one of a batch of two or more. A successful `Written.output` is the new task's id."""
         return self._create(title, details, actor=actor, cohort=cohort)
+
+    def filing(self) -> Filing | None:
+        """The creates the store's writer makes for this process; None when this process makes them itself."""
+        return self._filing if self._filing is not None and self._filing.routed() else None
 
     def one_write(self) -> AbstractContextManager[Any]:
         """A block whose creates and edits on this thread land in one write transaction under one write lock, each in a

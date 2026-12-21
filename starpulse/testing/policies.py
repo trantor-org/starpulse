@@ -25,12 +25,13 @@ def fresh_config(base: Path, host: Path, name: str = "store.sqlite") -> Config:
     return dataclasses.replace(load(host / "starpulse.toml", adapters=False), database_url=url)
 
 
-def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]]) -> int:
-    """Import the machine files of `host` into a fresh store in `base` and write each of `policies` over them; the count written.
+def written(base: Path, host: Path, policies: Iterable[Mapping[str, Any]], name: str = "store.sqlite") -> int:
+    """Import the machine files of `host` into a fresh store `name` in `base` and write each of `policies` over them;
+    the count written.
 
     Raises the server's refusal of the first policy it would not take.
     """
-    config = fresh_config(base, host)
+    config = fresh_config(base, host, name)
     machine_files.import_definitions(config, host)
     engine = EventLog(str(config.database_url)).engine
     count = 0

@@ -6,6 +6,7 @@
 mod adapters;
 mod ask_rules;
 mod board;
+mod create;
 mod criteria;
 mod described;
 mod entry;

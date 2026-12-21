@@ -49,6 +49,15 @@ class RecordsMixin:
         self._lanes = lanes
         self._lane_log = log
 
+    def lane_records(self) -> tuple[bool, bool]:
+        """Whether a board write records the lane it puts a task in, and whether it logs a `lane_events` entry of it."""
+        return self._lanes is not None, self._lane_log is not None
+
+    def lanes_committed(self) -> None:
+        """Wake the readers of the lane log after another process recorded a lane in the store."""
+        if self._lane_log is not None:
+            self._lane_log.committed()
+
     def alias(self, alias: str, task: str) -> None:
         """Answer `alias` with the task `task`: the read model holds no aliases."""
         self._aliases[alias] = task

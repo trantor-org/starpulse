@@ -20,6 +20,7 @@ __all__ = [
     "AddSpend",
     "AppendEvent",
     "BindSession",
+    "CreateTasks",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
@@ -221,6 +222,23 @@ class JudgeTaskWrite(Write):
     changes: dict[str, Any]
     board: dict[str, Any]
     conflicts: dict[str, str] = {}
+
+
+class CreateTasks(Write):
+    """File each of `tasks` in one transaction, each in a savepoint, so a refused one leaves the others: the writer draws
+    its key, checks it, judges it under the board rules and stores it. The answer, per task, is `{task, again}` or
+    `{refused, ...}`. `tasks` are the writer's `NewTask` records. It may be sent again: a task its session filed under
+    the title since `since` is answered instead of a second one."""
+
+    name: ClassVar[str] = "create_tasks"
+    repeatable: ClassVar[bool] = True
+    board: dict[str, Any]
+    prefix: str
+    cohort_milestone: bool
+    since: float
+    working: str | None
+    blockable: list[str]
+    tasks: list[dict[str, Any]]
 
 
 class AppendEvent(Write):
