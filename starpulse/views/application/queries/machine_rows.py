@@ -119,7 +119,11 @@ def rows_of_machine(
     named = list(dict.fromkeys(tasks))
     if open_only:
         opened = feed.open_keys()
-        named = [task for task in named if feed.locate(task)[0] in opened]
+        located = {task: feed.locate(task) for task in named}
+        # a name no Board task answers to stays, so the check below refuses it as it does without `open`
+        named = [
+            task for task, (key, board, archived, _) in located.items() if key in opened or not (board or archived)
+        ]
     placed = {name: feed.machine_rows(name, named) for name in (drawn if machine == EVERY else [machine])}
     held = set().union(*placed.values())
     unplaced = [task for task in named if any(task not in rows for rows in placed.values())]
