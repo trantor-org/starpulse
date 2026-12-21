@@ -138,7 +138,10 @@ class LaneTools:
         if self.unread:
             return BOARD_DOWN
         if self._task is None:
-            return "This session holds no task: it is served the board's reads and writes, and no lane's exit tools."
+            return (
+                "This session holds no task: it is served the board's reads and writes, and no lane's exit tools. "
+                "Park a task on another task with `board_edit` of `dependencies` as the only change, no `base` or `move_to`."
+            )
         return self._entered(self._scope())
 
     def listed(self) -> list[tuple[str, str, Mapping[str, Any]]]:

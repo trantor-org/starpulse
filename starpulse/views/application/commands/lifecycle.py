@@ -400,7 +400,7 @@ def park_task(
             LaneRequest("ask", who.created_by, asked),
             f"Asked to put this in front of the operator.\n\n{asked}",
         )
-    elif reason == "until" and requested:
+    elif requested and (reason == "until" or (reason == "untilTask" and state != roles.working)):
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
     plans = {
         "untilTask": lambda current: (
