@@ -316,7 +316,7 @@ class DeriveMixin:
                 effects=effects,
                 start=REQUEST_START in effects and not agent["assignee"] and bool(agent["model"]),
                 event=event,
-                answer_refused=(lambda text: self._answer_request(agent, text, digest))
+                answer_refused=(lambda text, judged=evidence: self._answer_request(agent, text, digest, judged))
                 if fact == "close_requested"
                 else None,
                 answer=evidence if fact == "answer_recorded" else "",
@@ -384,12 +384,13 @@ class DeriveMixin:
                 self._untry(name)  # tried again on the next derivation
         return written.ok
 
-    def _answer_request(self: TaskActor, agent: dict[str, Any], text: str, digest: str) -> None:
+    def _answer_request(self: TaskActor, agent: dict[str, Any], text: str, digest: str, judged: str = "") -> None:
         """Answer a request the actor carries out nothing of (an archive a merged pull request dropped, a landed-elsewhere
-        close that lands nothing) with one comment, once per facts `digest`."""
+        close that lands nothing) with one comment, once per facts `digest`. With `judged`, the refused request's
+        `kind:version`, a request made since is left pending."""
         name, asked = agent["id"], self._request(agent)
         sent = ("answered", text, digest)
-        if asked is None or self._was_tried(name, sent):
+        if asked is None or self._was_tried(name, sent) or (judged and f"{asked.kind}:{asked.version}" != judged):
             return
         self._try(name, sent)
         with settling(asked.version):

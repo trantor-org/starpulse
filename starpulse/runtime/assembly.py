@@ -283,8 +283,8 @@ def write_history_with_events(configured: Path | None) -> None:
 
             def after(new: bool) -> None:
                 if new:
+                    count()  # first: the history row is committed whether or not the bucket places it
                     placer.place_latest(history.engine, fields)
-                    count()
 
             return Sent(board.keys, edge, after)
 

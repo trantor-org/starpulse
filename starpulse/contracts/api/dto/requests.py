@@ -99,7 +99,7 @@ class TaskPatchRequest(_Writer):
     - `dependencies`, `ask` or `startCriteria` alone, no `base`, parks on that wait, `comment` beside
       it: tasks (`TASK-N#K`: one criterion), the typed `OperatorAsk` of a park on the operator, or events;
     - `status` In Progress or Ready on a Done task, with `reason`, reopens it (with `archived: false` if archived);
-      not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to` instead;
+      not Done: 409; cited by an open pull request: into Ready. A session asks with `move_to`: `comment`, no `reason`;
     - `archived: true` alone archives, recording `reason` when given: an agent's archive of a task not Done only asks
       the task actor, and answers `requested: true`; `archived: false` alone unarchives;
     - `completed: true` completes a Done task, `retired: true` retires a finished one to the history store;
