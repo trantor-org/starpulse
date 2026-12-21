@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::board;
+use crate::create;
 use crate::guard::Rules;
 use crate::machines::Machines;
 use crate::refusal::{Invalid, truthy};
@@ -87,7 +88,7 @@ pub(crate) struct Queued<C> {
 impl<C> Queued<C> {
     /// Whether it may join a batch: a write judged before one has been.
     pub(crate) fn ready(&self) -> bool {
-        self.judgement.is_some() || self.write.judged().is_none()
+        self.judgement.is_some() || !self.write.prejudged()
     }
 }
 
@@ -95,15 +96,23 @@ impl<C> Queued<C> {
 const ATTEMPTS: u32 = 5;
 const STALE: &str = "the task's History changed while it was being written";
 
-/// What the rules said of a write, and the row version they judged, none when it could not be judged.
-pub(crate) struct Judgement {
-    over: Option<Version>,
-    outcome: Result<(), Stop>,
+/// What was read of a write's rules before its batch.
+pub(crate) enum Judgement {
+    /// What the rules said of a task write, and the row version they judged, none when it could not be judged.
+    Task {
+        over: Option<Version>,
+        outcome: Result<(), Stop>,
+    },
+    /// The verdicts of creates, which have no row to recheck; none when they could not be read.
+    Creates(Option<create::Judged>),
 }
+
+/// The rules last loaded, with the policy documents they came from.
+pub(crate) type Cache = Option<(Vec<String>, Rc<Rules>)>;
 
 /// The version of a write's row, none for a row the store did not hold.
 #[derive(PartialEq)]
-struct Version(Option<i64>);
+pub(crate) struct Version(Option<i64>);
 
 /// A batch that has ended: the writes to answer, and one whose row moved, to be judged again.
 pub(crate) struct Batch<C> {
@@ -140,8 +149,7 @@ pub struct Store {
     connection: Connection,
     /// The connection rules are judged on: it writes nothing and takes no write lock.
     reader: Connection,
-    /// The rules last loaded, with the policy documents they came from.
-    rules: Option<(Vec<String>, Rc<Rules>)>,
+    rules: Cache,
     /// The machines events have been placed on.
     machines: Machines,
 }
@@ -168,6 +176,15 @@ impl Store {
 
     /// Judge `write` on the read connection, over one snapshot of the store.
     pub(crate) fn judge(&mut self, write: &Write) -> Option<Judgement> {
+        if let Write::CreateTasks(creates) = write {
+            // a read that fails leaves the batch to judge them, where the failure reaches the caller
+            let judged = self
+                .reader
+                .unchecked_transaction()
+                .map_err(Stop::from)
+                .and_then(|snapshot| creates.judge(&snapshot, &mut self.rules));
+            return Some(Judgement::Creates(judged.ok()));
+        }
         let task_write = write.judged()?;
         let judged = (|| {
             let snapshot = self.reader.unchecked_transaction()?;
@@ -190,16 +207,16 @@ impl Store {
                     invalid.skill = verdict.skill;
                     Err(Stop::Invalid(invalid))
                 };
-                Judgement {
+                Judgement::Task {
                     over: Some(over),
                     outcome,
                 }
             }
-            Ok((over, Err(stop))) => Judgement {
+            Ok((over, Err(stop))) => Judgement::Task {
                 over: Some(over),
                 outcome: Err(stop),
             },
-            Err(error) => Judgement {
+            Err(error) => Judgement::Task {
                 over: None,
                 outcome: Err(Stop::Store(error)),
             },
@@ -249,7 +266,13 @@ impl Store {
                     Ok(Err(Invalid::new("rule_refused", STALE.to_owned()).into()))
                 }
                 Ok(Standing::Stopped(stop)) => Ok(Err(stop)),
-                Ok(Standing::Stands) => saved(&transaction, &queued.write, &mut self.machines),
+                Ok(Standing::Stands(creates)) => saved(
+                    &transaction,
+                    &queued.write,
+                    &mut self.machines,
+                    &mut self.rules,
+                    creates,
+                ),
                 Err(error) => Err(error),
             };
             let result = result.unwrap_or_else(|error| {
@@ -286,7 +309,8 @@ impl Store {
 
 /// Whether a write may be made in the batch that holds the lock.
 enum Standing {
-    Stands,
+    /// It may, with the verdicts read for its creates.
+    Stands(Option<create::Judged>),
     Stopped(Stop),
     /// Its row is not the one it was judged over.
     Moved,
@@ -297,24 +321,24 @@ fn stands(
     write: &Write,
     judgement: Option<Judgement>,
 ) -> rusqlite::Result<Standing> {
-    let (Some(task_write), Some(judgement)) = (write.judged(), judgement) else {
-        return Ok(Standing::Stands);
+    let (over, outcome) = match judgement {
+        Some(Judgement::Creates(judged)) => return Ok(Standing::Stands(judged)),
+        Some(Judgement::Task { over, outcome }) => (over, outcome),
+        None => return Ok(Standing::Stands(None)),
     };
-    if let Some(over) = judgement.over
+    if let (Some(task_write), Some(over)) = (write.judged(), over)
         && Version(board::version(transaction, task_write.name())?) != over
     {
         return Ok(Standing::Moved);
     }
-    Ok(judgement
-        .outcome
-        .map_or_else(Standing::Stopped, |()| Standing::Stands))
+    Ok(outcome.map_or_else(Standing::Stopped, |()| Standing::Stands(None)))
 }
 
 /// The rules the governing policies bind, loaded again only when a document of theirs has changed. Documents that do
 /// not load keep the rules loaded before them.
 pub(crate) fn loaded(
     db: &Connection,
-    held: &mut Option<(Vec<String>, Rc<Rules>)>,
+    held: &mut Cache,
 ) -> rusqlite::Result<Result<Rc<Rules>, String>> {
     let mut enabled = db.prepare("SELECT name FROM adapter_config WHERE enabled")?;
     let enabled = enabled
@@ -378,9 +402,11 @@ fn saved(
     transaction: &Transaction,
     write: &Write,
     machines: &mut Machines,
+    rules: &mut Cache,
+    judged: Option<create::Judged>,
 ) -> rusqlite::Result<Result<Value, Stop>> {
     transaction.execute_batch("SAVEPOINT batched")?;
-    match write.apply(transaction, machines) {
+    match write.apply(transaction, machines, rules, judged) {
         // SQLite ends the whole transaction on some errors, a full disk among them
         Err(Stop::Store(error)) if transaction.is_autocommit() => Err(error),
         made => {

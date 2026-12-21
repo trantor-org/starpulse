@@ -651,6 +651,19 @@ def _new_task(task: str, title: str, status: str, details: Mapping[str, Any]) ->
     return _plain(frontmatter), text.replace("\r\n", "\n")
 
 
+def _drafted(
+    task: str, title: str, details: Mapping[str, Any], status: str, link: _Linker, spelled: _Spelled
+) -> tuple[dict, str]:
+    """The front matter and body of the new task `task` in the lane `status`, stamped; a detail it cannot take raises
+    ValueError."""
+    rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
+    _check_new_task(details)
+    frontmatter, body = _new_task(task, title, status, details)
+    body = _apply(task, frontmatter, body, link(rest), spelled)
+    write_steps.step("apply")
+    return _stamped(frontmatter, created=True), body
+
+
 def _creator(
     shelf: _Shelf,
     config: BacklogConfig,
@@ -674,13 +687,8 @@ def _creator(
             )
         task = _next_id(shelf.view, config.prefix)
         write_steps.step("allocate")
-        rest = {field: value for field, value in details.items() if field not in _NEW_TASK_DETAILS}
         try:
-            _check_new_task(details)
-            frontmatter, body = _new_task(task, title, config.statuses[0], details)
-            body = _apply(task, frontmatter, body, link(rest), spelled)
-            write_steps.step("apply")
-            stamped = _stamped(frontmatter, created=True)
+            stamped, body = _drafted(task, title, details, config.statuses[0], link, spelled)
             landed = _land(shelf, task, None, 0, stamped, body, guard, actor)
             if not landed.ok:
                 return landed
@@ -688,8 +696,6 @@ def _creator(
             return Written(False, f"{title}: {refusal}")
         except OSError as error:
             return Written(False, f"{shelf.root}: {error}")
-        return _moved(
-            Written(True, task, warnings=landed.warnings), str(frontmatter.get("status") or config.statuses[0])
-        )
+        return _moved(Written(True, task, warnings=landed.warnings), str(stamped.get("status") or config.statuses[0]))
 
     return create

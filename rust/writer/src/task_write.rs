@@ -101,7 +101,7 @@ const FRONT_LISTS: [(&str, &str, bool); 6] = [
     ("modifiedFiles", "modified_files", true),
 ];
 
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |since| since.as_secs_f64())
@@ -313,6 +313,22 @@ pub(crate) struct Judged {
 }
 
 impl TaskWrite {
+    /// The write `actor` makes of the stored task `task`.
+    pub(crate) fn edit(
+        task: &str,
+        actor: &str,
+        changes: Map<String, Value>,
+        board: &Config,
+    ) -> Self {
+        Self {
+            task: Some(task.to_owned()),
+            actor: actor.to_owned(),
+            changes,
+            board: board.clone(),
+            conflicts: HashMap::new(),
+        }
+    }
+
     /// The name of the row the write is made over, which a create names by the id it files.
     pub(crate) fn name(&self) -> &str {
         let filed = || self.changes.get("id").and_then(Value::as_str);

@@ -63,6 +63,10 @@ class StateRoles:
         named = {state.casefold(): state for state in self.roles} | {spoken(state): state for state in self.roles}
         return named | {label.casefold(): state for state, label in self.labels.items()}
 
+    def names(self) -> dict[str, str]:
+        """The key of the State each casefolded name `key_of` answers spells: a label, an alias or a key."""
+        return {alias.casefold(): state for alias, state in self.aliases.items()} | self._named
+
     def named_key(self, label: object) -> str | None:
         """The key of the State whose label or key `label` is, in any case, or None when it names none."""
         return self._named.get(str(label or "").strip().casefold())
