@@ -15,7 +15,7 @@ from pydantic import (
     with_config,
 )
 
-from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
+from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType
 from starpulse.contracts.doc_links import PATTERN, doc_link
 from starpulse.contracts.operator_ask import OperatorAnswer, OperatorAsk
 from starpulse.contracts.routing import Level, cause
@@ -76,7 +76,6 @@ class _Fields(TypedDict, total=False):
     assignee: str
     kind: Kind | None
     size: Size | None
-    mode: Mode | None
     model: Model | None
     effort: Effort | None
     #: The events a Waiting task waits on, or an operator answer; an empty list clears them.

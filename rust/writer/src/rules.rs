@@ -69,7 +69,7 @@ const KINDS: [&str; 24] = [
 ];
 const WAITS: [&str; 2] = ["event", "milestone"];
 /// The fields a label names by its prefix, each with its allowed values.
-const LABELLED: [(&str, &[&str]); 3] = [
+const LABELLED: [(&str, &[&str]); 2] = [
     (
         "kind",
         &[
@@ -83,7 +83,6 @@ const LABELLED: [(&str, &[&str]); 3] = [
         ],
     ),
     ("size", &["1", "2", "3", "5", "8"]),
-    ("mode", &["attended", "unattended"]),
 ];
 const RENDER_APPROVAL: &str = "operator approved the render:";
 

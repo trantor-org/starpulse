@@ -23,7 +23,6 @@ from starpulse.contracts.api.dto.task_graph import (
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
 from starpulse.contracts.api.dto.transitions import SpendPhase
-from starpulse.contracts.classification import Mode
 from starpulse.contracts.harness import Harness, HolderId, SessionId
 
 
@@ -136,7 +135,6 @@ class TaskDetail(TaskFields):
     comments: list[TaskComment] = Field(..., description="Oldest first.")
     references: list[str]
     documentation: list[str]
-    mode: Mode | None
     model: str | None = Field(
         ..., description="The model the Task itself names, null for none; a list draws the board's default for those."
     )

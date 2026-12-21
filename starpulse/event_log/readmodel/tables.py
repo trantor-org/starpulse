@@ -62,7 +62,6 @@ tasks = Table(
     #: The Task's classification (`starpulse.contracts.classification`); null until a create, an edit or a migration step sets it.
     Column("kind", String, nullable=True),
     Column("size", Integer, nullable=True),
-    Column("mode", String, nullable=True),
     Column("model", String, nullable=True),
     Column("effort", String, nullable=True),
     #: The Task's Start Criteria (`starpulse.contracts.task_events.StartCriterion`), empty when nothing gates it.

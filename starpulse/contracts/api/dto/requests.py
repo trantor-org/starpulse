@@ -20,7 +20,7 @@ from starpulse.contracts.api.dto import legacy_ask, legacy_brief
 from starpulse.contracts.api.dto.harnesses import HarnessBodyRequest
 from starpulse.contracts.api.dto.machine_definition import MachineRecord
 from starpulse.contracts.api.dto.task_fields import DocLink, EditBase, TaskChanges, Title
-from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType, refuse_shape
+from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType, refuse_shape
 from starpulse.contracts.harness import Harness, SessionId, checked_session_ref
 from starpulse.contracts.routing import Level, cause
 from starpulse.contracts.tiers import Override
@@ -59,7 +59,7 @@ def _unshaped(changes: TaskChanges) -> TaskChanges:
     return changes
 
 
-#: A patch's changes, none of which sets a `kind-`, `size-` or `mode-` label: the fields hold them.
+#: A patch's changes, none of which sets a `kind-` or `size-` label: the fields hold them.
 PatchChanges = Annotated[TaskChanges, AfterValidator(_unshaped)]
 
 #: Text a write names that must hold something: a blank name is an error, not an absent one.
@@ -213,7 +213,6 @@ class CreateSpec(_Request):
     task: str | None = None
     kind: Kind = Field(description="The kind of work the task is.")
     size: Size = Field(description="The task's size in points.")
-    mode: Mode | None = Field(None, description="Whether a person attends the task's session.")
     model: Model | None = Field(None, description="The class of model the task's sessions run on.")
     effort: Effort | None = Field(None, description="The effort the task's sessions run at.")
     skill: str | None = None

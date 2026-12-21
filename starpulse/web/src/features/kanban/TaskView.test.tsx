@@ -416,7 +416,7 @@ describe("the task view's right rail", () => {
     expect(rows(draw({ task: { ...task, created: null } }), "Details")).toMatch(/created<\/td><td><span class="k">—<\/span>/);
   });
 
-  it("edits kind, size, area, mode, tier, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
+  it("edits kind, size, area, tier, model, effort and milestone in Details, and leaves Dependencies read-only", () => {
     const html = draw({ initialEditing: "details", tasks: many });
 
     expect(rows(html, "Details")).toMatch(/data-field="tier"[\s\S]*data-field="model"[\s\S]*data-field="effort"[\s\S]*data-field="milestone"/);

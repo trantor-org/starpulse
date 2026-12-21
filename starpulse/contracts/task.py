@@ -10,7 +10,7 @@ from typing import TypedDict
 from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from starpulse.contracts.api.dto.task_fields import ChecklistItem, Title
-from starpulse.contracts.classification import Effort, Kind, Mode, Model, Priority, Size, TaskType
+from starpulse.contracts.classification import Effort, Kind, Model, Priority, Size, TaskType
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.routing import Level
 from starpulse.contracts.task_events import FrozenEdit, StartCriteria
@@ -57,7 +57,6 @@ class Task(BaseModel):
     tier: Override | None
     kind: Kind | None
     size: Size | None
-    mode: Mode | None
     start_criteria: StartCriteria
     milestone: str | None
     source: str | None

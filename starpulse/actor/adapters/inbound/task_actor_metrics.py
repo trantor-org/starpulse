@@ -53,14 +53,14 @@ class MetricsMixin:
 
     def _idle_holders(self: TaskActor, tasks: Sequence[dict[str, Any]]) -> tuple[tuple[int, float, int], float]:
         """The In Progress tasks whose session reads settled with no event awaited (a settle the actor left to a resume
-        that did not wake it, an attended task's excepted: its operator drives that session), when the oldest became so
+        that did not wake it), when the oldest became so
         (0 when none; a time, not an age, since the text is rewritten only after a turn), and the Ready tasks waiting.
         With them, when the first delivery run one waits on can no longer be running, which no event says."""
         since, ready, until = [], 0, math.inf
         for agent in tasks:
             if agent["state"] == self._feed.roles.ready:
                 ready += 1
-            elif agent["state"] == self._feed.roles.working and agent.get("mode") != "attended":
+            elif agent["state"] == self._feed.roles.working:
                 placed = self._feed.machine_task(HARNESS_MACHINE, agent["id"])
                 if placed and placed["state"] != "active":
                     if not (awaited := self._awaits(agent)):

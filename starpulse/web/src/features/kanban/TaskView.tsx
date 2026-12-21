@@ -616,7 +616,7 @@ export function TaskView(p: TaskViewProps) {
         const labelFp = { ...fp("labels", "details"), bad: false };
         // the Area choices scan every task on the board: read only once the field is editable, not on every draw of the modal
         const areas = live ? [...new Set([...p.tasks.map((t) => detailFields(t.labels).area), area])].filter(Boolean).sort() : [];
-        const pick = (name: "kind" | "size" | "mode" | "model" | "effort") => (
+        const pick = (name: "kind" | "size" | "model" | "effort") => (
           <Select {...fp(name, "details")} label={name[0].toUpperCase() + name.slice(1)} value={String(draft[name] ?? "")}
             options={[["", "—"], ...FIELD_VALUES[name].map((v): [string, string] => [String(v), String(v)])]}
             onChange={(value) => change(name, FIELD_VALUES[name].find((v) => String(v) === value) ?? null)} />
@@ -627,7 +627,6 @@ export function TaskView(p: TaskViewProps) {
             {row("kind", live ? pick("kind") : draft.kind || "—")}
             {row("size", live ? pick("size") : draft.size ? <span className="sz">{draft.size}</span> : "—")}
             {row("area", live ? <Select {...labelFp} label="Area" value={area} options={[["", "—"], ...areas.map((v): [string, string] => [v, v])]} onChange={(value) => change("labels", setArea(draft.labels, value))} /> : area || "—")}
-            {(live || draft.mode) && row("mode", live ? pick("mode") : draft.mode)}
             {row("tier", live ? <Select {...fp("tier", "details")} label="Tier" value={draft.tier === "regression" ? "regression" : ""} options={TIERS} onChange={(value) => change("tier", value)} /> : draft.tier || "standard")}
             {row("model", live ? pick("model") : draft.model || "—")}
             {row("effort", live ? pick("effort") : draft.effort || "—")}

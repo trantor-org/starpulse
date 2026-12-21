@@ -11,7 +11,7 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
   const r = record as Partial<TaskRecord>;
   return {
     title: r.title ?? "", state: r.status ?? "ready", assignee: "", milestone: r.milestone || null, tier: r.tier ?? "", type: r.type ?? "",
-    kind: r.kind ?? null, size: r.size ?? null, mode: r.mode ?? null, follows: r.follows || null, model: r.model ?? null, effort: r.effort ?? null, labels: r.labels ?? [],
+    kind: r.kind ?? null, size: r.size ?? null, follows: r.follows || null, model: r.model ?? null, effort: r.effort ?? null, labels: r.labels ?? [],
     dependencies: (r.dependencies ?? []).map((key) => ({ kind: "TASK" as const, task: { id: key, key } })),
     startCriteria: [], archiveTime: null, description: r.description ?? "", plan: r.plan ?? "", notes: r.notes ?? "",
     comments: (r.comments ?? []).map((c, i) => ({ n: i + 1, at: Date.parse(c.created.replace(" ", "T")) / 1000, actor: c.author ?? "", text: c.text })),

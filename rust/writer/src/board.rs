@@ -138,7 +138,6 @@ pub(crate) fn drawn(
             ("urgency", "urgency"),
             ("tier", "tier"),
             ("kind", "kind"),
-            ("mode", "mode"),
             ("model", "model"),
             ("effort", "effort"),
             ("milestone", "milestone"),
@@ -281,9 +280,9 @@ impl Board for Stored<'_> {
 
     fn holders(&self, field: &str, value: &str) -> Vec<String> {
         let column = match field {
-            "labels" | "kind" | "size" | "mode" | "source" | "type" | "title" | "follows"
-            | "assignee" | "references" | "documentation" | "priority" | "impact" | "urgency"
-            | "tier" | "model" | "effort" => format!("t.\"{field}\""),
+            "labels" | "kind" | "size" | "source" | "type" | "title" | "follows" | "assignee"
+            | "references" | "documentation" | "priority" | "impact" | "urgency" | "tier"
+            | "model" | "effort" => format!("t.\"{field}\""),
             "dependencies" => DEPENDENCIES.to_owned(),
             _ => {
                 return self.read(|_| {

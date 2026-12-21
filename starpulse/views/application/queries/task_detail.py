@@ -28,11 +28,11 @@ def move_rows(moves: Mapping[str, dict]) -> list[dict[str, Any]]:
 
 def owned_fields(record: Mapping[str, Any]) -> dict[str, Any]:
     """The fields of `record` the Detail serves at its top: the text, links, checklists and comments the task owns, and
-    the `model`, `effort` and `mode` it names itself, never the default a card draws."""
+    the `model` and `effort` it names itself, never the default a card draws."""
     return {
         **{name: record.get(name) or "" for name in ("description", "notes", "plan", "finalSummary")},
         **{name: record.get(name) or [] for name in ("references", "documentation")},
-        **{name: record.get(name) or None for name in ("model", "effort", "mode")},
+        **{name: record.get(name) or None for name in ("model", "effort")},
         "criteria": _numbered(record.get("acceptanceCriteria")),
         "definitionOfDone": _numbered(record.get("definitionOfDone")),
         "comments": [
