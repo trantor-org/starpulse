@@ -20,6 +20,7 @@ __all__ = [
     "AddSpend",
     "AppendEvent",
     "BindSession",
+    "CommentTask",
     "CreateTasks",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
@@ -30,8 +31,9 @@ __all__ = [
     "PutTaskLink",
     "PutUiPreferences",
     "RecordLane",
-    "SaveTask",
+    "RememberTask",
     "RemoveTaskLink",
+    "SaveTask",
     "SavePulls",
     "SetHarness",
     "SetLimits",
@@ -243,10 +245,11 @@ class CreateTasks(Write):
 
 
 class SaveTask(Write):
-    """Save the edit, move or criterion check that composed `row` over version `head` of the stored task `task`: the
-    writer refuses it (`stale_version`) when the task moved past `head`, judges `after` against `earlier` under the board
-    rules over the store as it stands, then saves the row, its children and `comments`, and queues what `events` raise.
-    The answer is `{version, warnings}`."""
+    """Save the write that composed `row` over version `head` of the stored task `task`: the writer refuses it
+    (`stale_version`) when the task moved past `head`, reads `waits` again over the store, judges `after` (None: an
+    archive's or restore's write, which no rule judges) against `earlier` under the board rules, then saves the row, its
+    children and `comments`, and queues what `events` raise. The answer is `{version, warnings}`, or `{refused, ...}`
+    for a wait the store refuses."""
 
     name: ClassVar[str] = "save_task"
     board: dict[str, Any]
@@ -256,7 +259,7 @@ class SaveTask(Write):
     by: str
     depth: str
     earlier: dict[str, Any] | None
-    after: dict[str, Any]
+    after: dict[str, Any] | None
     typed: dict[str, Any]
     row: dict[str, Any]
     milestone: str
@@ -266,6 +269,32 @@ class SaveTask(Write):
     children: bool
     moved: dict[str, str] | None
     phase: bool
+    archived: bool | None = None
+    waits: dict[str, list[str]] = {}
+
+
+class CommentTask(Write):
+    """Add each of `texts` to the comments of `task` as `actor`, reading nothing else of it. The answer is whether it
+    did: an archived task or one with no row takes none. Never sent again, as a second send would add a second comment."""
+
+    name: ClassVar[str] = "comment_task"
+    task: str
+    texts: list[str]
+    actor: str
+    by: str
+    depth: str
+
+
+class RememberTask(Write):
+    """Keep `memory` as the task actor's whole memory of `task`; the answer is whether a row holds the task."""
+
+    name: ClassVar[str] = "remember_task"
+    repeatable: ClassVar[bool] = True
+    task: str
+    memory: dict[str, Any]
+    actor: str
+    by: str
+    depth: str
 
 
 class AppendEvent(Write):

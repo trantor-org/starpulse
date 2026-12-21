@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use crate::create::CreateTasks;
 use crate::machines::Machines;
+use crate::notes::{CommentTask, RememberTask};
 use crate::refusal::Invalid;
 use crate::save::SaveTask;
 use crate::store::Cache;
@@ -57,6 +58,8 @@ pub(crate) enum Write {
     Judged(Box<TaskWrite>),
     CreateTasks(Box<CreateTasks>),
     SaveTask(Box<SaveTask>),
+    CommentTask(CommentTask),
+    RememberTask(RememberTask),
     AppendRun(AppendRun),
     ImportRuns(ImportRuns),
     AppendEvent(AppendEvent),
@@ -86,6 +89,8 @@ impl Write {
             "judge_task_write" => typed(record).map(Self::Judged),
             "create_tasks" => typed(record).map(Self::CreateTasks),
             "save_task" => typed(record).map(Self::SaveTask),
+            "comment_task" => typed(record).map(Self::CommentTask),
+            "remember_task" => typed(record).map(Self::RememberTask),
             "append_run" => typed(record).map(Self::AppendRun),
             "import_runs" => typed(record).map(Self::ImportRuns),
             "append_event" => typed(record).map(Self::AppendEvent),
@@ -165,6 +170,8 @@ impl Write {
                 return record.apply(transaction, machines, rules, judged);
             }
             Self::SaveTask(record) => return record.apply(transaction, machines, rules),
+            Self::CommentTask(record) => return record.apply(transaction),
+            Self::RememberTask(record) => return record.apply(transaction),
             Self::AppendRun(record) => runs::publish(transaction, &record.event_id, &record.entry),
             Self::ImportRuns(record) => {
                 runs::import(transaction, &record.instance, &record.entries)

@@ -496,7 +496,7 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Cal
             appended(key, _record_of(text) | {"status": lane}, OPERATOR, rehydrates=True, head=head)
             return Written(True, "")
         was = _split_record(text)
-        return _land(shelf, key, was, head, _stamped(was[0] | {"status": lane}), was[1], guard, OPERATOR)
+        return _moved(_land(shelf, key, was, head, _stamped(was[0] | {"status": lane}), was[1], guard, OPERATOR), lane)
 
     def restore(task: str, /) -> Written:
         if (row := shelf.view.row(task)) is None:
@@ -509,7 +509,7 @@ def _restorer(shelf: _Shelf, migrations: Mapping[str, str], guard: Guard) -> Cal
         if (lane := landing(held)) is None:
             return lacked(task, held)
         landed = enter(str(row["id"]), shelf.text(row), held, lane, row["version"])
-        return Written(True, f"Restored task {task}", warnings=landed.warnings) if landed.ok else landed
+        return landed._replace(output=f"Restored task {task}") if landed.ok else landed
 
     return restore
 

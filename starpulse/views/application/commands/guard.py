@@ -302,6 +302,24 @@ def is_holder(agent: dict, who: Who) -> bool:
     return who.actor == AGENT and bool(who.session) and bool(holder) and same_session(holder, who.session)
 
 
+def writer_wait_refusal(answer: dict[str, Any]) -> Refusal:
+    """The refusal of a wait the store's writer names in `answer`, as the caller's own check raises it."""
+    code, task = answer.pop("refused"), answer.get("task")
+    if code == "already_done":
+        return errors.AlreadyDone(task=str(task), consequence="there is nothing to wait for").refused()
+    refusals = {
+        "archived": errors.Archived,
+        "not_on_board": errors.NotOnBoard,
+        "wait_cycle": errors.WaitCycle,
+        "criterion_checked": errors.CriterionChecked,
+        "no_criterion": errors.NoCriterion,
+        "never_fires": errors.NeverFires,
+        "waits_on_open": errors.WaitsOnOpen,
+        "unknown_dependency": errors.UnknownDependency,
+    }
+    return refusals[code](**answer).refused()
+
+
 def holder_refusal(feed: BoardFeed, agent: dict, task: str, who: Who) -> Refusal | None:
     """The 409 for an agent session writing a task another session holds In Progress, naming the holder, else None.
 

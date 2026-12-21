@@ -278,7 +278,7 @@ fn refused(code: &str, mut detail: Value) -> Refusal {
 }
 
 /// A row as a create's checks read it.
-struct Held {
+pub(crate) struct Held {
     key: String,
     lane: Option<String>,
     role: Option<String>,
@@ -287,7 +287,7 @@ struct Held {
     dependencies: Vec<String>,
 }
 
-fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>> {
+pub(crate) fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>> {
     let Some(id) = board::found(db, name)? else {
         return Ok(None);
     };
@@ -312,8 +312,37 @@ fn held(db: &Connection, name: &str) -> rusqlite::Result<Option<Held>> {
         .optional()
 }
 
+/// The row a wait or a block may name, or the code that refuses one on it.
+pub(crate) fn open(task: Option<Held>) -> Result<Held, &'static str> {
+    match task {
+        None => Err("not_on_board"),
+        Some(task) if task.role.as_deref() == Some("done") => Err("already_done"),
+        Some(task) if task.archived && task.archived_on => Err("archived"),
+        Some(task) if task.archived => Err("not_on_board"),
+        Some(task) => Ok(task),
+    }
+}
+
+/// The names no row answers to, each once.
+pub(crate) fn unknown<'a>(
+    db: &Connection,
+    names: &'a [String],
+) -> rusqlite::Result<Vec<&'a String>> {
+    let mut unknown: Vec<&String> = Vec::new();
+    for name in names {
+        if !unknown.contains(&name) && board::found(db, name)?.is_none() {
+            unknown.push(name);
+        }
+    }
+    Ok(unknown)
+}
+
 /// The chain of task keys from `start` through the dependencies each names to `target`.
-fn route(db: &Connection, start: &str, target: &str) -> rusqlite::Result<Option<Vec<String>>> {
+pub(crate) fn route(
+    db: &Connection,
+    start: &str,
+    target: &str,
+) -> rusqlite::Result<Option<Vec<String>>> {
     // `start` is a name the caller gave (a key, UUID or alias); the dependencies it leads to are keys
     let start = held(db, start)?.map_or_else(|| start.to_owned(), |task| task.key);
     let mut seen = HashSet::from([start.to_lowercase()]);
@@ -542,12 +571,7 @@ impl Filing<'_> {
                 ));
             }
         }
-        let mut unknown: Vec<&String> = Vec::new();
-        for name in &item.dependencies {
-            if !unknown.contains(&name) && board::found(db, name)?.is_none() {
-                unknown.push(name);
-            }
-        }
+        let unknown = unknown(db, &item.dependencies)?;
         if !unknown.is_empty() {
             return Err(refused("unknown_dependency", json!({ "tasks": unknown })));
         }
@@ -592,20 +616,10 @@ impl Filing<'_> {
                 continue;
             }
             named.push(name);
-            let Some(task) = held(db, name)? else {
-                return Err(refused("not_on_board", json!({ "task": name })));
+            let task = match open(held(db, name)?) {
+                Ok(task) => task,
+                Err(code) => return Err(refused(code, json!({ "task": name }))),
             };
-            if task.role.as_deref() == Some("done") {
-                return Err(refused("already_done", json!({ "task": name })));
-            }
-            if task.archived {
-                let code = if task.archived_on {
-                    "archived"
-                } else {
-                    "not_on_board"
-                };
-                return Err(refused(code, json!({ "task": name })));
-            }
             let lane = task.lane.unwrap_or_default();
             if !self.write.blockable.contains(&lane) {
                 return Err(refused(
@@ -901,13 +915,7 @@ fn edited(
         depend(db, uuid, &target, n)?;
     }
     add_comment(db, uuid, (&at, &item.actor, comment))?;
-    let seq = newest(db)? + 2;
-    let version: i64 = db.query_row(
-        "UPDATE tasks SET version = version + 2, seq = ?2, updated_on = ?3, updated_by = ?4 WHERE id = ?1 \
-         RETURNING version",
-        params![uuid, seq, at, item.by],
-        |row| row.get(0),
-    )?;
+    let version = touched(db, uuid, 2, &at, &item.by)?;
     mark_done(db, uuid)?;
     let mut names: Vec<String> = fields.keys().cloned().collect();
     names.push("CommentAdded".to_owned());
@@ -923,6 +931,22 @@ fn edited(
         ],
     )?;
     Ok(())
+}
+
+/// Move the row `uuid` on by `events` versions, last changed at `at` by `by`, and give the version it reaches.
+pub(crate) fn touched(
+    db: &Connection,
+    uuid: &str,
+    events: i64,
+    at: &str,
+    by: &str,
+) -> rusqlite::Result<i64> {
+    db.query_row(
+        "UPDATE tasks SET version = version + ?2, seq = ?3, updated_on = ?4, updated_by = ?5 WHERE id = ?1 \
+         RETURNING version",
+        params![uuid, events, newest(db)? + events, at, by],
+        |row| row.get(0),
+    )
 }
 
 /// Make the task `uuid` wait on `target`, its `n`th dependency.

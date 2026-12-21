@@ -1,4 +1,4 @@
-//! A stored task's edit, move or criterion check: the caller composes its row, from the one it read at `head`, and the
+//! A stored task's edit, move, criterion check, park or archive: the caller composes its row, from the one it read at `head`, and the
 //! writer judges the guard's rules over the store as it stands, then saves the row, its criteria, dependencies and
 //! comments, and queues what follows. A task that moved past `head` is refused, for the caller to read again.
 
@@ -21,6 +21,7 @@ use crate::refusal::Invalid;
 use crate::runs;
 use crate::store::{Cache, loaded};
 use crate::task_write::now;
+use crate::waits::Waits;
 use crate::writes::{Stop, to_text};
 
 #[derive(Deserialize)]
@@ -35,9 +36,10 @@ pub(crate) struct SaveTask {
     by: String,
     /// The policy actions that led to the write, "" for a person's.
     depth: String,
-    /// The task as the caller read it, and as the write leaves it, as the guard's rules judge them.
+    /// The task as the caller read it, and as the write leaves it, as the guard's rules judge them; a write no rule
+    /// judges (an archive's, a restore's) names no `after`.
     earlier: Option<Judged>,
-    after: Judged,
+    after: Option<Judged>,
     typed: Map<String, Value>,
     /// The row the write's events fold to.
     row: Map<String, Value>,
@@ -52,6 +54,12 @@ pub(crate) struct SaveTask {
     moved: Option<Moved>,
     /// Whether the card's phase is restated: the task is, or was, in the working lane.
     phase: bool,
+    /// Whether the write archives the task or takes it back, none for one that does neither.
+    #[serde(default)]
+    archived: Option<bool>,
+    /// What the write makes the task wait on, read again over the store as it stands.
+    #[serde(default)]
+    waits: Waits,
 }
 
 #[derive(Deserialize)]
@@ -78,7 +86,7 @@ fn stale(task: &str, head: i64, stored: Option<i64>) -> Stop {
 }
 
 impl SaveTask {
-    /// Save the write, answering `{version, warnings}`.
+    /// Save the write, answering `{version, warnings}`, or `{refused, ...}` for a wait the store refuses.
     pub(crate) fn apply(
         &self,
         transaction: &Transaction,
@@ -89,9 +97,15 @@ impl SaveTask {
         if held != Some(self.head) {
             return Err(stale(&self.task, self.head, held));
         }
-        let warnings = self.judge(transaction, cache)?;
         let uuid = board::found(transaction, &self.task)?
             .ok_or_else(|| Stop::Malformed(format!("{} is not on the board", self.task)))?;
+        if let Some(refusal) = self.waits.refusal(transaction, (&self.task, &uuid))? {
+            return Ok(refusal);
+        }
+        let warnings = match &self.after {
+            Some(after) => self.judge(transaction, cache, after)?,
+            None => Vec::new(),
+        };
         let at = runs::stored(transaction, now())?;
         let version = self.head + i64::try_from(self.events.len()).unwrap_or(0);
         self.update(transaction, &uuid, &at, version)?;
@@ -118,7 +132,12 @@ impl SaveTask {
     }
 
     /// The warnings of the board's rules on the write, or why they refuse it.
-    fn judge(&self, db: &Transaction, cache: &mut Cache) -> Result<Vec<String>, Stop> {
+    fn judge(
+        &self,
+        db: &Transaction,
+        cache: &mut Cache,
+        after: &Judged,
+    ) -> Result<Vec<String>, Stop> {
         let rules = loaded(db, cache)?.map_err(Stop::Malformed)?;
         let conflicts = HashMap::new();
         let board = Stored {
@@ -136,7 +155,7 @@ impl SaveTask {
             &self.board,
             &board,
             earlier.as_ref(),
-            task(&self.after),
+            task(after),
             &self.typed,
             &self.actor,
         );
@@ -169,23 +188,35 @@ impl SaveTask {
             ("updated_by", Sql::Text(self.by.clone())),
             ("milestone_id", text(milestone.as_deref())),
         ];
+        if let Some(archived) = self.archived {
+            columns.push(("archived_on", text(archived.then_some(at))));
+        }
         if let Some(moved) = &self.moved {
             let state = state_of(db, &moved.lane, &moved.status)?;
-            let done: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM machine_states WHERE id = ?1 AND role = 'done')",
-                [&state],
+            let role: Option<String> = db
+                .query_row(
+                    "SELECT role FROM machine_states WHERE id = ?1",
+                    [&state],
+                    |found| found.get(0),
+                )
+                .optional()?
+                .flatten();
+            // a move into Done keeps the time the task was first done, and an archive from there stays complete
+            let completed: Option<String> = db.query_row(
+                "SELECT completed_on FROM tasks WHERE id = ?1",
+                [uuid],
                 |found| found.get(0),
             )?;
+            let completed = match role.as_deref() {
+                Some("done") => completed.or_else(|| Some(at.to_owned())),
+                Some("final") => completed,
+                _ => None,
+            };
+            let previous = self.row.get("previous_id").and_then(Value::as_str);
             columns.push(("state_id", text(state.as_deref())));
             columns.push(("entered_on", Sql::Text(at.to_owned())));
-            columns.push((
-                "completed_on",
-                if done {
-                    Sql::Text(at.to_owned())
-                } else {
-                    Sql::Null
-                },
-            ));
+            columns.push(("completed_on", text(completed.as_deref())));
+            columns.push(("previous_id", text(previous)));
         }
         for name in TEXTS {
             columns.push((name, text(self.row.get(name).and_then(Value::as_str))));

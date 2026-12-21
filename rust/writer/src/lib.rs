@@ -18,6 +18,7 @@ mod judge;
 mod links;
 mod machine;
 mod machines;
+mod notes;
 mod pattern;
 mod preferences;
 mod pulls;
@@ -33,6 +34,7 @@ mod server;
 mod sessions;
 mod store;
 mod task_write;
+mod waits;
 mod writes;
 mod yaml;
 
