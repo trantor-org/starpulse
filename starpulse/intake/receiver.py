@@ -203,11 +203,18 @@ def _handler(
         timeout = limits.read_timeout_s
 
         def handle_one_request(self) -> None:
-            super().handle_one_request()
+            self._in_request = False
+            try:
+                super().handle_one_request()
+            except ConnectionResetError:
+                if self._in_request:
+                    raise
+                self.close_connection = True  # reset between two requests: the connection's end
             if not self.close_connection:
                 cast(_Draining, self.server).rest(self.connection)
 
         def parse_request(self) -> bool:
+            self._in_request = True
             cast(_Draining, self.server).resume(self.connection)
             return super().parse_request()
 

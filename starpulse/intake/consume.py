@@ -116,8 +116,13 @@ class Consumer:
         except PermanentError as exc:
             return self._dead_letter(message, str(exc), event.id)
         except Exception as exc:
-            log.exception("intake: %s/%s failed applying %s", self._adapter.name, self._name, event.id)
-            if message.metadata.num_delivered >= self._adapter.retry.attempts:
+            exhausted = message.metadata.num_delivered >= self._adapter.retry.attempts
+            # A bare LookupError is an adapter's "not there yet"; its subclasses (KeyError) are faults.
+            if type(exc) is LookupError and not exhausted:
+                log.info("intake: %s/%s will retry %s: %s", self._adapter.name, self._name, event.id, exc)
+            else:
+                log.exception("intake: %s/%s failed applying %s", self._adapter.name, self._name, event.id)
+            if exhausted:
                 return self._dead_letter(message, f"{type(exc).__name__}: {exc}", event.id)
             return "retried"
         return "applied"
