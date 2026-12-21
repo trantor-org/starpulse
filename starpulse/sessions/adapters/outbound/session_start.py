@@ -19,6 +19,10 @@ from starpulse.contracts.harness import Harness
 _TIMEOUT_S = 75.0
 
 
+class DeferredSession(str):
+    """The session URL of a start the service answered `deferred`: it reused the live pane as it was and typed nothing."""
+
+
 def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None:
     """Start a task's session at the service `url` names and return the session's URL; None without an address.
 
@@ -70,6 +74,6 @@ def starter(url: str | None, by: str | None = None) -> Callable[..., str] | None
             if answer.get("deferred"):  # this or another start still runs: transient, so sent again, nothing parked
                 raise StartFailedError(f"{task}'s session is still starting")
             raise StartFailedError(f"the session-start service at {base} named no session for {task}")
-        return session
+        return DeferredSession(session) if answer.get("deferred") else session
 
     return start
