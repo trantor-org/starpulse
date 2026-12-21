@@ -57,13 +57,16 @@ def add_spend(
     steps: Iterable[Mapping[str, Any]],
     compactions: Iterable[tuple[str, float]] = (),
     ran: tuple[str, str, str, str | None] | None = None,
+    operation: str | None = None,
 ) -> None:
     """`spend` on `engine`'s store, with `ran`, the (harness, session, model, effort) of a session's main-thread work, kept
     on the session's binding: by the store's writer where this process routes to one, counted once however often it is
-    sent, else here, each statement committing itself."""
+    sent, else here, each statement committing itself. The writer counts one `operation` once: a caller that may make
+    the same call again names it, and None is a call of its own."""
     rows = _rows(steps, compactions)
     note = None if ran is None else dict(zip(("harness", "session", "model", "effort"), ran, strict=True))
-    if (rows or note) and send(engine.url.database, AddSpend(id=str(uuid.uuid7()), steps=rows, ran=note)) is not None:
+    write = AddSpend(id=operation or str(uuid.uuid7()), steps=rows, ran=note)
+    if (rows or note) and send(engine.url.database, write) is not None:
         return
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as db:
         _add(db, rows)
