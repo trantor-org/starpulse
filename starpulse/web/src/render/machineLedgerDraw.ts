@@ -73,7 +73,7 @@ export interface Ledger {
 
 export function machineLedger(dc: DrawCtx, d: Drawing, io: LedgerIO): Ledger {
   const { cx } = dc;
-  const { text, circle, dot, comet, pulse, flowLine, fitText, arrow, nameWidth, isHot } = d;
+  const { text, circle, dot, comet, pulse, flowLine, undash, fitText, arrow, nameWidth, isHot } = d;
   const led: Ledger = {
     tasks: [], labs: [], spots: new Map(), rowNames: new Map(), ltasks: new Map(),
     railBox: { thumbX: 0, laneTop: 0, chip: null, stripT: 0, sx0: 0, sx1: 0 },
@@ -86,9 +86,9 @@ export function machineLedger(dc: DrawCtx, d: Drawing, io: LedgerIO): Ledger {
   }
   // ---- the machine across a state level's top, in screen pixels (machineLedger.ts places it; the type and dots grow with the square root of the text size) ----
   /** A flow line between two states, trimmed to their discs. */
-  function flowBetween(a: Pt & { color: string; r: number }, b: Pt & { color: string; r: number }, bend: number, alpha: number, heat: number, dash?: number[]) {
+  function flowBetween(a: Pt & { color: string; r: number }, b: Pt & { color: string; r: number }, bend: number, alpha: number, heat: number, dash?: number[], moving = false) {
     const c = curveOf(a, b, bend), len = Math.hypot(b.x - a.x, b.y - a.y) || 1, t0 = Math.min(0.4, (a.r + 1) / len), t1 = 1 - Math.min(0.4, (b.r + 2) / len);
-    flowLine(a, b, alpha, heat, dash);
+    flowLine(a, b, alpha, heat, dash, moving);
     cx.beginPath();
     for (let i = 0; i <= 16; i++) {
       const q = bez(c.p0, c.c, c.p1, t0 + ((t1 - t0) * i) / 16);
@@ -96,7 +96,7 @@ export function machineLedger(dc: DrawCtx, d: Drawing, io: LedgerIO): Ledger {
       else cx.moveTo(q.x, q.y);
     }
     cx.stroke();
-    cx.setLineDash([]);
+    undash();
   }
   /** Each task orbits the state its latest move left it on; one that moved just now rides the flow line there as a comet. `seen` is told where each is drawn. */
   function orbitTasks(
@@ -170,8 +170,8 @@ export function machineLedger(dc: DrawCtx, d: Drawing, io: LedgerIO): Ledger {
     for (const e of sc.mEdges) {
       const a = e.a && nodes.get(e.a.id), b = e.b && nodes.get(e.b.id);
       if (!e.a || !e.b || !a || !b || e.a === e.b) continue;
-      const hot = dc.hover?.kind === "state" && (dc.hover.o === e.a || dc.hover.o === e.b), heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
-      flowBetween({ x: a.x, y: a.y, r: a.r, color: e.a.color }, { x: b.x, y: b.y, r: b.r, color: e.b.color }, e.bend ?? 0.08, Math.min(1, (hot || isHot("medge", e) ? 0.95 : 0.4) + heat * 0.5), heat + (hot ? 0.8 : 0));
+      const hot = dc.hover?.kind === "state" && (dc.hover.o === e.a || dc.hover.o === e.b), on = isHot("medge", e), heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
+      flowBetween({ x: a.x, y: a.y, r: a.r, color: e.a.color }, { x: b.x, y: b.y, r: b.r, color: e.b.color }, e.bend ?? 0.08, Math.min(1, (hot || on ? 0.95 : 0.4) + heat * 0.5), heat + (hot ? 0.8 : 0), undefined, on);
     }
     // a state: a coloured rim and centre over a faint wash of its own colour; a final state has a second ring
     for (const n of top.nodes) {

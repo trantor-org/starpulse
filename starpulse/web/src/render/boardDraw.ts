@@ -41,7 +41,7 @@ export interface BoardIO {
 
 export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
   const { cx } = dc;
-  const { text, labPx, label, sunLabel, circle, dot, isHot, hole, comet, pulse, flowLine, body, drawTrackRings } = d;
+  const { text, labPx, label, sunLabel, circle, dot, isHot, hole, comet, pulse, flowLine, undash, body, drawTrackRings } = d;
   function drawGalaxies() {
     for (const g of Object.values(io.scene!.galaxies)) {
       const hot = isHot("galaxy", g);
@@ -173,19 +173,21 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     cx.closePath();
     cx.fill();
   }
-  // action lines as on the current board: a dashed stroke that streams toward its target, a gradient from source colour to target colour,
-  // brighter and thicker while a writer DAG has just run (or is running)
+  /** The Board edge under the pointer and its way back: a pair joined both ways shares one line, and the hit test finds only one of the two. */
+  const onEdge = (e: BEdge) => dc.hover?.kind === "bedge" && (dc.hover.o === e || (dc.hover.o.source === e.target && dc.hover.o.target === e.source));
+  // action lines as on the current board: a dashed stroke, a gradient from source colour to target colour, brighter and thicker while a writer DAG
+  // has just run (or is running); the line under the pointer streams its dashes toward its target
   function drawBoardEdges() {
     const sc = io.scene!;
     for (const e of sc.bEdges) {
-      const lit = isHot("bedge", e) || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)), col = sc.galaxies[e.source].color, heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
+      const on = onEdge(e), lit = on || (dc.hover?.kind === "tie" && dc.hover.o.anchors.some((a) => a.edge === e)), col = sc.galaxies[e.source].color, heat = io.hotEdge.has(`board:${e.source}>${e.target}`) ? 1 : 0;
       // the In Progress level's lines are its phases' only joins, so they are drawn firmer than the Board's, each ending in an arrowhead
-      flowLine({ ...e.p0!, color: col }, { ...e.p1!, color: sc.galaxies[e.target].color }, lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0));
+      flowLine({ ...e.p0!, color: col }, { ...e.p1!, color: sc.galaxies[e.target].color }, lit ? 0.95 : (sc.progress ? 0.5 : e.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), undefined, on);
       cx.beginPath();
       cx.moveTo(e.p0!.x, e.p0!.y);
       cx.quadraticCurveTo(e.c!.x, e.c!.y, e.p1!.x, e.p1!.y);
       cx.stroke();
-      cx.setLineDash([]);
+      undash();
       if (sc.progress) arrowhead(e.c!, e.p1!, sc.galaxies[e.target].color, lit ? 0.95 : 0.75);
     }
   }
@@ -196,12 +198,12 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       cx.moveTo(l.p0.x, l.p0.y);
       cx.quadraticCurveTo(l.c.x, l.c.y, l.p1.x, l.p1.y);
       cx.stroke();
-      cx.setLineDash([]);
+      undash();
     };
     for (const l of [...sc.entries, ...sc.exits]) {
       if (!l.p0) continue;
       const lit = isHot("bedge", l), heat = l.busy ? 1 : 0;
-      flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), l.reach ? [3.3, 2.5] : undefined);
+      flowLine({ ...l.p0, color: BOARD_COLOR[l.source] ?? MUTED }, { ...l.p1!, color: BOARD_COLOR[l.target] ?? MUTED }, lit ? 0.95 : (l.reach ? 0.32 : l.events.every((v) => v === "ARCHIVE") ? 0.1 : 0.2) + heat * 0.55, heat + (lit ? 0.8 : 0), l.reach ? [3.3, 2.5] : undefined, lit);
       stroke(l as Curve);
       if (sc.progress && l.reach && !l.reach.into) arrowhead((l as Curve).c, l.p1!, BOARD_COLOR[l.target] ?? MUTED, lit ? 0.95 : 0.6); // a way out ends in a head, as the design's do
       if (l.lab!.align) text(l.lab!.name, l.lab!.x, l.lab!.y, labPx(11), rgba(MUTED, lit ? 0.95 : 0.75), l.lab!.align, 300);
@@ -214,7 +216,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
       const lit = isHot("medge", e), heat = io.hotEdge.has(`${e.machine}:${e.source}>${e.target}`) ? 1 : 0;
       if (e.a === e.b) continue; // a self-transition would sit under the orbiting tasks, so the state's tooltip lists it
       const c = curveOf(e.a, e.b), L = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y), t0 = Math.min(0.4, stateR(e.a) / L), tEnd = 1 - Math.min(0.4, (stateR(e.b) + 2) / L);
-      flowLine(e.a, e.b, lit ? 0.95 : 0.2 + heat * 0.55, heat + (lit ? 0.8 : 0), thin ? [1.5, 4] : [2, 5]);
+      flowLine(e.a, e.b, lit ? 0.95 : 0.2 + heat * 0.55, heat + (lit ? 0.8 : 0), thin ? [1.5, 4] : [2, 5], lit);
       cx.beginPath();
       for (let i = 0; i <= 16; i++) {
         const p = bez(c.p0, c.c, c.p1, t0 + ((tEnd - t0) * i) / 16);
@@ -222,7 +224,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
         else cx.moveTo(p.x, p.y);
       }
       cx.stroke();
-      cx.setLineDash([]);
+      undash();
     }
   }
   function drawStates(states: Record<string, MState>, labels: boolean) {
@@ -323,7 +325,8 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     });
     cx.letterSpacing = "0px";
   }
-  /** The galaxies and Board edges, which hold between changes: the clock moves none of them, so the renderer pastes them from a saved picture. */
+  /** The galaxies and Board edges, which hold between changes: the clock moves none of them but a hovered edge's dashes, so the renderer pastes
+   *  them from a saved picture. */
   function drawStill() {
     drawGalaxies();
     drawBoardEdges();
@@ -334,6 +337,7 @@ export function boardDraw(dc: DrawCtx, d: Drawing, io: BoardIO) {
     return [
       sc, io.S, dc.K, dc.ZS, dc.scale, dc.hover?.kind, dc.hover?.o, // each hit test wraps the hovered thing anew
       sc.bEdges.map((e) => +io.hotEdge.has(`board:${e.source}>${e.target}`)).join(""),
+      dc.hover?.kind === "bedge" ? dc.clock : 0,
     ];
   }
   return { drawStill, stillKey, drawTies, drawStateLinks, drawSun, drawTasks, drawLenses, drawMachineEdges, drawStates, drawMachineTasks };

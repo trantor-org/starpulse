@@ -114,6 +114,14 @@ describe("the saved picture's key", () => {
     expect(holds()).toBe(true);
   });
 
+  it("changes as the clock runs while the pointer is on a Board edge, whose dashes move", () => {
+    const { dc, io, mark, holds } = rig();
+    dc.hover = { kind: "bedge", o: io.scene.bEdges[0] } as DrawCtx["hover"];
+    mark();
+    dc.clock = 2;
+    expect(holds()).toBe(false);
+  });
+
   it.each<[string, (r: ReturnType<typeof rig>) => void]>([
     ["a Board edge turns hot", ({ io }) => (io.hotEdge = new Set(["board:new>review"]))],
     ["the pointer lands on a galaxy", ({ dc, io }) => (dc.hover = { kind: "galaxy", o: Object.values(io.scene.galaxies)[0] } as DrawCtx["hover"])],
@@ -124,5 +132,43 @@ describe("the saved picture's key", () => {
     const r = rig();
     change(r);
     expect(r.holds()).toBe(false);
+  });
+});
+
+describe("a hovered Board edge", () => {
+  /** A canvas that keeps the dash offset of each stroke, under the point its path started from. */
+  function offsetLog() {
+    const store: Record<string, unknown> = { font: "", letterSpacing: "0px", globalAlpha: 1, lineDashOffset: 0 }, at: Record<string, number> = {};
+    let from = "";
+    const cx = new Proxy(store, {
+      get: (t, p: string) => {
+        if (p in t) return t[p];
+        if (p === "measureText") return (s: string) => ({ width: s.length * 6 });
+        if (p === "moveTo") return (x: number, y: number) => void (from = `${x},${y}`);
+        if (p === "stroke") return () => void (at[from] = t.lineDashOffset as number);
+        if (p.startsWith("create")) return () => ({ addColorStop() {} });
+        return () => {};
+      },
+      set: (t, p: string, v) => ((t[p] = v), true),
+    }) as unknown as CanvasRenderingContext2D;
+    return { cx, at };
+  }
+
+  it("moves its own dashes and its way back's, which shares its line, and no other line's", () => {
+    const S = merge(laidOut(snap)), moves = new Moves(), T = snap.now ?? 0;
+    const sc = build({ S, moves, W: 1920, H: 1080, T, scale: 100 }, { kind: "board" });
+    const [p, q, r] = Object.keys(sc.galaxies), A = { x: 0, y: 0 }, B = { x: 100, y: 0 }, C = { x: 0, y: 100 }, c = { x: 50, y: 30 };
+    const edge = (source: string, target: string, p0: typeof A, p1: typeof A) => ({ source, target, events: [], p0, c, p1 }) as unknown as Scene["bEdges"][number];
+    sc.bEdges = [edge(p, q, A, B), edge(q, p, B, A), edge(p, r, { x: 5, y: 5 }, C)];
+    const { cx, at } = offsetLog(), dc = { cx, K: 1, ZS: 1, clock: 1, scale: 100, hover: { kind: "bedge", o: sc.bEdges[0] } } as DrawCtx;
+    const io = { S, scene: sc, T, moves, liveTasks: new Set<string>(), hotEdge: new Set<string>(), events: () => [], sized: (_k: string, n: number) => n, ties: () => null };
+    const b = boardDraw(dc, drawing(dc), io);
+    b.drawStill();
+    const before = { ...at };
+    (dc as { clock: number }).clock = 2;
+    b.drawStill();
+    expect(at["0,0"]).not.toBe(before["0,0"]);
+    expect(at["100,0"]).not.toBe(before["100,0"]);
+    expect([before["5,5"], at["5,5"]]).toEqual([0, 0]);
   });
 });
