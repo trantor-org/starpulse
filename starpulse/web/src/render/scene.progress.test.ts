@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { build, edgePaths } from "./scene";
+import { fitLevel } from "./zoom";
 import { merge, Moves } from "./sky";
 import { machine, laidOut } from "../tests/sceneFixtures";
 import type { ProgressLayout, Snapshot } from "../api";
@@ -96,6 +97,35 @@ describe("the In Progress level", () => {
     it("leaves every other phase's tasks as they were and draws no lenses without a qa machine", () => {
       expect(lensed.tasks.find((t) => t.id === "PROJ-1")!.lensStates).toBeUndefined();
       expect(build(sky([task("PROJ-3", "qa")]), { kind: "state", id: "in_progress" }).lens).toBeUndefined();
+    });
+  });
+
+  describe("the names of the ways in and out", () => {
+    const at2 = (x: number, y: number) => ({ x, y });
+    const wide: ProgressLayout = {
+      ...layout, width: 1477, height: 831, zoom: 1.22,
+      states: [place("build", "Build", 308, 206), place("qa", "QA", 915, 622), place("deliver", "Deliver", 1114, 209), { ...place("review_fix", "Review fix", 1347, 597), r: 80, R: 124 }],
+      edges: [
+        { side: "entry", state: "needs_attention", name: "Needs Attention", phase: "build", bends: [at2(0, 206), at2(100, 206), at2(200, 206)] },
+        ...["Waiting", "Review", "Done", "Needs Attention", "Ready"].map((name, i) => ({ side: "exit" as const, state: name.toLowerCase().replace(" ", "_"), name, phase: "review_fix", bends: [at2(1400, 525 + i * 36), at2(1440, 525 + i * 36), at2(1477, 525 + i * 36)] })),
+      ],
+    };
+    const crowd = [task("PROJ-1", "review_fix")];
+
+    it.each([[1366, 768], [1920, 1080], [2560, 1440]].flatMap(([w, h]) => [100, 125, 150].map((scale) => [w, h, scale])))("keeps every name off a sun, its ring and its dots at %ix%i and %i%% text", (W, H, scale) => {
+      const sc = build({ ...sky(crowd, { layout: [wide] }), W, H, scale }, { kind: "state", id: "in_progress" });
+      const fit = fitLevel(sc, W, H);
+      edgePaths(sc, fit, W, (id) => id);
+      const px = (11 * scale) / 100;
+      const over: string[] = [];
+      for (const l of [...sc.entries, ...sc.exits]) {
+        const lab = l.lab!, w = (lab.name.length * (px * 0.56 + 0.6)) / fit.k, h = px / fit.k, x0 = lab.align === "left" ? lab.x : lab.x - w, y0 = lab.y - h;
+        for (const g of Object.values(sc.galaxies)) {
+          const dx = Math.max(x0 - g.x, 0, g.x - (x0 + w)), dy = Math.max(y0 - g.y, 0, g.y - lab.y), gap = Math.hypot(dx, dy);
+          if (gap < g.edge) over.push(`${lab.name} ${g.id} gap ${Math.round(gap)} edge ${Math.round(g.edge)} R ${Math.round(g.R)} k ${fit.k.toFixed(2)}`);
+        }
+      }
+      expect(over.join("; ")).toBe("");
     });
   });
 });

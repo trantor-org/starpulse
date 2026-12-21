@@ -12,7 +12,7 @@ import { SCALE } from "../features/admin/adminPrefs";
 import { skillOf } from "./skills";
 import { countText, daily, entry, hosted, stale, stateCount, todayCount, type Move, type Moves, type Sky } from "./sky";
 import { BOARD_COLOR, MUTED, PHASE, RAMP } from "./palette";
-import type { BoardLevel, BoardPlace, RawTask, ReviewLevel, Transition, Writer } from "../api";
+import type { BoardLevel, BoardPlace, ProgressLayout, RawTask, ReviewLevel, Transition, Writer } from "../api";
 
 export const TAU = Math.PI * 2;
 export { BOARD_COLOR, RAMP } from "./palette";
@@ -283,6 +283,8 @@ export const nearestWithin = <T>(items: Iterable<T>, dist: (t: T) => number, ban
   }
   return best;
 };
+/** A text's width when the page has no canvas to measure it on. */
+const GUESS_WIDTH = (t: string, px: number) => t.length * (px * 0.56 + 0.6);
 export const textW = (s: string, size: number) => s.length * size * 0.56 + 6;
 
 /** The events a machine takes from one of its states back to the same state. */
@@ -374,10 +376,22 @@ export function pickRows(zooms: number[]): number {
   return rows;
 }
 
-/** The server's layout nearest the canvas's shape, at the line count whose zoom best fits the canvas: the level and its zoom. */
-function fitted<T extends BoardLevel>(layouts: T[], W: number, H: number): { level: T; zoom: number } | null {
+/**
+ * The most a level may zoom for its way-in and way-out names to stand clear of the suns they leave from: a name sits in the room between its
+ * sun and the canvas edge, which shrinks with the zoom, while the name's own width grows with the page's text size.
+ */
+function namesFit(lv: ProgressLayout, W: number, scale: number, measure: (s: string, px: number, weight?: number) => number): number {
+  const half = lv.width / 2, room = (name: string, gap: number) => W / 2 - gap - measure(name, (11 * scale) / 100, 300) - 4;
+  return lv.edges.reduce((most, e) => {
+    const sun = lv.states.find((q) => q.id === e.phase)!, out = e.side === "exit", reach = out ? sun.x + sun.R - half : half - (sun.x - sun.R), r = room(e.name, out ? 16 : 12);
+    return reach > 0 && r > 0 ? Math.min(most, r / reach) : most;
+  }, Infinity);
+}
+
+/** The server's layout nearest the canvas's shape, at the line count whose zoom best fits the canvas, `most` capping the zoom: the level and its zoom. */
+function fitted<T extends BoardLevel>(layouts: T[], W: number, H: number, most: (lv: T) => number = () => Infinity): { level: T; zoom: number } | null {
   const shapes = [...new Set(layouts.map((lv) => lv.shape))], near = (k: number) => Math.abs(Math.log(k / (W / H))), shape = shapes.reduce((a, b) => (near(b) < near(a) ? b : a), shapes[0]);
-  const levels = layouts.filter((lv) => lv.shape === shape), zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height)), level = levels[pickRows(zooms) - 1];
+  const levels = layouts.filter((lv) => lv.shape === shape), zooms = levels.map((lv) => Math.min((0.94 * W) / lv.width, (0.94 * H) / lv.height, most(lv))), level = levels[pickRows(zooms) - 1];
   return level ? { level, zoom: zooms[levels.indexOf(level)] } : null;
 }
 
@@ -480,7 +494,7 @@ export function build(ctx: Ctx, l: Level): Scene {
   function buildProgress(sid: string) {
     scene.sid = sid;
     scene.progress = true;
-    const fit = fitted(S.progress?.layout ?? [], W, H);
+    const fit = fitted(S.progress?.layout ?? [], W, H, (lv) => namesFit(lv, W, ctx.scale ?? 100, ctx.measure ?? GUESS_WIDTH));
     if (!fit) {
       scene.w = 1000;
       scene.h = Math.round(scene.w / (W / H));
@@ -591,7 +605,7 @@ export function build(ctx: Ctx, l: Level): Scene {
     const flow = S.flows[name];
     if (!flow) return;
     const agents = hosted(S, name, ctx.host), tasks = tasksOf({ agents });
-    const frame = { W, H, scale: ctx.scale ?? 100, measure: ctx.measure ?? ((t: string, px: number) => t.length * (px * 0.56 + 0.6)), ...ctx.chrome };
+    const frame = { W, H, scale: ctx.scale ?? 100, measure: ctx.measure ?? GUESS_WIDTH, ...ctx.chrome };
     // a machine opened from a row stands as tall as the machine it was opened from
     const model = like && S.flows[like], height = model ? ledgerTop({ states: model.machine.states, ledger: model.machine.ledger, tasks: tasksOf(model), entered: [] }, frame).hdrB : undefined;
     const entered = [...new Set([...Object.keys(S.child[name] ?? {}), ...Object.values(S.flows).flatMap((f) => (f.ties?.[0]?.machine === name && f.ties[0].state ? [f.ties[0].state] : []))])];
