@@ -5,6 +5,7 @@ The files use the front matter Backlog.md's tasks use, and `starpulse.board.adap
 verbs; this adapter creates the board, empty, when its directory is absent. `NativeBoard` is the only board StarPulse has.
 """
 
+import contextlib
 import logging
 import re
 import shutil
@@ -427,6 +428,7 @@ class NativeBoard:
         cohort = bool(settings.get("cohort_milestone"))
         self._create = history.recorded(_creator(shelf, config, gate, link, cohort))
         self._filing = Filing(history, view, config, spelled, link, gate, roles, cohort)
+        history.judged_by(self._filing.board)
         self._edit = edit_recorded
         self._judge = _editor(shelf, gate, link, roles.attention, _unstarted(roles), True, roles.review)
         self._comment = _commenter(shelf, history)
@@ -604,8 +606,9 @@ class NativeBoard:
 
     def one_write(self) -> AbstractContextManager[Any]:
         """A block whose creates and edits on this thread land in one write transaction under one write lock, each in a
-        savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone."""
-        return self._history.writing()
+        savepoint of it; inside another such block, a savepoint of that one, whose raise undoes its writes alone. A process
+        that sends its writes to the store's writer holds none: each write is the writer's one transaction."""
+        return contextlib.nullcontext() if self.filing() is not None else self._history.writing()
 
     def one_row(self, task: str) -> AbstractContextManager[Mapping[str, Any] | None]:
         """A block over one read of a task's stored row, which it yields (None where the board holds none): this thread's

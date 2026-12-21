@@ -11,8 +11,11 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from contextvars import ContextVar
+from copy import deepcopy
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -31,12 +34,16 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts import routing
 from starpulse.contracts.classification import ALLOWED, settled
+from starpulse.contracts.writer import writer
+from starpulse.event_log import held as held_reads
 from starpulse.event_log.pinned import connected, writing
 from starpulse.event_log.readmodel import rows
 from starpulse.event_log.readmodel.fold import IDENTITY_KEYS as IDENTITY
-from starpulse.event_log.readmodel.fold import Row
+from starpulse.event_log.readmodel.fold import Row, fold_into, note
 from starpulse.event_log.readmodel.write_through import RowWriter
-from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion
+from starpulse.event_log.store import EventStore, InvalidPayload, NewEvent, StaleVersion, StoredEvent
+from starpulse.event_log.store.board_tables import TASK_MACHINE
+from starpulse.event_log.store.state_rows import state_index
 
 WRITER = "native-board"
 KIND = "task"
@@ -253,6 +260,15 @@ def _plan_reason(args: tuple[Any, ...]) -> str:
     return str(changes.get("planReason") or "").strip() if isinstance(changes, Mapping) else ""
 
 
+def _fields(events: Sequence[StoredEvent]) -> list[str]:
+    """What the events set: each field a `FieldsEdited` names, and the type of every other event."""
+    names: set[str] = set()
+    for event in events:
+        changes = event.payload.get("changes") if event.type == "FieldsEdited" else None
+        names.update(changes if isinstance(changes, dict) and changes else (event.type,))
+    return sorted(names)
+
+
 class Refused(Exception):
     """A write whose Events its Task's History could not take: nothing is written."""
 
@@ -267,6 +283,18 @@ class _Write:
 
 
 _write: ContextVar[_Write | None] = ContextVar("task_write", default=None)
+#: The guard's inputs of the write being committed (`earlier` and `after` as `{front, body}`, and `typed`), which the store's writer judges again over the store as it stands.
+_judging: ContextVar[dict[str, Any] | None] = ContextVar("judging", default=None)
+
+
+@contextlib.contextmanager
+def judging(judged: dict[str, Any]) -> Any:
+    """Commit the write inside as one the store's writer judges under the board rules, given `judged` the inputs they read."""
+    token = _judging.set(judged)
+    try:
+        yield
+    finally:
+        _judging.reset(token)
 
 
 def appended(
@@ -336,6 +364,11 @@ class TaskHistory:
         self._store: EventStore | None = None
         self._engine: Engine | None = None
         self._writer = RowWriter()
+        self._board: Callable[[], dict[str, Any]] | None = None
+
+    def judged_by(self, board: Callable[[], dict[str, Any]]) -> None:
+        """Give the lanes, statuses and rules (`board`) a store's writer judges a stored task's write under."""
+        self._board = board
 
     def attach(self, engine: Engine, *, drawn: Mapping[str, dict] | None = None) -> None:
         """Append to `engine`'s History. Given the `drawn` machines, a write also saves the card
@@ -512,6 +545,12 @@ class TaskHistory:
         store, engine = self._store, self._engine
         if store is None or engine is None:
             return
+        if (
+            created is None
+            and (judged := _judging.get()) is not None
+            and self._by_writer(task, actor, events, head, comments, judged)
+        ):
+            return
         recorder = lane_writes.recorder()
         try:
             with writing(engine) as db:  # the head, the row and the append are read and written under one lock
@@ -548,6 +587,96 @@ class TaskHistory:
                     record(db)  # the move and its lane row land together, or neither does
         except (OSError, SQLAlchemyError, InvalidPayload) as error:
             raise Refused(f"{task}: its History could not be appended to: {error}") from error
+
+    def _by_writer(
+        self,
+        task: str,
+        actor: str,
+        events: Callable[[Record, Callable[[], int]], list[Event]],
+        head: int | None,
+        comments: bool,
+        judged: dict[str, Any],
+    ) -> bool:
+        """Have the store's writer save what `events` makes of `task`'s row, composed over the version read, answering
+        whether it did: a process the writer does not hold, and a write that archives or restores the task, make theirs
+        themselves. The lane a move enters is recorded by the feed once it is answered."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+        from starpulse.event_log.writer.writes import SaveTask  # noqa: PLC0415 -- same
+
+        store, engine, board = self._store, self._engine, self._board
+        if store is None or engine is None or board is None or not client.routes(engine.url.database):
+            return False
+        with connected(engine) as db:  # the fold reads the machine's states on it, and writes nothing
+            if (standing := rows.head(db, task)) is None:
+                raise Refused(f"{task} has no History, so it takes no write")
+            uuid, held = standing
+            if head is not None and held != head:
+                raise StaleVersion(f"{task} moved from {head} to {held}")
+            row, seq = rows.load_at(db, task, with_comments=comments)
+            assert row is not None
+            batch = events(row, lambda: row["plan_revisions"])
+            if not batch:
+                return True
+            if any(name in ("Archived", "Rehydrated") for name, _ in batch):
+                return False
+            new = [self._new(name, payload, actor) for name, payload in batch]
+            store.check(new)
+            at = time.time()
+            appended = [
+                StoredEvent(
+                    event_id=uuid4().hex,
+                    subject_kind=KIND,
+                    subject_id=uuid,
+                    version=held + n,
+                    type=event.type,
+                    at=at,
+                    actor=event.actor,
+                    writer=event.writer,
+                    definition_hash=event.definition_hash,
+                    causation_id=event.causation_id,
+                    correlation_id=event.correlation_id,
+                    payload=deepcopy(dict(event.payload)),
+                    position=seq + n,
+                    by=writer() if event.by is None else event.by,
+                )
+                for n, event in enumerate(new, 1)
+            ]
+            children = deepcopy((row["criteria"], row["dependencies"], row["dependency_kinds"]))
+            folding: dict[str, tuple[Row | None, int]] = {uuid: ({**row, "comments": []}, seq)}
+            fold_into(appended, folding, lambda _: (None, 0), states=state_index(db, TASK_MACHINE))
+        folded = folding[uuid][0]
+        assert folded is not None
+        moved = next((str(payload["to"]) for name, payload in batch if name == "Transitioned"), None)
+        stamp = datetime.fromtimestamp(at, UTC).replace(tzinfo=None).isoformat(" ", "microseconds")
+        write = SaveTask(
+            board=board(),
+            task=task,
+            head=held,
+            actor=actor,
+            by=appended[-1].by,
+            depth=str(chain_depth() or ""),
+            earlier=judged["earlier"],
+            after=judged["after"],
+            typed=judged["typed"],
+            row={name: value for name, value in folded.items() if name != "comments"},
+            milestone=folded["milestone"] or "",
+            events=[(event.type, event.payload) for event in appended],
+            fields=_fields(appended),
+            comments=[{**note(event), "at": stamp} for event in appended if event.type == "CommentAdded"],
+            children=(folded["criteria"], folded["dependencies"], folded["dependency_kinds"]) != children,
+            moved=None if moved is None else {"lane": self.key_of(moved) or moved, "status": moved},
+            phase=self._writer.restates(row, folded),
+        )
+        try:
+            sent = client.send(engine.url.database, write)
+        except client.WriteInvalid as refusal:
+            if refusal.code == "stale_version":
+                raise StaleVersion(str(refusal)) from refusal
+            raise Refused(f"{task}: {refusal}") from refusal
+        if sent is None:  # no writer holds the store
+            return False
+        held_reads.drop(engine)
+        return True
 
     @staticmethod
     def _new(kind: str, payload: dict[str, Any], actor: str) -> NewEvent:

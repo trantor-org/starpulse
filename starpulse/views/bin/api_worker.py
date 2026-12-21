@@ -298,6 +298,7 @@ def serve_page(
             board_flow.open_tasks_exposition(cards, feed.roles, never_done)
             + open_task_series.exposition(cards, feed.roles, never_done, time.time(), paths, store.sessions(ids))
             + open_task_series.park_sources(cards, feed.roles, paths)
+            + open_task_series.open_asks(cards, feed.roles)
         )
 
     kept_harnesses = HarnessSettings(log, config.harnesses) if config.harnesses else None

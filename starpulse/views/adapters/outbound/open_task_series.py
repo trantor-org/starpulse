@@ -7,8 +7,8 @@ a table joins to it on `task`: `_wait_seconds` in its lane, `_age_seconds` since
 `_waiting_depth` of a Waiting task, `_open_dependencies` and `_dead_dependencies` of a Waiting task gated on
 dependencies, `_downstream_points` of an attention task (its longest chain of open dependents, in size points, 3 when
 unsized), `_waiting_behind` and `_deepest_chain` of a root holding Waiting work, and the moves `_backward_moves` and
-`_rework_moves` of the trailing `WINDOW_S` with the `_sessions` ever pinned. `park_sources` adds the one series that
-names no task: `starpulse_board_needs_attention_tasks{source}`."""
+`_rework_moves` of the trailing `WINDOW_S` with the `_sessions` ever pinned. Two series name no task: `park_sources`
+adds `starpulse_board_needs_attention_tasks{source}` and `open_asks` adds `starpulse_board_open_asks`."""
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
@@ -16,7 +16,7 @@ from typing import Any
 from starpulse.board.adapters.alert_owner_metrics import escape_label
 from starpulse.views.adapters.outbound.board_flow import waiting_depths
 
-__all__ = ["WINDOW_S", "exposition", "park_sources"]
+__all__ = ["WINDOW_S", "exposition", "open_asks", "park_sources"]
 
 WINDOW_S = 30 * 86400
 _UNSIZED_POINTS = 3
@@ -169,6 +169,16 @@ def _park_source(step: Mapping[str, Any], roles: Any) -> str:
     if left == roles.working:
         return "qa_round_limit" if by == "starpulse/task-actor" else "park_operator"
     return "other"
+
+
+def open_asks(cards: Collection[Mapping[str, Any]], roles: Any) -> str:
+    """`starpulse_board_open_asks`: the open tasks whose stored operator ask is set, 0 when none."""
+    held = sum(bool(card.get("ask")) for card in cards if card["state"] not in (roles.done, roles.final))
+    return (
+        "# HELP starpulse_board_open_asks Open tasks holding an operator ask.\n"
+        "# TYPE starpulse_board_open_asks gauge\n"
+        f"starpulse_board_open_asks {held}\n"
+    )
 
 
 def park_sources(

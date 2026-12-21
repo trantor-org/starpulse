@@ -10,6 +10,7 @@ use serde_json::{Map, Value};
 use crate::create::CreateTasks;
 use crate::machines::Machines;
 use crate::refusal::Invalid;
+use crate::save::SaveTask;
 use crate::store::Cache;
 use crate::task_write::TaskWrite;
 use crate::{
@@ -55,6 +56,7 @@ pub(crate) enum Write {
     /// Judged before its batch; no task write keeps a row of it yet.
     Judged(Box<TaskWrite>),
     CreateTasks(Box<CreateTasks>),
+    SaveTask(Box<SaveTask>),
     AppendRun(AppendRun),
     ImportRuns(ImportRuns),
     AppendEvent(AppendEvent),
@@ -83,6 +85,7 @@ impl Write {
             "put_adapter_config" => typed(record).map(Self::AdapterConfig),
             "judge_task_write" => typed(record).map(Self::Judged),
             "create_tasks" => typed(record).map(Self::CreateTasks),
+            "save_task" => typed(record).map(Self::SaveTask),
             "append_run" => typed(record).map(Self::AppendRun),
             "import_runs" => typed(record).map(Self::ImportRuns),
             "append_event" => typed(record).map(Self::AppendEvent),
@@ -161,6 +164,7 @@ impl Write {
             Self::CreateTasks(record) => {
                 return record.apply(transaction, machines, rules, judged);
             }
+            Self::SaveTask(record) => return record.apply(transaction, machines, rules),
             Self::AppendRun(record) => runs::publish(transaction, &record.event_id, &record.entry),
             Self::ImportRuns(record) => {
                 runs::import(transaction, &record.instance, &record.entries)

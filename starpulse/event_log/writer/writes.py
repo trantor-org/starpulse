@@ -30,6 +30,7 @@ __all__ = [
     "PutTaskLink",
     "PutUiPreferences",
     "RecordLane",
+    "SaveTask",
     "RemoveTaskLink",
     "SavePulls",
     "SetHarness",
@@ -239,6 +240,32 @@ class CreateTasks(Write):
     working: str | None
     blockable: list[str]
     tasks: list[dict[str, Any]]
+
+
+class SaveTask(Write):
+    """Save the edit, move or criterion check that composed `row` over version `head` of the stored task `task`: the
+    writer refuses it (`stale_version`) when the task moved past `head`, judges `after` against `earlier` under the board
+    rules over the store as it stands, then saves the row, its children and `comments`, and queues what `events` raise.
+    The answer is `{version, warnings}`."""
+
+    name: ClassVar[str] = "save_task"
+    board: dict[str, Any]
+    task: str
+    head: int
+    actor: str
+    by: str
+    depth: str
+    earlier: dict[str, Any] | None
+    after: dict[str, Any]
+    typed: dict[str, Any]
+    row: dict[str, Any]
+    milestone: str
+    events: list[tuple[str, dict[str, Any]]]
+    fields: list[str]
+    comments: list[dict[str, Any]]
+    children: bool
+    moved: dict[str, str] | None
+    phase: bool
 
 
 class AppendEvent(Write):

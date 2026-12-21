@@ -38,15 +38,14 @@ class RowWriter:
             if children is not None and folded is not None and _children(folded) == children
         }
         rows.save_all(db, held, replaced=listed, unchanged=unchanged)
-        working = self._roles and self._roles.working
-        # a Task neither in the working lane nor leaving it has no phase to set or clear
-        saved = [
-            folded["id"]
-            for folded, _ in held.values()
-            if folded is not None
-            and (folded["state_key"] == working or (row is not None and row["state_key"] == working))
-        ]
+        saved = [folded["id"] for folded, _ in held.values() if folded is not None and self.restates(row, folded)]
         card_fields.restate_phase(db, saved, self._drawn, self._roles)
+
+    def restates(self, before: Row | None, after: Row) -> bool:
+        """Whether a Task folded from `before` (None: new) to `after` has a phase to set or clear: it is in the working
+        lane, or was."""
+        working = self._roles and self._roles.working
+        return after["state_key"] == working or (before is not None and before["state_key"] == working)
 
     @staticmethod
     def write_comments(db: Connection, appended: Sequence[StoredEvent]) -> None:
