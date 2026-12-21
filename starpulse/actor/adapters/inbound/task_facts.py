@@ -200,7 +200,6 @@ class ActorFacts:
             lost=None,
             resume_held=None,
             unreachable=None,
-            entered=None,
             **({"lost_answered": seen.seq} if seen else {}),
         )
         return True

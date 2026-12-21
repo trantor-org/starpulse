@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine, func, insert, or_, select, update
 
@@ -18,8 +18,13 @@ from starpulse.board.adapters import item_uuid, native_docs
 from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import upcast
 from starpulse.contracts.writer import writer
+from starpulse.event_log import events as machine_events
 from starpulse.event_log.readmodel.queries import MILESTONE_COUNTS
 from starpulse.event_log.tables import documents, milestones
+lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
+
+if TYPE_CHECKING:  # annotation only: the event log opens the database stack
+    from starpulse.event_log.event_log import EventLog
 
 __all__ = ["archiver", "creator", "editor", "lister", "reader", "reopener", "restorer"]
 
@@ -130,16 +135,12 @@ def reader(engine: Engines, done: str | None) -> Callable[[Sequence[str]], list[
     return read
 
 
-#: Appends a new milestone's opened event, running `then` in the append's transaction; its cursor, or None when not appended.
-Opened = Callable[[str, Callable[[Connection, int], None]], int | None]
-
-
 def creator(engine: Engines) -> Callable[..., Written]:
     """A board writer that stores a new milestone under the next id past every stored one, in the transaction that
-    appends its opened event when given `opened`, so the row and the event land together or neither does."""
+    appends its opened event to `log` when given one, so the row and the event land together or neither does."""
     lock = threading.Lock()  # two adds must not both take the same next id
 
-    def create(title: str, details: Mapping[str, Any], opened: Opened | None = None, /) -> Written:
+    def create(title: str, details: Mapping[str, Any], log: EventLog | None = None, /) -> Written:
         if (bound := engine()) is None:
             return Written(False, "the board is not attached to its history store, so it stores no milestone")
         if not title.strip():
@@ -150,6 +151,8 @@ def creator(engine: Engines) -> Callable[..., Written]:
             given = {field: _value(field, value) for field, value in details.items()}
         except ValueError as refusal:
             return Written(False, str(refusal))
+        if (made := _created_by_writer(bound, title.strip(), given, log)) is not None:
+            return made
         with lock:
             with bound.connect() as db:
                 stored = max((_number(ident) for ident in db.execute(select(milestones.c.key)).scalars()), default=-1)
@@ -176,7 +179,7 @@ def creator(engine: Engines) -> Callable[..., Written]:
                 created_by=by,
                 updated_by=by,
             )
-            if opened is None:
+            if log is None:
                 with bound.begin() as db:
                     db.execute(row)
             else:
@@ -186,11 +189,48 @@ def creator(engine: Engines) -> Callable[..., Written]:
                     db.execute(row)
                     written.append(True)
 
-                if opened(milestone, store) is None or not written:
+                appended = machine_events.publish(
+                    MILESTONE,
+                    OPENED,
+                    actor="starpulse",
+                    run=milestone,
+                    event_id=f"{MILESTONE}:{milestone}:{OPENED}",
+                    log=log,
+                    then=store,
+                )
+                if appended is None or not written:
                     return Written(False, f"{milestone} was not stored: its opened event could not be appended")
         return Written(True, milestone, uuid=fields["uuid"])
 
     return create
+
+
+def _created_by_writer(bound: Engine, title: str, given: Mapping[str, Any], log: EventLog | None) -> Written | None:
+    """`create` made by the store's writer, which draws the key and names it in the opened event; None when no writer
+    holds the store."""
+    from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.event_log.writer.writes import CreateMilestone  # noqa: PLC0415 -- same
+
+    if not client.routes(bound.url.database):
+        return None
+    opened, sent = None, None
+    if log is not None:
+        fields = machine_events.fields_of(MILESTONE, OPENED, actor="starpulse", run="m-?")  # the writer names it
+        if (sent := log.told(machine_events.STREAM, fields, f"{MILESTONE}:{OPENED}")) is None:
+            return None
+        opened = {"fields": fields, "edge": sent.edge}
+    ident = item_uuid.mint()
+    details: dict[str, Any] = {"outcome": "", "description": "", "retro": "", "adrs": []} | dict(given)
+    write = CreateMilestone(uuid=ident, title=title, at=time.time(), by=writer(), opened=opened, **details)
+    try:
+        key = client.send(bound.url.database, write)
+    except (client.WriteFailed, client.WriteInvalid) as refusal:
+        return Written(False, f"the milestone was not stored: {refusal}")
+    if key is None:
+        return None
+    if log is not None and sent is not None:
+        log.followed(sent, True, f"{MILESTONE}:{key}:{OPENED}")
+    return Written(True, key, uuid=ident)
 
 
 def editor(engine: Engines) -> Callable[[str, Mapping[str, Any]], Written]:
@@ -237,7 +277,11 @@ def archiver(engine: Engines, holding: Callable[[Collection[str]], list[str] | N
                 False,
                 f"{milestone} holds open tasks {', '.join(open_tasks)}: a milestone is archived once every task in it is done",
             )
-        if not _write(bound, row, {"archived": True}):
+        try:
+            saved = _write(bound, row, {"archived": True})
+        except ValueError as refused:  # the store's writer reads the open tasks again as it writes
+            return Written(False, str(refused))
+        if not saved:
             return _moved(milestone)
         return Written(True, f"Archived milestone {milestone}")
 
@@ -311,6 +355,8 @@ def _moved(milestone: str) -> Written:
 def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
     """Save `values` on `row`'s milestone and move it from the version `row` was read at to the next; false when another
     write moved it first."""
+    if (sent := _written_by_writer(bound, row, values)) is not None:
+        return sent
     with bound.begin() as db:
         swapped = db.execute(
             update(milestones)
@@ -318,3 +364,14 @@ def _write(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool:
             .values(**values, version=row.version + 1, at=time.time(), updated_by=writer())
         )
     return swapped.rowcount == 1
+
+
+def _written_by_writer(bound: Engine, row: Any, values: Mapping[str, Any]) -> bool | None:
+    """`_write` made by the store's writer, None when no writer holds the store; an archive it refuses raises
+    `WriteInvalid`."""
+    from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.event_log.writer.writes import UpdateMilestone  # noqa: PLC0415 -- same
+
+    changes = dict(values)
+    write = UpdateMilestone(uuid=row.id, version=row.version, changes=changes, at=time.time(), by=writer())
+    return client.send(bound.url.database, write)

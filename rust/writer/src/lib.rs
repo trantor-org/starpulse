@@ -3,12 +3,14 @@
 
 #![cfg(unix)]
 
+mod activation;
 mod adapters;
 mod ask_rules;
 mod board;
 mod create;
 mod criteria;
 mod described;
+mod docs;
 mod entry;
 mod events;
 mod guard;
@@ -18,8 +20,10 @@ mod judge;
 mod links;
 mod machine;
 mod machines;
+mod milestones;
 mod notes;
 mod pattern;
+mod policies;
 mod preferences;
 mod pulls;
 mod readable;

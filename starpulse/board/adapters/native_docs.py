@@ -30,6 +30,7 @@ from starpulse.board.model.writes import Written
 from starpulse.contracts.doc_links import doc_id, doc_link, upcast
 from starpulse.contracts.doc_types import TYPES as _TYPES
 from starpulse.event_log.pinned import writing
+from starpulse.event_log.tables import uuid_floor
 from starpulse.yaml_load import load_yaml
 
 _CREATE = {"type", "folder", "body", "extension", "task", "milestone"}
@@ -237,14 +238,20 @@ def _kind(value: Any) -> str:
     return value
 
 
-def _write(path: Path, data: str | bytes) -> None:
+def _write(path: Path, data: str | bytes, *, new: bool = False) -> None:
     # Unique per write, so concurrent writers never share a scratch file; not a `.md` file, so a scan never reads it half written.
     scratch = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     if isinstance(data, bytes):
         scratch.write_bytes(data)
     else:
         scratch.write_text(data)
-    os.replace(scratch, path)
+    if not new:
+        os.replace(scratch, path)
+        return
+    try:
+        os.link(scratch, path)  # FileExistsError rather than replace a file already there
+    finally:
+        scratch.unlink()
 
 
 _EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}")
@@ -334,15 +341,19 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
             task_id, milestone_id = _owner(index, details)
         except ValueError as refusal:
             return Written(False, str(refusal))
-        with lock:
+
+        def filed(taken: int) -> Written:
+            """File the doc under the next number past every stored one and `taken`, or answer the one filed again."""
             path = None
             try:
-                with contextlib.nullcontext() if index.engine is None else writing(index.engine):
+                # the store's writer judges a create in its own transaction, so no lock is held around the file for it
+                locked = index.engine is not None and not index.routed()
+                with writing(index.engine) if locked else contextlib.nullcontext():
                     if since is not None and (
                         held := index.filed_again(title.strip(), (task_id, milestone_id), since, besides)
                     ):
                         return Written(True, held)
-                    doc, now = f"doc-{max(index.highest(), _on_disk(root, seen)) + 1}", _stamp()
+                    doc, now = f"doc-{max(index.highest(), _on_disk(root, seen), taken) + 1}", _stamp()
                     owner = {"task_id": task_id} if milestone_id is None else {"milestone_id": milestone_id}
                     path = root / "docs" / folder / f"{doc} - {_slug(title.strip())}.{extension.lower()}"
                     minted = item_uuid.mint()
@@ -352,13 +363,27 @@ def creator(root: Path, index: DocIndex) -> Callable[..., Written]:
                         f"created_date: '{now}'\nupdated_date: '{now}'\n"
                     )
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body)
-                    index.put([Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)])
+                    try:
+                        _write(path, f"---\n{head}---\n{body}" if path.suffix == ".md" else body, new=True)
+                    except FileExistsError:  # another process drew the number: its file stays
+                        return filed(int(doc.removeprefix("doc-")))
+                    answer = index.put(
+                        [Entry(_rel(root, path), doc, title.strip(), kind, names, **owner)],
+                        filed={"since": None if since is None else uuid_floor(since), "besides": sorted(besides)},
+                    )
             except _UNSTORED as error:
                 if path is not None:
                     path.unlink(missing_ok=True)
                 return Written(False, f"{path or root}: {error}")
-        return Written(True, doc)
+            if answer is None:
+                return Written(True, doc)
+            path.unlink()
+            if held := answer.get("held"):
+                return Written(True, held)
+            return filed(int(doc.removeprefix("doc-")))
+
+        with lock:
+            return filed(0)
 
     return create
 

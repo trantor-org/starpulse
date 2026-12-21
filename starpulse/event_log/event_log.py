@@ -603,27 +603,34 @@ class EventLog:
 
     def _sent_to_writer(self, stream: str, fields: Mapping[str, Any], key: str) -> tuple[int | None] | None:
         """The cursor of the append the store's writer made, in a tuple; None when this process makes it itself."""
-        if not writer_client.routes(self.engine.url.database):
+        if not writer_client.routes(self.engine.url.database) or (sent := self.told(stream, fields, key)) is None:
             return None
-        sent = Sent()
-        if build := IN_APPEND.get(stream):
-            try:
-                if (told := getattr(build(), "sent", None)) is None:
-                    return None
-                sent = told(fields)
-            except Exception:  # the append made here reports it, and writes nothing beside the event
-                logger.warning("EventLog: what follows %s was not read", key, exc_info=True)
-                return None
         change = AppendEvent.of(stream, key, dict(fields), sent.keys, sent.edge)
         if (answer := writer_client.send(self.engine.url.database, change)) is None:
             return None
-        held_reads.drop(self.engine)
         cursor, new = answer
+        self.followed(sent, new, key)
+        return (cursor,)
+
+    def told(self, stream: str, fields: Mapping[str, Any], key: str) -> Sent | None:
+        """What this process tells the store's writer beside an event of `stream` it sends; None when this process
+        appends it itself, its follower keeping the append here or failing to read it."""
+        if (build := IN_APPEND.get(stream)) is None:
+            return Sent()
+        try:
+            return None if (told := getattr(build(), "sent", None)) is None else told(fields)
+        except Exception:  # the append made here reports it, and writes nothing beside the event
+            logger.warning("EventLog: what follows %s was not read", key, exc_info=True)
+            return None
+
+    def followed(self, sent: Sent, new: bool, key: str) -> None:
+        """What follows an append the store's writer committed, `new` when that write queued the event."""
+        held_reads.drop(self.engine)
         try:
             sent.after(new)
         except Exception:
             logger.warning("EventLog: what follows %s was not done", key, exc_info=True)
-        return (cursor,)
+        self._wake()
 
     def publish(
         self,
@@ -653,8 +660,7 @@ class EventLog:
             while True:
                 try:
                     if then is None and (made := self._sent_to_writer(stream, fields, key)) is not None:
-                        cursor = made[0]
-                        break
+                        return made[0]  # `followed` has woken the readers
                     write = None
                     if build := IN_APPEND.get(stream):
                         try:

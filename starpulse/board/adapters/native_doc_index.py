@@ -8,10 +8,10 @@ reads a doc file: a lookup is a query, so a moved doc of any file type is found 
 import sys
 import uuid
 from collections import Counter
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from functools import cache
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from sqlalchemy import Engine, bindparam, case, column, delete, func, insert, or_, select, table, update
 
@@ -159,13 +159,24 @@ class DocIndex:
         with self.engine.begin() as db:
             db.execute(named, [{"at": entry.path, "held": entry.names} for entry in entries])
 
-    def put(self, entries: Iterable[Entry], replacing: str | None = None) -> None:
+    def routed(self) -> bool:
+        """Whether the store's writer writes this index's rows."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+
+        return self.engine is not None and client.routes(self.engine.url.database)
+
+    def put(
+        self, entries: Iterable[Entry], replacing: str | None = None, *, filed: Mapping[str, Any] | None = None
+    ) -> Mapping[str, Any] | None:
         """Write the rows of `entries`, each replacing the row of its path; `replacing` names a path whose row goes in the
         same transaction, so a doc that moved or renamed has one row at every moment. A row keeps the `created_by` of
-        the one it replaces and names the request's writer as `updated_by`."""
+        the one it replaces and names the request's writer as `updated_by`. `filed` is a create's, which the store's
+        writer answers `{held}` or `{taken}` without writing (`PutDocs`); OSError for a write the writer did not keep."""
         if self.engine is None:
             raise OSError("the doc index is not open")
         rows = [{field: getattr(entry, field) for field in _STORED} for entry in entries]
+        if self.routed() and (answer := _put_by_writer(self.engine, rows, replacing, filed)) is not None:
+            return answer if isinstance(answer, dict) else None
         gone = [row["path"] for row in rows] + ([replacing] if replacing is not None else [])
         with writing(self.engine) as db:
             stored = select(documents.c.path, documents.c.id, documents.c.created_by).where(documents.c.path.in_(gone))
@@ -198,6 +209,20 @@ def _query(clauses: Collection, ordered: bool = False, offset: int = 0, limit: i
     if limit is not None:  # an asked page may exceed what the store's 64-bit OFFSET and LIMIT take
         query = query.offset(min(offset, sys.maxsize)).limit(min(limit, sys.maxsize))
     return query
+
+
+def _put_by_writer(
+    engine: Engine, rows: list[dict[str, Any]], replacing: str | None, filed: Mapping[str, Any] | None
+) -> Any:
+    """What the store's writer answered for the rows, None when no writer holds the store."""
+    from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a native board loads no pydantic
+    from starpulse.event_log.writer.writes import PutDocs  # noqa: PLC0415 -- same
+
+    write = PutDocs(rows=rows, replacing=replacing, by=writer(), filed=None if filed is None else dict(filed))
+    try:
+        return client.send(engine.url.database, write)
+    except (client.WriteFailed, client.WriteInvalid) as refusal:
+        raise OSError(str(refusal)) from refusal
 
 
 def _open_named(doc: str, row: Entry) -> bool:

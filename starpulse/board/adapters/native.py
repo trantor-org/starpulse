@@ -63,11 +63,9 @@ from starpulse.board.model.writes import (
 )
 from starpulse.contracts.classification import TaskType
 from starpulse.contracts.task_keys import TaskKeys, native_keys
-from starpulse.event_log import events as machine_events
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
 lazy from starpulse.board.adapters import policy_store  # it imports the event log, and with it pydantic
-lazy from starpulse.board.adapters.milestone_machine import MILESTONE, OPENED  # it loads its machine, and jsonschema
 lazy from starpulse.event_log.readmodel.read_model import ReadModel  # it imports the models of every context
 lazy from starpulse.machine_engine.adapters.machine_loader import read_document
 
@@ -634,21 +632,7 @@ class NativeBoard:
         other detail is refused). Its `specs` are the docs it owns, filed with `create_doc`, never set here. A successful
         `Written.output` is the new milestone's id and `Written.uuid` its UUID; its row is stored in the transaction that
         publishes its open move on the `milestone` machine once, so a create whose event is not appended stores nothing."""
-        if (log := self._milestone_log) is None:
-            return self._create_milestone(title, details, None)
-        return self._create_milestone(
-            title,
-            details,
-            lambda milestone, then: machine_events.publish(
-                MILESTONE,
-                OPENED,
-                actor="starpulse",
-                run=milestone,
-                event_id=f"{MILESTONE}:{milestone}:{OPENED}",
-                log=log,
-                then=then,
-            ),
-        )
+        return self._create_milestone(title, details, self._milestone_log)
 
     def edit_milestone(self, milestone: str, changes: Mapping[str, Any]) -> Written:
         """Replace the `title`, `outcome`, `adrs` or `retro` a milestone is given, keeping the rest. Its `specs` are the docs
