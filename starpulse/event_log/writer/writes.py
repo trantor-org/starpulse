@@ -17,21 +17,27 @@ from starpulse.contracts.task_keys import TaskKeys
 from starpulse.event_log.tables import UtcDateTime, adapter_config, harness_config, scheduler_settings, ui_preferences
 
 __all__ = [
+    "ActivateMachine",
     "AddSpend",
     "AppendEvent",
     "BindSession",
     "CommentTask",
+    "CreateMilestone",
     "CreateTasks",
     "JudgeTaskWrite",
     "PatchHarnessConfig",
     "PatchUiPreferences",
     "PutAdapterConfig",
+    "PutDocs",
     "PutHarnessConfig",
+    "PutPolicy",
     "PutSchedulerSettings",
     "PutTaskLink",
     "PutUiPreferences",
     "RecordLane",
     "RememberTask",
+    "RetireMachine",
+    "RetirePolicy",
     "RemoveTaskLink",
     "SaveTask",
     "SavePulls",
@@ -40,6 +46,7 @@ __all__ = [
     "SetQuietHours",
     "SetSessionCap",
     "StoreCardPulls",
+    "UpdateMilestone",
     "Write",
     "scheduler_row",
 ]
@@ -427,3 +434,88 @@ class RemoveTaskLink(Write):
     task: str
     role: str
     ref: str
+
+
+class CreateMilestone(Write):
+    """Store a new milestone under the next key and, with `opened` (`fields`, `edge`), append its opened
+    event in the same transaction, the writer naming the milestone in it. The answer is the key. Never sent again, as a
+    second send would open a second milestone."""
+
+    name: ClassVar[str] = "create_milestone"
+    uuid: str
+    title: str
+    outcome: str
+    description: str
+    retro: str
+    adrs: list[str]
+    at: float
+    by: str
+    opened: dict[str, Any] | None
+
+
+class UpdateMilestone(Write):
+    """Set `changes` on the milestone `uuid` read at `version`; the answer is whether they are on its row. An archive is
+    refused while the milestone holds an open task. It may be sent again: a row that holds it answers true."""
+
+    name: ClassVar[str] = "update_milestone"
+    repeatable: ClassVar[bool] = True
+    uuid: str
+    version: int
+    changes: dict[str, Any]
+    at: float
+    by: str
+
+
+class PutDocs(Write):
+    """Write the doc index `rows`, each replacing the row of its path, and drop the row of `replacing`. With `filed`
+    (`since`, the least id to match, and `besides`), a create of one row: the answer is `{held}` for the doc its owner
+    already filed under the title, or `{taken}` when another doc holds its number. Else it is true."""
+
+    name: ClassVar[str] = "put_docs"
+    repeatable: ClassVar[bool] = True
+    rows: list[dict[str, str | None]]
+    replacing: str | None
+    by: str
+    filed: dict[str, Any] | None
+
+
+class ActivateMachine(Write):
+    """Make `document` (its states' ids apart, in `carried`) the active version of its machine over `base`, None for a
+    create, moving the board's tasks as its `migrations` say. The answer is its hash: `digest`, or `alternate` when the
+    store keeps another document under that."""
+
+    name: ClassVar[str] = "activate_machine"
+    document: dict[str, Any]
+    carried: dict[str, str]
+    digest: str
+    alternate: str
+    base: str | None
+    activated: dict[str, Any]
+    by: str
+
+
+class RetireMachine(Write):
+    """Drop the active version of `machine`, keeping every version."""
+
+    name: ClassVar[str] = "retire_machine"
+    machine: str
+    by: str
+
+
+class PutPolicy(Write):
+    """Make `document` the version `digest` of the policy it names, unless its write rules do not load; the answer is the
+    policy's id. Never sent again, as each send keeps a version."""
+
+    name: ClassVar[str] = "put_policy"
+    document: dict[str, Any]
+    digest: str
+    states: list[dict[str, str]]
+    by: str
+
+
+class RetirePolicy(Write):
+    """Leave the policy `policy` with no governing version; the answer is whether it had one."""
+
+    name: ClassVar[str] = "retire_policy"
+    policy: str
+    by: str

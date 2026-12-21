@@ -339,7 +339,7 @@ class DeriveMixin:
                 lifts_ask=idle,
             ):
                 if fact in ("settled_idle_spent", "session_lost_spent"):
-                    self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None, entered=None)
+                    self._memory.keep(name, resumes=None, lost=None, resume_held=None, unreachable=None)
                     if fact == "settled_idle_spent":
                         self._memory.keep(name, settle_answered=[evidence[0], evidence[2]])
                     if fact == "session_lost_spent" and (heard := self._session_of(name)):

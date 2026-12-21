@@ -504,7 +504,9 @@ class TaskHistory:
             except OSError, SQLAlchemyError, InvalidPayload, client.WriteFailed, client.WriteOutcomeUnknown:
                 break
             if kept is None:
-                return None
+                if left == set(memories):
+                    return None
+                break  # the writer went away: the caller writes the rest, never a task already saved
             if kept:
                 left.discard(task)
         if left != set(memories):

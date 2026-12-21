@@ -15,7 +15,7 @@ from starpulse.contracts.stamps import utc
 from starpulse.contracts.store_values import PolicyEnd
 from starpulse.contracts.writer import writer
 from starpulse.event_log import changes
-from starpulse.event_log.held import forget
+from starpulse.event_log.held import drop, forget
 from starpulse.event_log.held import held as held_read
 from starpulse.event_log.store.tables import policies, policy_states, policy_versions
 from starpulse.event_log.tables import adapter_config
@@ -59,7 +59,11 @@ class PolicyRegistry:
     def put(self, document: Mapping[str, Any], states: Sequence[StateRef]) -> PolicyVersion:
         """Make `document` the version of the policy it names, its Transition hooks resolved to `states`."""
         digest = sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        by = writer()
+        from starpulse.event_log.writer.writes import PutPolicy  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        by, refs = writer(), [ref._asdict() for ref in states]
+        if (held := self._sent(PutPolicy(document=dict(document), digest=digest, states=refs, by=by))) is not None:
+            return PolicyVersion(held, digest, document)
         upsert = sqlite.insert(policies).values(name=document["name"], hash=digest, created_by=by, updated_by=by)
         upsert = upsert.on_conflict_do_update(index_elements=[policies.c.name], set_={"hash": digest, "updated_by": by})
         with self._engine.begin() as db:
@@ -73,6 +77,15 @@ class PolicyRegistry:
                 db.execute(insert(policy_states), [ref._asdict() | {"policy_id": held} for ref in states])
             changes.raise_change(db, changes.POLICY, {})
         return PolicyVersion(held, digest, document)
+
+    def _sent(self, write: Any) -> Any:
+        """The store writer's answer to `write`, None when no writer holds the store."""
+        from starpulse.event_log.writer import client  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        answer = client.send(self._engine.url.database, write)
+        if answer is not None:
+            drop(self._engine)
+        return answer
 
     @staticmethod
     def running(db: Connection) -> bool:
@@ -122,6 +135,10 @@ class PolicyRegistry:
 
     def retire(self, name: str) -> bool:
         """Leave the policy `name` with no governing version, keeping every write; False when it had none."""
+        from starpulse.event_log.writer.writes import RetirePolicy  # noqa: PLC0415 -- loading a board loads no pydantic
+
+        if (found := self._sent(RetirePolicy(policy=name, by=writer()))) is not None:
+            return found
         governing = update(policies).where(policies.c.name == name, policies.c.hash.is_not(None))
         archived = governing.values(hash=None, updated_by=writer())
         with self._engine.begin() as db:

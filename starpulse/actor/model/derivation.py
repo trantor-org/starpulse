@@ -1242,8 +1242,6 @@ class Lost(NamedTuple):
 
     seq: int
     operators: bool
-    parked: bool
-    reentered: bool
     owed: bool
     unreachable: bool
     key: tuple[Any, ...]
@@ -1290,38 +1288,26 @@ def _boot_of(seen: SessionEvent | None, fresh: bool) -> float:
     return seen.boot if fresh and seen is not None else 0.0
 
 
-def _another_holds(facts: TaskFacts, name: str) -> bool:
-    holder = facts.holder(name)
-    return bool(holder) and not facts.gone(holder)
-
-
 def _no_work(facts: TaskFacts, agent: Agent, opened: list[tuple[int, str]], unreachable: bool) -> bool:
     if not agent["prs"]:
         return not opened and not unreachable
     return facts.ended_unproved(agent) is False  # a lifecycle rule takes it, or a merge GitHub has not timed settles
 
 
-def _keeps_ending(count: int, reentered: bool, parked: bool) -> bool:
-    return count >= ONE_NUDGE and not (reentered or parked)
-
-
-def _resume_key(
-    agent: Agent, lane: str, progress: Any, opened: list[tuple[int, str]], operators: bool
-) -> tuple[Any, ...]:
+def _resume_key(agent: Agent, progress: Any, opened: list[tuple[int, str]], operators: bool) -> tuple[Any, ...]:
     if operators:
-        return (lane, progress)
+        return (agent["state"], progress)
     return (tuple(resolved(item) for item in agent.get("criteria", ())), progress) if opened else progress
 
 
 def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
-    """The loss of the holder of a task In Progress, Needs attention or Review that has no live session and has not been
-    answered: the session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that
-    resumes nothing are no loss), or an owed start, a release or a nudge no session could take. A task in Needs attention
-    or Review, whose session the operator's answer or review-fix needs, is resumed once whatever work is left; a task In
-    Progress is resumed once while it has work, and parks on the next loss with no progress."""
+    """The loss of the holder of a task In Progress or Review that has no live session and has not been answered: the
+    session's end (a stop of a restart, a replay of an end a resume answered, and an end in a lane that resumes nothing,
+    as Needs attention does, are no loss), or an owed start, a release or a nudge no session could take. A task in Review,
+    whose session review-fix needs, is resumed once whatever work is left; a task In Progress is resumed once while it has
+    work, and parks on the next loss with no progress."""
     name, roles, state = agent["id"], facts.roles, agent["state"]
-    parked = state == roles.attention
-    operators = parked or state == roles.review
+    operators = state == roles.review
     if _unwatched(facts, agent, operators):
         return None
     memory = facts.memory(name)
@@ -1334,16 +1320,12 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
     unreachable = bool(memory.get("unreachable"))
     resumed = _resumed_once(memory, operators, rebooted)
     owed = not operators and bool(memory.get("release_due"))
-    reentered = parked and bool(memory.get("entered"))
     seq = seen.seq if seen is not None else 0
-    if parked and not reentered:  # the operator's answer needs a session: each end of one is a loss to resume
-        if _another_holds(facts, name):
-            return None  # an earlier session's end heard again: another holds the task
-    elif resumed and not owed and not reentered:
+    if resumed and not owed:
         if unreachable and not operators:
             facts.journal(name, f"{name} holder unreachable after its one resume", warning=True)
             failure = StartFailure("its holder is unreachable after its one resume", "has no holder route")
-            return Lost(seq, operators, parked, reentered, owed, unreachable, (), 1, failure, boot)
+            return Lost(seq, operators, owed, unreachable, (), 1, failure, boot)
         return None  # its one resume is sent: an end heard before any session started since is the end it answered
     opened = unresolved(agent.get("criteria", ()))
     if not operators:
@@ -1352,21 +1334,20 @@ def lost_of(facts: TaskFacts, agent: Agent) -> Lost | None:
         if awaited := facts.awaiting(agent):
             facts.hold_resume(name, awaited, unreachable)
             return None
-    lane = roles.attention if parked else roles.review
     progress = facts.progress(agent)
-    key = _resume_key(agent, lane, progress, opened, operators)
+    key = _resume_key(agent, progress, opened, operators)
     count = 0 if rebooted else facts.resumes(name, key)
-    spent = _phase_spent(facts, agent, operators or reentered or rebooted)
-    if _keeps_ending(count, reentered, parked):
+    spent = _phase_spent(facts, agent, operators or rebooted)
+    if count >= ONE_NUDGE:
         if operators:
             return None
         spent = StartFailure(SPENT_RESUME, "keeps ending")
-    return Lost(seq, operators, parked, reentered, owed, unreachable, key, count, spent, boot)
+    return Lost(seq, operators, owed, unreachable, key, count, spent, boot)
 
 
 def _phase_spent(facts: TaskFacts, agent: Agent, exempt: bool) -> StartFailure | None:
     """The failure of a working holder resumed `PHASE_RESUMES` times in its phase with no phase-final event; None before,
-    or when `exempt` (an operator's lane, a re-entry, a host boot)."""
+    or when `exempt` (an operator's lane, a host boot)."""
     if exempt:
         return None
     phase, resumes = facts.phase_resumes(agent)
@@ -1382,7 +1363,7 @@ def session_lost(facts: TaskFacts, agent: Agent) -> Held:
     lost = lost_of(facts, agent)
     if lost is None or lost.spent is not None:
         return None
-    return (lost.seq, lost.key, lost.unreachable, lost.reentered, lost.owed, lost.boot), ""
+    return (lost.seq, lost.key, lost.unreachable, lost.owed, lost.boot), ""
 
 
 def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
@@ -1395,8 +1376,8 @@ def session_lost_spent(facts: TaskFacts, agent: Agent) -> Held:
 
 def session_open(facts: TaskFacts, agent: Agent) -> Held:
     """The session of a task out of the working lane settled or ended: the start waiting for it is withdrawn and, in a lane
-    that ends sessions, the session is ended. An end in Needs attention or Review is the lost session's, which those lanes
-    resume."""
+    that ends sessions, the session is ended. An end in Needs attention or Review ends nothing more: Review resumes it,
+    Needs attention waits for the operator's answer."""
     seen, roles = facts.session(agent["id"]), facts.roles
     if seen is None or seen.event not in (SESSION_SETTLED, SESSION_ENDED) or agent["state"] == roles.working:
         return None

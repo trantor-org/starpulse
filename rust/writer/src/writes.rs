@@ -7,9 +7,13 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
+use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
+use crate::docs::PutDocs;
 use crate::machines::Machines;
+use crate::milestones::{CreateMilestone, UpdateMilestone};
 use crate::notes::{CommentTask, RememberTask};
+use crate::policies::{PutPolicy, RetirePolicy};
 use crate::refusal::Invalid;
 use crate::save::SaveTask;
 use crate::store::Cache;
@@ -70,6 +74,13 @@ pub(crate) enum Write {
     AddSpend(AddSpend),
     PutTaskLink(links::Put),
     RemoveTaskLink(links::Remove),
+    CreateMilestone(Box<CreateMilestone>),
+    UpdateMilestone(Box<UpdateMilestone>),
+    PutDocs(PutDocs),
+    ActivateMachine(Box<ActivateMachine>),
+    RetireMachine(RetireMachine),
+    PutPolicy(PutPolicy),
+    RetirePolicy(RetirePolicy),
 }
 
 impl Write {
@@ -101,6 +112,13 @@ impl Write {
             "add_spend" => typed(record).map(Self::AddSpend),
             "put_task_link" => typed(record).map(Self::PutTaskLink),
             "remove_task_link" => typed(record).map(Self::RemoveTaskLink),
+            "create_milestone" => typed(record).map(Self::CreateMilestone),
+            "update_milestone" => typed(record).map(Self::UpdateMilestone),
+            "put_docs" => typed(record).map(Self::PutDocs),
+            "activate_machine" => typed(record).map(Self::ActivateMachine),
+            "retire_machine" => typed(record).map(Self::RetireMachine),
+            "put_policy" => typed(record).map(Self::PutPolicy),
+            "retire_policy" => typed(record).map(Self::RetirePolicy),
             _ => Err(format!("no write is called {write:?}")),
         }
     }
@@ -213,6 +231,13 @@ impl Write {
             }
             Self::PutTaskLink(record) => return links::put(transaction, record),
             Self::RemoveTaskLink(record) => return links::remove(transaction, record),
+            Self::CreateMilestone(record) => return record.apply(transaction, machines),
+            Self::UpdateMilestone(record) => return record.apply(transaction),
+            Self::PutDocs(record) => return record.apply(transaction),
+            Self::ActivateMachine(record) => return record.apply(transaction),
+            Self::RetireMachine(record) => return record.apply(transaction),
+            Self::PutPolicy(record) => return record.apply(transaction),
+            Self::RetirePolicy(record) => return record.apply(transaction),
         };
         made.map(|()| Value::Bool(true))
     }

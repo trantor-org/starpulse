@@ -30,9 +30,7 @@ from starpulse.machine_engine.model.phase import phase_machine
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-    from starpulse.contracts.operator_ask import OperatorAsk
     from starpulse.event_log.event_log import EventLog
-lazy from starpulse.contracts import operator_ask
 lazy from starpulse.sessions.identity import same_session
 
 _REFUSAL_CHARS = 300
@@ -40,14 +38,6 @@ _REFUSAL_CHARS = 300
 
 def _refusal_step(refusal: str) -> str:
     return f"{refusal[:_REFUSAL_CHARS]}; fix it and push"
-
-
-def _parked_wait(name: str, ask: OperatorAsk | None) -> str:
-    asked = f" on the operator's ask: {operator_ask.render(ask)}" if ask else "."
-    return (
-        f"{name} is parked in Needs attention{asked} "
-        "Do no work, change nothing and run no checks: wait for the operator's answer, which arrives in this session."
-    )
 
 
 _CRITERION_CHARS = 200
@@ -271,15 +261,10 @@ class HolderIdleMixin:
         new session the resumer pins in place of a dead holder, leaving the task in its lane."""
         if self._resumer is None:
             raise ValueError("no session-start service is configured")
-        with self._lock:
-            agent = self._feed.task(name, lean=True) or {}
-        text = None
-        if agent.get("state") == self._feed.roles.attention:  # revived to receive the operator's answer, not to work
-            text = _parked_wait(name, agent.get("ask"))
-        elif refusal := self._memory.of(name).get(
+        refusal = self._memory.of(name).get(
             "refused"
-        ):  # an unheld task's resume is told why its Review move was refused
-            text = _refusal_step(refusal)
+        )  # an unheld task's resume is told why its Review move was refused
+        text = _refusal_step(refusal) if refusal else None
         stopped = self._state is not None and name in usage_limits.stopped(self._state)
         self._resumer(name, **({"text": text} if text else {}), **({"typed": True} if stopped else {}))
 

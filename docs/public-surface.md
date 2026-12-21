@@ -5,23 +5,7 @@
 What a release keeps compatible; a minor `0.y` release may break it, and its notes say so. Everything else in the package is
 internal and can change in any release.
 
-- The `starpulse` command line: its verbs, their JSON output and their exit codes ([each verb](cli.md)). The task write
-  verbs are `task create TITLE [--description --priority --impact --urgency --tier --kind --size --mode --milestone --model --effort --status --type --label --dependency --blocks
-  --ac --reference --documentation --dod]`, which
-  returns `{task}`; `task edit TASK [--title --type --priority --impact --urgency --tier --kind --size --mode --milestone --label --dependency --reference
-  --documentation --modified-file --description --plan --reason --notes --append-notes --final-summary --ac --reword-ac
-  --remove-ac --check-ac --uncheck-ac --dod --reword-dod --remove-dod --check-dod --uncheck-dod --comment --base]`,
-  which returns
-  `{task, changed}` and is refused whole (exit 1) when a field it changes is stale against its base;
-  `task profile TASK PROFILE`, which returns `{task, profile, changed}`; `task archive TASK... [--reason]`, which archives
-  every key in one batch of `PATCH` items and returns `{archived}`, or is refused (exit 1) with `{archived, refused}`
-  when any key was refused, the others still archived (an agent's archive of an open task is a request the task actor carries out); `task restore TASK`, which returns `{task}` and is refused (exit 1) for a task that is open, not archived or
-  whose file name is taken; `task retire TASK`, which returns `{task}` and is refused (exit 1) for a task that is open;
-  `task retired TASK`, `--milestone` or `--ids` (a call giving none is a usage error), which returns `{tasks}`, each `{task, name, text}`, or `{task, dependencies}` with `--ids`; `task cold-done`, which returns `{tasks}`, every Done task past its hot day, newest first; `task complete TASK`, which returns `{task}` and is refused (exit 1) for a task that is not Done;
-  `task park TASK`, which returns `{ok, task, to, assignee, reason, skill}` ([cli](cli.md)) and is refused (exit 1) with the reason and skill of the guard or rule that judged it; and
-  `task checkpoint-ac TASK CRITERION EVIDENCE`, which returns `{task, criterion, changed}` and is refused (exit 1) for a
-  criterion the task lacks. Each exits 0 on success, 1 refused, 2 usage, 3 when the board cannot write tasks and, for
-  every verb but `create`, 4 for an unknown task.
+- The `starpulse` command line: its verbs, their JSON output and their exit codes ([each verb](cli.md)).
 - `starpulse import-history`, and the JSON Lines it reads: one `{event_id, task, lane, time}` object per line ([format](cli.md#importing-a-boards-history)).
 - `starpulse migrate --revision --config FILE`, which prints one JSON line, `{store, revision}`, the schema revision the store records (null for a store that is missing or never migrated), reading the store only ([cli](cli.md)).
 - The documented entry point `python -m starpulse`, the `starpulse` command line above.

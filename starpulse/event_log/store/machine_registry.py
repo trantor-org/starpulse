@@ -243,11 +243,9 @@ class MachineRegistry:
 
     @staticmethod
     def _version_hash(db: Connection, document: Mapping[str, Any]) -> str:
-        digest = definition_of(document).digest
+        digest, alternate = version_hashes(document)
         kept = db.execute(select(machine_versions.c.document).where(machine_versions.c.hash == digest)).scalar()
-        if kept is None or kept == document:
-            return digest
-        return hashlib.sha256(f"{digest} {json.dumps(document, sort_keys=True)}".encode()).hexdigest()
+        return digest if kept is None or kept == document else alternate
 
     @staticmethod
     def _record(db: Connection, machine: str, digest: str, document: Mapping[str, Any], held: str | None) -> None:
@@ -276,6 +274,13 @@ class MachineRegistry:
             raise StaleBase(f"{machine}: another version became active after {held} was read") from error
         if moved.rowcount != 1:
             raise StaleBase(f"{machine}: the active version is no longer {held}")
+
+
+def version_hashes(document: Mapping[str, Any]) -> tuple[str, str]:
+    """The hash of the version `document` (no state ids) is kept by, and the one it takes when the definition's digest
+    already keeps another document."""
+    digest = definition_of(document).digest
+    return digest, hashlib.sha256(f"{digest} {json.dumps(document, sort_keys=True)}".encode()).hexdigest()
 
 
 def _submachines(document: Mapping[str, Any]) -> set[str]:

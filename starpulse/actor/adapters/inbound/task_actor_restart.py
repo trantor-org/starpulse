@@ -110,7 +110,7 @@ class RestartMixin:
 
     def _lose(self: TaskActor, name: str, **flags: Any) -> None:
         """`name` lost its holder with no end heard, as the `flags` say (a release owed its start, a resume the room held, a
-        nudge no session could take, a move into Needs attention with no holder): the loss is marked on its record, which a
+        nudge no session could take): the loss is marked on its record, which a
         restart keeps, and the task touched; its `session_lost` row answers it."""
         with self._lock:
             self._memory.keep(name, lost=True, **flags)
@@ -124,11 +124,10 @@ class RestartMixin:
             if (answered := self._session_of(name)) is not None:
                 self._memory.keep(name, lost_answered=answered.seq)
             if lost.boot:  # the host's boot is no fault of the task's: its one resume is whole again
-                self._memory.keep(name, resumed=None, resumes=None, resume_sent=None, rebooted=self._wall())
+                self._memory.keep(name, resumed=None, resumes=None, rebooted=self._wall())
             memory = self._memory.of(name)
             unreachable = bool(memory.get("unreachable"))
-            entered = bool(memory.get("entered"))
-            self._memory.keep(name, resume_held=None, unreachable=None, entered=None, lost=None, awaited=None)
+            self._memory.keep(name, resume_held=None, unreachable=None, lost=None, awaited=None)
             if not lost.operators and isinstance(memory.get("resumed"), str):
                 self._memory.keep(
                     name, resumed=None
@@ -137,17 +136,10 @@ class RestartMixin:
                 self._memory.keep(name, release_due=None, resumed=None)
 
             def again() -> None:
-                self._lose(name, unreachable=True if unreachable else None, entered=True if entered else None)
+                self._lose(name, unreachable=True if unreachable else None)
 
-            if (
-                lost.parked
-                and not lost.reentered
-                and self._wall() < float(memory.get("resume_sent") or 0) + shared._START_BOUND_S
-            ):
-                self._retry_later(name, again)
-                return  # a resume sent not a start bound ago may yet start; none sends more often than that
             verb = "revive" if self._memory.has(name, "revive") else "resume"
-        if not self._room(name, verb, slot=not lost.operators):  # no task in the operator's lanes takes a slot
+        if not self._room(name, verb, slot=not lost.operators):  # a Review task takes no slot
             logger.info("task actor: %s has no live session and its resume waits for room", name)
             with (
                 self._lock
@@ -156,15 +148,12 @@ class RestartMixin:
                     name,
                     resume_held=True,
                     unreachable=True if unreachable else None,
-                    entered=True if entered else None,
                     **({"release_due": True} if lost.owed else {}),  # still owed: the send at room asks again
                 )
             return
         with self._lock:
-            flag = _OPERATOR_RESUME if lost.operators and not lost.parked else True
+            flag = _OPERATOR_RESUME if lost.operators else True
             self._memory.keep(name, resumed=flag)  # before the start, so a start heard during the hook's wait clears it
-            if lost.parked:
-                self._memory.keep(name, resume_sent=self._wall())
         cause = "host_boot" if lost.boot else "operator_answer" if verb == "revive" else "holder_lost"
         if self._resume(name, again, cause=cause):
             with self._lock:
