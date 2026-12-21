@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING
 
+from starpulse.github.adapters.outbound.github import GitHubAdapter
 from starpulse.github.adapters.outbound.rest import Transport, connect
 from starpulse.pulls.model.pins import as_linked
 
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 def merged_bumps(pulls: PullStore, owner: str, path: str, pinned: Collection[str]) -> list[Mapping]:
     """The store's merged pull requests whose file list holds `path`, in `owner`'s repositories but those in `pinned`."""
     return [
-        as_linked(record)
+        as_linked(GitHubAdapter(), record)
         for repo in pulls.repos()
         if repo.startswith(f"{owner}/") and repo.partition("/")[2] not in pinned
         for record in pulls.find(repo=repo, state="MERGED", detailed=True)

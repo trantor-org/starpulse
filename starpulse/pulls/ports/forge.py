@@ -5,7 +5,7 @@ that asks it, since the model sits below the ports."""
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
-from starpulse.contracts.adapters import ChangeRef
+from starpulse.contracts.pull_urls import Changes
 from starpulse.pulls.model.pins import Commits
 from starpulse.pulls.model.verdicts import Verdicts
 
@@ -56,18 +56,6 @@ class Branches(Protocol):
 
     def unmerged_branches(self, repo: str, prefix: str) -> list[str]:
         """The pushed branches whose name starts with `prefix` and hold commits not on the default branch."""
-        ...
-
-
-class Changes(Protocol):
-    """What a link asks of a forge: the one place a URL turns into a change reference and back."""
-
-    def change_ref(self, url: str) -> ChangeRef:
-        """The change `url` names; raises `ValueError` for a URL this forge does not own."""
-        ...
-
-    def change_url(self, ref: ChangeRef) -> str:
-        """The URL of the change `ref` names; raises `ValueError` for an id this forge does not own."""
         ...
 
 

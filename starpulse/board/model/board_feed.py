@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model.entry import Budgets, Cells
 from starpulse.contracts.adapters import TaskKeys
+from starpulse.contracts.pull_urls import NO_FORGE, Changes
 from starpulse.event_log.wake import StopEvent
 from starpulse.machine_engine.model.board_lanes import DEFAULT_STATUSES, board_machine, board_moves
 from starpulse.machine_engine.model.machine_definition import Writer
@@ -82,7 +83,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
     is never left out, however old). `machines` are the machines the page draws, the Board's as `board` (None: a Board of
     Backlog.md's default statuses alone), and `cues` the board adapter's workflow cues. `domains`
     is the config's, each workflow as `<instance>/<workflow>`. `source` names what the Board is read from, for the
-    page to show until the board adapter has read it. `change_url` turns a task link's reference into the page of its pull request. `alert_rules` is `[board] alert_rules`.
+    page to show until the board adapter has read it. `changes` is the forge's translation between a pull request's URL and its reference. `alert_rules` is `[board] alert_rules`.
     """
 
     def __init__(
@@ -102,7 +103,7 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         default_profiles: Cells | None = None,
         time_budgets: Budgets | None = None,
         activity: Callable[[str], dict[str, Any]] = lambda _: {"state": "unknown"},
-        change_url: Callable[[str], str | None] = lambda _: None,
+        changes: Changes = NO_FORGE,
         alert_rules: Path | None = None,
         phase_machine: str | None = None,
         delivery_phase: str | None = None,
@@ -156,8 +157,8 @@ class BoardFeed(LifecycleMixin, RecordsMixin, PullMethods, ReadMethods, RunMetho
         self._readable = readable
         #: The session activity of a held working task's holder, which its agent carries; `unknown` when no running session holds it.
         self._activity = activity
-        #: The page of the change a stored link's reference names (None: no forge owns it), which a task's `prs` carry.
-        self._change_url = change_url
+        #: The forge's URL translation, which every reader of the feed takes a pull request's URL by.
+        self.changes = changes
         #: The file declaring the alert rules a park may wait on (`[board] alert_rules`); None: any rule.
         self.alert_rules = alert_rules
         self._lock = threading.RLock()

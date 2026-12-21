@@ -62,6 +62,7 @@ from starpulse.board.model.writes import (
     Written,
 )
 from starpulse.contracts.classification import TaskType
+from starpulse.contracts.pull_urls import NO_FORGE, Changes
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -286,7 +287,7 @@ class NativeBoard:
 
     _filing: Filing | None = None
 
-    def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
+    def __init__(self, settings: Mapping[str, Any], base: Path, changes: Changes = NO_FORGE) -> None:
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
                 f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
@@ -327,6 +328,7 @@ class NativeBoard:
             warn_actors=_warn_actors(settings),
             dependencies_of=view.dependencies_of,
             matrix=matrix,
+            changes=changes,
         )
 
         project = project_board(root, settings, base, _statuses(states))

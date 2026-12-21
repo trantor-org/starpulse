@@ -117,7 +117,7 @@ def declared(
     domains and the stored policy: all a reader of the declarations, with no feed, needs. Raises ValueError as
     `assemble` does."""
     rows = policy_store.held(database_url(config.database_url, base))
-    board = native.NativeBoard({**config.board, "policy_rows": rows}, base)
+    board = native.NativeBoard({**config.board, "policy_rows": rows}, base, GitHubAdapter())
     domains = domains_of(config)
     qualify = qualifier(domains)
     # `[board.actor]` makes the task actor a writer the machine may name beside the adapters' workflows; the scheduler is always one.
@@ -183,7 +183,7 @@ def assemble(
         activity=_holder_activity(config),
         default_profiles=config.board.get("default_profiles", {}),
         time_budgets=cast("Budgets", config.board.get("time_budgets", {})),
-        change_url=lambda ref: GitHubAdapter().link_url(ref),
+        changes=GitHubAdapter(),
     )
     return board, feed
 

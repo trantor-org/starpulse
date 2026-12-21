@@ -13,11 +13,13 @@ from starpulse.board.adapters.task_files import import_task_files
 from starpulse.board.adapters.task_links import TaskLinks
 from starpulse.board.model.bindings import policy_of
 from starpulse.board.model.writes import Written
+from starpulse.contracts.pull_urls import pull_url
 from starpulse.event_log.event_log import EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.event_log.opening import database_url
 from starpulse.event_log.tables import pull_requests
 from starpulse.runtime.config import load
+from starpulse.runtime.forge_changes import FORGE_CHANGES
 from starpulse.runtime.placed import Placed
 
 __all__ = ["review_after_push"]
@@ -73,7 +75,7 @@ def review_after_push(
             "title": title,
             "status": "In Progress",  # lane-rule: the scratch board's lane of the move under test
             "uuid": _TASK_UUID,
-            "references": ["https://github.com/acme/app/pull/5"],
+            "references": [pull_url(FORGE_CHANGES, "acme/app", 5)],
         },
         sort_keys=False,
     )
@@ -107,7 +109,7 @@ def review_after_push(
         )
     engine.dispose()
     log = EventLog(database_url(None, base))
-    board = native.NativeBoard(settings, base)
+    board = native.NativeBoard(settings, base, FORGE_CHANGES)
     assert board is not None
     # one synchronous scan: a watch thread would race the move's History append
     with (

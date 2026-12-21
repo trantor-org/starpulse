@@ -4,7 +4,7 @@ import logging
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
-from starpulse.contracts.pull_urls import pull_at, pull_url
+from starpulse.contracts.pull_urls import Changes, pull_at, pull_url
 from starpulse.history.model.spend import PEER_HOURS, task_spend
 from starpulse.pulls.model.verdict import full
 from starpulse.views.model.encoding import encode
@@ -16,30 +16,33 @@ if TYPE_CHECKING:  # annotation only: a runtime import would put the scheduler i
     from starpulse.views.ports.signal_folds import SignalFoldReader
 
 
-def _cited(links: list[str]) -> list[tuple[str, int]]:
+def _cited(changes: Changes, links: list[str]) -> list[tuple[str, int]]:
     """The (repository, number) of each pull request page in `links`."""
-    return [(pull.repo, pull.number) for pull in map(pull_at, links) if pull]
+    return [(pull.repo, pull.number) for url in links if (pull := pull_at(changes, url))]
 
 
-def cited_pulls(pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
+def cited_pulls(changes: Changes, pulls: PullStore | None, links: list[str]) -> list[dict[str, Any]]:
     """The stored pull requests `links` name, each one's state and checks, so a task record shows them as the pull
     requests page does."""
     if not pulls:
         return []
-    keys = _cited(links)
+    keys = _cited(changes, links)
     stored = pulls.cited(keys)
     return [stored[key] for key in keys if key in stored]
 
 
-def task_pulls(pulls: PullStore | None, links: list[str], delivered: list[str] | None = None) -> list[dict[str, Any]]:
+def task_pulls(
+    changes: Changes, pulls: PullStore | None, links: list[str], delivered: list[str] | None = None
+) -> list[dict[str, Any]]:
     """The stored pull requests `links` name, each in full as a Task's Detail serves it, and marked when its page is in
     `delivered`; with no `delivered` the read names no task and the mark stays null."""
     if not pulls:
         return []
-    shipped = None if delivered is None else set(_cited(delivered))
+    shipped = None if delivered is None else set(_cited(changes, delivered))
     return [
-        full(record, pull_url(repo, number)) | {"delivered": None if shipped is None else (repo, number) in shipped}
-        for repo, number in _cited(links)
+        full(record, pull_url(changes, repo, number))
+        | {"delivered": None if shipped is None else (repo, number) in shipped}
+        for repo, number in _cited(changes, links)
         for record in pulls.find(repo, number)
     ]
 
