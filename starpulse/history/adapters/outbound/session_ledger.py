@@ -11,8 +11,9 @@ An export is folded by the OTel intake's `session-ledger` consumer (`intake.otel
 published; a session's end (`close`) takes the same lock. It reads the session's key, folds, and writes in this order:
 the Model steps' Stays in the event log (one transaction), then the key, then the series, and only then does the
 consumer ack. A crash before the ack has the export delivered again; it folds against the key as it was, so the ledger
-drops the signals it already holds by key. The one window is a crash between the event log's write and the key's: its
-steps are given to their Stays again. A crash between the key's write and the series' leaves the series short by that
+drops the signals it already holds by key. The write is named by the key's value before and after the fold, so a crash
+between the event log's write and the key's, or a write whose answer was lost, has the delivery again name the same
+write, which the store's writer counts once (a store with no writer gives the steps again). A crash between the key's write and the series' leaves the series short by that
 export's growth, for good: the delivery again folds against the new key and counts nothing, and a series that only rises
 is not rewound.
 
@@ -25,10 +26,12 @@ the export brought, and each compaction of a bound session, to its task's Trajec
 gave out, and under `pending` those no task took, so a later export that names one gives it once.
 """
 
+import hashlib
 import json
 import logging
 import threading
 import time
+import uuid
 import zlib
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -144,8 +147,19 @@ class SessionLedger:
         ran = None
         if bound and fold.profile and any(s.kind == "request" and s.origin == "main" for s in batch):
             ran = (harness, session, *fold.profile)
-        stays.add_spend(self._events.engine, fold.taken, [(bound, at) for at in fold.compacted] if bound else [], ran)
-        self._ledgers.put(key, encode(fold.held))
+        stored = encode(fold.held)
+        # The key before and after this fold name it: the export delivered again folds the same way, and a later fold
+        # starts from the key this one puts.
+        digest = hashlib.sha256(b"\0".join((key.encode(), value or b"", stored))).hexdigest()
+        operation = str(uuid.uuid5(uuid.NAMESPACE_OID, digest))
+        stays.add_spend(
+            self._events.engine,
+            fold.taken,
+            [(bound, at) for at in fold.compacted] if bound else [],
+            ran,
+            operation=operation,
+        )
+        self._ledgers.put(key, stored)
         if bound:
             try:
                 self._activity.note(bound, batch)
