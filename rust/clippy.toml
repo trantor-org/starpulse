@@ -1,5 +1,0 @@
-cognitive-complexity-threshold = 15
-# Names in doc comments that are not code, so need no backticks (`..` keeps clippy's own list).
-doc-valid-idents = ["StarPulse", ".."]
-# The host's pinned toolchain (bin/setup-vm/rust-toolchain.txt): CI's newer clippy must not ask for an API it lacks.
-msrv = "1.97"

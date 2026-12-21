@@ -15,5 +15,5 @@ starpulse/web/src/api/times.gen.ts*
 # setuptools build output from the editable `uv sync` install.
 build/
 # The Rust extension's cargo output, and the module an editable install builds in place.
-rust/target/
+target/
 /_starpulse_layout*.so

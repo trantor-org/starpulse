@@ -60,11 +60,11 @@ requires = ["setuptools>=75", "setuptools-rust>=1.14"]
 build-backend = "clean_setuptools"
 backend-path = ["build_backend"]
 
-# The Rust extension (rust/): the Clusters layout's power-diagram `tile`, a top-level module beside the
+# The Rust extension (starpulse/views/tile): the Clusters layout's power-diagram `tile`, a top-level module beside the
 # package so a checkout that imports `starpulse` from source still finds the installed build.
 [[tool.setuptools-rust.ext-modules]]
 target = "_starpulse_layout"
-path = "rust/Cargo.toml"
+path = "starpulse/views/tile/Cargo.toml"
 binding = "PyO3"
 py-limited-api = "auto"
 # An editable install builds in debug by default, about five times slower, and its module shadows a release build.
@@ -82,6 +82,8 @@ py-limited-api = "cp315"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["starpulse*"]
+# A crate's folder inside a context is a Cargo crate, not a package: its compiled module is the extension above.
+exclude = ["starpulse.views.tile*"]
 
 # The built page and the machine schema are read from beside the module through `__file__`.
 [tool.setuptools.package-data]
@@ -90,6 +92,8 @@ starpulse = ["static/**/*", "schemas/*.schema.json", "machines/*.yaml", "skills/
 [tool.setuptools.exclude-package-data]
 # the web build writes it beside the schemas, and include-package-data would ship it: `schemas` is a namespace package
 "starpulse.schemas" = ["openapi.json*"]
+# the crate's sources and stub sit in `views`, so include-package-data would ship them beside the compiled module
+"starpulse.views" = ["tile/*", "tile/**/*"]
 
 # A consumer installs this package from its directory, non-editable, at one version. uv rebuilds such an install only
 # when a cache key changes and defaults to pyproject.toml alone, so a bump to a newer source left an installed copy
@@ -104,9 +108,10 @@ cache-keys = [
     { file = "starpulse/schemas/*.schema.json" },
     { file = "starpulse/machines/*.yaml" },
     { file = "starpulse/skills/**/*" },
-    { file = "rust/Cargo.toml" },
-    { file = "rust/Cargo.lock" },
-    { file = "rust/src/**/*.rs" },
+    { file = "Cargo.toml" },
+    { file = "Cargo.lock" },
+    { file = "starpulse/views/tile/Cargo.toml" },
+    { file = "starpulse/views/tile/src/**/*.rs" },
     { file = "rust/writer/Cargo.toml" },
     { file = "rust/writer/build.rs" },
     { file = "rust/writer/src/**/*.rs" },
