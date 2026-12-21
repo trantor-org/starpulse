@@ -12,7 +12,7 @@ from starpulse.event_log.kept import keep_entry, load_map
 
 if TYPE_CHECKING:  # annotation only
     from starpulse.actor.adapters.inbound.task_actor import TaskActor
-lazy from starpulse.sessions.identity import same_session
+lazy from starpulse.sessions.identity import current, same_session
 
 #: Seconds before each rerun of a failed end: bounded, so a down hc gets a few reaps rather than a launch every minute.
 END_RETRY_S = (60.0, 300.0, 900.0, 1800.0)
@@ -153,6 +153,9 @@ class EndingsMixin:
             row = self._read(name) or {}
             holder = str(row.get("assignee") or "")
             if not same_session(holder, session):
+                return
+            ids = current()
+            if ids.live(holder) and ids.own_ids(holder).isdisjoint(ids.own_ids(session)):  # a namesake, not the holder
                 return
             if self._memory.has(name, "restarting"):  # the restart's end, sent again
                 return
