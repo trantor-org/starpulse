@@ -2,7 +2,7 @@
 
     .venv/bin/python -m starpulse.runtime.server [--host 127.0.0.1] [--port 8766] [--config starpulse.toml]
 
-Every endpoint, its payload and its refusals are in `docs/serving.md`, "Endpoint reference".
+Every endpoint, its payload and its refusals are in `docs/endpoints/`, one file per route group.
 """
 
 import argparse

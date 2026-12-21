@@ -10,7 +10,7 @@ from starpulse.event_log.event_log import Entry, EventLog, store_engine
 from starpulse.event_log.migrate import migrate
 from starpulse.testing.memory_stream import appended
 
-__all__ = ["migrated", "publish_machine_event", "scratch_log"]
+__all__ = ["migrated", "publish_machine_event", "retire", "scratch_log"]
 
 
 def migrated(url: str) -> str:
@@ -34,3 +34,10 @@ def publish_machine_event(
     events.publish(machine, event, actor=actor, task=task, data=data, log=log)
     (entry,) = (entry for entry in appended(log, events.STREAM) if entry.id > seen)
     return entry
+
+
+def retire(log: EventLog) -> None:
+    """Close `log` at its test's end, for good. A closed log watches commits again on its next use, so a thread of that
+    test still running and calling it late would start a watch the test running then is failed for."""
+    log.close()
+    log._watching = True  # noqa: SLF001 - a watch already "running" starts none

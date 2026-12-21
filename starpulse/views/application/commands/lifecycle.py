@@ -123,6 +123,7 @@ def _closed(feed: BoardFeed, name: str, done: str) -> Refusal | None:
 
 def _route_to(feed: BoardFeed, start: str, target: str) -> list[str] | None:
     """The chain of task ids from `start` through the dependencies each open task names to `target`, or None."""
+    start, target = feed.locate(start)[0], feed.locate(target)[0]
     seen, pending = {start.casefold()}, [[start]]
     while pending:
         route = pending.pop(0)
