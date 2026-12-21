@@ -57,7 +57,7 @@ from starpulse.sessions.adapters.outbound.builtin_start import builtin_starter, 
 from starpulse.sessions.adapters.outbound.host import HarnessHost
 from starpulse.sessions.adapters.outbound.registry import Registry, directory
 from starpulse.sessions.adapters.outbound.restarts import HarnessRestarts
-from starpulse.sessions.adapters.outbound.session_start import starter
+from starpulse.sessions.adapters.outbound.session_start import DeferredSession, starter
 
 if TYPE_CHECKING:
     from starpulse.board import NativeBoard
@@ -242,9 +242,11 @@ def _resumer(
     if not config.start_sessions:
         start = _no_session
 
-    def resume(task: str, text: str | None = None, **asked: str) -> None:
+    def resume(task: str, text: str | None = None, *, typed: bool = False, **asked: str) -> None:
         query = {"harness": selected(), "verb": "Resume", **asked, **({"text": text} if text else {})}
         session = start(task, **query)
+        if typed and isinstance(session, DeferredSession):  # a resume that must reach the pane left it its own turn
+            raise StartFailedError(f"{task}'s resume was deferred: its session is still starting")
         agent = feed.task(task, lean=True) or {}
         holder = str(agent.get("assignee") or "")
         if holder == session:

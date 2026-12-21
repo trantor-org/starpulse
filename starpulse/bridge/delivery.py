@@ -87,10 +87,11 @@ class Delivery:
         *,
         clock: Callable[[], float] = time.time,
         running: Callable[[str], bool] = lambda _name: False,
+        held: Callable[[str], bool] = lambda _name: True,
     ) -> None:
         self._mailbox, self._route, self._clock = mailbox, route, clock
         self._stuck: list[str] = []
-        self._running = running
+        self._running, self._held = running, held
         self._unrouted: set[str] = set()
         self._woken = threading.Event()
         self._deadlines = Deadlines(lambda _name: self.wake(), clock=clock)
@@ -103,8 +104,9 @@ class Delivery:
         return self._stuck
 
     def once(self) -> None:
-        """One pass. A consumer with events waiting and no route whose session `running` says runs is stuck, on every pass
-        until it registers: its holder is live and will never be told."""
+        """One pass. A consumer with events waiting and no route whose session `running` says runs and `held` says an open
+        task names as holder is stuck, on every pass until it registers: its holder is live and will never be told. A
+        session its task replaced is no one's to tell."""
         stuck: list[str] = []
         for name, ack_wait in self._mailbox.waiting().items():
             handler = self._route(name)
@@ -112,7 +114,7 @@ class Delivery:
                 if name not in self._unrouted:
                     self._unrouted.add(name)
                     logger.warning("delivery: consumer %s has events waiting and no session route", name)
-                if self._running(name):
+                if self._running(name) and self._held(name):
                     stuck.append(name)
                 continue
             self._unrouted.discard(name)

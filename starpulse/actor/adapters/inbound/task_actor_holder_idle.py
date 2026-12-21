@@ -22,7 +22,7 @@ from starpulse.board.adapters.lane_requests import LaneRequests
 from starpulse.board.model.acceptance import open_criteria, resolved
 from starpulse.board.model.writes import LaneRequest
 from starpulse.event_log import events as machine_events
-from starpulse.event_log import session_activity, session_tasks, start_requests
+from starpulse.event_log import session_activity, session_tasks, start_requests, usage_limits
 from starpulse.event_log.incident_scope import INCIDENT_LABEL
 from starpulse.event_log.incident_scope import finders as finders_of
 from starpulse.history.model.liveness import SILENCE_S, Waits, held
@@ -280,7 +280,8 @@ class HolderIdleMixin:
             "refused"
         ):  # an unheld task's resume is told why its Review move was refused
             text = _refusal_step(refusal)
-        self._resumer(name, **({"text": text} if text else {}))
+        stopped = self._state is not None and name in usage_limits.stopped(self._state)
+        self._resumer(name, **({"text": text} if text else {}), **({"typed": True} if stopped else {}))
 
     @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:

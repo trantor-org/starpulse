@@ -385,6 +385,7 @@ def default_starters(
             exit_watcher(log, registry, harness, held_by, session_ledger()),
             events,
             running(harness),
+            lambda name: shared.peek() is None or held_by(name) is not None,
             state=state,
             sources=[producer.name for producer in config.producers],
         )
