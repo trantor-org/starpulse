@@ -37,6 +37,20 @@ pub fn written(
     };
     replaced.retain(|(kind, _)| *kind != PUSHBACK);
     let entries = entries.unwrap_or_default();
+    // only `meet_answer` meets a question: an entry written met is one already held
+    if entries.iter().any(|each| {
+        each["kind"] == OPERATOR_ANSWER
+            && truthy(&each["met"])
+            && !held.iter().any(|was| {
+                was["kind"] == OPERATOR_ANSWER
+                    && truthy(&was["met"])
+                    && was["evidence"] == each["evidence"]
+            })
+    }) {
+        return Err(
+            "only a recorded operator answer meets an operator_answer criterion".to_owned(),
+        );
+    }
     let mut added: Vec<Value> = entries
         .iter()
         .filter(|each| each["kind"] != PUSHBACK)
