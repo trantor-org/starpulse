@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.board.model import start_criteria
@@ -91,7 +92,7 @@ def _lifecycle_edit(
     return Parked(task=task, to=column)
 
 
-def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any) -> dict[str, Any]:
+def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any, state: str) -> dict[str, Any]:
     """The edit that makes the task wait on the tasks `ids` names, kept after the dependencies it has.
 
     An id `TASK-N#K` waits on the task for its criterion K alone: the edit records that need beside the dependency,
@@ -108,13 +109,35 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
             raise WaitCycle(task=task, on=name, chain=[task, *route]).refused()
     for need in needs:
         _open_criterion(feed, need)
-    held = current.get("startCriteria") or []
-    if milestone := next((each["subject"] for each in held if each["kind"] == start_criteria.MILESTONE), None):
-        raise WaitsOnMilestone(task=task, milestone=milestone).refused()
-    return {
+    return _past_milestone(feed, task, current, state) | {
         "dependencies": list(dict.fromkeys([*current["dependencies"], *waits])),
         **({"dependencyNeeds": list(dict.fromkeys([*current.get("dependencyNeeds", []), *needs]))} if needs else {}),
     }
+
+
+def _past_milestone(feed: BoardFeed, task: str, current: Mapping[str, Any], state: str | None) -> dict[str, Any]:
+    """The part of a wait on tasks that drops the milestone wait `task` is past; one that still holds it refuses."""
+    if milestone := _holding_milestone(feed, task, current, state):
+        raise WaitsOnMilestone(task=task, milestone=milestone).refused()
+    return {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
+
+
+def _holding_milestone(feed: BoardFeed, task: str, current: Mapping[str, Any], state: str | None) -> str | None:
+    """The milestone whose wait still holds `task` in `state`, or None. A Waiting task's does, and a Needs attention
+    one's while the milestone has another unfinished task, as an unmet wait can send a task there. A met one holds
+    nothing."""
+    held = start_criteria.waits(current.get("startCriteria") or [])
+    milestone = next((each["subject"] for each in held if each["kind"] == start_criteria.MILESTONE), None)
+    roles = feed.roles
+    if milestone is None or state == roles.waiting:
+        return milestone
+    unfinished = state == roles.attention and any(
+        other["milestone"].casefold() == milestone.casefold()
+        and other["id"].casefold() != task.casefold()
+        and other["state"] not in (roles.done, roles.final)
+        for other in feed.open_tasks(("milestone",))
+    )
+    return milestone if unfinished else None
 
 
 def _named_waits(ids: list[str]) -> tuple[list[str], list[str]]:
@@ -189,14 +212,19 @@ def block_tasks(
     column = feed.roles.waiting or ""
     unblocked = {}
 
-    def plan(current: dict[str, Any]) -> dict[str, Any]:
-        return {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))} | _waiting_on_task(current)
+    def plan(name: str, current: dict[str, Any]) -> dict[str, Any]:
+        state = (held_task(feed, name) or {}).get("state")
+        return (
+            _past_milestone(feed, name, current, state)
+            | {"dependencies": list(dict.fromkeys([*current["dependencies"], task]))}
+            | _waiting_on_task(current)
+        )
 
     for name in dict.fromkeys(blocks):
         if task in (read(name) or {}).get("dependencies", ()):
             continue  # a create sent again: the task waits on it already, so it takes no second write or comment
         try:
-            _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, plan)
+            _lifecycle_edit(feed, name, column, who, f"{task} blocks this task", read, edit, partial(plan, name))
         except Refusal as refused:
             unblocked[name] = refused.model.error
     return unblocked
@@ -423,10 +451,18 @@ def park_task(
         request, asked = LaneRequest("wait", who.created_by, asked), f"Asked to wait: {asked}"
     plans = {
         "untilTask": lambda current: (
-            _wait_on_tasks(feed, task, current, value)
+            _wait_on_tasks(feed, task, current, value, state)
             | _waiting_on_task(current, keeps_ask=state == roles.attention and _awaits_board_fix(feed, current, value))
         ),
-        "until": lambda current: _without_reason(current) | _wait_on_events(feed, task, current, value),
+        "until": lambda current: (
+            _without_reason(current)
+            | _wait_on_events(feed, task, current, value)
+            | (
+                {}
+                if _holding_milestone(feed, task, current, state)
+                else {start_criteria.DROP_WAITS: [start_criteria.MILESTONE]}
+            )
+        ),
         "operator": lambda current: _operators_ask(current, value),
     }
 
