@@ -100,29 +100,29 @@ describe("the page's boot", () => {
     expect(asked.filter((url) => url.startsWith("/api/tasks/"))).toEqual([]);
   });
 
-  it("reads the Detail of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
+  it("reads the record of a task the address names at boot, before the board's snapshot or any React fetch", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const asked: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ record: { id: "TASK-9" } })); }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return new Response(JSON.stringify({ rows: [] })); }));
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
     expect(feeds.calls).toHaveLength(1);
-    expect(asked).toEqual(["/api/admin", "/api/tasks/TASK-9"]);
+    expect(asked).toEqual(["/api/admin", "/api/tasks/TASK-9/record"]);
     expect(held.records.fresh("TASK-9")).toBeDefined();
   });
 
-  it("adopts the Detail read the page's head started, instead of asking for it again", async () => {
+  it("adopts the record read the page's head started, instead of asking for it again", async () => {
     history.replaceState(null, "", "/?view=kanban&task=TASK-9");
     const fetched = vi.fn();
     vi.stubGlobal("fetch", fetched);
-    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ record: { title: "early" } }))) });
+    vi.stubGlobal("__earlyRecord", { id: "TASK-9", read: Promise.resolve(new Response(JSON.stringify({ task: { title: "early" }, rows: [] }))) });
     const { boot } = await import("./boot");
 
     const held = boot(vi.fn());
 
-    expect(await held.records.fresh("TASK-9")!.read).toEqual({ record: { title: "early" } });
+    expect(await held.records.fresh("TASK-9")!.read).toEqual({ task: { title: "early" }, rows: [] });
     expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/admin"]);
   });
 

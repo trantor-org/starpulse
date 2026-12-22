@@ -12,7 +12,7 @@ import { TaskView } from "./TaskView";
 import { DetailCache, READ_AHEAD_MS, type TaskRecord } from "./taskViewModel";
 import { card } from "../../tests/cards";
 import { sendThrough } from "../../shared/timings";
-import { detailOf as flatDetail } from "../../tests/taskViewFixtures";
+import { detailOf as flatDetail, wholeOf } from "../../tests/taskViewFixtures";
 
 // every card asks startLane while it draws, so its calls count the cards a render drew
 vi.mock("./start", async (actual) => {
@@ -41,19 +41,17 @@ const hover = (el: HTMLElement) => act(() => void el.dispatchEvent(new MouseEven
 /** A Task's Detail as GET /api/tasks/{id} answers it. */
 const detailOf = (over: object = {}) => flatDetail(record, { planRevisions: 2, ...over });
 
-const TRACE = /^\/api\/tasks\/[^/]+\/rows$/;
-/** The task's moves and spend reads, each answering no item. */
-const OWN = /^\/api\/tasks\/[^/]+\/(moves|spend)$/;
-const nothing = { ok: true, status: 200, json: async () => ({ items: [] }) };
-/** The task's rows as GET /api/tasks/{id}/rows answers them: each machine's row with its whole trail. */
-const traceOf = (rows: object[] = [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }]) => ({ ok: true, status: 200, json: async () => ({ position: 1, items: rows }) });
+/** The task's rows as its record read answers them: each machine's row with its whole trail. */
+const ROWS = [{ machine: "build", state: "red_proven", model: "opus", steps: 3, active: 50, trail: [{ state: "red_proven", event: "RED_PROVEN", at: 50, id: "1" }] }];
 
-/** What a request asks for: `record TASK-N` for a task's Detail, else its URL. */
+/** What a request asks for: `record TASK-N` for a task's whole record, else its URL. */
 const asked = (url: string): string => {
-  const id = /^\/api\/tasks\/([^/?]+)$/.exec(url)?.[1];
+  const id = /^\/api\/tasks\/([^/?]+)\/record$/.exec(url)?.[1];
   return id ? `record ${id}` : url;
 };
-const recordReply = { ok: true, status: 200, json: async () => detailOf() };
+const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
+const whole = (over: object = {}, detail: object = {}) => wholeOf(detailOf(detail), { rows: ROWS, ...over });
+const recordReply = reply(whole());
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,8 +59,6 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   fetched = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (TRACE.test(url)) return traceOf();
-    if (OWN.test(url)) return nothing;
     fetched.push(asked(url));
     return recordReply;
   }));
@@ -78,18 +74,13 @@ afterEach(() => {
 });
 
 describe("opening a task's modal", () => {
-  it("draws the record from the Detail's own fields, and moves and spend from their own reads, never from record, moves, spend or lanePath of the Detail body", async () => {
+  it("draws the record from the task's own fields, and moves and spend from the read's members, never from record, moves, spend or lanePath of the task", async () => {
     const move = (allowed: boolean) => ({ to: "review", allowed, reason: allowed ? "" : "refused", skill: "", writers: [], warnings: [], actors: [] });
     const spend = (wte: number) => ({ task: "TASK-3", phase: "implement", steps: 1, compactions: 0, models: [], background_models: [], wte, task_wte: wte, norm_wte: null, above_norm: false, overcounted: false, no_norm_reason: "no kind or size" });
-    const reply = (body: object) => ({ ok: true, status: 200, json: async () => body });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.endsWith("/moves")) return reply({ items: [move(true)] });
-      if (url.endsWith("/spend")) return reply({ items: [spend(900)] });
-      return TRACE.test(url) ? traceOf() : reply(detailOf({
-        record: { ...record, description: "the old record's description", notes: "the old record's notes" },
-        moves: [move(false)], spend: [spend(777_000)], lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
-      }));
-    }));
+    vi.stubGlobal("fetch", vi.fn(async () => reply(whole({ moves: [move(true)], spend: [spend(900)] }, {
+      record: { ...record, description: "the old record's description", notes: "the old record's notes" },
+      moves: [move(false)], spend: [spend(777_000)], lanePath: [{ at: 1, from: "nowhere", to: "elsewhere", by: "nobody" }],
+    }))));
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -101,45 +92,29 @@ describe("opening a task's modal", () => {
     expect(dialog()?.textContent).not.toContain("elsewhere");
   });
 
-  it("reads the task's Detail once, over GET /api/tasks/{id}, and draws every section from it with no /graphql request", async () => {
+  it("sends one request for the record, and none for its rows, moves, spend, milestone or docs, and draws every section from it", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
-      if (OWN.test(url)) return nothing;
-      return TRACE.test(url) ? traceOf() : { ok: true, status: 200, json: async () => detailOf() };
+      return reply(wholeOf(flatDetail({ ...record, milestone: "m-1", documentation: ["doc-2"] }, { planRevisions: 2 }), {
+        rows: ROWS,
+        milestone: { title: "The milestone", description: "", specs: ["doc-1 — spec"] },
+        docs: [{ key: "doc-1", title: "The spec", type: "specification" }, { key: "doc-2", title: "A guide", type: "guide" }],
+      }));
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
 
-    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend"]);
+    expect(urls).toEqual(["/api/tasks/TASK-3/record"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-    expect(dialog()?.textContent).toContain("revised 2×");
-    expect(dialog()?.textContent).toContain("RED_PROVEN");
+    for (const text of ["revised 2×", "RED_PROVEN", "The milestone", "The spec", "A guide"]) expect(dialog()?.textContent).toContain(text);
   });
 
-  it("sends the rows, moves and spend reads only once the Detail has answered, so none of them holds back the record", async () => {
-    const urls: string[] = [];
-    let answer: (reply: object) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      if (OWN.test(url)) return nothing;
-      return TRACE.test(url) ? traceOf() : new Promise((r) => { answer = r; });
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-    expect(urls).toEqual(["/api/tasks/TASK-3"]);
-
-    answer(recordReply);
-    await settle();
-    expect(urls).toEqual(["/api/tasks/TASK-3", "/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend"]);
-  });
-
-  it("reads no task's detail, rows, moves or spend on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
+  it("reads no task's record on a page load, a hover, a focus or a press, only once the click opens its modal", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
-      if (OWN.test(url)) return nothing;
-      return TRACE.test(url) ? traceOf() : recordReply;
+      return recordReply;
     }));
     const taskReads = () => urls.filter((url) => url.startsWith("/api/tasks/"));
     const moves = new MoveStore(async () => ({ ok: true }) as never, undefined, fetchStanding);
@@ -153,7 +128,7 @@ describe("opening a task's modal", () => {
 
     act(() => el.click());
     await settle();
-    expect(taskReads().map(asked)).toEqual(["record TASK-1", "/api/tasks/TASK-1/rows", "/api/tasks/TASK-1/moves", "/api/tasks/TASK-1/spend"]);
+    expect(taskReads().map(asked)).toEqual(["record TASK-1"]);
     expect(dialog()?.getAttribute("aria-busy")).toBe("false");
   });
 
@@ -171,29 +146,7 @@ describe("opening a task's modal", () => {
     expect(dialog()?.getAttribute("aria-busy")).toBe("true");
   });
 
-  it("sends one milestone read for a modal that opens on a record already read ahead", async () => {
-    const milestones: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.startsWith("/api/milestones/")) milestones.push(url);
-      if (TRACE.test(url)) return traceOf();
-      if (OWN.test(url)) return nothing;
-      return { ok: true, status: 200, json: async () => (url === "/api/tasks/TASK-1" ? flatDetail({ ...record, milestone: "m-1" }, {}) : { items: [], id: "m-1", title: "M", description: "", specs: [] }) };
-    }));
-    const boot = new DetailCache();
-    boot.readAhead("TASK-1");
-    await settle();
-    act(() => root.unmount());
-    root = createRoot(host);
-    const moves = new MoveStore(async () => ({ ok: true }) as never);
-    act(() => root.render(<Kanban hud={hud} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} records={boot} />));
-
-    act(() => cardOf("TASK-1").click());
-    await settle();
-
-    expect(milestones).toEqual(["/api/milestones/m-1"]);
-  });
-
-  it("sends the Detail read on the click itself, before the modal draws", () => {
+  it("sends the record read on the click itself, before the modal draws", () => {
     const drawn: boolean[] = [];
     vi.stubGlobal("fetch", vi.fn(async () => {
       drawn.push(dialog() !== null);
@@ -205,38 +158,6 @@ describe("opening a task's modal", () => {
     expect(drawn).toEqual([false]);
   });
 
-  it("sends the milestone read as the Detail answers, before the record draws, so Docs do not wait a render behind", async () => {
-    const drawn: boolean[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.startsWith("/api/milestones/")) drawn.push(dialog()!.textContent!.includes("the full record's notes"));
-      if (TRACE.test(url)) return traceOf();
-      if (OWN.test(url)) return nothing;
-      return { ok: true, status: 200, json: async () => (url === "/api/tasks/TASK-3" ? flatDetail({ ...record, milestone: "m-1" }, {}) : { items: [], id: "m-1", title: "M", description: "", specs: [] }) };
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-
-    expect(drawn).toEqual([false]);
-  });
-
-  it("stays busy until the rows, moves, spend and Docs reads have each answered, and no section is left to fill", async () => {
-    const waiting = new Map<string, () => void>();
-    vi.stubGlobal("fetch", vi.fn((url: string) => {
-      if (url === "/api/tasks/TASK-3") return Promise.resolve({ ok: true, status: 200, json: async () => flatDetail({ ...record, milestone: "m-1" }, {}) });
-      const reply = TRACE.test(url) ? traceOf() : OWN.test(url) ? nothing : { ok: true, status: 200, json: async () => (url.startsWith("/api/docs") ? { items: [] } : { id: "m-1", title: "M", description: "", specs: ["doc-1 — spec"] }) };
-      return new Promise((resolve) => waiting.set(url.split("?")[0], () => resolve(reply)));
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-
-    for (const url of ["/api/tasks/TASK-3/rows", "/api/tasks/TASK-3/moves", "/api/tasks/TASK-3/spend", "/api/milestones/m-1", "/api/docs"]) {
-      expect(dialog()?.getAttribute("aria-busy"), url).toBe("true");
-      waiting.get(url)!();
-      await settle();
-    }
-    expect(dialog()?.getAttribute("aria-busy")).toBe("false");
-  });
-
   it("reads every row of a task whose view holds only some, adding a machine's later held moves to its read trail", async () => {
     const trail = (...steps: [string, number][]) => steps.map(([event, at]) => ({ state: event.toLowerCase(), event, at, id: at }));
     const row = (machine: string, steps: [string, number][]) => ({ machine, state: "x", model: "opus", steps: steps.length, trail: trail(...steps) });
@@ -244,11 +165,8 @@ describe("opening a task's modal", () => {
     const held = { ...hud, cards: [{ ...card("TASK-3"), machines }] } as unknown as HudState;
     const moves = new MoveStore(async () => ({ ok: true }) as never);
     act(() => root.render(<Kanban hud={held} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      const read = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
-      if (TRACE.test(url)) return traceOf(read);
-      return OWN.test(url) ? nothing : recordReply;
-    }));
+    const rows = [{ ...row("deliver", [["COMMITTED", 30], ["PUSHED", 40]]), active: 40 }, { ...row("ci", [["CI_FAILED", 50]]), active: 50 }];
+    vi.stubGlobal("fetch", vi.fn(async () => reply(whole({ rows }))));
     act(() => cardOf("TASK-3").click());
     await settle();
 
@@ -308,8 +226,8 @@ describe("opening a task's modal", () => {
     const rendered = vi.mocked(TaskView).mock.calls.length;
     const fresh = vi.spyOn(DetailCache.prototype, "fresh").mockImplementation(() => ({
       at: Date.now(),
-      read: Promise.resolve(detailOf()),
-      get got() { return vi.mocked(TaskView).mock.calls.length > rendered ? detailOf() : undefined; },
+      read: Promise.resolve(whole() as never),
+      get got() { return (vi.mocked(TaskView).mock.calls.length > rendered ? whole() : undefined) as never; },
     }));
     try {
       act(() => cardOf("TASK-2").click());
@@ -349,47 +267,45 @@ describe("opening a task's modal", () => {
     expect(fetched).toEqual(["record TASK-2", "record TASK-2"]);
   });
 
-  it("shows a failed rows read with the same retry, which draws the rows, rather than an activity list that reads as empty", async () => {
-    let down = true;
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (OWN.test(url)) return nothing;
-      if (!TRACE.test(url)) return recordReply;
-      if (down) throw new TypeError("network");
-      return traceOf();
-    }));
-    act(() => cardOf("TASK-3").click());
-    await settle();
-
-    expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
-
-    down = false;
-    act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
-    await settle();
-    expect(dialog()?.querySelector("[role=alert]")).toBeNull();
-    expect(dialog()?.textContent).toContain("RED_PROVEN");
-  });
-
-  it("shows a failed moves read with the same retry, which judges the menu, rather than offering unjudged columns in silence", async () => {
-    let down = true;
+  it("shows the retry when the re-read of a task that changed lane fails, and judges its menu once it reads", async () => {
+    let down = false;
     const judged = { to: "review", allowed: true, reason: "", skill: "", writers: [], warnings: [], actors: [] };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      if (url.endsWith("/moves")) {
-        if (down) throw new TypeError("network");
-        return { ok: true, status: 200, json: async () => ({ items: [judged] }) };
-      }
-      if (OWN.test(url)) return nothing;
-      return TRACE.test(url) ? traceOf() : recordReply;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      if (down) throw new TypeError("network");
+      return reply(whole({ moves: [judged] }));
     }));
     act(() => cardOf("TASK-3").click());
     await settle();
 
+    down = true;
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    const moved = { ...hud, cards: hud.cards.map((t) => (t.id === "TASK-3" ? { ...t, lane: "in_progress" } : t)) } as HudState;
+    act(() => root.render(<Kanban hud={moved} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    await settle();
     expect(dialog()?.querySelector("[role=alert]")?.textContent).toContain("could not be read");
+    expect(dialog()?.textContent).toContain("the full record's notes");
 
     down = false;
     act(() => dialog()!.querySelector<HTMLButtonElement>("[role=alert] button")!.click());
+    expect(dialog()?.getAttribute("aria-busy")).toBe("true");
     await settle();
     expect(dialog()?.querySelector("[role=alert]")).toBeNull();
     expect(dialog()?.querySelector(".mvmenu [role=menuitem]")?.className).toBe("ok");
+  });
+
+  it("keeps what it drew, saying nothing, when a re-read in the same lane fails", async () => {
+    act(() => cardOf("TASK-3").click());
+    await settle();
+
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network"); }));
+    const moves = new MoveStore(async () => ({ ok: true }) as never);
+    const roles = { ...LIFECYCLE_ROLES, waiting: "another" };
+    act(() => root.render(<Kanban hud={{ ...hud, roles } as HudState} moves={moves} starts={new StartStore((async () => ({})) as never, moves)} compact={false} starMap={() => {}} searchSlot={null} outlineSlot={null} />));
+    await settle();
+
+    expect(fetch).toHaveBeenCalled();
+    expect(dialog()?.querySelector("[role=alert]")).toBeNull();
+    expect(dialog()?.textContent).toContain("RED_PROVEN");
   });
 
   it("reads the record again when the read ahead of the click failed, rather than showing that failure", async () => {
@@ -455,11 +371,7 @@ describe("opening a task's modal", () => {
     it("drops a wait criterion once the task leaves Waiting", async () => {
       let state = String(LIFECYCLE_ROLES.waiting);
       const startCriteria = [{ id: "rows", kind: "event", subject: "task.done.TASK-2", met: false }];
-      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-        if (TRACE.test(url)) return traceOf();
-        if (OWN.test(url)) return nothing;
-        return { ...recordReply, json: async () => detailOf({ state, startCriteria }) };
-      }));
+      vi.stubGlobal("fetch", vi.fn(async () => reply(whole({}, { state, startCriteria }))));
       rerender(hud.cards.map((t) => (t.id === "TASK-1" ? { ...t, lane: state } : t)));
       act(() => cardOf("TASK-1").click());
       await settle();

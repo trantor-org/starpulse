@@ -6,12 +6,14 @@
 - `GET /api/tasks/{id}`: one task's Detail, its Summary and everything it owns, an archived task's too.
 - `GET /api/tasks/{id}/rows`, `/moves` and `/spend`: its machine rows with their trails, the verdict on each move, and
   its spend by phase.
+- `GET /api/tasks/{id}/record`: the Detail, rows, moves, spend, milestone and linked docs at once, as a task's open draws.
 - `POST /api/tasks` creates one; `PATCH /api/tasks/{id}` changes only the fields it names, over the `base` it read;
   an archive is a `PATCH` of `changes.archived`; `POST /api/tasks/batch` files its creates in one write, then runs its patches: the task writes.
 - `POST /api/tasks/{id}/start` hands a task's session start to the task actor, which launches it and pins it as the holder.
 - `POST /api/tasks/{id}/restart` checkpoints a held task, stops its idle session and resumes it under its own id.
 """
 
+import re
 from collections.abc import Callable
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -46,6 +48,7 @@ from starpulse.contracts.api.dto.requests import (
 )
 from starpulse.contracts.api.dto.task_detail import TaskDetail
 from starpulse.contracts.api.dto.task_list import TaskChange, TaskCount
+from starpulse.contracts.api.dto.task_record import TaskRecordDoc, TaskRecordMilestone, TaskRecordRead
 from starpulse.event_log import session_tasks
 from starpulse.event_log.readmodel.hot_sql import Selection
 from starpulse.event_log.stream import Unavailable
@@ -54,7 +57,9 @@ from starpulse.views.adapters.inbound.api.streams import or_events
 from starpulse.views.adapters.inbound.api.table import ApiRoute, ReadRoute, WriteRoute
 from starpulse.views.adapters.inbound.api.writing import returned, whole, whole_body
 from starpulse.views.adapters.inbound.compression import Encoded
+from starpulse.views.application.commands.docs import docs_list
 from starpulse.views.application.commands.guard import checked_query
+from starpulse.views.application.commands.milestones import milestone_record
 from starpulse.views.application.commands.moves import start_task
 from starpulse.views.application.commands.restarts import restart_task
 from starpulse.views.application.commands.tasks import (
@@ -64,7 +69,7 @@ from starpulse.views.application.commands.tasks import (
     task_record,
     write_tasks,
 )
-from starpulse.views.application.queries.machine_rows import rows_of_task
+from starpulse.views.application.queries.machine_rows import rows_of_task, trail_rows
 from starpulse.views.application.queries.responses import cited_pulls, spend_response, task_pulls
 from starpulse.views.application.queries.task_detail import incident_row, move_rows, owned_fields
 from starpulse.views.application.queries.task_list import TaskChanges, task_list
@@ -77,6 +82,8 @@ if TYPE_CHECKING:  # annotation only
 _tracer = trace.get_tracer("starpulse")
 #: The fields the Detail adds to the Summary's on the read that draws them.
 _DETAIL = tuple(name for _, name, _ in OTHER_FIELDS)
+#: The page's rule for the doc an entry names, so every Docs row it can draw is one the record lists.
+_PAGE_DOC_ID = re.compile(r"doc-\d+\b")
 
 
 def board_record(api: Api, name: str) -> tuple[int, dict[str, Any]]:
@@ -182,9 +189,12 @@ def spend(request: Request) -> TaskSpend:
 @answers("task_detail")
 def detail(request: Request) -> TaskDetail:
     """The Detail of the task a key, alias or UUID names; its record's refusal for one the board does not hold."""
-    api = seams(request)
+    return _detail(seams(request), request.path_params["id"])
+
+
+def _detail(api: Api, name: str) -> TaskDetail:
     with api.feed.pinned_rows():  # the task's row and links are read once for every member
-        status, stored = board_record(api, request.path_params["id"])  # `rel` reads the pulls itself
+        status, stored = board_record(api, name)  # `rel` reads the pulls itself
         if status != 200:
             raise reraised(status, stored)
         key, record, feed, history = stored["key"], stored["record"], api.feed, api.history
@@ -203,6 +213,49 @@ def detail(request: Request) -> TaskDetail:
                 },
             }
         )
+
+
+@answers("task_record")
+def record(request: Request) -> TaskRecordRead:
+    """What a task's open draws, read at once; a member its own read would refuse is empty, the task itself apart."""
+    api, name = seams(request), request.path_params["id"]
+    with api.feed.pinned_rows():
+        task = _detail(api, name)
+        key = api.feed.lane_of(name)[0]
+        milestone = _milestone(api, task.milestone)
+        body, status = spend_response(api.services.telemetry, key, api.clock())
+        return TaskRecordRead.model_validate(
+            {
+                "task": task,
+                "rows": trail_rows(key, api.feed),
+                "moves": move_rows(api.feed.moves_of(key)),
+                "spend": from_json(body)["spend"] if status == 200 else None,
+                "milestone": milestone,
+                "docs": _docs(api, [*(milestone.specs if milestone else []), *task.documentation]),
+            }
+        )
+
+
+def _milestone(api: Api, name: str | None) -> TaskRecordMilestone | None:
+    if not name:
+        return None
+    try:
+        found = milestone_record(api.board, name)
+    except Refusal:
+        return None
+    return TaskRecordMilestone(title=found.title, description=found.description, specs=found.specs)
+
+
+def _docs(api: Api, entries: list[str]) -> list[TaskRecordDoc]:
+    """The docs `entries` name, a bare id, a `doc-N — path` bullet or a file whose name opens with its id."""
+    named = (_PAGE_DOC_ID.match(entry) or _PAGE_DOC_ID.match(entry.rsplit("/", 1)[-1]) for entry in entries)
+    if not (ids := list(dict.fromkeys(found.group() for found in named if found))):
+        return []
+    try:
+        found = docs_list({"ids": [",".join(ids)], "limit": [str(len(ids))]}, api.board).items
+    except Refusal:
+        return []
+    return [TaskRecordDoc(key=doc.key, title=doc.title, type=doc.type) for doc in found]
 
 
 def _spend(api: Api, task: str) -> list[dict[str, Any]] | None:
@@ -293,6 +346,14 @@ def routes(api: Api) -> list[ApiRoute]:
             "/tasks/{id}",
             detail,
             op=Op("A task's Detail: its Summary and everything it owns, an archived task's too", BODIES["task_detail"]),
+        ),
+        ReadRoute(
+            "/tasks/{id}/record",
+            record,
+            op=Op(
+                "What a task's open draws: its Detail, rows, moves, spend, milestone and linked docs",
+                BODIES["task_record"],
+            ),
         ),
         ReadRoute(
             "/tasks/{id}/rows",

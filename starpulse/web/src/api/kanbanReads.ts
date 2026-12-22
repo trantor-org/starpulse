@@ -6,7 +6,7 @@ import { taskOfSummary } from "./taskChange";
 
 /** The paths the Kanban reads, each as the OpenAPI document names it (`src/tests/templateReads.test.ts`). */
 export const KANBAN_READS = {
-  board: "/api/board", health: "/api/health", tasks: "/api/tasks", task: "/api/tasks/{id}", taskRows: "/api/tasks/{id}/rows", taskMoves: "/api/tasks/{id}/moves", taskSpend: "/api/tasks/{id}/spend",
+  board: "/api/board", health: "/api/health", tasks: "/api/tasks", task: "/api/tasks/{id}", taskRows: "/api/tasks/{id}/rows", taskMoves: "/api/tasks/{id}/moves", taskRecord: "/api/tasks/{id}/record",
   milestones: "/api/milestones", machines: "/api/machines", machine: "/api/machines/{name}", rows: "/api/machines/{name}/rows",
   sessions: "/api/sessions", stream: "/api/stream",
 } as const;

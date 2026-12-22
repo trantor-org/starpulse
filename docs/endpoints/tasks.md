@@ -37,4 +37,8 @@ GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machi
                    one was kept) and `finishedRounds`
 GET /api/tasks/{id}/moves  {items}: the verdict on each column the Task may move to, judged now
 GET /api/tasks/{id}/spend  {items}: the Task's tokens by phase with peer norms; 501 on a server with no harness telemetry
+GET /api/tasks/{id}/record {task, rows, moves, spend, milestone, docs}: what a Task's open draws, read at once: the Detail, the
+                   rows' `items` without the Board row, the moves' `items`, the spend's `items` (null where that read would
+                   refuse), `milestone` as `{title, description, specs}` (null for none) and `docs` as `{key, title, type}` for
+                   each board doc the Task or its milestone's specs name ([] for none); 404 for a task the board does not hold
 ```

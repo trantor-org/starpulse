@@ -20,6 +20,8 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
   };
 };
 
+/** A Task's whole record as `GET /api/tasks/{id}/record` answers it around `task`, with `over`'s rows, moves, spend, milestone and docs. */
+export const wholeOf = (task: object, over: object = {}) => ({ task, rows: [], moves: [], spend: [], milestone: null, docs: [], ...over });
 
 export const task: KanbanTask = {
   id: "TASK-9", title: "Redraw the view", lane: "ready", milestone: "m-89", labels: ["needs-review"], assignee: "@alice", model: "standard", effort: "high",
@@ -42,8 +44,8 @@ export const props = (over: Partial<Parameters<typeof TaskView>[0]> = {}): Param
   close: () => {}, hide: () => {}, starMap: () => {}, move: () => {}, start: () => {}, ...over,
 });
 
-/** Install `writer` as fetch, except that the dialog's Docs and spend reads (the board's and the task's) and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
+/** Install `writer` as fetch, except that the dialog's board spend read and a read of the task itself are answered "not found" and never reach it, so it sees only the writes. The spend read is cached for a minute, so a loaded run lands it in whichever case runs when the cache expires. */
 export const stubWrites = (writer: typeof fetch) => vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) => (
-  /^\/(api\/(milestones\/|docs$|analytics\/spend$))/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
+  /^\/(api\/analytics\/spend$)/.test(String(url)) || (!init?.method && /^\/api\/tasks\/[^/]+$/.test(String(url)))
     ? Promise.resolve(new Response("{}", { status: 404 })) : writer(url, init)
 ));

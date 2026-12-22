@@ -5,12 +5,12 @@ import { createPortal } from "react-dom";
 import {
   ArchiveDialog, CLOSED, ChoiceMenu, MilestoneOutline, NewTaskAction, PHONE, DetailCache, SearchClear,
   TaskView, Viewport, ViewportRow, WarnConfirm, actorFault, ago, applySuggestion, archiveDialogKey, browserStorage, canDrag, ciTone, clearFilters,
-  codeParts, dropAsks, fetchDetail, fetchMoves, fetchRows, fetchSpend, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
-  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, readDocs, recordOf, runsOn, savePrefs, sessionChip, sessionNickname, show,
+  codeParts, dropAsks, fetchWhole, filtersActive, frozenNote, hideMilestone, hideTask, judgedBy,
+  linkedTask, loadPrefs, mergeRows, modelsOf, offBoardTask, pageBuild, postFreeze, recordOf, runsOn, savePrefs, sessionChip, sessionNickname, show,
   showAll, stackStep, standingOf, startLane, startable, targets, timeToPaint, toggleFold, unstacked, useKanbanBoard, useScrollRest, useViewActive, warnsOf,
   withRecordPulls, withoutFilters, laneTotal,
   type Asking, type Claiming, type Failed, type Harnesses, type HudState, type KanbanTask, type MoveStore, type PhaseAt, type Pick,
-  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskDetail, type TaskRecord,
+  type Prefs, type Pull, type Refusal, type Roles, type Stack, type StackEvent, type StackOpen, type StartStore, type Target, type TaskWhole, type TaskRecord,
 } from "../../host/kanban";
 
 /** A milestone's header: the key the snapshot carries, or the bucket for tasks with none. */
@@ -362,75 +362,72 @@ function Modal({ drawn, task: streamed, tasks, records, stack, names, roles, mar
   drawn: (id: string, whole: boolean) => void; close: () => void; open: (id: string) => void; hide: () => void; archive: () => void; freeze: (reason: string | null) => void; starMap: () => void;
   move: (to: string) => void; start: () => void; dismiss: () => void; dismissStart: () => void; saved: (record: TaskRecord) => void;
 }) {
-  // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: the task's Detail fills the
-  // record, and its moves, spend and rows are reads of their own, sent after paint. A Detail read while the pointer rested on the card draws at once;
-  // otherwise the entry draws until it lands
+  // the snapshot's entry lacks the plan, notes, checks and the board's guards, and holds only some machine rows: the task's record read
+  // answers all of them, its moves, spend, milestone and docs at once. One read ahead draws at once; otherwise the entry draws until it lands
   const [held] = useState(() => records.fresh(streamed.id, streamed.lane));
-  const [detail, setDetail] = useState<TaskDetail | null>(() => (held ?? records.last(streamed.id, streamed.lane))?.got ?? null);
-  const [record, setRecord] = useState<TaskRecord | null>(() => (detail ? recordOf(detail, roles) : null));
+  // what the last read answered, and the lane it was asked in: its move verdicts are that lane's
+  const [read, setRead] = useState<{ whole: TaskWhole; lane: string } | null>(() => {
+    const whole = (held ?? records.last(streamed.id, streamed.lane))?.got;
+    return whole ? { whole, lane: streamed.lane } : null;
+  });
+  const [record, setRecord] = useState<TaskRecord | null>(() => (read ? recordOf(read.whole.task, roles) : null));
   // a read that fails is shown, with a retry, rather than leaving the modal busy for good
   const [failed, setFailed] = useState(false);
-  // undefined until its read lands, null once it failed, as spend
-  const [rows, setRows] = useState<Awaited<ReturnType<typeof fetchRows>> | undefined>(undefined);
-  const [moves, setMoves] = useState<{ moves: NonNullable<Awaited<ReturnType<typeof fetchMoves>>>; lane: string } | null | undefined>(undefined);
-  const [spend, setSpend] = useState<Awaited<ReturnType<typeof fetchSpend>> | undefined>(undefined);
+  const [reading, setReading] = useState(() => !held?.got);
   const [attempt, setAttempt] = useState(0);
   const [saves, setSaves] = useState(0);
   // a page whose build the server no longer serves may read through a route that build retired: a Retry repeats that call, a reload does not
   const outdated = useSyncExternalStore(pageBuild.subscribe, () => pageBuild.outdated());
   const usedHeld = useRef(false);
-  const docsRead = useRef<ReturnType<typeof readDocs>>(null);
   // the two lanes a record's Start Criteria turn on, apart from `roles`, which each snapshot hands over anew
   const { done, waiting } = roles;
   const recordRead = useRef<number | null>(null);
+  const readLane = useRef(read?.lane);
   useEffect(() => {
     let current = true;
-    // a held read is awaited even once it has landed, since it may have landed after this render initialized `detail`;
+    // a held read is awaited even once it has landed, since it may have landed after this render initialized `read`;
     // one read ahead that failed is read once more rather than shown, the click's own read is not
-    const ahead = held && !usedHeld.current ? held.read.then((d) => d ?? (held.clicked ? null : fetchDetail(streamed.id))) : fetchDetail(streamed.id);
+    const ahead = held && !usedHeld.current ? held.read.then((w) => w ?? (held.clicked ? null : fetchWhole(streamed.id))) : fetchWhole(streamed.id);
     usedHeld.current = true;
     // a click's read serves the one modal it opened: a later open reads again, a failed one too
     if (held?.clicked) records.forget(streamed.id);
-    // sent once the Detail has answered, so none of them holds back the record's paint
-    void ahead.then((d) => {
+    void ahead.then((w) => {
       if (!current) return;
-      if (d) docsRead.current ??= readDocs(recordOf(d, { done, waiting }));
-      void fetchRows(streamed.id).then((r) => { if (current) setRows((had) => r ?? had ?? null); });
-      void fetchMoves(streamed.id).then((m) => { if (current) setMoves((had) => m ? { moves: m, lane: streamed.lane } : had?.lane === streamed.lane ? had : null); });
-      void fetchSpend(streamed.id).then((s) => { if (current) setSpend((had) => s ?? had ?? null); });
-    });
-    void ahead.then((d) => {
       // the first read of a record, or a retry's, replaces it; a read after a save or a move leaves the base an edit diffs against
       const adopt = recordRead.current !== attempt;
-      if (!current || (!d && !adopt)) return;
-      if (d) setDetail(d);
-      if (d && adopt) { recordRead.current = attempt; setRecord(recordOf(d, { done, waiting })); }
-      // nothing edits the Start Criteria, so they follow the task's lane while the edit base stays
-      else if (d) setRecord((had) => had && { ...had, start_criteria: recordOf(d, { done, waiting }).start_criteria });
-      setFailed(!d);
+      setReading(false);
+      if (w) {
+        readLane.current = streamed.lane;
+        setRead((had) => ({ whole: { ...w, spend: w.spend ?? had?.whole.spend ?? null }, lane: streamed.lane }));
+        const next = recordOf(w.task, { done, waiting });
+        if (adopt) { recordRead.current = attempt; setRecord(next); }
+        // nothing edits the Start Criteria, so they follow the task's lane while the edit base stays
+        else setRecord((had) => had && { ...had, start_criteria: next.start_criteria });
+      }
+      // a failed re-read in the same lane leaves what is drawn; in another it leaves the menu unjudged, so it is shown
+      setFailed(!w && (adopt || readLane.current !== streamed.lane));
     });
     return () => { current = false; };
   }, [held, records, streamed.id, streamed.lane, attempt, saves, done, waiting]);
   const whole = record !== null;
   useEffect(() => { if (whole || failed) drawn(streamed.id, whole); }, [whole, failed, drawn, streamed.id]);
   // the snapshot's moves leave the board's guards unjudged: the menu offers the verdicts read for this lane
-  const task = moves && moves.lane === streamed.lane ? judgedBy(streamed, standingOf(moves.moves)) : streamed;
+  const task = read && read.lane === streamed.lane ? judgedBy(streamed, standingOf(read.whole.moves)) : streamed;
   const full = useMemo(() => {
-    const withRows = { ...task, machines: rows ? mergeRows(rows, task.machines) : task.machines };
+    const withRows = { ...task, machines: read ? mergeRows(read.whole.rows, task.machines) : task.machines };
     return record ? withRecordPulls(withRows, record, roles) : withRows;
-  }, [task, rows, record, roles]);
+  }, [task, read, record, roles]);
   return (
-      <TaskView task={full} tasks={tasks} record={record} detail={detail} spend={spend} reading={rows === undefined || moves === undefined || spend === undefined} docsRead={docsRead} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
+      <TaskView task={full} tasks={tasks} record={record} detail={read?.whole.task ?? null} spend={read ? read.whole.spend : failed ? null : undefined} reading={reading} linked={read?.whole} stack={stack} lane={names[task.lane] ?? task.lane} names={names} roles={roles} now={now} open={open}
         milestones={milestones} saving={!!marks.saving} claiming={!!marks.claim}
         refusal={marks.refusal && <RefusalNote refusal={marks.refusal} names={names} dismiss={dismiss} />}
         startNote={marks.failed && <StartNote failed={marks.failed} names={names} dismiss={dismissStart} />}
         readNote={outdated
           ? <div className="editrefusal" role="alert"><b>The board was updated since this page loaded.</b> Reload reopens this task on the new board; an unsaved edit is lost. <button className="hidebtn" onClick={() => reloadOnto(task.id)}>Reload</button></div>
-          : (failed || rows === null || moves === null) && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => {
+          : failed && <div className="editrefusal" role="alert"><b>The full record could not be read.</b> <button className="hidebtn" onClick={() => {
           setFailed(false);
-          setRows((had) => had ?? undefined);
-          setMoves((had) => had ?? undefined);
-          (failed ? setAttempt : setSaves)((n) => n + 1); // a record already drawn stays the base of an edit
+          setReading(true);
+          setAttempt((n) => n + 1);
         }}>Retry</button></div>}
         close={close} hide={hide} archive={archive} freeze={freeze} starMap={starMap} move={move} start={start}
         onSaved={(next) => { setRecord(next); setSaves((n) => n + 1); saved(next); }} />
@@ -610,8 +607,9 @@ function ModalHost({ store, cards, roles, records, draw }: { store: OpenTask; ca
     if (missing === null) return;
     let current = true;
     // read through the cache, so the modal it opens finds this Detail held and asks for no other
-    void records.read(missing).then((detail) => {
+    void records.read(missing).then((whole) => {
       if (!current) return;
+      const detail = whole?.task ?? null;
       const record = detail && recordOf(detail, roles);
       const task = record && offBoardTask(missing, record, roles, detail?.dependencies);
       setOffBoard({ id: missing, task, active: !!record && !task && (record.status ?? "").toLowerCase() !== "archived" });
