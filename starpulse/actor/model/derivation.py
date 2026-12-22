@@ -756,17 +756,18 @@ def phase_resumed(facts: TaskFacts, agent: Agent) -> Held:
 
 
 def review_unchanged(facts: TaskFacts, agent: Agent) -> bool:
-    """Whether every own pull request is open, ready and at the head the task entered Review with: a session resuming
-    a phase on it changes nothing a reviewer sees, so it stays in Review until a push gives it a new head."""
+    """Whether every own pull request is open, at the head the task entered Review with and ready but for a conflict: a
+    session resuming a phase on it changes nothing a reviewer sees, so it stays in Review until a push gives it a new
+    head. A conflict alone is left to the installation's policy."""
     seen = facts.memory(agent["id"]).get("reviewed") or {}
     urls = facts.own_prs(agent)
-    return (
-        bool(urls)
-        and unready(facts, agent) is None
-        and all(
-            (record := facts.record(url)) and record["state"] == "OPEN" and seen.get(url) == record["verdict"]["head"]
-            for url in urls
-        )
+    held, stale = bool(owed(agent)), unpushed(facts, agent)
+    return bool(urls) and all(
+        (record := facts.record(url))
+        and record["state"] == "OPEN"
+        and seen.get(url) == record["verdict"]["head"]
+        and set(why_unready(record, held, stale)) <= {"conflicting"}
+        for url in urls
     )
 
 
