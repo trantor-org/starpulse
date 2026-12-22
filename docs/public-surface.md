@@ -292,6 +292,7 @@ The task actor answers on `starpulse.<board>.task.<uuid>.<event>`, naming the `r
 is unknown or is frozen, one that is mid-turn, and one the operator wrote to under 30 minutes ago; the last answer also
 carries `until`, the epoch seconds at which that window ends. The actor arms no timer for it: the sender signals again.
 A signal appended while the actor was down gets no answer, and no answer means keep.
+`starpulse.bridge.link_ask.session_end` publishes a signal and waits for its answer.
 
 ## Versioning
 

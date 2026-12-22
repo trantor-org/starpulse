@@ -9,7 +9,7 @@ import type { KanbanTask } from "./kanbanModel";
 import { MoveStore, type Post } from "./move";
 import { StartStore } from "./start";
 import type { TaskRecord } from "./taskViewModel";
-import { detailOf } from "../../tests/taskViewFixtures";
+import { detailOf, wholeOf } from "../../tests/taskViewFixtures";
 
 const WARNINGS = [{ reason: "Review needs a ready pull request: run `starpulse command run ready`", skill: "deliver" }, { reason: "Review needs every Acceptance Criterion checked", skill: "" }];
 const task: KanbanTask = {
@@ -36,7 +36,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   history.replaceState(null, "", "/");
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => detailOf(record) })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => wholeOf(detailOf(record)) })));
   post = vi.fn<Post>(async () => ({ ok: true }));
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -105,7 +105,7 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
   it("offers the Move to warning and asks on the verdicts read when the task opened", async () => {
     const unjudged: KanbanTask = { ...task, moves: { review: { allowed: true, reason: "", skill: "" } } };
     const judged = Object.entries(task.moves).map(([to, move]) => ({ to, writers: [], warnings: [], ...move, actors: Object.entries(move.actors ?? {}).map(([actor, verdict]) => ({ actor, ...verdict })) }));
-    const read = vi.fn(async (url: string) => ({ ok: true, json: async () => (url.endsWith("/moves") ? { items: judged } : detailOf(record)) }));
+    const read = vi.fn(async (url: string) => ({ ok: true, json: async () => (url.endsWith("/record") ? wholeOf(detailOf(record), { moves: judged }) : {}) }));
     vi.stubGlobal("fetch", read);
     const standing = vi.fn(async () => task.moves);
     const moves = new MoveStore(post, undefined, standing);
@@ -115,8 +115,8 @@ describe("a board whose streamed moves leave the guards unjudged", () => {
     act(() => void document.querySelector<HTMLElement>('.mvmenu [role="menuitem"].warn')!.click());
     await settle();
 
-    // the menu offers the verdicts the modal's moves read answered; the move itself is judged again by the store, as a drag is
-    expect(read.mock.calls[0][0]).toBe("/api/tasks/TASK-1");
+    // the menu offers the verdicts the modal's record read answered; the move itself is judged again by the store, as a drag is
+    expect(read.mock.calls[0][0]).toBe("/api/tasks/TASK-1/record");
     expect(standing).toHaveBeenCalledWith("TASK-1");
     expect(box()?.querySelectorAll(".rules .warn")).toHaveLength(2);
     expect(post).not.toHaveBeenCalled();

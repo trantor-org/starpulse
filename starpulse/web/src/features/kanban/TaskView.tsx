@@ -1,5 +1,5 @@
 // The task view: every section reads in place and edits in place, one at a time, each Save a guarded write of that section's diff.
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ago, fmtAt } from "../../shared/clock";
 import { frozenNote } from "../../shared/frozen";
 import { useMedia, usePhone } from "../../shared/usePhone";
@@ -7,7 +7,7 @@ import { columnsOf } from "../../host/derive";
 import { ciTone, INCIDENT_LABEL, offBoardTask, prReadState, roleOf, type KanbanTask } from "./kanbanModel";
 import { startLane, unheldLane, startable } from "./start";
 import { StartCriteria } from "./StartCriteria";
-import { DocReader, DocRows, useDocs, type DocsRead } from "./DocReader";
+import { DocReader, DocRows } from "./DocReader";
 import { Inline, Md, RepoBase } from "./Markdown";
 import { sessionNickname } from "./nickname";
 import { asOperator, warnsOf } from "./move";
@@ -16,7 +16,7 @@ import type { Incident, Pull, Roles } from "../../api";
 import { waitedKey } from "../../api/stream";
 import {
   FIELD_VALUES, LABEL_RULE, repoBase, SECTION_NAMES, TIERS, ciHistory, closesOnKey, copyToClipboard, dependencyRows, depRow, detailFields, editKey, fetchDetail, fetchRecord, labelRuleError, menuKey, metCount, onScrim, postComment, recordOf, saveSection, sessionOf, setArea, taskActivity, taskBody, unlistedPulls,
-  type fetchSpend, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord,
+  docLinks, type ActivityEvent, type CiPull, type DepRow, type DocLink, type Item, type MenuState, type Section, type TaskDetail, type TaskField, type TaskRecord, type TaskWhole,
 } from "./taskViewModel";
 
 export interface TaskViewProps {
@@ -34,12 +34,12 @@ export interface TaskViewProps {
   readNote?: ReactNode;
   /** The task's Detail, once read: its revision count (how many times the plan was rewritten after work began, which the plan heading links to in Activity) and incident. */
   detail?: TaskDetail | null;
-  /** The task's spend by phase: undefined until its read lands, null once it failed. */
-  spend?: Awaited<ReturnType<typeof fetchSpend>>;
-  /** True while the rows, moves or spend read is still unanswered. */
+  /** The task's spend by phase: undefined until its read lands, null when it cannot be reported. */
+  spend?: TaskWhole["spend"];
+  /** True while the task's record read is still unanswered. */
   reading?: boolean;
-  /** The Docs read sent as the record arrived, which the view waits on rather than sending its own. */
-  docsRead?: RefObject<DocsRead | null>;
+  /** The milestone and docs the record read answered, which the Docs rows name and open. */
+  linked?: Pick<TaskWhole, "task" | "milestone" | "docs"> | null;
   /** The Waiting stack the task sits in, listed in its own row. */
   stack?: ReactNode;
   names?: Record<string, string>;
@@ -368,7 +368,9 @@ export function TaskView(p: TaskViewProps) {
   const [comment, setComment] = useState("");
   const [posting, setPosting] = useState(false);
   const [reading, setReading] = useState<{ task: string; doc: DocLink } | null>(null);
-  const docs = useDocs(opened, Boolean(p.record || p.readNote), p.docsRead);
+  // a failed re-read after a save leaves the last read held: its milestone is drawn only under its own name
+  const milestone = opened.milestone && p.linked?.task.milestone === opened.milestone ? p.linked.milestone : null;
+  const docs = docLinks(opened, milestone, p.linked?.docs ?? []);
   const readDoc = reading?.task === p.task.id ? reading.doc : null;
   const names = p.names ?? {};
   const { roles } = p;
@@ -607,8 +609,8 @@ export function TaskView(p: TaskViewProps) {
           </>}
         </div>
       </RailSection>}
-      {docs.links.length > 0 && <RailSection name="Docs" count={docs.links.length}>
-        <DocRows links={docs.links} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
+      {docs.length > 0 && <RailSection name="Docs" count={docs.length}>
+        <DocRows links={docs} reading={readDoc?.id ?? null} open={(doc) => setReading({ task: p.task.id, doc })} />
       </RailSection>}
       {sec("details", "Details", (() => {
         const live = editing === "details";
@@ -651,7 +653,7 @@ export function TaskView(p: TaskViewProps) {
   return (
     <RepoBase.Provider value={repoBase(p.task.prs)}>
     <div id="kbm" onClick={(event) => onScrim(event.target, event.currentTarget) && p.close()}>
-      <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.readNote && (!p.record || Boolean(p.reading) || docs.pending)}>
+      <div className="modal tv" role="dialog" aria-label={`${p.task.id} ${base.title}`} aria-busy={!p.readNote && (!p.record || Boolean(p.reading))}>
         <div className="tvhead">
           <div className="tvmeta">
             {/* as wide as the id or "Copied", whichever is longer, so copying moves nothing after it */}
@@ -689,7 +691,7 @@ export function TaskView(p: TaskViewProps) {
         <div className="tvbody">
           {stacked && rail}
           <div key="left" className="tvcol tvleft">
-            {readDoc ? <DocReader link={readDoc} milestone={docs.milestone} back={() => setReading(null)} open={p.open} /> : <>
+            {readDoc ? <DocReader link={readDoc} milestone={milestone} back={() => setReading(null)} open={p.open} /> : <>
             {writeRefusal && <div className="editrefusal"><b>Save refused.</b> {writeRefusal.reason}{writeRefusal.skill && <div>Required skill: <code>{writeRefusal.skill}</code></div>}</div>}
             {p.record ? sec("description", "Description", editing === "description" ? <>
               <div className="tabs" role="tablist">{tab(false, "Write")}{tab(true, "Preview")}<span className="k">Markdown</span></div>

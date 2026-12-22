@@ -280,7 +280,7 @@ export const LEVELS = ["high", "medium", "low"];
 /** A task's row on a machine but the board, as the API answers it: `active` is when the machine last moved it. */
 export type MachineRow = Omit<KanbanTask["machines"][number], "at" | "source" | "trail"> & { active: number | null };
 
-/** The members of a task's Detail the page draws, as `GET /api/tasks/{id}` answers them: the task's own fields, each once. Its moves, spend and trails are reads of their own. */
+/** The members of a task's Detail the page draws, as `GET /api/tasks/{id}` answers them: the task's own fields, each once. Its moves, spend and trails are not among them. */
 export interface TaskDetail {
   title: string;
   /** The lane's State id. */
@@ -371,7 +371,7 @@ async function readJson<T>(url: string, fetcher: typeof apiFetch, signal?: Abort
 const readTask = <T>(route: string, id: string, fetcher: typeof apiFetch, signal?: AbortSignal) =>
   readJson<T>(route.replace("{id}", encodeURIComponent(id)), fetcher, signal);
 
-/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null as `readTask` is. index.html's early read asks the same. */
+/** The task's Detail from `GET /api/tasks/{id}` (an archived task's too), or null as `readTask` is. */
 export const fetchDetail = (id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal) => readTask<TaskDetail>(KANBAN_READS.task, id, fetcher, signal);
 
 const readItems = async <T>(route: string, id: string, fetcher: typeof apiFetch) => (await readTask<{ items?: T[] }>(route, id, fetcher))?.items ?? null;
@@ -379,19 +379,42 @@ const readItems = async <T>(route: string, id: string, fetcher: typeof apiFetch)
 /** The verdict on each column the task may move to, or null as `fetchDetail` is. */
 export const fetchMoves = (id: string, fetcher: typeof apiFetch = apiFetch) => readItems<Judged>(KANBAN_READS.taskMoves, id, fetcher);
 
-/** The task's spend by phase, or null as `fetchDetail` is. */
-export const fetchSpend = (id: string, fetcher: typeof apiFetch = apiFetch) => readItems<SpendPhase>(KANBAN_READS.taskSpend, id, fetcher);
-
 /** The task's record, or null as `fetchDetail` is. */
 export async function fetchRecord(id: string, fetcher: typeof apiFetch = apiFetch, roles?: CriteriaLanes): Promise<TaskRecord | null> {
   const detail = await fetchDetail(id, fetcher);
   return detail && recordOf(detail, roles);
 }
 
+/** A task's row as the API answers it, its trail beside it. */
+type ReadRow = MachineRow & { trail?: KanbanTask["machines"][number]["trail"] };
+
+/** The rows of every machine but the board's, as the page's cards hold them. */
+const machinesOf = (items: ReadRow[]): KanbanTask["machines"] =>
+  items.filter((r) => r.machine !== "board").map(({ active, ...row }) => ({ ...row, at: active ?? 0, trail: row.trail ?? [] }));
+
 /** The task's row on each machine but the board, from its rows read, or null as `fetchDetail` is. */
 export async function fetchRows(id: string, fetcher: typeof apiFetch = apiFetch): Promise<KanbanTask["machines"] | null> {
-  const items = await readItems<MachineRow & { trail?: KanbanTask["machines"][number]["trail"] }>(KANBAN_READS.taskRows, id, fetcher);
-  return items && items.filter((r) => r.machine !== "board").map(({ active, ...row }) => ({ ...row, at: active ?? 0, trail: row.trail ?? [] }));
+  const items = await readItems<ReadRow>(KANBAN_READS.taskRows, id, fetcher);
+  return items && machinesOf(items);
+}
+
+/** Everything one open of a task draws, as `GET /api/tasks/{id}/record` answers it. */
+export interface TaskWhole {
+  task: TaskDetail;
+  rows: KanbanTask["machines"];
+  /** The verdict on each column the task may move to. */
+  moves: Judged[];
+  /** The task's spend by phase; null when the server cannot report it. */
+  spend: SpendPhase[] | null;
+  milestone: MilestoneDoc | null;
+  /** The docs the milestone's specs and the task's documentation name. */
+  docs: DocSummary[];
+}
+
+/** The task's whole record in one read, or null as `fetchDetail` is. index.html's early read asks the same. */
+export async function fetchWhole(id: string, fetcher: typeof apiFetch = apiFetch, signal?: AbortSignal): Promise<TaskWhole | null> {
+  const read = await readTask<Omit<TaskWhole, "rows"> & { rows: ReadRow[] }>(KANBAN_READS.taskRecord, id, fetcher, signal);
+  return read?.rows ? { ...read, rows: machinesOf(read.rows) } : null; // as `readItems`, a body without them is no answer
 }
 
 /**
@@ -411,36 +434,20 @@ export function mergeRows(read: KanbanTask["machines"], held: KanbanTask["machin
   return [...rows.values()];
 }
 
-/** A milestone as `GET /api/milestones/<id>` gives it, less its sections. */
-export interface MilestoneDoc { id: string; title: string; description: string; specs: string[] }
+/** A task's milestone as its record read gives it. */
+export interface MilestoneDoc { title: string; description: string; specs: string[] }
 
-/** A doc as `GET /api/docs` lists it: `id` is its UUID once stamped, `key` the `doc-N` a board file names. */
-export interface DocSummary { id: string; key: string; title: string; type: string }
+/** A doc a task's record read names, without its body: `key` is the `doc-N` a board file names. */
+export interface DocSummary { key: string; title: string; type: string }
 
 /** One row of the rail's Docs: `id` is empty for a linked file the board does not serve, and such a row does not open. */
 export interface DocLink { kind: "Milestone" | "Spec" | "Doc"; id: string; title: string; openable: boolean }
 
-async function getJson<T>(url: string, key: string | null, fetcher: typeof apiFetch): Promise<T | null> {
-  const body = await readJson<unknown>(url, fetcher);
-  return key === null ? (body as T | null) : ((body as Record<string, T> | null)?.[key] ?? null);
-}
-
-export const fetchMilestone = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  getJson<MilestoneDoc>(`/api/milestones/${encodeURIComponent(id)}`, null, fetcher);
-/** The docs among `ids`, read in one request; no request when none is named, since the route never lists every doc. */
-export const fetchDocs = async (ids: string[], fetcher: typeof apiFetch = apiFetch): Promise<DocSummary[]> =>
-  ids.length ? (await getJson<DocSummary[]>(`/api/docs?${new URLSearchParams({ ids: ids.join(","), limit: String(ids.length) })}`, "items", fetcher)) ?? [] : [];
 export const fetchDoc = (id: string, fetcher: typeof apiFetch = apiFetch) =>
-  getJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, null, fetcher);
+  readJson<DocSummary & { body: string }>(`/api/docs/${encodeURIComponent(id)}`, fetcher);
 
 /** The doc a board file name or a milestone's Spec bullet starts with (`doc-993 - Title.md`, `doc-993 — path`), else empty. */
 const docId = (text: string): string => /^(doc-\d+)\b/.exec(text)?.[1] ?? "";
-
-const entryId = (entry: string): string => docId(entry) || docId(entry.split("/").pop()!);
-
-/** The ids of the docs a record's rail names: its milestone's specs, then the docs it links, each once. */
-export const linkedDocIds = (record: Pick<TaskRecord, "documentation">, milestone: MilestoneDoc | null): string[] =>
-  [...new Set([...(milestone?.specs ?? []), ...(record.documentation ?? [])].map(entryId).filter(Boolean))];
 
 /**
  * The rail's Docs rows for a record: its milestone, that milestone's specs, then the docs it links, each doc once. A title is the
@@ -467,8 +474,8 @@ export function docLinks(record: Pick<TaskRecord, "milestone" | "documentation">
 /** Milliseconds a record read ahead of its modal (the boot's read of a linked task) stays fresh enough for the modal to draw without reading again. */
 export const READ_AHEAD_MS = 10_000;
 
-/** A Detail read ahead: when it was asked for, the read, and its result once that has landed. */
-export interface HeldDetail { at: number; lane?: string; read: Promise<TaskDetail | null>; got?: TaskDetail | null; clicked?: boolean }
+/** A record read ahead: when it was asked for, the read, and its result once that has landed. */
+export interface HeldDetail { at: number; lane?: string; read: Promise<TaskWhole | null>; got?: TaskWhole | null; clicked?: boolean }
 
 /**
  * Records read ahead of their modal (the boot's read of a linked task, a click's read of its card), so the modal waits on a read
@@ -481,7 +488,7 @@ export class DetailCache {
   /** Read `id`'s record ahead with `fetcher` in `lane`, unless a fresh read of it is already held for that lane. */
   readAhead(id: string, fetcher: typeof apiFetch = this.fetcher, lane?: string): void {
     if (this.fresh(id, lane)) return;
-    const held: HeldDetail = { at: this.clock(), lane, read: fetchDetail(id, fetcher) };
+    const held: HeldDetail = { at: this.clock(), lane, read: fetchWhole(id, fetcher) };
     void held.read.then((record) => { held.got = record; });
     this.held.set(id, held);
   }
@@ -496,7 +503,7 @@ export class DetailCache {
   }
 
   /** The fresh read held for `id`, or a new one: what a view that has no card for the task waits on, so the modal it opens finds that read held. */
-  read(id: string): Promise<TaskDetail | null> {
+  read(id: string): Promise<TaskWhole | null> {
     this.readAhead(id);
     return this.held.get(id)!.read;
   }

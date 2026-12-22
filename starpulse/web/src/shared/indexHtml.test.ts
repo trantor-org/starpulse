@@ -177,15 +177,15 @@ describe("index.html's early reads", () => {
     expect(asked).toEqual([]);
   });
 
-  it("asks for the Detail of the task the address names as well, and holds the answer for the boot", async () => {
+  it("asks for the record of the task the address names as well, and holds the answer for the boot", async () => {
     const { win, asked } = start("?view=kanban&task=TASK-9");
 
-    expect(asked.filter((a) => a.url.startsWith("/api/tasks/"))).toEqual([{ url: "/api/tasks/TASK-9" }]);
+    expect(asked.filter((a) => a.url.startsWith("/api/tasks/"))).toEqual([{ url: "/api/tasks/TASK-9/record" }]);
     const held = (await win.__earlyRecord!.read) as { json: () => Promise<unknown> };
-    expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/tasks/TASK-9"]);
+    expect([win.__earlyRecord?.id, await held.json()]).toEqual(["TASK-9", "read /api/tasks/TASK-9/record"]);
   });
 
-  it("asks for no Detail when the address names no task", () => {
+  it("asks for no record when the address names no task", () => {
     expect(start("?view=kanban").win.__earlyRecord).toBeUndefined();
   });
 });

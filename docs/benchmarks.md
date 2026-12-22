@@ -55,7 +55,7 @@ uv run --group bench python bench/page_latency.py http://127.0.0.1:8766 --assets
 
 A task modal's sample hovers its card for 150 ms before the click, as a hand slows onto a target, and ends at the
 second frame after a dialog outside any `[inert]` ancestor has drawn whole: no `aria-busy`, which it keeps until the
-record, rows, moves, spend and Docs reads have answered, and no section or Spend panel on its skeleton. A modal the page
+one read of the task's record has answered, and no section or Spend panel on its skeleton. A modal the page
 drew ahead of the click waits inert, and the row's note counts the opens that found one. The cold-click Task view row
 ends the same way.
 
@@ -100,6 +100,9 @@ of one tree differ by more than most regressions. Serve main's tree and the bran
 ```sh
 uv run --group bench python bench/page_latency.py http://127.0.0.1:8767 --against http://127.0.0.1:8766 --samples 10
 ```
+
+The restart row is compared when each side names the command that starts its own server: `--restart-server` for the
+change and `--against-restart-server` for the baseline, given together.
 
 For a page-only change one server serves both sides, and each side draws its own local build, so both pages reach the
 browser the same way:

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KanbanTask } from "./kanbanModel";
-import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, dependencyRows, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchDocs, fetchMilestone, linkedDocIds, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, type MenuState, type TaskRecord } from "./taskViewModel";
+import { DETAIL_TIMEOUT_MS, DetailCache, changedFields, ciHistory, dependencyRows, unlistedPulls, detailFields, docLinks, fetchDetail, fetchDoc, fetchWhole, editKey, fetchRecord, fetchRows, labelRuleError, menuKey, mergeRows, recordOf, repoBase, repoPath, postComment, saveSection, saveTask, SECTION_FIELDS, setArea, taskActivity, taskBody, type MenuState, type TaskRecord } from "./taskViewModel";
 import { detailOf } from "../../tests/taskViewFixtures";
 import { LIFECYCLE_ROLES } from "../../tests/lifecycleRoles";
 
@@ -116,18 +116,18 @@ describe("a task's Detail the server never answers", () => {
   const stalledBody = async (_url: string, init?: RequestInit) =>
     ({ ok: true, json: () => new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))) }) as Response;
 
-  it.each([["no answer", unanswered], ["a stalled body", stalledBody]])("settles a milestone, the docs and a doc read with %s on their fallbacks", async (_name, fetcher) => {
+  it.each([["no answer", unanswered], ["a stalled body", stalledBody]])("settles the record read and a doc read with %s as failed", async (_name, fetcher) => {
     vi.useFakeTimers();
-    const reads = Promise.all([fetchMilestone("M-1", fetcher as never), fetchDocs(["doc-1"], fetcher as never), fetchDoc("doc-1", fetcher as never)]);
+    const reads = Promise.all([fetchWhole("TASK-1", fetcher as never), fetchDoc("doc-1", fetcher as never)]);
 
     await vi.advanceTimersByTimeAsync(DETAIL_TIMEOUT_MS);
 
-    expect(await reads).toEqual([null, [], null]);
+    expect(await reads).toEqual([null, null]);
   });
 });
 
 describe("records read ahead", () => {
-  const answer = vi.fn(async () => new Response("{}"));
+  const answer = vi.fn(async () => new Response(JSON.stringify({ rows: [] })));
 
   it("holds a read only for the lane it was read in, and reads again for another", () => {
     answer.mockClear();
@@ -531,26 +531,24 @@ describe("docLinks", () => {
   });
 });
 
-describe("linkedDocIds", () => {
-  it("names the id of every row docLinks draws, from a spec's bullet text or a linked file's path, each once", () => {
-    const milestone = { id: "m-1", title: "t", description: "d", specs: ["doc-7 — .starpulse/board/docs/specs/Renamed.md", "doc-8 — Title"] };
-    const record = { documentation: ["docs/specs/doc-8 - Title.md", "docs/doc-12 - Notes.md", "notes.md"] };
+describe("fetchWhole", () => {
+  it("reads the whole record in one request, each row's last move as the card's time", async () => {
+    const asked: string[] = [];
+    const rows = [{ machine: "build", state: "green", active: 50 }, { machine: "ci", state: "passing", active: null, trail: [{ state: "passing", event: "CI_PASSED", at: 40 }] }];
 
-    expect(linkedDocIds(record, milestone)).toEqual(["doc-7", "doc-8", "doc-12"]);
-    expect(linkedDocIds({}, null)).toEqual([]);
+    const whole = await fetchWhole("TASK-1", (async (url: string) => { asked.push(url); return new Response(JSON.stringify({ rows, spend: null })); }) as never);
+
+    expect(asked).toEqual(["/api/tasks/TASK-1/record"]);
+    expect(whole).toEqual({ spend: null, rows: [{ machine: "build", state: "green", at: 50, trail: [] }, { machine: "ci", state: "passing", at: 0, trail: rows[1]!.trail }] });
   });
 });
 
-describe("the doc reads", () => {
-  it("read the board's flat milestone and doc and its list, and give nothing when the board refuses", async () => {
-    expect(await fetchMilestone("m-89", reply(200, { id: "m-89" }) as never)).toEqual({ id: "m-89" });
-    expect(await fetchDocs(["doc-1"], reply(200, { items: [{ id: "doc-1" }], total: 1 }) as never)).toEqual([{ id: "doc-1" }]);
+describe("the doc read", () => {
+  it("reads the board's flat doc, and gives nothing when the board refuses", async () => {
     expect(await fetchDoc("doc-1", reply(200, { id: "doc-1", body: "b" }) as never)).toEqual({ id: "doc-1", body: "b" });
-    expect(await fetchMilestone("m-1", reply(404, { error: "no" }) as never)).toBeNull();
-    expect(await fetchDocs(["doc-1"], (async () => { throw new Error("offline"); }) as never)).toEqual([]);
+    expect(await fetchDoc("doc-1", reply(404, { error: "no" }) as never)).toBeNull();
   });
 });
-
 describe("repo paths", () => {
   it("reads a file path repo-relative, dropping a checkout prefix", () => {
     expect(repoPath("starpulse/web/src/style.css")).toBe("starpulse/web/src/style.css");

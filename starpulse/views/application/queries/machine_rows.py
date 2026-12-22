@@ -34,8 +34,20 @@ def rows_of_task(
     rows, count = feed.machine_array(ROW, task=key)
     if not count and lane is None:
         raise NotHere(noun="task", ref=task).refused()
-    items = from_json(rows)
     logged = feed.task_events(key)
+    items = _with_trails(rows, logged, feed)
+    if lane is not None:
+        items.insert(0, _board_row(key, lane, logged.get(BOARD, []), creation(key)))
+    return _page(at, to_json(items))
+
+
+def trail_rows(key: str, feed: BoardFeed) -> list[dict[str, Any]]:
+    """The rows `rows_of_task` answers for the task filed under `key`, without the Board's."""
+    return _with_trails(feed.machine_array(ROW, task=key)[0], feed.task_events(key), feed)
+
+
+def _with_trails(rows: str, logged: dict, feed: BoardFeed) -> list[dict[str, Any]]:
+    items = from_json(rows)
     points: list[dict[str, Any]] = []
     for row in items:
         if events := logged.get(row["machine"]):
@@ -44,9 +56,7 @@ def rows_of_task(
     rounds = finished_rounds(feed.machines, points, items)
     for row in items:
         row["finishedRounds"] = rounds.get(row["machine"], 0)
-    if lane is not None:
-        items.insert(0, _board_row(key, lane, logged.get(BOARD, []), creation(key)))
-    return _page(at, to_json(items))
+    return items
 
 
 def _board_row(
