@@ -3,18 +3,15 @@ no machine path: a list that grows with every Event is a resource of its own."""
 
 from typing import Annotated
 
-from pydantic import AwareDatetime, Field, GetJsonSchemaHandler, JsonValue, WithJsonSchema
+from pydantic import AwareDatetime, Field, GetJsonSchemaHandler, WithJsonSchema
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
 from starpulse.contracts.api._base import _Api
 from starpulse.contracts.api.dto.task import TaskCriterion
 from starpulse.contracts.api.dto.task_graph import (
-    Creation,
-    GraphMove,
     GraphSessionActivity,
     Incident,
-    LaneStep,
     MachineRow,
     PullRequestCard,
     StateTime,
@@ -22,8 +19,8 @@ from starpulse.contracts.api.dto.task_graph import (
     Worked,
 )
 from starpulse.contracts.api.dto.task_list import TaskFields
-from starpulse.contracts.api.dto.transitions import SpendPhase
 from starpulse.contracts.harness import Harness, HolderId, SessionId
+from starpulse.contracts.tool_arguments import Checkpoint
 
 
 class PullRequest(PullRequestCard):
@@ -104,10 +101,27 @@ class TaskDetailRel(_Api):
     sessions: list[SessionLink] = Field(
         ..., description="The harness sessions bound to the task, oldest binding first."
     )
+    incident: Incident | None = Field(..., description="The incident the task owns; null for a task that owns none.")
 
 
 class DetailMachineTask(MachineRow):
-    """A machine row as the Detail serves it: its state and step count, no trail, which grows with the task's age and is read from its own resource."""
+    """A machine row as the machine's rows list it: its state and step count, no trail, which grows with the task's age and is read from its own resource."""
+
+
+class SeedClear(_Api):
+    """The green run that cleared a seed."""
+
+    commit: str
+    pipeline: int
+
+
+class TaskSeed(_Api):
+    """The red post-merge run that reopened a task."""
+
+    check: str
+    commit: str
+    pipeline: int
+    cleared: SeedClear | None = Field(..., description="The green run that cleared it; null while it stands.")
 
 
 class TaskDetail(TaskFields):
@@ -123,9 +137,6 @@ class TaskDetail(TaskFields):
     finishedDependencies: list[str] = Field(..., description="The dependencies that are Done or archived.")
     waitingForRoom: bool | None
     worked: Worked | None
-    record: dict[str, JsonValue] = Field(
-        ..., description="Every field the board stores, with the pull requests it cites as `pulls`: an edit's base."
-    )
     criteria: list[NumberedCriterion] = Field(..., description="The acceptance criteria, in order.")
     definitionOfDone: list[NumberedCriterion] = Field(..., description="The definition of done, in order.")
     description: str
@@ -135,23 +146,20 @@ class TaskDetail(TaskFields):
     comments: list[TaskComment] = Field(..., description="Oldest first.")
     references: list[str]
     documentation: list[str]
+    modifiedFiles: list[str]
+    adrNeeded: str
+    duplicateSearch: str
+    duplicateResolution: str
+    causedBy: str
+    dependencyNeeds: list[str]
+    seed: TaskSeed | None = Field(..., description="The red run that reopened the task; null for none. Read only.")
+    checkpoint: Checkpoint | None = Field(
+        ..., description="Where its last park left the work and the next step; null for none."
+    )
     model: str | None = Field(
         ..., description="The model the Task itself names, null for none; a list draws the board's default for those."
     )
     effort: str | None = Field(..., description="The effort the Task itself names, null for none.")
-    moves: list[GraphMove] = Field(..., description="The verdict on each column the task may move to, judged now.")
-    spend: list[SpendPhase] | None = Field(
-        ..., description="The task's tokens by phase over the last week; null on a server with no harness telemetry."
-    )
-    lanePath: list[LaneStep]
     planRevisions: int
     stateTimes: dict[str, StateTime] = Field(..., description="By lane, the closed stays the Task made there.")
-    creation: Creation | None
-    machineTasks: list[DetailMachineTask] = Field(
-        ..., description="The task's rows on every machine but the board, each without its trail."
-    )
-    finishedRounds: dict[str, int] = Field(
-        ..., description="By machine, the rounds of it the task finished; a machine with none is left out."
-    )
-    incident: Incident | None = Field(..., description="The incident the task owns; null for a task that owns none.")
     rel: TaskDetailRel

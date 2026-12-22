@@ -77,7 +77,7 @@ describe("an incident owner's dialog", () => {
 
   it("lists the incident and every task it parked, nested incident owners marked", async () => {
     const reads = { "TASK-200": { ...record, title: "Long done", status: "Done", labels: [] } };
-    const host = await mounted({ task: owner, tasks: [owner, ...parked], detail: detailOf(record, { incident }) }, reads);
+    const host = await mounted({ task: owner, tasks: [owner, ...parked], detail: detailOf(record, { rel: { incident } }) }, reads);
 
     const found = section(host, "Incident")!;
     for (const text of [SOURCE, "claude:0a1b2c3d-0000", "codex:9f8e", "ci · failing pull requests only"]) expect(found.textContent).toContain(text);
@@ -90,7 +90,7 @@ describe("an incident owner's dialog", () => {
   });
 
   it("draws no Incident section on a task that owns none", async () => {
-    const host = await mounted({ task: { ...owner, labels: [] }, detail: detailOf(record, { incident }) }, {});
+    const host = await mounted({ task: { ...owner, labels: [] }, detail: detailOf(record, { rel: { incident } }) }, {});
 
     expect(section(host, "Incident")).toBeUndefined();
   });

@@ -82,7 +82,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     document.body.innerHTML = "";
   });
 
-  it("lists the lane change the sky holds of it and lights the hop into the state, asking only for its Detail", async () => {
+  it("lists the lane change the sky holds of it and lights the hop into the state, asking only for its machine rows", async () => {
     const { renderer } = await import("./renderer");
     const cv = document.getElementById("c") as HTMLCanvasElement, panel = document.getElementById("panel")!;
     const { written, lines } = stubContext(cv);
@@ -98,7 +98,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     r.selectTask("TASK-9");
     await vi.advanceTimersByTimeAsync(2000);
 
-    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9"]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9/rows"]);
     expect(panel.textContent).not.toContain("history unavailable");
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("done");
     expect(lines.length).toBeGreaterThan(0);
@@ -109,7 +109,7 @@ describe("a task pinned inside a state with no lifecycle machine", () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(panel.querySelector("#trace-slot")!.textContent).toContain("review");
-    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9"]);
+    expect(asked.map((a) => a.url)).toEqual(["/api/tasks/TASK-9/rows"]);
     r.stop();
   });
 });

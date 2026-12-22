@@ -16,7 +16,7 @@ export const detailOf = (record: TaskRecord | object, over: object = {}): TaskDe
     startCriteria: [], archiveTime: null, description: r.description ?? "", plan: r.plan ?? "", notes: r.notes ?? "",
     comments: (r.comments ?? []).map((c, i) => ({ n: i + 1, at: Date.parse(c.created.replace(" ", "T")) / 1000, actor: c.author ?? "", text: c.text })),
     references: r.references ?? [], documentation: r.documentation ?? [], criteria: r.acceptanceCriteria ?? [], definitionOfDone: r.definitionOfDone ?? [],
-    planRevisions: 0, machineTasks: [], incident: null, ...over,
+    planRevisions: 0, rel: { incident: null }, ...over,
   };
 };
 

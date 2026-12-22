@@ -20,18 +20,17 @@ GET /api/tasks     {items, next, position}: a page of Tasks in the fixed Summary
                    `from`; 410 `{error, code: "REREAD"}` when the position is no longer held
 GET /api/tasks/{id} a Task's Detail by key, alias or UUID, an archived one too: its Summary row (without `criteria`, numbered below) plus
                    `phase`, `substate`, `skill`, `kind`, `impact`, `urgency`, `finishedDependencies`, `waitingForRoom`, `worked`,
-                   `sessionActivity`, `record`, the fields the
+                   `sessionActivity`, the fields the
                    Task owns (`description`, `notes`, `plan`, `finalSummary`, `comments` as `{n, at, actor, text}`, `references`,
-                   `documentation`, `criteria` and `definitionOfDone` numbered), `model` and `effort` as the Task itself names
+                   `documentation`, `modifiedFiles`, `adrNeeded`, `duplicateSearch`, `duplicateResolution`, `causedBy`, `dependencyNeeds`, `seed` (the red run that reopened it, read only; null for none), `checkpoint` (where its last park left the work, `{state, next, at}`; null for none; temporary), `criteria` and `definitionOfDone` numbered), `model` and `effort` as the Task itself names
                    them (null for none, where a list row draws the board's default profile, so an edit diffs against the Detail),
-                   `moves`, `spend` (null on a server with no harness telemetry), `lanePath`, `planRevisions`, `stateTimes` (by lane), `creation`,
-                   `machineTasks`, `finishedRounds` (machine to rounds finished; a machine with none is left out), `incident`
+                   `planRevisions`, `stateTimes` (by lane), `rel.incident`
                    (the scope of the incident it owns, else null), `rel.pull_requests` in full (each Summary card plus `headSha`, `headBranch`, `mergeCommit` and `mergedAt`) and `rel.sessions`, the
                    harness sessions bound to it, oldest first, each `{session, harness, boundAt, replaces, model, effort, reason}`, `reason` being why
                    it started (`claim` for a dispatch nothing woke; the events that resumed its ended session, as `task.holder_resume` or
                    `incident.ci.<key>`; or the board's cause, `released`, `holder_lost`, `host_boot`, `operator_answer`, `restart`,
                    `usage_limit` or `policy`; null for a session the board drove no start of), `model` and `effort` being the pair that did most of its main-thread work (null before its telemetry named one), `replaces` being a UUID or
-                   a claude.ai session link, else null. No Event history or machine path; 404 for a task the board does not
+                   a claude.ai session link, else null. No `record` (each stored field is served once, an edit's `base` names it as the Detail does), no moves, spend, lane path or machine rows (their own routes), no Event history or machine path; 404 for a task the board does not
                    hold. No read answers Details in bulk
 GET /api/tasks/{id}/rows   {position, items}: the Task's row on the Board (machine `board`, a step per lane change, the first
                    `by` the Task's creator) and on each machine, each with its whole `trail` (steps name `by`, the actor, where
