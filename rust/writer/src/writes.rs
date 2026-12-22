@@ -6,6 +6,7 @@ use rusqlite::{ToSql, Transaction, params_from_iter};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 use crate::activation::{ActivateMachine, RetireMachine};
 use crate::create::CreateTasks;
@@ -259,12 +260,12 @@ pub(crate) fn to_text<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).expect("a parsed value serializes")
 }
 
-/// Insert the row `key` names with `columns`, or set only those columns of the row already there.
+/// Insert the row `key` names with `columns` under a new id, or set only those columns of the row already there.
 pub(crate) fn upsert(
     transaction: &Transaction,
     table: &str,
     key: &str,
-    id: &dyn ToSql,
+    value: &dyn ToSql,
     columns: &[(&str, &dyn ToSql)],
 ) -> rusqlite::Result<()> {
     let names: String = columns.iter().flat_map(|&(name, _)| [", ", name]).collect();
@@ -279,9 +280,12 @@ pub(crate) fn upsert(
         format!("UPDATE SET {}", set.join(", "))
     };
     let statement = format!(
-        "INSERT INTO {table} ({key}{names}) VALUES (?{places}) ON CONFLICT ({key}) DO {then}"
+        "INSERT INTO {table} (id, {key}{names}) VALUES (?, ?{places}) ON CONFLICT ({key}) DO {then}"
     );
-    let values = std::iter::once(id).chain(columns.iter().map(|(_, value)| *value));
+    let id = Uuid::now_v7().to_string();
+    let values = [&id as &dyn ToSql, value]
+        .into_iter()
+        .chain(columns.iter().map(|(_, value)| *value));
     transaction.execute(&statement, params_from_iter(values))?;
     Ok(())
 }

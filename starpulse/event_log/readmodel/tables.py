@@ -27,6 +27,7 @@ from starpulse.event_log.tables import (  # the read model keys tasks to milesto
     machine_constraints,
     metadata,
     one_of,
+    uuid_id,
 )
 
 #: One row per Task: StarPulse's own fields as typed columns, the claim, the criteria and the card's derived fields. `seq` is the position of the
@@ -276,6 +277,7 @@ dependencies = Table(
 task_counters = Table(
     "task_counters",
     metadata,
-    Column("prefix", String, primary_key=True),
+    uuid_id(),
+    Column("prefix", String, nullable=False, unique=True),
     Column("last_number", Integer, nullable=False),
 )

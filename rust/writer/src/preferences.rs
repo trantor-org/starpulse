@@ -60,7 +60,7 @@ fn kept(transaction: &Transaction) -> rusqlite::Result<Preferences> {
     let row = transaction
         .query_row(
             "SELECT scale, motion, opens_on, density, clock, theme_pack, theme_background, theme_imported, \
-             starmap_keep, starmap_hours, kanban_keep, kanban_hours FROM ui_preferences WHERE id = 1",
+             starmap_keep, starmap_hours, kanban_keep, kanban_hours FROM ui_preferences WHERE slot = 1",
             [],
             |row| {
                 let imported: String = row.get(7)?;
@@ -105,7 +105,7 @@ pub(crate) fn patch(
     Ok(upsert(
         transaction,
         "ui_preferences",
-        "id",
+        "slot",
         &1,
         &[
             ("scale", &merged.scale),

@@ -1,8 +1,11 @@
 //! The harness config, one row per harness: the twin of `parse_harnesses` in `starpulse/harness/model/harnesses.py` and
 //! of `HarnessSettings` beside it.
 
+use std::collections::HashMap;
+
 use rusqlite::Transaction;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use crate::refusal::{Invalid, quoted, truthy};
 use crate::scheduler::{self, HARNESSES};
@@ -179,6 +182,13 @@ fn stored(transaction: &Transaction) -> rusqlite::Result<Option<Value>> {
     Ok(tiers.map(|tiers| json!({"tiers": tiers, "harnesses": harnesses})))
 }
 
+/// The id of each harness kept.
+fn ids(transaction: &Transaction) -> rusqlite::Result<HashMap<String, String>> {
+    let mut statement = transaction.prepare("SELECT harness, id FROM harness_config")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    rows.collect()
+}
+
 /// The kept config, or `declared` while none is kept or the kept one no longer parses.
 fn current(transaction: &Transaction, declared: &Value) -> rusqlite::Result<Value> {
     Ok(stored(transaction)?
@@ -241,12 +251,16 @@ pub(crate) fn patch(transaction: &Transaction, patch: &Patch) -> Result<(), Stop
             return Err(invalid.into());
         }
     }
+    // the rows are made again, so they read back in the order given; a harness already kept keeps its id
+    let held = ids(transaction)?;
     transaction.execute("DELETE FROM harness_config", [])?;
     let mut insert = transaction.prepare(
-        "INSERT INTO harness_config (harness, label, sessions, reason, tiers) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO harness_config (id, harness, label, sessions, reason, tiers) VALUES (?, ?, ?, ?, ?, ?)",
     )?;
     for row in &rows {
+        let id = held.get(&row.harness).cloned();
         insert.execute((
+            id.unwrap_or_else(|| Uuid::now_v7().to_string()),
             &row.harness,
             &row.label,
             row.sessions,

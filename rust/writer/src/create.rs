@@ -648,9 +648,9 @@ impl Filing<'_> {
     ) -> Result<String, Refusal> {
         let db = self.transaction;
         let number: i64 = db.query_row(
-            "INSERT INTO task_counters (prefix, last_number) VALUES (lower(?1), 1) \
+            "INSERT INTO task_counters (id, prefix, last_number) VALUES (?1, lower(?2), 1) \
              ON CONFLICT (prefix) DO UPDATE SET last_number = last_number + 1 RETURNING last_number",
-            [&self.write.prefix],
+            [&Uuid::now_v7().to_string(), &self.write.prefix],
             |row| row.get(0),
         )?;
         let key = format!("{}-{number}", self.write.prefix);

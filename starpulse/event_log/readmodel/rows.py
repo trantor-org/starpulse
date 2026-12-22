@@ -8,6 +8,7 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import UTC, datetime
 from functools import cache
 from typing import Any
+from uuid import uuid7
 
 from sqlalchemy import Connection, Table, bindparam, delete, func, insert, or_, select, text, update
 from sqlalchemy.dialects import sqlite
@@ -30,11 +31,11 @@ log = logging.getLogger(__name__)
 #: A key or alias that ends in a number of at most 15 digits, as `task_counters` counts them.
 _NUMBERED = re.compile(r"(.+)-(\d{1,15})")
 _NEXT_NUMBER = (
-    "INSERT INTO task_counters (prefix, last_number) VALUES (:prefix, 1) "
+    "INSERT INTO task_counters (id, prefix, last_number) VALUES (:id, :prefix, 1) "
     "ON CONFLICT (prefix) DO UPDATE SET last_number = last_number + 1 RETURNING last_number"
 )
 _RAISE = (
-    "INSERT INTO task_counters (prefix, last_number) VALUES (:prefix, :last) "
+    "INSERT INTO task_counters (id, prefix, last_number) VALUES (:id, :prefix, :last) "
     "ON CONFLICT (prefix) DO UPDATE SET last_number = max(last_number, excluded.last_number)"
 )
 _ID = f'"{tasks.name}"."id"'
@@ -218,7 +219,7 @@ def lane_request(db: Connection, task_id: str) -> dict[str, Any] | None:
 
 def next_number(db: Connection, prefix: str) -> int:
     """The number a new `<prefix>-N` takes: the prefix's counter raised by one, in the caller's transaction."""
-    return db.exec_driver_sql(_NEXT_NUMBER, {"prefix": prefix.lower()}).scalar_one()
+    return db.exec_driver_sql(_NEXT_NUMBER, {"id": str(uuid7()), "prefix": prefix.lower()}).scalar_one()
 
 
 def raise_counters(db: Connection, names: Iterable[str]) -> None:
@@ -230,7 +231,8 @@ def raise_counters(db: Connection, names: Iterable[str]) -> None:
             prefix = numbered[1].lower()
             highest[prefix] = max(highest.get(prefix, 0), int(numbered[2]))
     if highest:
-        db.exec_driver_sql(_RAISE, [{"prefix": prefix, "last": number} for prefix, number in highest.items()])
+        rows = [{"id": str(uuid7()), "prefix": prefix, "last": number} for prefix, number in highest.items()]
+        db.exec_driver_sql(_RAISE, rows)
 
 
 def facts(db: Connection, ids: Collection[str], *names: str) -> dict[str, dict[str, Any]]:
