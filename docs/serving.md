@@ -1218,7 +1218,8 @@ requests read as `PR #N` in a closing comment, every other repository's as its U
 `merge_label` names the pull request label that gives merge intent. With the `github` adapter enabled, adding it to a
 pull request adds a label of the same name to each task linking that pull request, and removing it removes the task's,
 each through the board's task editor as actor `starpulse/task-actor`. Every other label, and a pull request no task
-links, changes no task. Unset, no label is mirrored.
+links, changes no task. With a `GITHUB_TOKEN` or `GH_TOKEN`, a delivery the pull request's current labels contradict, as
+a redelivered addition after a removal does, changes nothing. Unset, no label is mirrored.
 
 The actor reads the `waits` of the Board machine and the transition each wait's event draws, so it moves only along a
 move the machine declares. For a task in a state with `waits`, the first fact that holds fires its event:
