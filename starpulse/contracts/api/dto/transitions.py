@@ -11,7 +11,7 @@ class SpendPhase(_Api):
     task: str
     phase: str = Field(
         description="`setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first "
-        "`worktree_ready` Stay, `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the "
+        "`discovery` Stay (`worktree_ready` in older history), `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the "
         "board machine's, with the fixes made after an `advised` qa round and before delivery's first gate; see `docs/sources.md`."
     )
     kind: str | None = Field(description="The task's `kind-*` label, without the prefix; null when it has none.")
