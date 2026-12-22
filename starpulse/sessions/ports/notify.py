@@ -12,11 +12,13 @@ from typing import Protocol
 
 @dataclass(frozen=True)
 class Line:
-    """One event as one line of text, on the subject it was published to; `payload` is the text without the event id."""
+    """One event as one line of text, on the subject it was published to; `payload` is the text without the event id.
+    `asked` is whether only the session's own `board_subscribe` brought it, no claim of its."""
 
     subject: str
     text: str
     payload: str = field(default="", compare=False)
+    asked: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,8 @@
 
 The notifier reports each line it posted. A line counts by its event and the lane of its task now, a `moved` line by the lane
 it moved to, since the board's read side lags a move by a moment (`none` for a subject
-no task names, `unknown` when the board's read side is not up yet). A repeat is a line whose subject and payload
+no task names, `unknown` when the board's read side is not up yet). A move the session holds only through
+`board_subscribe` counts as `moved_subscribed`. A repeat is a line whose subject and payload
 (its text without the event id) this session already received. Session and task ids are in the log line, never a label.
 The counters are prometheus_client's: under `serve` they are kept in multiprocess mode, so the Page API serves them on
 `/metrics`. What each session received is kept in the `state` bucket, as digests, written when that set changes, so a
@@ -71,6 +72,8 @@ class Wakes:
         task, event = _parts(line.subject)
         moved = _MOVED_TO.search(line.payload) if event == "moved" else None
         lane = moved[1] if moved else (self._lane_of(task) or "closed") if task else "none"
+        if moved and line.asked:  # wanted in any lane, so no holder's wake
+            event = "moved_subscribed"
         digest = hashlib.sha256((line.payload or line.text).encode()).hexdigest()[:12]
         key = hashlib.sha256("\0".join((session, line.subject, digest)).encode()).hexdigest()[:16]
         repeat = key in self._seen

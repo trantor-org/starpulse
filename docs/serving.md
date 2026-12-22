@@ -298,7 +298,8 @@ notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Co
 Before it notifies, the bridge drops the lane moves `[bridge] quiet_moves` names, by destination lane and writer (the
 move's `actor`, or `self` for a move the receiving session wrote, its URL and local ids read as one), and acknowledges a
 batch left empty without notifying or resuming anyone. The subjects stay published, so a consumer's newest-per-subject
-start still reads the latest move. With no table every move is delivered. A deployment quiets the moves its holders take
+start still reads the latest move. With no table every move is delivered. A move the session holds only through `board_subscribe`, on a task it has no claim
+on, is delivered whatever its lane or writer. A deployment quiets the moves its holders take
 no action on (a move it wrote itself, a merge's Done, a green PR's Review) and keeps the ones that take work from a
 holder or hand it back, such as an operator's close or a red PR's return to the working lane.
 
