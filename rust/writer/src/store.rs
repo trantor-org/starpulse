@@ -149,8 +149,8 @@ pub(crate) enum Judgement {
     Creates(Option<create::Judged>),
 }
 
-/// The rules last loaded, with the policy documents they came from.
-pub(crate) type Cache = Option<(Vec<String>, Rc<Rules>)>;
+/// The rules last loaded, with the enabled adapters and governing policy documents they came from.
+pub(crate) type Cache = Option<((Vec<String>, Vec<String>), Rc<Rules>)>;
 
 /// The version of a write's row, none for a row the store did not hold.
 #[derive(PartialEq)]
@@ -384,28 +384,37 @@ fn stands(
     Ok(outcome.map_or_else(Standing::Stopped, |()| Standing::Stands(None)))
 }
 
-/// The rules the governing policies bind, loaded again only when a document of theirs has changed. Documents that do
-/// not load keep the rules loaded before them.
+/// The rules the governing policies bind, parsed and loaded again only when a governing document or an enabled adapter
+/// has changed, since a write holds the lock while it asks. Documents that do not load keep the rules loaded before
+/// them.
 pub(crate) fn loaded(
     db: &Connection,
     held: &mut Cache,
 ) -> rusqlite::Result<Result<Rc<Rules>, String>> {
-    let mut enabled = db.prepare("SELECT name FROM adapter_config WHERE enabled")?;
+    let mut enabled =
+        db.prepare_cached("SELECT name FROM adapter_config WHERE enabled ORDER BY name")?;
     let enabled = enabled
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     // a version written twice joins twice, maybe spelled differently: one row a policy
-    let mut governing = db.prepare(
+    let mut governing = db.prepare_cached(
         "SELECT v.document FROM policies p JOIN policy_versions v \
          ON v.policy_id = p.id AND v.hash = p.hash GROUP BY p.name ORDER BY p.name",
     )?;
     let governing = governing
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let running: Vec<(String, Value)> = governing
-        .into_iter()
-        .filter_map(|text| Some((text.clone(), serde_json::from_str::<Value>(&text).ok()?)))
-        .filter(|(_, document)| {
+    let read = (enabled, governing);
+    if let Some((from, rules)) = held
+        && *from == read
+    {
+        return Ok(Ok(Rc::clone(rules)));
+    }
+    let (enabled, governing) = &read;
+    let bindings: Vec<Value> = governing
+        .iter()
+        .filter_map(|text| serde_json::from_str::<Value>(text).ok())
+        .filter(|document| {
             let required = document["requires"]
                 .as_array()
                 .map_or(&[][..], Vec::as_slice);
@@ -414,29 +423,19 @@ pub(crate) fn loaded(
                     .iter()
                     .all(|name| enabled.iter().any(|held| name == held.as_str()))
         })
-        .collect();
-    let texts: Vec<String> = running.iter().map(|(text, _)| text.clone()).collect();
-    if let Some((from, rules)) = held
-        && *from == texts
-    {
-        return Ok(Ok(Rc::clone(rules)));
-    }
-    let bindings: Vec<Value> = running
-        .iter()
-        .filter_map(|(_, document)| document["bindings"].as_array())
+        .filter_map(|document| document["bindings"].as_array().cloned())
         .flatten()
-        .cloned()
         .collect();
     Ok(match Rules::load(&bindings) {
         Ok(rules) => {
             let rules = Rc::new(rules);
-            *held = Some((texts, Rc::clone(&rules)));
+            *held = Some((read, Rc::clone(&rules)));
             Ok(rules)
         }
         Err(refused) => match held {
             Some((from, rules)) => {
                 // said once for these documents, not at every judgement of them
-                *from = texts;
+                *from = read;
                 eprintln!(
                     "starpulse-writer: the written rules do not load, so the ones before stay: {refused}"
                 );
