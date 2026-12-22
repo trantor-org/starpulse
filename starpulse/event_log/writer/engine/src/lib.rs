@@ -5,6 +5,19 @@ pub mod refusal;
 pub mod time;
 
 use refusal::Invalid;
+use serde_json::Value;
+
+/// The UUID of the row whose key is `?1`, else `?1` itself, the name of a task no row holds.
+pub const NAMED: &str = "coalesce((SELECT id FROM tasks WHERE \"key\" = ?1), ?1)";
+
+/// An entry's `time`, a number or its text, in epoch seconds.
+#[must_use]
+pub fn seconds(time: &Value) -> Option<f64> {
+    match time {
+        Value::String(text) => text.trim().parse().ok(),
+        time => time.as_f64(),
+    }
+}
 
 /// Why a write was not made.
 pub enum Stop {

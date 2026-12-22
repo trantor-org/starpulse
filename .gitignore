@@ -17,4 +17,5 @@ build/
 # The Rust extension's cargo output, and the module an editable install builds in place.
 target/
 /_starpulse_board*.so
+/_starpulse_history*.so
 /_starpulse_layout*.so
