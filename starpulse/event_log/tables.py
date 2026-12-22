@@ -183,7 +183,6 @@ event_outbox = Table(
     Column("fields", JSON, nullable=False),
     Column("at", UtcDateTime, nullable=True),  # when the event was appended; a row an earlier release wrote has none
     Column("placed", Boolean, nullable=True),  # set by the machine placer in the transaction that placed the event
-    Column("claimed_by", String, nullable=True),  # unused; the release before reads it
 )
 
 #: What an operator sets on the scheduler: one row, `scheduler_settings` in `starpulse.contracts.settings`. The migration
