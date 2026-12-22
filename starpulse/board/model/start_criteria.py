@@ -47,6 +47,8 @@ OPERATOR_ANSWER = "operator_answer"
 WITHDRAW_ASK = "withdrawAsk"
 #: The edit change, no record field, that drops the `check` stop criteria of a description naming no stop condition.
 CLEAR_STOPS = "clearStops"
+#: The edit change, no record field, naming the wait kinds an edit's list leaves out, whose held waits it removes.
+DROP_WAITS = "dropWaits"
 _Entries = Sequence[dict[str, Any]]
 
 

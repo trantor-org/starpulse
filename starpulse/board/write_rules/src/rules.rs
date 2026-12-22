@@ -1,6 +1,5 @@
-//! A board policy's guard primitives, compiled from its bindings; each gives the verdict `starpulse.board.model.rules`
-//! gives the same record, and a primitive it cannot read is refused with the same reason (a bad pattern's text is the
-//! engine's own).
+//! A board policy's guard primitives, compiled from its bindings; a primitive it cannot read is refused with a reason
+//! naming it (a bad pattern's text is the engine's own).
 
 use std::collections::{HashMap, HashSet};
 
@@ -85,24 +84,6 @@ const LABELLED: [(&str, &[&str]); 2] = [
     ("size", &["1", "2", "3", "5", "8"]),
 ];
 const RENDER_APPROVAL: &str = "operator approved the render:";
-
-/// What the task of each write rule of a policy's `bindings` must satisfy, in binding order.
-pub fn load(bindings: &[Value]) -> Result<Vec<Primitive>, String> {
-    bindings
-        .iter()
-        .filter(|binding| binding["hook"]["point"] == "write" && binding.get("refuse").is_some())
-        .enumerate()
-        .map(|(number, binding)| {
-            let refused = &binding["condition"];
-            // `x` for a condition `none_of: [x]`, else its negation
-            let require = match refused["none_of"].as_array().map(Vec::as_slice) {
-                Some([inner]) => inner.clone(),
-                _ => serde_json::json!({ "none_of": [refused] }),
-            };
-            primitive(&require, &format!("board: guards[{number}].require"))
-        })
-        .collect()
-}
 
 pub(crate) fn primitive(spec: &Value, place: &str) -> Result<Primitive, String> {
     let named = || {

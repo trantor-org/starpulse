@@ -72,7 +72,7 @@ form (`id`, `kind`, `expr`, and `status` `met` or `unmet` where the entry holds 
 task's is empty. `startCriteria` carries every typed entry, `{id, kind, gate, subject, met, evidence}`: besides the
 `event` waits a `task edit --start-criteria` writes, an `operator_answer` entry a park for the operator stores (met by
 the answer comment) and a `check` entry of gate `stop` per item under `## Stop Conditions` in the task's description. A write replaces only the
-entries of the kinds it carries, `[]` the event waits; an edit whose new description names no stop condition drops the `check` stop entries. A Waiting task waits on events: each `kind: event` entry names an event subject (`subject`), and the task actor releases the task on
+entries of the kinds it carries, `[]` the event waits; a task edit, whose list is sent over the field as read, also removes each `event` or `milestone` wait kind the list leaves out, unless it holds only pushbacks; an edit whose new description names no stop condition drops the `check` stop entries. A Waiting task waits on events: each `kind: event` entry names an event subject (`subject`), and the task actor releases the task on
 the first event of any of them (see Serving). The `[board] criteria` key is still read and does nothing.
 Each open task in the snapshot carries `workable` and `workable_since` (`workable_since` in ISO 8601 text with its offset, null when not workable). A task is
 not workable while a dependency is not done (completed, or in the `done` lane) or while it is Waiting on an event its

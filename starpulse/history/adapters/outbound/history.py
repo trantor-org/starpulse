@@ -597,7 +597,7 @@ class HistoryStore:
         c = _machine_events.c
         return self._read(
             select(c.event_id, task_uuid.key_of(c.task_id), machine_refs.key_of(c.state_id), epoch(c.occurred_on))
-            .where(_LANE)
+            .where(_LANE, c.task_id.is_not(None))  # a board event that names no task is no task's lane change
             .order_by(*_STEP_ORDER)
         )
 

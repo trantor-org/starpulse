@@ -11,7 +11,6 @@ from typing import Any
 
 import _starpulse_board
 
-from starpulse.board.model import rules as policy_checks
 from starpulse.board.model.bindings import Policy, guards_of
 from starpulse.board.model.cells import Cells, Effect
 from starpulse.board.model.writes import Written
@@ -31,7 +30,6 @@ def ask_refusal(ask: Mapping[str, Any], task: Mapping[str, Any]) -> tuple[str, s
 def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
     """The crate's rules for `guards` tables (`{on, require, reason, skill, unless_actor}`), a ValueError for one it
     cannot read."""
-    policy_checks.load(list(guards))  # the compile check a policy save makes, which names the rule and key it refuses
     bindings = [
         {
             "hook": {"point": "write", **guard["on"]},

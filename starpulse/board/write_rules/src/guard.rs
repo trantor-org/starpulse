@@ -140,25 +140,55 @@ impl Rule {
     }
 }
 
-/// The names of a state list, or an actor list, a binding declares.
-fn names(value: Option<&Value>, place: &str) -> Result<Vec<String>, String> {
+/// The names `value` lists, one name standing alone; None when one of them is no name.
+fn names(value: &Value) -> Option<Vec<String>> {
     let items = match value {
-        None | Some(Value::Null) => &[][..],
-        Some(Value::Array(items)) => items,
-        Some(one) => std::slice::from_ref(one),
+        Value::Array(items) => items,
+        one => std::slice::from_ref(one),
     };
-    let named: Vec<String> = items
+    items
         .iter()
-        .filter_map(Value::as_str)
-        .map(strip)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if named.len() == items.len() {
-        Ok(named)
-    } else {
-        Err(format!("{place}: expected a name or a list of them"))
+        .map(|item| {
+            let name = strip(item.as_str()?);
+            (!name.is_empty()).then(|| name.to_owned())
+        })
+        .collect()
+}
+
+/// The states `hook` names under `key`: none without the key, else at least one.
+fn states(hook: &Value, key: &str, place: &str) -> Result<Vec<String>, String> {
+    let Some(value) = hook.get(key) else {
+        return Ok(Vec::new());
+    };
+    names(value)
+        .filter(|named| !named.is_empty())
+        .ok_or_else(|| format!("{place}.on.{key}: expected a state name or a list of them"))
+}
+
+/// Refuses a hook with an unknown key, a flag that is no boolean, more than one scope or none, or `while` without
+/// `to`; a bare point is every write.
+fn scope(hook: &Value, scoped: bool, place: &str) -> Result<(), String> {
+    const KEYS: [&str; 6] = ["point", "to", "from", "while", "write", "create"];
+    let keys = hook.as_object().into_iter().flat_map(Map::keys);
+    let unknown = keys.into_iter().any(|key| !KEYS.contains(&key.as_str()));
+    let flag = |key: &str| hook.get(key).is_none_or(Value::is_boolean);
+    if unknown || !flag("write") || !flag("create") {
+        return Err(format!(
+            "{place}: `on` takes `to`, `from` and `while`, or `write`, or `create`"
+        ));
     }
+    if !flag("while") {
+        return Err(format!("{place}: `on.while` must be true or false"));
+    }
+    let moves = hook.get("to").is_some() || hook.get("from").is_some();
+    let chosen = [truthy(&hook["write"]), truthy(&hook["create"]), moves];
+    let loose = hook.get("while").is_some() && hook.get("to").is_none();
+    if scoped && (chosen.into_iter().filter(|chosen| *chosen).count() != 1 || loose) {
+        return Err(format!(
+            "{place}: `on` is `write = true` alone, `create = true` alone, or `to` and/or `from` (`while` with `to`)"
+        ));
+    }
+    Ok(())
 }
 
 fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
@@ -179,10 +209,19 @@ fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
     let scoped = hook
         .as_object()
         .is_some_and(|hook| hook.keys().any(|key| key != "point"));
+    scope(hook, scoped, &place)?;
+    let exempt = refuse
+        .get("unless_actor")
+        .map_or_else(|| Some(Vec::new()), names);
+    let exempt = exempt.ok_or_else(|| {
+        format!(
+            "{place}.unless_actor: expected a list of actors (`operator`, `agent`, `<instance>/<workflow>`)"
+        )
+    })?;
     let at = format!("{place}.require");
     Ok(Rule {
-        to: names(hook.get("to"), &format!("{place}.on.to"))?,
-        origin: names(hook.get("from"), &format!("{place}.on.from"))?,
+        to: states(hook, "to", &place)?,
+        origin: states(hook, "from", &place)?,
         require: rules::primitive(&require, &at)?,
         explain: rules::explainer(&require, &at)?,
         readable: require.get("readable").is_some(),
@@ -191,7 +230,7 @@ fn rule(binding: &Value, number: usize) -> Result<Rule, String> {
         always: !scoped || truthy(&hook["write"]),
         staying: truthy(&hook["while"]),
         created: truthy(&hook["create"]),
-        exempt: names(refuse.get("unless_actor"), &format!("{place}.unless_actor"))?,
+        exempt,
     })
 }
 
