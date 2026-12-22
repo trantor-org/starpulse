@@ -154,6 +154,9 @@ class EffectsMixin:
         try:
             self._released(name, self._feed.roles.working)
         except Exception as error:
+            if self._cut_by_stop(error):  # still owed: the next start resumes it
+                logger.warning("task actor: the release of %s is left for the next start: %s", name, error)
+                return
             if not start_requests.transient(str(error)):
                 with self._lock:  # a notifier thread, and a memory write replaces the task's whole record
                     self._memory.keep(name, release_due=None)
