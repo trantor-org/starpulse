@@ -79,8 +79,11 @@ def serves(database: str | None) -> bool:
     if database is None or not routes(database):
         return False
     with socket.socket(socket.AF_UNIX) as probe:
+        probe.setblocking(False)
         try:
             probe.connect(str(writer_socket_path(database)))
+        except BlockingIOError:  # held, with its backlog full
+            return True
         except FileNotFoundError, ConnectionRefusedError:
             return False
     return True

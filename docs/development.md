@@ -70,7 +70,8 @@ repository that holds this project (`linting.testmon_starpulse`) from the seed f
 that follows each merge to main records, under testmon, the Python each StarPulse test executes and the other files of the
 tree it reads. A changed file selects the test files that ran or read it, and a changed test file selects itself. Inside
 those files testmon then deselects the tests whose recorded blocks are unchanged (`ci/seeded_testmon.py`), also past a
-module-level edit that cannot change what they execute, such as an added import or plain function (`ci/module_edits.py`), but for what it
+module-level edit taken not to change what they execute, such as an added import or plain function (`ci/module_edits.py`;
+what an added import runs, and a new definition's defaults or class body, are accepted misses), but for what it
 cannot see: the tests of package data, data files and `conftest.py` run whole, as do those that start a child process. A Python
 file no recorded test ran, such as a new module, a `conftest.py`, `pyproject.toml`, `uv.lock` or `.python-version`, the
 package's data (machines and schemas, read at import or cached), and a seed with no StarPulse record run the whole suite; any other file no test read selects nothing. `ci/reach.py` chooses the
