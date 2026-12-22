@@ -653,6 +653,26 @@ class StartIntent(_Contract):
     source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
 
 
+class SessionEndRequest(_Contract):
+    """A signal that a task's session looks ready to end; the `task:session-ends` entry's fields."""
+
+    request: str = Field(min_length=1, description="The CloudEvent id of the signal, which the actor's answer names.")
+    task: str = Field(min_length=1, description="The task key whose session it is.")
+    idle: bool = Field(
+        strict=True,
+        description="Whether the session is idle, a finished turn or a bare shell; false while it is mid-turn.",
+    )
+    operator_at: float | None = Field(
+        default=None,
+        strict=True,
+        ge=0,
+        allow_inf_nan=False,
+        description="When the operator last wrote to the session, in epoch seconds; absent when they never did.",
+    )
+    time: float = Field(ge=0, allow_inf_nan=False, description="When the signal was received, in epoch seconds.")
+    source: str = Field(default="", description="The producer that posted it through the CloudEvents ingest.")
+
+
 class TaskMoment(_Contract):
     """A task Event raised for the policies bound to it; the `task:moments` entry's fields."""
 
@@ -772,6 +792,7 @@ CONTRACTS: dict[str, type[BaseModel]] = {
     "verdict-events": VerdictEvent,
     "link-requests": LinkRequest,
     "start-intents": StartIntent,
+    "session-end-requests": SessionEndRequest,
     "task-moments": TaskMoment,
     "bridge-messages": BridgeMessage,
     "runs": Dag,
@@ -793,6 +814,7 @@ EVENT_STREAMS: dict[str, str] = {
     "task:verdicts": "verdict-events",
     "task:link-requests": "link-requests",
     "task:intents": "start-intents",
+    "task:session-ends": "session-end-requests",
     "task:moments": "task-moments",
 }
 #: Each contract's JSON Schema, by the same names.

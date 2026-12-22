@@ -1,0 +1,57 @@
+{
+  "additionalProperties": false,
+  "description": "A signal that a task's session looks ready to end; the `task:session-ends` entry's fields.",
+  "properties": {
+    "request": {
+      "description": "The CloudEvent id of the signal, which the actor's answer names.",
+      "minLength": 1,
+      "title": "Request",
+      "type": "string"
+    },
+    "task": {
+      "description": "The task key whose session it is.",
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "idle": {
+      "description": "Whether the session is idle, a finished turn or a bare shell; false while it is mid-turn.",
+      "title": "Idle",
+      "type": "boolean"
+    },
+    "operator_at": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "When the operator last wrote to the session, in epoch seconds; absent when they never did.",
+      "title": "Operator At"
+    },
+    "time": {
+      "description": "When the signal was received, in epoch seconds.",
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "source": {
+      "default": "",
+      "description": "The producer that posted it through the CloudEvents ingest.",
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "request",
+    "task",
+    "idle",
+    "time"
+  ],
+  "title": "SessionEndRequest",
+  "type": "object"
+}
