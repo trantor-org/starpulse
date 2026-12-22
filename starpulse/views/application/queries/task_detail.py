@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from starpulse.contracts.adapters import Move
+from starpulse.contracts.stamps import Stamp
 from starpulse.event_log.incident_scope import INCIDENT_LABEL, finders
 
 #: What an agent reads on the archived move: the move is the task actor's, and an agent asks for it through an edit.
@@ -54,6 +55,8 @@ def _numbered(items: Sequence[Mapping[str, Any]] | None) -> list[dict[str, Any]]
 
 
 def _written(created: str) -> datetime:
+    if isinstance(created, Stamp):
+        return created.at
     try:
         return datetime.fromisoformat(created).astimezone()  # a record stamps a comment in this server's local time
     except ValueError:

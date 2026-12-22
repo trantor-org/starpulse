@@ -26,6 +26,7 @@ from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
 from starpulse.contracts.classification import ALLOWED
 from starpulse.contracts.doc_links import upcast
+from starpulse.contracts.stamps import Stamp
 from starpulse.contracts.tiers import OVERRIDE, derived_tier
 from starpulse.machine_engine.model.state_roles import StateRoles
 
@@ -516,14 +517,23 @@ def _unasked(reason: str) -> Mapping[str, Any]:
     return unasked(reason)
 
 
+def _stamp_of(at: datetime) -> str:
+    """The local minute a comment made `at` is stamped with; empty for the epoch, which holds no time."""
+    if not at.timestamp():
+        return ""
+    local = at.astimezone()
+    # sliced from the ISO form, which costs half of `strftime` on each comment of every Detail read
+    stamp = Stamp(local.isoformat(" ", "minutes")[:16])
+    stamp.at = local.replace(second=0, microsecond=0)
+    return stamp
+
+
 def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str, Any]:
     """The record `_record_of` draws from a task's file, drawn from its History's replayed `row`: a status is spelled as the
     board spells it, and a comment as the Backlog this workspace runs stamps it."""
     comments = [
         {
-            "created": item.get("created")
-            # sliced from the ISO form, which costs half of `strftime` on each comment of every Detail read
-            or (item["at"].astimezone().isoformat(" ")[:16] if item["at"].timestamp() else ""),
+            "created": item.get("created") or _stamp_of(item["at"]),
             "text": item["text"],
             **({"author": item["actor"]} if item.get("actor") else {}),
         }
