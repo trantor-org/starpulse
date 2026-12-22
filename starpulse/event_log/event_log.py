@@ -2,8 +2,8 @@
 
 Every producer on the host appends one outbox row (`EventLog.publish`), which never raises, so reporting an event never
 fails the work that caused it; it waits out a locked store, so contention delays an event and never drops it. The row
-is written in the transaction of the state change, and `outbox.follow` publishes it to the events stream and deletes
-it once the stream acked it, so the store keeps only what is in flight. A reader is a consumer of that stream
+is written in the transaction of the state change, and the writer's relay publishes it to the events stream and
+deletes it once the stream acked it, so the store keeps only what is in flight. A reader is a consumer of that stream
 (`EventLog.read`, `event_log.reader`).
 
 The database is the history store's: SQLite by default (in WAL mode, so processes on the host append while the
@@ -39,9 +39,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from urllib.parse import quote
 
 from sqlalchemy import (
-    ColumnElement,
     Engine,
-    Update,
     bindparam,
     create_engine,
     event,
@@ -51,7 +49,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects import sqlite
-from sqlalchemy.engine import Connection, ExceptionContext, make_url
+from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.pool import NullPool
 
@@ -66,7 +64,6 @@ from starpulse.event_log.signals import Signals, read_value
 from starpulse.event_log.store_commits import COMMITS
 from starpulse.event_log.stream import Stream
 from starpulse.event_log.tables import (
-    epoch,
     event_outbox,
     harness_config,
     machine_events,
@@ -154,11 +151,6 @@ POOL_BY_ROLE: dict[str, tuple[int, int]] = {
 _pool_role: str | None = None
 
 
-def pool_role() -> str:
-    """The worker role this process runs as (`use_pool_role`), `contexts` when none was set."""
-    return _pool_role or "contexts"
-
-
 def _writing_process() -> str:
     """The name this process's writes are timed under: its worker role, `other` for a process with none."""
     return _pool_role or "other"
@@ -177,12 +169,8 @@ def use_pool_role(role: str) -> None:
 _AWAIT_COMMIT = f'DELETE FROM "{event_outbox.name}" WHERE 0'
 
 
-#: The `Entry.id` of an outbox row `queue_event` has queued: no cursor is past 0.
-QUEUED = 0
-
-
 class Entry(NamedTuple):
-    """One row of the log: `id` is the cursor to resume after, `QUEUED` for an outbox row its commit has yet to insert."""
+    """One row of the log: `id` is the cursor to resume after."""
 
     id: int
     stream: str
@@ -467,12 +455,6 @@ class EventLog:
         self._appended = threading.Condition()
         self._appends = 0
         self._signals: Signals | None = None  # built by the first follower of a signal (`_signal_watch`)
-        #: Called with the outbox rows a connection of this log's engine committed (`outbox.relay` sets it).
-        self.relay: Callable[[list[Entry]], None] | None = None
-        #: The name the outbox rows of this log's engine carry while its relay lives (`outbox.relay` sets it).
-        self.claim: str | None = None
-        #: The stream that relay publishes on, a connection no reader pumps.
-        self.relayed_on: Stream | None = None
         self._wakes_child: str | None = None
         self._watching = False
         self._unwatch: Callable[[], object] | None = None
@@ -501,23 +483,17 @@ class EventLog:
                     _sqlite_wal(db.connection.dbapi_connection)
                 require_migrated(self._engine)
                 held_reads.attach(self._engine, self)
-                event.listen(self._engine, "checkout", self._taken)
                 event.listen(self._engine, "checkin", self._released)
                 self._ready = True
             assert self._engine is not None
             return self._engine
 
-    def _taken(self, _dbapi: object, record: Any, _proxy: object) -> None:
-        record.info[_CLAIM_INFO] = self.claim
-
     def _released(self, _dbapi: object, record: Any) -> None:
-        """Hand the relay the outbox rows a connection wrote once it is back in the pool, so after its commit (the engine's
-        `commit` event fires before it). A rolled-back row is no longer among them (`_forget_unstamped`, `_rewind_savepoint`)."""
+        """Drop what a connection back in the pool noted for its commit, and the held reads its writes made stale."""
         record.info.pop(_SAVEPOINTS_INFO, None)
+        record.info.pop(_QUEUED_INFO, None)
         if record.info.pop(held_reads.DIRTY, None) and self._engine is not None:
             held_reads.drop(self._engine)
-        if (rows := record.info.pop(_OUTBOX_INFO, None)) and self.relay is not None:
-            self.relay(rows)
 
     @contextmanager
     def holding(self, *, preferences: bool = False) -> Iterator[None]:
@@ -736,8 +712,7 @@ class EventLog:
         commit that changed something else wakes it (a log with no file to watch wakes on every append). A step that
         raises is logged as `failure` and run again after `RETRY_DELAY`. `appends` is read before each step, so a
         commit that lands during it ends the next wait at once. A kept child's wakes are counted under the thread's name,
-        with no read of the events stream: a wake comes right after a commit, where a request would hold the connection
-        `outbox.relay` publishes that commit on."""
+        with no read of the events stream."""
         follower = threading.current_thread().name
         signal = signal if self.file else None
         while not stop.is_set():
@@ -840,10 +815,8 @@ class EventLog:
         return Reader(self, name, streams, live=live)
 
 
-_OUTBOX_INFO = "outbox"
+_QUEUED_INFO = "outbox.queued"
 _UNSTAMPED_INFO = "outbox.unstamped"
-_COMMITTING_INFO = "outbox.committing"
-_CLAIM_INFO = "outbox.claim"
 _SAVEPOINTS_INFO = "outbox.savepoints"
 #: The moment a statement runs, read by SQLite as it steps and spelled as a stored time (milliseconds, padded to
 #: microseconds): the stamp's statement waits for the GIL before it reaches SQLite, and that wait is not the commit's.
@@ -851,16 +824,7 @@ _NOW = literal_column("strftime('%Y-%m-%d %H:%M:%f', 'now') || '000'")
 
 
 #: The stamp of a commit's outbox rows, built once: it runs before every commit, under the write lock.
-def _stamp(now: ColumnElement[str]) -> Update:
-    return (
-        update(event_outbox)
-        .where(event_outbox.c.event_id.in_(bindparam("ids", expanding=True)))
-        .values(at=now)
-        .returning(event_outbox.c.event_id, epoch(event_outbox.c.at))
-    )
-
-
-_STAMP = _stamp(_NOW)
+_STAMP = update(event_outbox).where(event_outbox.c.event_id.in_(bindparam("ids", expanding=True))).values(at=_NOW)
 
 
 #: `insert_event`'s write, built once: every append runs it under the write lock, where building it costs more than
@@ -873,17 +837,12 @@ _INSERT_EVENT = (
 )
 
 
-def _place_statement() -> sqlite.Insert:
-    return (
-        sqlite.insert(event_outbox)
-        .values(seq=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {event_outbox.name})"), at=_NOW)
-        .on_conflict_do_nothing()
-        .returning(event_outbox.c.seq, epoch(event_outbox.c.at))
-    )
-
-
 #: `queue_event`'s write at the commit, built once like `_INSERT_EVENT`: it runs under the write lock too.
-_PLACE_EVENT = _place_statement()
+_PLACE_EVENT = (
+    sqlite.insert(event_outbox)
+    .values(seq=literal_column(f"(SELECT coalesce(max(seq), 0) + 1 FROM {event_outbox.name})"), at=_NOW)
+    .on_conflict_do_nothing()
+)
 
 
 def _scheduler(direct: Callable[[], Mapping[str, Any]]) -> Callable[[], PutSchedulerSettings]:
@@ -901,13 +860,10 @@ def insert_event(db: Connection, stream: str, fields: Mapping[str, Any], key: st
     it; a row still holding `key` is not inserted again. The caller's commit makes it durable: a state change that inserts
     its event here lands with it or not at all."""
     values = {"stream": stream, "event_id": key, "fields": dict(fields), "at": time.time()}
-    values["claimed_by"] = db.info.get(_CLAIM_INFO)
     if (
         cursor := db.execute(_INSERT_EVENT, values).scalar()
     ) is None:  # in flight already, from this event's earlier append
         return db.execute(select(event_outbox.c.seq).where(event_outbox.c.event_id == key)).scalar(), False
-    # the connection's return to the pool hands the row to the relay, which publishes it without reading it back
-    db.info.setdefault(_OUTBOX_INFO, []).append(Entry(cursor, stream, key, values["fields"], values["at"]))
     db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
     return cursor, True
 
@@ -920,8 +876,7 @@ def queue_event(db: Connection, stream: str, fields: Mapping[str, Any], key: str
     if not event.contains(db.engine, "commit", _stamp_commit):
         insert_event(db, stream, fields, key)
         return
-    db.info.setdefault(_OUTBOX_INFO, []).append(Entry(QUEUED, stream, key, dict(fields), 0.0))
-    db.info.setdefault(_UNSTAMPED_INFO, []).append(key)
+    db.info.setdefault(_QUEUED_INFO, []).append({"stream": stream, "event_id": key, "fields": dict(fields)})
 
 
 def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
@@ -938,7 +893,6 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     event.listen(engine, "commit", _stamp_commit)
     event.listen(engine, "commit", lambda _: COMMITS.inc())
     event.listen(engine, "rollback", _forget_unstamped)
-    event.listen(engine, "handle_error", _forget_refused_commit)
     event.listen(engine, "savepoint", _mark_savepoint)
     event.listen(engine, "rollback_savepoint", _rewind_savepoint)
     log_holders_on_lock(engine)
@@ -958,64 +912,32 @@ def _query_only(dbapi_connection: Any, _record: Any) -> None:
 
 
 def _forget_unstamped(db: Connection) -> None:
-    """A rolled-back insert has nothing to stamp, and nothing to publish: a later commit on this connection, even a
-    read's, must not write."""
-    if gone := db.info.pop(_UNSTAMPED_INFO, None):
-        db.info[_OUTBOX_INFO] = [row for row in db.info.get(_OUTBOX_INFO, ()) if row.event_id not in gone]
-
-
-def _forget_refused_commit(context: ExceptionContext) -> None:
-    """A COMMIT the driver refuses (a deferred foreign key, a full disk) rolls its transaction back with no rollback
-    event, so the rows it stamped are not published when the connection returns to the pool. An error of a statement
-    names it; one of a commit does not."""
-    if context.statement is None and context.connection is not None:
-        info = context.connection.info
-        if gone := info.pop(_COMMITTING_INFO, None):
-            info[_OUTBOX_INFO] = [row for row in info.get(_OUTBOX_INFO, ()) if row.event_id not in gone]
+    """A rolled-back transaction has nothing to stamp or insert: a later commit on this connection, even a read's, must
+    not write."""
+    db.info.pop(_UNSTAMPED_INFO, None)
+    db.info.pop(_QUEUED_INFO, None)
 
 
 def _mark_savepoint(db: Connection, _name: None) -> None:
-    """Note how many outbox rows the connection holds as a savepoint begins. SQLAlchemy names the savepoints of a checkout
+    """Note how many rows the connection has queued as a savepoint begins. SQLAlchemy names the savepoints of a checkout
     `sa_savepoint_1`, `_2`, ... but gives `savepoint` no name, so this counts them as it does."""
     marks = db.info.setdefault(_SAVEPOINTS_INFO, {})
-    marks[f"sa_savepoint_{len(marks) + 1}"] = len(db.info.get(_OUTBOX_INFO, ()))
+    marks[f"sa_savepoint_{len(marks) + 1}"] = len(db.info.get(_QUEUED_INFO, ()))
 
 
 def _rewind_savepoint(db: Connection, name: str, _context: object) -> None:
-    """The outbox rows inserted since savepoint `name` began, inside it or a savepoint within it, are rolled back with
-    it, so none is published."""
-    if (mark := db.info.get(_SAVEPOINTS_INFO, {}).get(name)) is not None and _OUTBOX_INFO in db.info:
-        del db.info[_OUTBOX_INFO][mark:]
+    """The rows queued since savepoint `name` began, inside it or a savepoint within it, are rolled back with it."""
+    if (mark := db.info.get(_SAVEPOINTS_INFO, {}).get(name)) is not None and _QUEUED_INFO in db.info:
+        del db.info[_QUEUED_INFO][mark:]
 
 
 def _stamp_commit(db: Connection) -> None:
     """Set the `at` of the outbox rows this transaction inserted to now, the last moment before they commit, so an
     event's publish latency and age never count its writer's transaction, and insert the rows it queued with that `at`."""
-    ids = db.info.pop(_UNSTAMPED_INFO, None)
-    db.info[_COMMITTING_INFO] = ids  # the rows this COMMIT takes, which `_forget_refused_commit` drops if it fails
-    if not ids:
-        return
-    rows = db.info[_OUTBOX_INFO]
-    inserted = [row.event_id for row in rows if row.id != QUEUED and row.event_id in ids]
-    if any(row.id == QUEUED for row in rows):
-        db.info[_OUTBOX_INFO] = [placed for row in rows if (placed := _place(db, row)) is not None]
-    if inserted:
-        at = dict(db.execute(_STAMP, {"ids": inserted}).all())
-        db.info[_OUTBOX_INFO] = [row._replace(at=at.get(row.event_id, row.at)) for row in db.info[_OUTBOX_INFO]]
-
-
-def _place(db: Connection, row: Entry) -> Entry | None:
-    """The queued `row` inserted, or None when the outbox holds its event still; a row already inserted is as it is."""
-    if row.id != QUEUED:
-        return row
-    values = {
-        "stream": row.stream,
-        "event_id": row.event_id,
-        "fields": row.fields,
-        "claimed_by": db.info.get(_CLAIM_INFO),
-    }
-    placed = db.execute(_PLACE_EVENT, values).first()
-    return None if placed is None else row._replace(id=placed[0], at=placed[1])
+    for row in db.info.pop(_QUEUED_INFO, ()):
+        db.execute(_PLACE_EVENT, row)
+    if ids := db.info.pop(_UNSTAMPED_INFO, None):
+        db.execute(_STAMP, {"ids": ids})
 
 
 def read_only_engine(url: str) -> Engine:

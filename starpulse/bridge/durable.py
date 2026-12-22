@@ -162,12 +162,6 @@ class JetStreamStream:
         except MaxPayloadError as exc:
             raise Rejected(str(exc)) from exc
 
-    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, bool], None]) -> None:
-        try:
-            self._link.publish_all(messages, lambda n, ack: acked(n, not ack.duplicate))
-        except MaxPayloadError as exc:
-            raise Rejected(str(exc)) from exc
-
     def signal(self, topic: str) -> None:
         self._link.signal(self._core(topic), wait=False)
 
@@ -300,11 +294,20 @@ def _reader_consumers() -> list[ConsumerConfig]:
     ]
 
 
-def relay_stream(url: str, board: str) -> JetStreamStream:
-    """`board`'s events stream on a connection of its own, for the outbox relay's publishes alone. It declares every
-    durable reader's consumer too: the stream drops a message no consumer wants, so a first publish on a new store would
-    otherwise lose the events published before a reader's own connection declared its consumer."""
-    return JetStreamStream(url, events_stream_name(board), [f"{SUBJECT_PREFIX}>"], _reader_consumers())
+def relay_declaration(url: str, board: str) -> dict[str, Any]:
+    """What the store's writer publishes `board`'s events with: the server, and the JetStream API requests that declare
+    the stream and every durable reader's consumer. The stream drops a message no consumer wants, so it declares them
+    all before its first publish, not only once a reader connects."""
+    name = events_stream_name(board)
+    declare = [(f"$JS.API.STREAM.CREATE.{name}", stream_config(name, [f"{SUBJECT_PREFIX}>"]).as_dict())]
+    declare += [
+        (
+            f"$JS.API.CONSUMER.DURABLE.CREATE.{name}.{consumer.durable_name}",
+            {"stream_name": name, "config": consumer.as_dict()},
+        )
+        for consumer in _reader_consumers()
+    ]
+    return {"url": url, "declare": declare}
 
 
 def events_stream(url: str, board: str) -> JetStreamStream:

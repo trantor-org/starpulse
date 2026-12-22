@@ -229,7 +229,7 @@ def main(
     pins_of: Callable[..., Pins],
     pull_store: Callable[[Engine], PullStore],
     forge_fields: ForgeFields,
-    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
+    attach: Callable[[EventLog, Any], None] = lambda log, config: None,
     go: threading.Event | None = None,
     prepared: Callable[[], None] | None = None,
     kept: Callable[[Bucket], None] | None = None,
@@ -245,7 +245,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = path.parent if path else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
-    relay(log, config)
+    attach(log, config)
     stop = StopEvent()
     state, saved = buckets(config)
     if kept is not None:

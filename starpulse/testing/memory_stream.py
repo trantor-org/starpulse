@@ -1,20 +1,25 @@
 """An in-memory `Stream` with interest retention: a message no consumer filters is dropped on publish."""
 
 import itertools
+import json
 import threading
 import time
 import weakref
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial
 from typing import Any, NamedTuple
 from unittest import mock
 
-from starpulse.event_log import outbox
+from sqlalchemy import delete, select
+
 from starpulse.event_log.event_log import Entry, EventLog
+from starpulse.event_log.outbox import NEWEST
+from starpulse.event_log.pinned import writing
 from starpulse.event_log.reader import entry_of
 from starpulse.event_log.readers import DURABLE
 from starpulse.event_log.stream import SUBJECT_PREFIX, Lag, Received, Rejected, Unavailable, subject_of
+from starpulse.event_log.tables import event_outbox
 from starpulse.event_log.wake import StopEvent
 
 
@@ -100,16 +105,6 @@ class MemoryStream:
             self.arrived.notify_all()
         return True
 
-    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, bool], None]) -> None:
-        failed: Exception | None = None
-        for n, message in enumerate(messages):
-            try:
-                acked(n, self.publish(*message))
-            except (Unavailable, Rejected) as exc:
-                failed = failed or exc
-        if failed:
-            raise failed
-
     def signal(self, topic: str) -> None:
         for callback in list(self.listeners.get(topic, ())):
             callback()
@@ -164,6 +159,39 @@ class MemoryStream:
         return [name for name in self.filters if not name.startswith("live-")]
 
 
+#: Moves when a row is written or deleted, so `follow` wakes for those and no other commit.
+_SIGNAL = f"SELECT count(*), {NEWEST} FROM {event_outbox.name}"
+
+
+def pending_rows(log: EventLog) -> list:
+    """The outbox rows of `log`, in publish order."""
+    with log.engine.connect() as db:
+        return list(db.execute(select(event_outbox).order_by(event_outbox.c.seq)))
+
+
+def drain(log: EventLog, stream: Any) -> None:
+    """Stand in for the writer's relay: publish every outbox row of `log` in cursor order and delete those `stream` took
+    or refused for good; raises when the stream or the store does not answer."""
+    rows = pending_rows(log)
+    done: list[str] = []
+    try:
+        for row in rows:
+            at = row.at.timestamp() if row.at is not None else None
+            body = json.dumps({"stream": row.stream, "event_id": row.event_id, "fields": row.fields, "at": at})
+            with suppress(Rejected):  # refused for good: dropped
+                stream.publish(subject_of(row.stream), body.encode(), row.event_id)
+            done.append(row.event_id)
+    finally:
+        if done:
+            with writing(log.engine) as db:
+                db.execute(delete(event_outbox).where(event_outbox.c.event_id.in_(done)))
+
+
+def follow(log: EventLog, stream: Any, stop: StopEvent) -> None:
+    """`drain` now and after each commit that moved the outbox, until `stop`."""
+    log.run_on_wake(stop, lambda: drain(log, stream), "event outbox: publishing failed; retrying", _SIGNAL)
+
+
 #: The consumer of every message a `LogStream` carries, that nothing acks: what a test reads back with `appended`.
 PROBE = "probe"
 
@@ -197,7 +225,7 @@ class LogStream(MemoryStream):
 
     def settle(self) -> None:
         if (log := self._log()) is not None:
-            outbox.drain(log, self)
+            drain(log, self)
 
     def subscribe(self, consumer: str, filters: Sequence[str], *, live: bool = False) -> MemoryInbox:
         if live:
@@ -206,9 +234,7 @@ class LogStream(MemoryStream):
             if self._follower is None and (log := self._log()) is not None:
                 self._held = log  # a log with a reader is held for as long as a reader is
                 args = (log, self, self._stop)
-                self._follower = threading.Thread(
-                    target=outbox.follow, args=args, name="test-event-outbox", daemon=True
-                )
+                self._follower = threading.Thread(target=follow, args=args, name="test-event-outbox", daemon=True)
                 self._follower.start()
             self._open += 1
         return super().subscribe(consumer, filters, live=live)

@@ -156,7 +156,7 @@ def main(
     delivered: Callable[[EventLog, Mapping[str, Any]], bool],
     rooms: Callable[..., Callable[[], bool]],
     state_bucket: Callable[[SchedulerConfig], Bucket],
-    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
+    attach: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Scheduler worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -167,7 +167,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = path.parent if path else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
-    relay(log, config)
+    attach(log, config)
     stop = StopEvent()
     try:
         reload_config = start(

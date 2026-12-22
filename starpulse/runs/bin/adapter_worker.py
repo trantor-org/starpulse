@@ -68,7 +68,7 @@ def main(
     worker_board: Callable[..., tuple[object, Any]],
     state_bucket: Callable[[RunsConfig], Bucket],
     hold: Callable[[threading.Event, Callable[[], None]], None],
-    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
+    attach: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run one opt-in Adapter worker; `runtime` passes the collaborators it builds, as no context imports it."""
     args = parser.parse_args(argv)
@@ -80,7 +80,7 @@ def main(
     base = path.parent if path else Path.cwd()
     adapters = opt_in.followed_by(run_adapters(parser, config), context)
     log = EventLog(database_url(config.database_url, base))
-    relay(log, config)
+    attach(log, config)
     stop = StopEvent()
     try:
         reload_config = start(

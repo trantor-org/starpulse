@@ -501,10 +501,10 @@ def run_contexts(
     sys.setswitchinterval(SWITCH_INTERVAL_S)
     base = base or (path.parent if path else Path.cwd())
     if starters is None:
-        from starpulse.runtime import buckets, event_relay
+        from starpulse.runtime import buckets, event_stream
 
         log = EventLog(database_url(config.database_url, base))
-        event_relay.start(log, config)
+        event_stream.attach(log, config)
         state = buckets.state(config)
         child_cpu.keep_process(state, child)
         log.keep_wakes(child)

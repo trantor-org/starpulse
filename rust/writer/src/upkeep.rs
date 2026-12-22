@@ -1,5 +1,5 @@
 //! The store's upkeep, the twins of `event_log/writer/upkeep.py` and `event_log/readmodel/upkeep.py`: what a start
-//! repairs, what the retention prune deletes and the outbox rows a relay has settled.
+//! repairs, what the retention prune deletes and the outbox rows the relay has published.
 
 use std::collections::BTreeMap;
 
@@ -73,12 +73,9 @@ impl PutGeometry {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The relay's own delete, which no caller sends.
 pub(crate) struct SettleOutbox {
-    published: Vec<String>,
-    relay: Option<String>,
-    failed: Option<Vec<String>>,
+    pub(crate) published: Vec<String>,
 }
 
 impl SettleOutbox {
@@ -87,13 +84,6 @@ impl SettleOutbox {
             "DELETE FROM event_outbox WHERE event_id IN (SELECT value FROM json_each(?1))",
             [to_text(&self.published)],
         )?;
-        if let Some(relay) = &self.relay {
-            transaction.execute(
-                "UPDATE event_outbox SET claimed_by = NULL WHERE claimed_by = ?1 \
-                 AND (?2 IS NULL OR event_id IN (SELECT value FROM json_each(?2)))",
-                params![relay, self.failed.as_ref().map(to_text)],
-            )?;
-        }
         Ok(())
     }
 }

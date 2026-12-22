@@ -34,7 +34,7 @@ from starpulse.bridge.subjects import (
 )
 from starpulse.bridge.subscriber import DISPATCHED, ENDED, Subscriber
 from starpulse.bridge.subscriptions import Rules
-from starpulse.event_log import outbox, readers
+from starpulse.event_log import readers
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import Entry, EventLog
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
@@ -164,9 +164,6 @@ def start(
     if delivery and mailbox:
         lagged.append((stream, mailbox, delivery.stuck))
     consumer_lag = ConsumerLag(*lagged)
-    threading.Thread(
-        target=outbox.follow, args=(log, log.relayed_on or events_log, stop), name="bridge-event-outbox", daemon=True
-    ).start()
     threading.Thread(
         target=run, args=(log, publisher, board, subscriber, stop, wake, published), name="bridge", daemon=True
     ).start()

@@ -62,14 +62,56 @@ pub struct Answer {
     reply: Reply,
     #[serde(skip_serializing_if = "Option::is_none")]
     lock: Option<Lock>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) timed: Option<Timed>,
+}
+
+/// What the writer timed of its own work, which no caller waits on: the caller whose answer carries it records it,
+/// since the writer serves no metrics.
+#[derive(Debug, Default, Serialize)]
+pub struct Timed {
+    /// The commit-to-ack seconds of each event published.
+    pub(crate) published: Vec<f64>,
+    /// The wait and hold of each delete of published rows.
+    pub(crate) writes: Vec<(f64, Option<f64>)>,
+}
+
+/// The most of each kept while no caller takes them.
+const TIMED_KEPT: usize = 4096;
+
+impl Timed {
+    pub(crate) fn publishes(&mut self, took: Vec<f64>) {
+        self.published.extend(took);
+        let over = self.published.len().saturating_sub(TIMED_KEPT);
+        self.published.drain(..over);
+    }
+
+    pub(crate) fn write(&mut self, answer: &Answer) {
+        if let Some(lock) = &answer.lock {
+            self.writes.push((lock.waited, lock.held));
+            let over = self.writes.len().saturating_sub(TIMED_KEPT);
+            self.writes.drain(..over);
+        }
+    }
+
+    /// What has been timed since the last one taken, none when nothing has.
+    pub(crate) fn take(&mut self) -> Option<Self> {
+        (!self.published.is_empty() || !self.writes.is_empty()).then(|| std::mem::take(self))
+    }
 }
 
 impl Answer {
+    /// Whether the write committed.
+    pub(crate) fn committed(&self) -> bool {
+        matches!(self.reply, Reply::Ok(_))
+    }
+
     /// The answer to a request that names no write: the store was not touched.
     pub(crate) fn refused(reason: String) -> Self {
         Self {
             reply: Reply::Refused(reason),
             lock: None,
+            timed: None,
         }
     }
 }
@@ -140,6 +182,7 @@ impl<C> Done<C> {
         let answer = Answer {
             reply: self.reply,
             lock: Some(lock),
+            timed: None,
         };
         (self.caller, answer)
     }

@@ -29,11 +29,13 @@ mod unix {
     use std::sync::atomic::AtomicBool;
 
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR2};
-    use starpulse_writer::{Store, describe, judge, serve};
+    use starpulse_writer::{Relay, Store, describe, judge, serve};
 
     /// Names the descriptor of the socket `serve` holds (`starpulse.runtime.hold.WRITER_FD_ENV`).
     const LISTEN_FD_ENV: &str = "STARPULSE_WRITER_FD";
     const SUPERVISED_ENV: &str = "STARPULSE_SUPERVISED";
+    /// Where to publish the outbox (`starpulse.runtime.writer_exec.RELAY_ENV`); without it nothing is published.
+    const RELAY_ENV: &str = "STARPULSE_WRITER_RELAY";
 
     pub fn run() -> Result<(), Box<dyn Error>> {
         let database = PathBuf::from(
@@ -69,8 +71,13 @@ mod unix {
             stops.push(0);
         }
 
+        let relay = env::var(RELAY_ENV).ok();
+        let relay: Option<Relay> = relay
+            .map(|named| serde_json::from_str(&named))
+            .transpose()?;
         let mut store = Store::open(&database)?;
-        serve(&mut store, listening, &stops)?;
+        let relayed = relay.map(|relay| (relay, database.as_path()));
+        serve(&mut store, listening, &stops, relayed)?;
         Ok(())
     }
 }

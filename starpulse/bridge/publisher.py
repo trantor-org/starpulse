@@ -99,22 +99,6 @@ class Publisher:
             lambda js: js.publish(subject, body, headers={**(headers or {}), "Nats-Msg-Id": msg_id}, timeout=_TIMEOUT_S)
         )
 
-    def publish_all(self, messages: Sequence[tuple[str, bytes, str]], acked: Callable[[int, PubAck], None]) -> None:
-        """`publish` each `(subject, body, msg_id)` as one operation: all are sent in order before any ack is waited for,
-        and `acked(index, ack)` is called on the loop thread as each arrives."""
-
-        async def send(js: Any) -> None:
-            async def one(n: int, subject: str, body: bytes, msg_id: str) -> None:
-                acked(n, await js.publish(subject, body, headers={"Nats-Msg-Id": msg_id}, timeout=_TIMEOUT_S))
-
-            sends = (one(n, *message) for n, message in enumerate(messages))
-            # every send ends before a failure is raised, so none is left running on a connection `run` then drops
-            results = await asyncio.gather(*sends, return_exceptions=True)
-            if failed := next((result for result in results if isinstance(result, BaseException)), None):
-                raise failed
-
-        self.run(send)
-
     def listen(self, subject: str, callback: Callable[[], None]) -> None:
         """Call `callback` for each message on the core `subject` once connected; set before the first call to `run`."""
         self._listening.append((subject, callback))

@@ -26,7 +26,7 @@ from starpulse.event_log.wake import StopEvent
 from starpulse.event_log.writer import client
 from starpulse.runtime.listen import listen_options
 from starpulse.runtime.memory import watch
-lazy from starpulse.runtime import event_relay, serve_events
+lazy from starpulse.runtime import event_stream, serve_events
 lazy from starpulse.runtime.config import REHEARSE_ENV, rehearsing
 lazy from starpulse.runtime.contexts import REHEARSED_CONTEXTS, contexts_of
 lazy from starpulse.runtime.hold import BOOT_ENV, RESTARTED_ENV
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> None:
             contract=doctor.contract,
             readiness=_readiness,
             buckets=buckets.both,
-            relay=event_relay.start,
+            attach=event_stream.attach,
             serve_ready=serve_events.announce_ready,
             intake_metrics=intake_metrics,
             probes=doctor.LIVE,
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> None:
             delivered=own_pull_merged,
             rooms=account_room,
             state_bucket=buckets.state,
-            relay=event_relay.start,
+            attach=event_stream.attach,
         )
     if args.context == "runs":
         from starpulse.runs.bin import runs_worker
@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> None:
             worker_board=worker_board,
             state_bucket=buckets.state,
             hold=hold,
-            relay=event_relay.start,
+            attach=event_stream.attach,
         )
     if (
         args.context in OPT_IN
@@ -223,7 +223,7 @@ def main(argv: list[str] | None = None) -> None:
             worker_board=worker_board,
             state_bucket=buckets.state,
             hold=hold,
-            relay=event_relay.start,
+            attach=event_stream.attach,
         )
     if args.context == "board":
         from starpulse.board.bin import board_worker
@@ -238,7 +238,7 @@ def main(argv: list[str] | None = None) -> None:
 
         return board_worker.main(
             argv, parser, **loader, assemble=assemble, history_store=history_store, follow=follow,
-            followers=followers, hold=hold, relay=event_relay.start,
+            followers=followers, hold=hold, attach=event_stream.attach,
         )  # fmt: skip
     from starpulse.event_log.child_cpu import keep_process
     from starpulse.github.adapters.inbound.pull_projection import GitHubFields
@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> None:
         pull_store=GitHubPulls,
         forge_fields=GitHubFields(),
         buckets=buckets.both,
-        relay=event_relay.start,
+        attach=event_stream.attach,
         hold=hold,
         go=go_event(os.environ),
         prepared=lambda: announce_ready(os.environ),

@@ -22,6 +22,7 @@ mod notes;
 mod policies;
 mod preferences;
 mod pulls;
+mod relay;
 mod runner;
 mod runs;
 mod save;
@@ -37,6 +38,7 @@ mod yaml;
 
 pub use described::describe;
 pub use judge::judge;
+pub use relay::Relay;
 pub use server::serve;
 pub use starpulse_engine::refusal::Invalid;
-pub use store::{Answer, Lock, Reply, Store};
+pub use store::{Answer, Lock, Reply, Store, Timed};

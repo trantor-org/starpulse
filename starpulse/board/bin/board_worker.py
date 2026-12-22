@@ -133,7 +133,7 @@ def main(
     follow: Callable[..., threading.Thread],
     followers: Callable[[argparse.ArgumentParser, BoardConfig], Followers],
     hold: Callable[[threading.Event, Callable[[], None]], None],
-    relay: Callable[[EventLog, Any], None] = lambda log, config: None,
+    attach: Callable[[EventLog, Any], None] = lambda log, config: None,
 ) -> None:
     """Run the Board writer; `runtime` passes the collaborators it builds (`assemble`, `history_store`, the read model's
     `follow`, `followers` and `hold`), as no context imports it."""
@@ -145,7 +145,7 @@ def main(
         parser.exit(1, f"{path}: {exc}\n")
     base = path.parent if path else Path.cwd()
     log = EventLog(database_url(config.database_url, base))
-    relay(log, config)
+    attach(log, config)
     stop = StopEvent()
     try:
         reload_config = start(

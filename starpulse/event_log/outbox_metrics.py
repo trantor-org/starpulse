@@ -1,7 +1,8 @@
 """`starpulse_event_outbox_{rows,oldest_seconds}`: what the event outbox holds, read from the store at each scrape.
 
 How long each event took from its commit to the stream's ack, `starpulse_event_outbox_publish_seconds{child}`, is
-counted by each process that publishes (`outbox.LATENCY`) and served from prometheus_client's multiprocess files.
+timed by the writer and counted by the worker it hands it to (`outbox.LATENCY`), served from prometheus_client's
+multiprocess files.
 """
 
 import time

@@ -127,7 +127,7 @@ class Host:
     listen_fd_env: str
     discover: Callable[[Path | None], Path | None]  # the config file in use, linked ones resolved
     forge_machines: Mapping[str, dict[str, Any]]  # the forge adapter's described machines, by name
-    relay: Callable[[Any, Any], None] = lambda log, config: None  # starts the log's event relay
+    attach: Callable[[Any, Any], None] = lambda log, config: None  # gives the log its events stream
     #: starts publishing the `serve.ready` event once the readiness report holds (`runtime.serve_events`)
     serve_ready: Callable[..., Any] = lambda report, port, board, stop: None
     #: the event set once the child this one replaces has ended, None where it replaces none (`runtime.hold.go_event`)
@@ -219,7 +219,7 @@ def serve_page(
     url = database_url(config.database_url, base)
     try:
         log = EventLog(url)
-        host.relay(log, config)
+        host.attach(log, config)
         adopt_stored_rows(log)
         # the page is drawn from the Task read model each write saves, so no task file is read here
         model = ReadModel(log.engine)
