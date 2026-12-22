@@ -315,6 +315,9 @@ impl Rules {
         if let Some(refusal) = frozen_refusal(earlier, frontmatter, actor) {
             return Ok(Verdict::refused(refusal));
         }
+        if let Some(refusal) = memory_refusal(earlier, frontmatter, actor) {
+            return Ok(Verdict::refused(refusal));
+        }
         let held = |front: &Map<String, Value>| {
             front
                 .get("type")
@@ -537,6 +540,25 @@ impl Rules {
         let verdict = self.verdict(config, board, earlier, &after, &frontmatter, actor)?;
         Ok((verdict, after))
     }
+}
+
+/// Why the write of an existing task is refused for its memory: only the task actor writes `actorMemory`.
+fn memory_refusal(
+    earlier: Option<&Task>,
+    front: &Map<String, Value>,
+    actor: &str,
+) -> Option<String> {
+    let memory = |front: &Map<String, Value>| {
+        front
+            .get("actor_memory")
+            .filter(|memory| truthy(memory))
+            .cloned()
+    };
+    if actor == TASK_ACTOR || memory(front) == memory(&earlier?.front) {
+        return None;
+    }
+    let task = front.get("id").and_then(Value::as_str).unwrap_or_default();
+    Some(format!("{task}: only the task actor writes `actorMemory`."))
 }
 
 /// Why a freeze refuses the write: a frozen task keeps its lane, and only the task actor writes `frozen`.
