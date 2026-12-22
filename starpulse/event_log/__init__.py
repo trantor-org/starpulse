@@ -9,14 +9,17 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from starpulse.event_log.event_log import Entry, EventLog
+    from starpulse.event_log.schema import store_tables
 
 __all__ = [
     "Entry",
     "EventLog",
+    "store_tables",
 ]
 
 
 def __getattr__(name: str) -> Any:
     if name in __all__:
-        return getattr(importlib.import_module("starpulse.event_log.event_log"), name)
+        module = "schema" if name == "store_tables" else "event_log"
+        return getattr(importlib.import_module(f"starpulse.event_log.{module}"), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
