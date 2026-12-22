@@ -18,6 +18,7 @@ from starpulse.contracts.classification import Effort, Kind, Model, Size
 from starpulse.contracts.operator_ask import OperatorAsk
 from starpulse.contracts.refusals import InvalidBody
 from starpulse.contracts.task_events import StartCriteria
+from starpulse.contracts.tool_arguments import Checkpoint
 from starpulse.event_log.store import EventStore, NewEvent
 
 __all__ = ["Report", "import_board"]
@@ -64,6 +65,7 @@ class _Record(TypedDict, total=False):
     finalSummary: str
     needsAttention: str
     ask: OperatorAsk | None
+    checkpoint: Checkpoint | None
     comments: list[dict[str, JsonValue]]
     assignee: str
     session: str

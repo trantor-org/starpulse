@@ -633,7 +633,7 @@ def exit_body(tool: Mapping[str, Any], task: str, lane: str | None, arguments: M
             until = arguments["until"].strip()
             ref = _task_ref(task, until)
             waits = {"dependencies": [ref]} if ref else {"startCriteria": start_criteria([until])}
-            return {"changes": waits, "comment": arguments["reason"]}
+            return {"changes": {**waits, "checkpoint": arguments["checkpoint"]}, "comment": arguments["reason"]}
         case "board_resume":
             return {"move_to": tool["to"], "comment": "Asked to resume."}
         case _:

@@ -1040,13 +1040,26 @@ def _patched(request: TaskPatchRequest, task: str, onto: Onto) -> BaseModel:
         return _restored(task, who, feed, board.restore)
     if (added := _commented(request, task, onto)) is not None:
         return added
-    ((field, value), *others) = list(changes.items()) or [("", None)]
+    # a park's checkpoint rides beside its one wait
+    waiting = {name: value for name, value in changes.items() if name != "checkpoint"}
+    ((field, value), *others) = list(waiting.items()) or [("", None)]
     with _read_once(task, feed, board):
         # read before the write: the dependencies it adds are those the task did not wait on
         held = held_task(feed, task, lean=True) if "dependencies" in changes else None
         if not others and field in _WAITS and field not in request.base and request.move_to is None:
             wait = _WAITS[field]
-            written = park_task(task, wait, value, comment, who, feed, board.read, board.edit, afresh=board.one_row)
+            written = park_task(
+                task,
+                wait,
+                value,
+                comment,
+                who,
+                feed,
+                board.read,
+                board.edit,
+                afresh=board.one_row,
+                checkpoint=changes.get("checkpoint"),
+            )
         else:
             written = _edited(request, task, feed, board, started=onto.started, entrypoint=onto.entrypoint)
     if held is not None:

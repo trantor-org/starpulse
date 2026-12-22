@@ -1,7 +1,7 @@
 """What a board tool takes and how a call with arguments it cannot take is refused: the constrained text, the arguments of
 the exit tools, and `InvalidArguments`, the refusal that carries Pydantic's own faults."""
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
@@ -11,6 +11,7 @@ from starpulse.contracts.refusals import FieldFault
 
 __all__ = [
     "OLD_LIST",
+    "Checkpoint",
     "FieldFault",
     "InvalidArguments",
     "NoArguments",
@@ -35,6 +36,14 @@ def _held(text: str) -> str:
 
 #: Text that holds something, kept as the caller wrote it.
 Text = Annotated[str, AfterValidator(_held)]
+
+
+class Checkpoint(TypedDict):
+    """Where a parked task's work stands and what to do next, which a fresh session reads first."""
+
+    __pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[misc]  # ty: ignore[invalid-typed-dict-statement]
+    state: Text
+    next: Text
 
 
 class InvalidArguments(BaseModel):
@@ -65,6 +74,10 @@ class ParkArguments(BaseModel):
     until: Text = Field(
         description="TASK-<n> (or TASK-<n>#<criterion>) to wait for, else an alert, deploy, job or pull request (`pr.<n>.merged`) event subject whose "
         "first arrival releases the task; to ask the operator instead, use board_ask"
+    )
+    checkpoint: Checkpoint = Field(
+        description="where the work stands (`state`) and the next step (`next`), recorded on the task: the session that "
+        "resumes it may start fresh and reads this first"
     )
 
 

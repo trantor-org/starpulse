@@ -5,7 +5,7 @@ Pure text and data, no I/O and no board state: `native` composes it with the His
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
@@ -84,7 +84,7 @@ class _Spelled(dict[str, str]):
 
 def _stamped(frontmatter: dict, *, created: bool = False) -> dict:
     """`frontmatter` with `updated_date` (and `created_date` on a new task) set to now in UTC, after the model or status."""
-    now = f"{datetime.now(timezone.utc):{_STAMP}}"
+    now = f"{datetime.now(UTC):{_STAMP}}"
     stamps = {key: now for key in ("created_date", "updated_date") if created or key == "updated_date"}
     anchor = next((key for key in ("effort", "assignee") if key in frontmatter), "status")
     stamped: dict[str, Any] = {}
@@ -227,6 +227,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "finalSummary": _section(_FINAL_SUMMARY, body),
         "needsAttention": _section(_NEEDS_ATTENTION, body),
         "ask": frontmatter.get("ask") or None,
+        "checkpoint": frontmatter.get("checkpoint") or None,
         "comments": comments,
         "assignee": assignee_of(frontmatter),
         "session": assignee_of(frontmatter) or _session(notes, comments),
@@ -446,11 +447,11 @@ def _set_front(frontmatter: dict, field: str, value: Any, spelled: Mapping[str, 
         frontmatter[_MARKS[field]] = value
         if not value:
             del frontmatter[_MARKS[field]]
-    elif field == "ask":
+    elif field in ("ask", "checkpoint"):
         if value:
-            frontmatter["ask"] = _checked_ask(value)
+            frontmatter[field] = _checked_ask(value) if field == "ask" else dict(value)
         else:
-            frontmatter.pop("ask", None)
+            frontmatter.pop(field, None)
     elif field == "startCriteria":
         frontmatter["start_criteria"] = _start_criteria().validate_python(value)
         if not value:
@@ -566,6 +567,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "finalSummary": row["final_summary"],
         "needsAttention": _asked(row["ask"]),
         "ask": row["ask"],
+        "checkpoint": row["checkpoint"],
         "comments": comments,
         "assignee": row["assignee"],
         "session": row["assignee"] or _session(row["notes"], comments),
@@ -599,7 +601,7 @@ def _front_of(record: Mapping[str, Any]) -> dict:
     if record.get("uuid"):
         frontmatter["uuid"] = record["uuid"]
     spelled = _Spelled.verbatim(record["status"])
-    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", *_LISTS):
+    for field in (*_SCALARS, *ALLOWED, "status", *_MARKS, "frozen", "startCriteria", "ask", "checkpoint", *_LISTS):
         if record.get(field) and (
             field != "tier" or record[field] == OVERRIDE
         ):  # any other tier is derived, not stored

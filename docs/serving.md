@@ -192,6 +192,7 @@ keeps no table of them. Four things add subjects:
   a skill step that starts using a shared thing subscribes to its topic this way (`incident.preview.>` before a preview starts).
   A task's session event (`session_started`, `tool_used`, `session_stopped` and the rest of `session-events`) wakes the session only through a subject that
   names the event; the bridge publishes one only when a subscription names it, so a wildcard such as `task.<id>.>` never sees it (delivery still acks one a wildcard reached with no line).
+  Any other event only a wildcard covers wakes the session once per wording on its subject: a later one that reads the same is acked with no line.
 
 A task whose kind has no table, or that names no kind, takes `[bridge.subscriptions.default]`; with no `default` table,
 or a rule with no subject, it subscribes to nothing. A session left with no subject has no consumer.
