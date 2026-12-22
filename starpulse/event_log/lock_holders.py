@@ -1,7 +1,7 @@
 """Names the processes holding a store's write lock when a writer gives up on a locked database.
 
-A migrate announces itself with a flock on `<database>.migrating`, so `migration` reads `/proc/locks` only while one runs:
-that read waits out an RCU grace period, tens of milliseconds, too slow for every readiness read."""
+A migrate announces itself with a flock on `<database>.migrating` and writes its pid there, so `migration` names it
+without `/proc/locks`."""
 
 import fcntl
 import logging
@@ -47,6 +47,8 @@ def migrating(database: str) -> Generator[None]:
     """Holds the flock that tells `migration` a migrate of the store `database` is under way; it ends with the process."""
     with open(_marker(database), "a") as marker:
         fcntl.flock(marker, fcntl.LOCK_EX)
+        marker.truncate(0)
+        print(os.getpid(), file=marker, flush=True)
         yield
 
 
@@ -62,13 +64,18 @@ def _announced(database: str) -> bool:
 
 
 def migration(database: str) -> str | None:
-    """Names the `starpulse migrate` run holding the write lock of the store `database`, or None when none does."""
+    """Names the `starpulse migrate` run under way on the store `database`, or None when none is.
+
+    The run's pid is read from its marker: a read of `/proc/locks` can miss a held lock while others come and go."""
     if not _announced(database):
         return None
-    for pid in holders(database):
-        for script, verb in pairwise(_argv(pid)):
-            if Path(script).name == "starpulse" and verb == "migrate":
-                return f"starpulse migrate (pid {pid}, {script}) is migrating the store"
+    try:
+        pid = int(Path(_marker(database)).read_text())
+    except OSError, ValueError:  # the marker's holder has not written its pid yet
+        return None
+    for script, verb in pairwise(_argv(pid)):
+        if Path(script).name == "starpulse" and verb == "migrate":
+            return f"starpulse migrate (pid {pid}, {script}) is migrating the store"
     return None
 
 
