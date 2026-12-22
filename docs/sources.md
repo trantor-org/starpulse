@@ -92,12 +92,14 @@ first request, an uncaptured session left out); it is empty for a task with no s
 that receives no telemetry, where `GET /api/tasks/{id}/spend` answers 501. Its columns:
 
 - `task`, `kind`, `size`: the task and its board labels `kind-<kind>` and `size-<n>`, null when it has none.
-- `phase`: `setup`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is the build machine's first `discovery`
-  Stay (`worktree_ready` in older history), the orientation before building; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of
-  those states; `implement` is the rest of what the board machine's Stays hold, rework after review included, and the
-  fixes a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine
-  first moves to a state after `start`, its first gate. A phase with
-  no step and no compaction is not reported.
+- `phase`: `setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`. `setup` is what was spent before the
+  build machine's WORKTREE_READY, plus each session's opening step (its first main-thread request, which writes its base
+  context), a later or fresh session's included, counted in no other phase; `discovery` is the build machine's `discovery` Stays, from WORKTREE_READY to the first
+  edit; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states; `implement` is the rest of
+  what the board machine's Stays hold, rework after review included, all of a task with no WORKTREE_READY, and the fixes
+  a qa round that ended `advised` asked for: what `deliver` holds from the round's end until the deliver machine first
+  moves to a state after `start`, its first gate. A phase with no step and no compaction is not reported.
+- `sessions`: on the `setup` row, the sessions bound to the task; null on every other row.
 - `steps`: model requests, a subagent's included.
 - `input`, `output`, `cache_read`, `cache_write`: the phase's tokens. `wte` weighs them as the provider prices them
   against one uncached input token: a cache write 1.25, a cache read 0.1, an output token 5.

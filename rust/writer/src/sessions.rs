@@ -59,6 +59,19 @@ pub(crate) struct Step {
     cache_read: i64,
     cache_write: i64,
     wte: f64,
+    // The part of the totals above that was a session's opening step; a sender without them had none.
+    #[serde(default)]
+    opening_steps: i64,
+    #[serde(default)]
+    opening_input: i64,
+    #[serde(default)]
+    opening_output: i64,
+    #[serde(default)]
+    opening_cache_read: i64,
+    #[serde(default)]
+    opening_cache_write: i64,
+    #[serde(default)]
+    opening_wte: f64,
 }
 
 /// The UUID the task `key` names, the key itself for one no row holds.
@@ -152,12 +165,20 @@ pub(crate) fn spend(
         transaction
             .prepare_cached(
                 "INSERT INTO task_spend (id, machine_event_id, model, effort, steps, background, input, output, \
-                 cache_read, cache_write, compactions, wte) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+                 cache_read, cache_write, compactions, wte, opening_steps, opening_input, opening_output, \
+                 opening_cache_read, opening_cache_write, opening_wte) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18) \
                  ON CONFLICT (machine_event_id, model, effort) DO UPDATE SET steps = steps + excluded.steps, \
                  background = background + excluded.background, input = input + excluded.input, \
                  output = output + excluded.output, cache_read = cache_read + excluded.cache_read, \
                  cache_write = cache_write + excluded.cache_write, \
-                 compactions = compactions + excluded.compactions, wte = wte + excluded.wte",
+                 compactions = compactions + excluded.compactions, wte = wte + excluded.wte, \
+                 opening_steps = opening_steps + excluded.opening_steps, \
+                 opening_input = opening_input + excluded.opening_input, \
+                 opening_output = opening_output + excluded.opening_output, \
+                 opening_cache_read = opening_cache_read + excluded.opening_cache_read, \
+                 opening_cache_write = opening_cache_write + excluded.opening_cache_write, \
+                 opening_wte = opening_wte + excluded.opening_wte",
             )?
             .execute(params![
                 Uuid::now_v7().to_string(),
@@ -171,7 +192,13 @@ pub(crate) fn spend(
                 step.cache_read,
                 step.cache_write,
                 step.compactions,
-                step.wte
+                step.wte,
+                step.opening_steps,
+                step.opening_input,
+                step.opening_output,
+                step.opening_cache_read,
+                step.opening_cache_write,
+                step.opening_wte
             ])?;
     }
     if let Some(ran) = ran {

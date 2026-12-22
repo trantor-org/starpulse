@@ -6,9 +6,10 @@ which dispatch its session has not ended.
 A binding also says why its session started. A new session is bound by whichever hears it first, its dispatch or its own
 first event, so whoever drives a start keeps the reason in the `state` bucket first, for the binding to take."""
 
+import json
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -25,7 +26,19 @@ from starpulse.event_log.tables import session_tasks
 from starpulse.event_log.writer.client import send
 from starpulse.event_log.writer.writes import BindSession
 
-__all__ = ["bind", "bound", "links", "listed", "newest_dispatch", "ran", "started", "waking", "waking_session", "woken"]
+__all__ = [
+    "bind",
+    "bound",
+    "counts",
+    "links",
+    "listed",
+    "newest_dispatch",
+    "ran",
+    "started",
+    "waking",
+    "waking_session",
+    "woken",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +181,22 @@ def started(engine: Engine, task: str) -> bool:
     found = select(session_tasks.c.session).where(_of(task), session_tasks.c.dispatched_on.is_not(None)).limit(1)
     with engine.connect() as db:
         return db.execute(found).first() is not None
+
+
+#: One statement answering one row: SQLite gives up Python's interpreter lock at each row it steps.
+_COUNTS = (
+    "SELECT json_group_object(task, bound) FROM (SELECT asked.value AS task, count(*) AS bound "
+    f"FROM json_each(:tasks) AS asked CROSS JOIN {session_tasks.name} AS held "
+    f"ON held.task_id = {task_uuid.stored_sql('asked.value')} GROUP BY asked.value)"
+)
+
+
+def counts(engine: Engine, tasks: Collection[str]) -> dict[str, int]:
+    """How many sessions are bound to each of `tasks`, read in one statement."""
+    found = dict.fromkeys(tasks, 0)
+    with engine.connect() as db:
+        held = db.exec_driver_sql(_COUNTS, {"tasks": json.dumps(list(found))}).scalar_one()
+    return found | json.loads(held)
 
 
 def links(engine: Engine, task: str) -> list[dict[str, Any]]:

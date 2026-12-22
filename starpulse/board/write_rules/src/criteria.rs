@@ -22,6 +22,10 @@ fn unmet_answer(entry: &Value) -> bool {
     entry["kind"] == OPERATOR_ANSWER && !truthy(&entry["met"])
 }
 
+fn answered(entry: &Value) -> bool {
+    entry["kind"] == OPERATOR_ANSWER && truthy(&entry["met"])
+}
+
 /// What a write stores over `held`. `entries` replace the held ones of their own kind and gate, `[]` the event waits;
 /// an `ask` not already held unmet adds the unmet `operator_answer` criterion that replaces the earlier one.
 pub fn written(
@@ -37,18 +41,17 @@ pub fn written(
     };
     replaced.retain(|(kind, _)| *kind != PUSHBACK);
     let entries = entries.unwrap_or_default();
-    // only `meet_answer` meets a question: an entry written met is one already held
-    if entries.iter().any(|each| {
-        each["kind"] == OPERATOR_ANSWER
-            && truthy(&each["met"])
-            && !held.iter().any(|was| {
-                was["kind"] == OPERATOR_ANSWER
-                    && truthy(&was["met"])
-                    && was["evidence"] == each["evidence"]
-            })
-    }) {
+    // only `meet_answer` meets a question: a write carries an answered entry exactly as held
+    if entries
+        .iter()
+        .any(|each| answered(each) && !held.contains(each))
+        || held
+            .iter()
+            .any(|was| answered(was) && replaced.contains(&scope(was)) && !entries.contains(was))
+    {
         return Err(
-            "only a recorded operator answer meets an operator_answer criterion".to_owned(),
+            "only a recorded operator answer meets or changes an operator_answer criterion"
+                .to_owned(),
         );
     }
     let mut added: Vec<Value> = entries

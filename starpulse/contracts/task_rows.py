@@ -108,3 +108,9 @@ class SpendRow(_Row):
     wte: float
     compactions: int
     background: int
+    opening_steps: int
+    opening_input: int
+    opening_output: int
+    opening_cache_read: int
+    opening_cache_write: int
+    opening_wte: float
