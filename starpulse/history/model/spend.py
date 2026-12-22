@@ -2,7 +2,7 @@
 
 A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the running totals of the Trajectory points
 inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is the
-first `worktree_ready` Stay of the build machine, the orientation before the first test; `qa`, `deliver` and `review_fix`
+first `discovery` Stay of the build machine (`worktree_ready` in older history), the orientation before building; `qa`, `deliver` and `review_fix`
 are the in-progress machine's Stays of those states, less, in `deliver`, the fixes made after an `advised` qa round and
 before delivery's first gate; `implement` is the rest of what the board machine's Stays hold, those fixes with it. A phase
 with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
@@ -54,6 +54,8 @@ PEER_HOURS = 168.0
 FLAG_RATIO = 3
 #: The phases a task passes through, in order.
 PHASES = ("setup", "implement", "qa", "deliver", "review_fix")
+#: The build states whose first Stay is `setup`; history recorded before `discovery` holds `worktree_ready`.
+_SETUP = ("discovery", "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
 
@@ -137,11 +139,11 @@ def _fixes(
 
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
     """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the build machine's
-    first `worktree_ready`, `qa`, `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
+    first `discovery`, `qa`, `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
     board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a phase with no step and no
     compaction is left out."""
     known = [stay for stay in held if stay["spend"] is not None]
-    first = next((s for s in held if s["machine"] == "build" and s["state"] == "worktree_ready"), None)
+    first = next((s for s in held if s["machine"] == "build" and s["state"] in _SETUP), None)
     own = {"setup": [first] if first in known else []} | {
         name: [s for s in known if machine and s["machine"] == machine and s["state"] == name] for name in _OWN_PHASES
     }
