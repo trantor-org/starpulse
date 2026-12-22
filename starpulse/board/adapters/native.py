@@ -53,16 +53,15 @@ from starpulse.board.adapters.native_writes import (
 )
 from starpulse.board.adapters.task_history import TaskHistory
 from starpulse.board.adapters.task_view import TaskView
-from starpulse.board.model import entry, rules
-from starpulse.board.model.bindings import Policy, Watches, guards_of, waits_of
-from starpulse.board.model.guard import Guard
+from starpulse.board.model import cells
+from starpulse.board.model.bindings import Policy, Watches, waits_of
+from starpulse.board.model.judge import Judge, compiled
 from starpulse.board.model.writes import (
     OPERATOR,
     TASK_ACTOR,
     Written,
 )
 from starpulse.contracts.classification import TaskType
-from starpulse.contracts.pull_urls import NO_FORGE, Changes
 from starpulse.contracts.task_keys import TaskKeys, native_keys
 from starpulse.event_log.tables import pull_requests, task_links
 from starpulse.machine_engine.model.state_roles import StateRoles
@@ -248,6 +247,16 @@ def _warn_actors(settings: Mapping[str, Any]) -> frozenset[str]:
     return frozenset(name.strip() for name in declared)
 
 
+class _Governing:
+    """The rules in force: the ones the board started with, until an attached log's stored policy governs."""
+
+    def __init__(self, held: Callable[[], Any]) -> None:
+        self.held = held
+
+    def __call__(self) -> Any:
+        return self.held()
+
+
 class _Store:
     """The history store the board reads once `start` binds it: its pull requests and links. A board that has not started
     has none."""
@@ -287,7 +296,7 @@ class NativeBoard:
 
     _filing: Filing | None = None
 
-    def __init__(self, settings: Mapping[str, Any], base: Path, changes: Changes = NO_FORGE) -> None:
+    def __init__(self, settings: Mapping[str, Any], base: Path) -> None:
         if hooks := sorted(settings.keys() & _HOOK_KEYS):
             raise ValueError(
                 f"board: hook key(s) {', '.join(hooks)} run no command; bind the behavior in a policy (`PUT /api/policies/<name>`)"
@@ -314,9 +323,9 @@ class NativeBoard:
         view = TaskView()
         matrix = settings.get("default_profiles", {})
 
-        started = _loaded(rows)
-        governing = rules.Governing(lambda: started)
-        guard = Guard(
+        started = compiled(rows)
+        governing = _Governing(lambda: started)
+        guard = Judge(
             governing,
             _state_from(view),
             archived=_archived_from(view),
@@ -324,11 +333,10 @@ class NativeBoard:
             trail_of=_trail_of(store),
             linked=_linked(store),
             types=get_args(TaskType),
-            effects=entry.load(settings["entry"], matrix) if "entry" in settings else (),
+            effects=cells.load(settings["entry"]) if "entry" in settings else (),
             warn_actors=_warn_actors(settings),
             dependencies_of=view.dependencies_of,
             matrix=matrix,
-            changes=changes,
         )
 
         project = project_board(root, settings, base, _statuses(states))
@@ -339,9 +347,11 @@ class NativeBoard:
         gate = replace(
             guard,
             waiting=roles.waiting,
+            done=roles.done,
             ready=spelled.get(roles.ready or "", ""),
             holders=shelf.holders,
-            key_of=roles.key_of,
+            names=roles.names(),
+            statuses=dict(spelled),
         )
 
         def assign(task: str, model: str, effort: str | None, /, actor: str = OPERATOR) -> Written:
@@ -418,7 +428,7 @@ class NativeBoard:
         )
         self._governing, self._started, self._guard, self._complete = governing, started, guard, complete
         self._machines, self._cues = project.machines, project.cues
-        self._standing = _standing(replace(guard, key_of=roles.key_of), view)
+        self._standing = _standing(replace(guard, names=roles.names()), view)
         self._read = _served(view, docs_index, spelled, roles.done, archived=False, waiting=roles.waiting)
         self._read_archived = _served(view, docs_index, spelled, roles.done, archived=True)
         self._writer = reopening(completing(history.recorded(_writer(shelf, roles, gate), moves=True)))
@@ -474,7 +484,7 @@ class NativeBoard:
         self._doc_index.engine = log.engine
         self._history.attach(log.engine, drawn=drawn)
         self._governing.held = policy_store.current(
-            log, self._started, _loaded
+            log, self._started, compiled
         )  # a policy write governs with no reload
         if isinstance(watched := self.waits, Watches):  # a board with no machine file watches nothing
             watched.read = policy_store.current(
@@ -694,7 +704,3 @@ class NativeBoard:
         """Move an open doc's file to `folder` (a path of plain names under `docs/`, `docs/` itself when blank), keeping
         its name. A doc that is archived, or whose destination file exists, is refused."""
         return self._move_doc(doc, folder)
-
-
-def _loaded(held: Policy | None) -> tuple[rules.Rule, ...]:
-    return rules.load(guards_of(held) if held is not None else [])

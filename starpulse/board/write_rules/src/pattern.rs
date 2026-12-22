@@ -6,9 +6,11 @@
 //! matched through a stand-in of the class Python gives each one, and what matched is read from the text itself.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::iter::Peekable;
+use std::ops::Deref;
 use std::str::Chars;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::{Regex, RegexBuilder};
 
@@ -27,7 +29,25 @@ struct Flags {
     multiline: bool,
 }
 
-pub struct Pattern {
+/// Patterns already built, kept as Python's `re` keeps its own: a rule asks for its pattern at every judgment, and
+/// building one costs far more than matching it.
+static BUILT: LazyLock<Mutex<HashMap<String, Pattern>>> = LazyLock::new(Mutex::default);
+/// How many of them are kept, as many as Python's `re` keeps.
+const KEPT: usize = 512;
+
+/// Shared by every holder of one source, so the engine's lazily built search caches are kept with it.
+#[derive(Clone)]
+pub struct Pattern(Arc<Compiled>);
+
+impl Deref for Pattern {
+    type Target = Compiled;
+
+    fn deref(&self) -> &Compiled {
+        &self.0
+    }
+}
+
+pub struct Compiled {
     regex: Regex,
     /// The same pattern refusing an empty match, for the place where one was just found.
     consuming: Option<Regex>,
@@ -36,6 +56,20 @@ pub struct Pattern {
 
 impl Pattern {
     pub fn new(source: &str) -> Result<Self, String> {
+        let held = || BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = held().get(source) {
+            return Ok(found.clone());
+        }
+        let made = Self::build(source)?;
+        let mut held = held();
+        if held.len() >= KEPT {
+            held.clear();
+        }
+        held.insert(source.to_owned(), made.clone());
+        Ok(made)
+    }
+
+    fn build(source: &str) -> Result<Self, String> {
         let stand_ins = StandIns {
             literals: source.chars().filter(|letter| !letter.is_ascii()).collect(),
         };
@@ -50,12 +84,12 @@ impl Pattern {
                 .build()
                 .map_err(|error| error.to_string())
         };
-        Ok(Self {
+        Ok(Self(Arc::new(Compiled {
             regex: built(false)?,
             // the engine refuses to build one for a pattern that only ever matches empty
             consuming: built(true).ok(),
             stand_ins,
-        })
+        })))
     }
 
     pub fn is_match(&self, text: &str) -> Result<bool, String> {

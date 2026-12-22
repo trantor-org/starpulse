@@ -15,7 +15,7 @@ from starpulse.actor.adapters.inbound.task_actor_shared import (
     logger,
 )
 from starpulse.actor.model import TaskTouched, Trigger, derivation
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.board.model.bindings import Watches
 from starpulse.history.adapters.outbound import sieve
 from starpulse.pulls.adapters.inbound.task_memory import digest
@@ -119,7 +119,7 @@ class RecordsMixin:
             if repaired:
                 self._memory.keep(name, lint_held=None, refused=None)
             rearmed = agent["state"] in self._timed_lanes and tuple(
-                criteria.expect_dates(agent["start_criteria"])
+                start_criteria.expect_dates(agent["start_criteria"])
             ) != self._open.dates.get(name, ())
             waits = self._waits.get(agent["state"], {})
             pushable = not remembered and bool(_COMMENTED.intersection(waits))  # a comment leaves the view as it was
@@ -203,7 +203,7 @@ class RecordsMixin:
         held = self._memory.of(name).get("lint_held")
         if held is not None and held != digest(_lint_record(agent)):
             return False
-        if agent["state"] in self._timed_lanes and tuple(criteria.expect_dates(agent["start_criteria"])) != (
+        if agent["state"] in self._timed_lanes and tuple(start_criteria.expect_dates(agent["start_criteria"])) != (
             self._open.dates.get(name, ())
         ):
             return False

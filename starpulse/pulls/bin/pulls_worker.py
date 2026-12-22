@@ -110,6 +110,11 @@ class Delivery:
         if actor := self._actor:
             actor.merge_received(received_at)
 
+    def turn_end(self, stop: dict[str, Any]) -> dict[str, Any]:
+        """The running task actor's answer to a turn end (`TaskActor.turn_end`); declared when none runs."""
+        actor = self._actor
+        return actor.turn_end(stop) if actor else {"declared": True}
+
     def reload(self, path: Path, load: Callable[[Path | None], PullsConfig]) -> None:
         """Re-read `path`. An invalid config is logged and the running loops kept; a changed Delivery block takes them
         down and builds them again from the new config, and one the new config cannot build leaves the old config's
@@ -201,6 +206,7 @@ def start(
             machines=feed.machines,
             board=board,
             tasks_for=links.tasks_for,
+            turn_end=delivery.turn_end,
         )
     loops.append(delivery)
     delivery.start()

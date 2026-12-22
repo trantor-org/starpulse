@@ -15,6 +15,7 @@ __all__ = [
     "NO_PROGRESS",
     "RESTART_CHECKPOINT",
     "SPENT_NUDGE",
+    "SPENT_REFUSAL",
     "SPENT_RESUME",
     "pause_reason",
     "render",
@@ -25,8 +26,10 @@ __all__ = [
 SPENT_NUDGE = "it settled idle again after its one nudge"
 #: The blocker of its ask for a holder whose session ended again after its one resume with no progress.
 SPENT_RESUME = "its session ended again after its one resume with no progress"
+#: The blocker of its ask for a holder that ended a turn again, with no progress, after its stop was refused.
+SPENT_REFUSAL = "it ended its turn again with nothing declared and no progress"
 #: The blocker openings of the actor's no-progress asks: each asks only whether anyone is working on the task.
-NO_PROGRESS = (SPENT_NUDGE, SPENT_RESUME)
+NO_PROGRESS = (SPENT_NUDGE, SPENT_RESUME, SPENT_REFUSAL)
 
 
 def _one_line(text: str) -> str:

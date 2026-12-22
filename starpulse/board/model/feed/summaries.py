@@ -12,7 +12,7 @@ from starpulse.board.model.feed.views import ViewMethods, _project, assigned
 from starpulse.event_log.readmodel.hot_sql import CARD_JSON, Selection, Shape
 
 if TYPE_CHECKING:  # annotation only
-    from starpulse.board.model.entry import Budgets, Cells
+    from starpulse.board.model.cells import Budgets, Cells
     from starpulse.machine_engine.model.state_roles import StateRoles
 
 

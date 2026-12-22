@@ -1,0 +1,298 @@
+//! The Board's write rules for Python's lane verdicts. Documents cross as JSON text, the form the writer is sent, and
+//! what a rule reads beyond them is asked of the caller's `board`: this module opens no store.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use pyo3::call::PyCallArgs;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use starpulse_board::guard::{self, Config, Task};
+use starpulse_board::rules::Board;
+use starpulse_board::{ask_rules, criteria, entry, readable};
+
+fn parsed<T: DeserializeOwned>(text: &str) -> PyResult<T> {
+    serde_json::from_str(text).map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
+fn spelled(value: &impl Serialize) -> PyResult<String> {
+    serde_json::to_string(value).map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
+/// The caller's reads; the first one that raises is kept and raised once the judgement ends.
+struct Reads<'a, 'py> {
+    board: &'a Bound<'py, PyAny>,
+    config: &'a Config,
+    failed: RefCell<Option<PyErr>>,
+}
+
+impl<'py> Reads<'_, 'py> {
+    fn read<T>(&self, name: &str, args: impl PyCallArgs<'py>) -> T
+    where
+        T: Default + for<'a> FromPyObject<'a, 'py>,
+    {
+        let found = self.board.call_method1(name, args);
+        self.kept(found.and_then(|found| found.extract().map_err(Into::into)))
+    }
+
+    fn kept<T: Default>(&self, read: PyResult<T>) -> T {
+        read.unwrap_or_else(|error| {
+            self.failed.borrow_mut().get_or_insert(error);
+            T::default()
+        })
+    }
+
+    fn done<T>(self, judged: Result<T, String>) -> PyResult<T> {
+        match self.failed.into_inner() {
+            Some(error) => Err(error),
+            None => judged.map_err(PyValueError::new_err),
+        }
+    }
+}
+
+impl Board for Reads<'_, '_> {
+    fn state_of(&self, task: &str) -> Option<String> {
+        self.read("state_of", (task,))
+    }
+
+    fn key_of(&self, name: &str) -> String {
+        self.config.key_of(name)
+    }
+
+    fn archived(&self, task: &str) -> bool {
+        self.read("archived", (task,))
+    }
+
+    fn holders(&self, field: &str, value: &str) -> Vec<String> {
+        self.read("holders", (field, value))
+    }
+
+    fn dependencies_of(&self, ids: &[String]) -> HashMap<String, Vec<String>> {
+        self.read("dependencies_of", (ids.to_vec(),))
+    }
+
+    fn matrix(&self) -> &Value {
+        &self.config.matrix
+    }
+
+    fn linked(&self, uuid: &str) -> Vec<(String, String, i64)> {
+        self.read("linked", (uuid,))
+    }
+
+    fn pull_of(&self, repo: &str, number: i64) -> Option<Value> {
+        let found: Option<String> = self.read("pull_of", (repo, number));
+        found.and_then(|text| self.kept(parsed(&text).map(Some)))
+    }
+
+    fn trail_of(&self, machine: &str, task: &str) -> Vec<Value> {
+        let found: String = self.read("trail_of", (machine, task));
+        if found.is_empty() {
+            return Vec::new();
+        }
+        self.kept(parsed(&found))
+    }
+}
+
+fn task(front: &str, body: &str) -> PyResult<Task> {
+    Ok(Task {
+        front: parsed(front)?,
+        body: body.to_owned(),
+    })
+}
+
+/// A policy's write rules, compiled from its bindings.
+#[pyclass(frozen, module = "_starpulse_board")]
+struct Rules(guard::Rules);
+
+#[pymethods]
+impl Rules {
+    #[new]
+    fn new(bindings: &str) -> PyResult<Self> {
+        guard::Rules::load(&parsed::<Vec<Value>>(bindings)?)
+            .map(Self)
+            .map_err(PyValueError::new_err)
+    }
+
+    /// The verdict on the write of `front` over `earlier` (none for a create) by `actor`, as JSON.
+    #[expect(clippy::too_many_arguments, reason = "the parts of one write")]
+    fn judge(
+        &self,
+        config: &str,
+        board: &Bound<'_, PyAny>,
+        earlier: Option<(&str, &str)>,
+        front: &str,
+        body: &str,
+        typed: &str,
+        actor: &str,
+    ) -> PyResult<String> {
+        let config: Config = parsed(config)?;
+        let earlier = earlier.map(|(front, body)| task(front, body)).transpose()?;
+        let reads = Reads {
+            board,
+            config: &config,
+            failed: RefCell::new(None),
+        };
+        let judged = self.0.judge(
+            &config,
+            &reads,
+            earlier.as_ref(),
+            task(front, body)?,
+            &parsed(typed)?,
+            actor,
+        );
+        let (verdict, _) = reads.done(judged)?;
+        spelled(&verdict)
+    }
+
+    /// The move update of the rule that refuses moving the task to `lane`, as JSON; None when none does.
+    fn standing(
+        &self,
+        config: &str,
+        board: &Bound<'_, PyAny>,
+        front: &str,
+        body: &str,
+        lane: &str,
+    ) -> PyResult<Option<String>> {
+        let config: Config = parsed(config)?;
+        let reads = Reads {
+            board,
+            config: &config,
+            failed: RefCell::new(None),
+        };
+        let found = self.0.standing(&config, &reads, &task(front, body)?, lane);
+        reads.done(found)?.as_ref().map(spelled).transpose()
+    }
+
+    /// What the first `readable` rule finds broken in the description, or "".
+    fn readable(&self, front: &str, body: &str) -> PyResult<String> {
+        self.0
+            .readable(&task(front, body)?)
+            .map_err(PyValueError::new_err)
+    }
+}
+
+/// A description template a `readable` primitive judges by.
+#[pyclass(frozen, module = "_starpulse_board")]
+struct Template(readable::Template);
+
+#[pymethods]
+impl Template {
+    #[new]
+    fn new(spec: &str, place: &str) -> PyResult<Self> {
+        readable::parse(&parsed::<Map<String, Value>>(spec)?, place)
+            .map(Self)
+            .map_err(PyValueError::new_err)
+    }
+
+    fn judged(&self, body: &str) -> String {
+        readable::judged(&self.0, body)
+    }
+
+    fn broken(&self, body: &str) -> String {
+        readable::broken(&self.0, body)
+    }
+}
+
+/// `front` once the effects of the lane it enters from `earlier` have filled it.
+#[pyfunction]
+#[pyo3(signature = (config, front, earlier, criteria))]
+fn entered(
+    config: &str,
+    front: &str,
+    earlier: Option<&str>,
+    criteria: Option<Vec<String>>,
+) -> PyResult<String> {
+    let config: Config = parsed(config)?;
+    let earlier: Option<Map<String, Value>> = earlier.map(parsed).transpose()?;
+    let criteria: Option<Vec<Value>> =
+        criteria.map(|texts| texts.into_iter().map(Value::from).collect());
+    spelled(&config.entered(&parsed(front)?, earlier.as_ref(), criteria.as_deref()))
+}
+
+#[pyfunction]
+fn default_cell(task: &str, matrix: &str) -> PyResult<String> {
+    spelled(&entry::default_cell(&parsed(task)?, &parsed(matrix)?))
+}
+
+#[pyfunction]
+fn frozen_refusal(earlier: Option<&str>, front: &str, actor: &str) -> PyResult<Option<String>> {
+    let earlier = earlier.map(|front| task(front, "")).transpose()?;
+    Ok(guard::frozen_refusal(
+        earlier.as_ref(),
+        &parsed(front)?,
+        actor,
+    ))
+}
+
+#[pyfunction]
+#[pyo3(signature = (held, entries, ask, now))]
+fn written(held: &str, entries: Option<&str>, ask: Option<&str>, now: f64) -> PyResult<String> {
+    let held: Vec<Value> = parsed(held)?;
+    let entries: Option<Vec<Value>> = entries.map(parsed).transpose()?;
+    let ask: Option<Value> = ask.map(parsed).transpose()?;
+    let stored = criteria::written(&held, entries.as_deref(), ask.as_ref(), now)
+        .map_err(PyValueError::new_err)?;
+    spelled(&stored)
+}
+
+#[pyfunction]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "PyO3 hands the list over by value"
+)]
+fn stop_entries(conditions: Vec<String>) -> PyResult<String> {
+    spelled(&criteria::stop_entries(&conditions))
+}
+
+#[pyfunction]
+fn cleared_stops(entries: &str) -> PyResult<String> {
+    spelled(&criteria::cleared_stops(&parsed::<Vec<Value>>(entries)?))
+}
+
+#[pyfunction]
+fn withdrawn(entries: &str) -> PyResult<String> {
+    spelled(&criteria::withdrawn(&parsed::<Vec<Value>>(entries)?))
+}
+
+#[pyfunction]
+fn meet_answer(held: &str, answer: &str) -> PyResult<String> {
+    let met = criteria::meet_answer(&parsed::<Vec<Value>>(held)?, &parsed(answer)?)
+        .map_err(PyValueError::new_err)?;
+    spelled(&met)
+}
+
+/// The field and reason of the first rule a park's `ask` breaks for `task`, else None.
+#[pyfunction]
+fn ask_refusal(ask: &str, task: &str) -> PyResult<Option<(&'static str, &'static str)>> {
+    ask_rules::refusal(&parsed(ask)?, &parsed(task)?).map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+fn section_items(body: &str, name: &str) -> Vec<String> {
+    readable::section_items(body, name)
+}
+
+/// The module's name is the interface's, `_starpulse_board.pyi`.
+#[pymodule(name = "_starpulse_board")]
+fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<Rules>()?;
+    module.add_class::<Template>()?;
+    for function in [
+        wrap_pyfunction!(entered, module)?,
+        wrap_pyfunction!(default_cell, module)?,
+        wrap_pyfunction!(frozen_refusal, module)?,
+        wrap_pyfunction!(written, module)?,
+        wrap_pyfunction!(stop_entries, module)?,
+        wrap_pyfunction!(cleared_stops, module)?,
+        wrap_pyfunction!(withdrawn, module)?,
+        wrap_pyfunction!(meet_answer, module)?,
+        wrap_pyfunction!(ask_refusal, module)?,
+        wrap_pyfunction!(section_items, module)?,
+    ] {
+        module.add_function(function)?;
+    }
+    Ok(())
+}

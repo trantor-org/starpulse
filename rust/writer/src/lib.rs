@@ -3,7 +3,7 @@
 
 #![cfg(unix)]
 
-use starpulse_board::{board, criteria, guard, links, pattern, readable, rules, task_write};
+use starpulse_board::{board, guard, links, pattern, rules, task_write};
 use starpulse_engine::refusal;
 
 mod activation;

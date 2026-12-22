@@ -21,7 +21,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from starpulse.board.model import lane_writes
-from starpulse.board.model.entry import keyed
+from starpulse.board.model.cells import keyed
 from starpulse.board.model.markdown import ARCHIVED_PREFIX
 from starpulse.board.model.writes import (
     OPERATOR,

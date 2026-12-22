@@ -6,8 +6,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound import task_actor_shared as shared
+from starpulse.actor.adapters.inbound.task_actor_owner import waits_on_its_sender
 from starpulse.actor.adapters.inbound.task_actor_shared import _ASK, _LAUNCH, _RETRY, _ROOM, BLOCKED, logger
-from starpulse.actor.model import TaskTouched, Trigger
+from starpulse.actor.model import TaskTouched, Trigger, derivation
 from starpulse.actor.model.effects import TELL_HOLDER, effects_of
 from starpulse.board.adapters.holder_idle import HARNESS_MACHINE
 from starpulse.board.model.writes import locked
@@ -119,7 +120,8 @@ class StartMixin:
         waiting = start_requests.waiting(self._state)
         refused = self._capacity.refusals(waiting)
         for name, row in sorted(waiting.items(), key=lambda item: item[1]["at"]):
-            if name in refused and row["verb"] != _ASK and not self._resume_answered(name, row):
+            judged = row["verb"] == _ASK or waits_on_its_sender(row)
+            if name in refused and not judged and not self._resume_answered(name, row):
                 self._await_headroom(refused[name][0])
                 continue
             with self._hooks.lock:
@@ -147,7 +149,8 @@ class StartMixin:
             return
         if row["verb"] in _KEPT and name in self._retries.owed:
             return  # its retry sends it
-        if row["verb"] != _ASK and (refused := self._capacity.refused(name, row["slot"])):
+        judged = row["verb"] == _ASK or waits_on_its_sender(row)
+        if not judged and (refused := self._capacity.refused(name, row["slot"])):
             self._await_headroom(refused[0])
             return  # still no room: it keeps its place
         blocked: set[str] = set()
@@ -323,13 +326,18 @@ class StartMixin:
         if self._alive(name):
             self._stop_waiting(name)  # a live session holds it: nothing to start
             return
-        if not self._room(name, _PICK, keep=True):
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+        owner = agent if agent is not None and self._owns_alert(agent) else None
+        if owner is None:
+            if not self._room(name, _PICK, keep=True):
+                return
+        elif not self._owner_due(name, owner, row["at"]):
             return
-        if self._attempt(
-            name,
-            lambda: session_start(name, "Start", ""),
-            lambda: self._send_pick(name),
-        ):
+        if self._attempt(name, lambda: session_start(name, "Start", ""), lambda: self._send_pick(name)):
+            if owner is not None:
+                with self._lock:
+                    self._memory.keep(name, owner_started=derivation.entered(owner))
             self._stop_waiting(name)
 
     def _send_ask(self: TaskActor, name: str) -> None:

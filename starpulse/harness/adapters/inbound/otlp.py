@@ -23,6 +23,10 @@ POST /v1/hooks/limit
                 a Claude Code `StopFailure` hook's report that a session stopped on its account's usage limit, as JSON:
                 the `task`, `session` and the epoch `until` the account is full to. Answers 200 `{}`; a body that is
                 not a JSON object is 400.
+POST /v1/hooks/turn-end
+                a `Stop` hook's input as JSON, asked before the turn ends. Answers 200 with the task actor's
+                `{"declared": true}`, or `{"declared": false, "missing": <text>}` for a stop to refuse; declared when no
+                actor runs or it fails.
 GET  /healthz   200 `ok`
 """
 
@@ -64,6 +68,7 @@ SETTLED = "settled"
 LOGS = "/v1/logs"
 STOP = "/v1/hooks/stop"
 LIMIT = "/v1/hooks/limit"
+TURN_END = "/v1/hooks/turn-end"
 #: The fields of a background task the settle keeps.
 BACKGROUND_FIELDS = ("id", "type", "status", "command")
 #: The slash commands whose `user_prompt` ends the session rather than starting a turn, so it reads as a reply: no later
@@ -205,10 +210,11 @@ def routes(
     ingest: Callable[[list[LogEvent]], None],
     on_export: Callable[[bytes], object] | None = None,
     limited: Callable[[dict[str, Any]], object] | None = None,
+    turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[tuple[str, str], Callable[[BaseHTTPRequestHandler], tuple[int, str, bytes]]]:
     """The routes of the module docstring by method and path, each reading its request and returning the status, content
-    type and body to reply with: they parse each logs export and hand its events to `ingest`, one call per POST, and each
-    usage-limit report to `limited`.
+    type and body to reply with: they parse each logs export and hand its events to `ingest`, one call per POST, each
+    usage-limit report to `limited` and each turn end to `turn_end`, whose answer is the reply.
 
     `on_export`, when given, is called with each logs export's decoded body before `ingest`, and publishes it to the
     intake stream: `Unavailable` answers 503 and `Rejected` 413, and nothing is ingested, so the exporter's retry
@@ -244,6 +250,14 @@ def routes(
             except Exception:
                 log.exception("consumer failed on a usage-limit report")
             return answered(200)
+        if request.path == TURN_END:
+            answer: dict[str, Any] = {"declared": True}
+            try:
+                if turn_end is not None:
+                    answer = turn_end(payload)
+            except Exception:
+                log.exception("consumer failed on a turn end")
+            return answered(200, json.dumps(answer).encode())
         logs = request.path == LOGS
         events = (parse if logs else parse_stop)(payload)
         if on_export is not None and logs:
@@ -262,7 +276,7 @@ def routes(
         return answered(200)
 
     return {
-        **{("POST", path): post for path in (LOGS, STOP, LIMIT)},
+        **{("POST", path): post for path in (LOGS, STOP, LIMIT, TURN_END)},
         ("GET", "/healthz"): lambda _request: (200, "text/plain", b"ok"),
     }
 

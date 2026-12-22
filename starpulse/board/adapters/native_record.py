@@ -21,7 +21,7 @@ from starpulse.board.adapters.native_scan import (
     _strings,
     assigned_fields,
 )
-from starpulse.board.model import criteria
+from starpulse.board.model import start_criteria
 from starpulse.board.model.claims import assignee_of
 from starpulse.board.model.writes import FLAGGED, HELD, MERGE_EVIDENCE, OPERATOR
 from starpulse.contracts.classification import ALLOWED
@@ -179,7 +179,7 @@ def _live_criteria(record: dict[str, Any], lane: str, done: str | None, waiting:
         return []
     if waiting is None or lane == waiting:
         return record["start_criteria"]
-    return [each for each in record["start_criteria"] if each["kind"] not in criteria.WAITS]
+    return [each for each in record["start_criteria"] if each["kind"] not in start_criteria.WAITS]
 
 
 def _record_of(text: str) -> dict[str, Any]:
@@ -221,7 +221,7 @@ def _record_in(frontmatter: dict, body: str) -> dict[str, Any]:
         "modifiedFiles": list(_strings(frontmatter.get("modified_files"))),
         "description": description,
         "startCriteria": list(frontmatter.get("start_criteria") or []),
-        "start_criteria": criteria.authored(frontmatter.get("start_criteria") or []),
+        "start_criteria": start_criteria.authored(frontmatter.get("start_criteria") or []),
         "plan": _section(_PLAN, body),
         "notes": notes,
         "finalSummary": _section(_FINAL_SUMMARY, body),
@@ -376,7 +376,7 @@ def _storing(frontmatter: Mapping[str, Any], changes: Mapping[str, Any]) -> Mapp
     if not ask and "startCriteria" not in changes:
         return changes
     held = frontmatter.get("start_criteria") or []
-    return {**changes, "startCriteria": criteria.written(held, changes.get("startCriteria"), ask)}
+    return {**changes, "startCriteria": start_criteria.written(held, changes.get("startCriteria"), ask)}
 
 
 def _append_notes(body: str, text: str) -> str:
@@ -402,7 +402,7 @@ def _dump(frontmatter: Mapping[str, Any]) -> str:
 
 
 def _pushbacks(frontmatter: Mapping[str, Any]) -> int:
-    return sum(each["kind"] == criteria.PUSHBACK for each in frontmatter.get("start_criteria") or [])
+    return sum(each["kind"] == start_criteria.PUSHBACK for each in frontmatter.get("start_criteria") or [])
 
 
 @cache
@@ -561,7 +561,7 @@ def _record_from(row: Mapping[str, Any], spelled: Mapping[str, str]) -> dict[str
         "modifiedFiles": list(row["modified_files"]),
         "description": row["description"],
         "startCriteria": [dict(each) for each in row["start_criteria"]],
-        "start_criteria": criteria.authored(row["start_criteria"]),
+        "start_criteria": start_criteria.authored(row["start_criteria"]),
         "plan": row["plan"],
         "notes": row["notes"],
         "finalSummary": row["final_summary"],

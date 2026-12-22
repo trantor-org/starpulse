@@ -351,12 +351,13 @@ pub(crate) fn loaded(
     let enabled = enabled
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    // a version written twice joins twice, maybe spelled differently: one row a policy
     let mut governing = db.prepare(
-        "SELECT DISTINCT p.name, v.document FROM policies p JOIN policy_versions v \
-         ON v.policy_id = p.id AND v.hash = p.hash ORDER BY p.name",
+        "SELECT v.document FROM policies p JOIN policy_versions v \
+         ON v.policy_id = p.id AND v.hash = p.hash GROUP BY p.name ORDER BY p.name",
     )?;
     let governing = governing
-        .query_map([], |row| row.get::<_, String>(1))?
+        .query_map([], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let running: Vec<(String, Value)> = governing
         .into_iter()

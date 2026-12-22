@@ -16,20 +16,22 @@ of a lane move (`to`, `from`) an actor in `warned_actors` breaks are returned in
 """
 
 import itertools
+import json
 import re
 from collections import Counter
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-from starpulse.board.model import criteria, entry, readable
-from starpulse.board.model.entry import Cells, keyed
+import _starpulse_board
+
+from starpulse.board.model import start_criteria
+from starpulse.board.model.cells import Cells, default_cell, keyed
 from starpulse.contracts.classification import from_labels
 from starpulse.contracts.pull_urls import NO_FORGE, Changes, pull_at, pull_url
 
 __all__ = [
-    "Governing",
     "Record",
     "Rule",
     "Verdict",
@@ -214,7 +216,9 @@ def _field(spec: Mapping[str, Any], where: str) -> Primitive:
         value = record.front.get(name)
         if name == "start_criteria" and isinstance(value, list):  # a rule on Start Criteria judges what a task waits on
             value = [
-                each for each in value if not isinstance(each, dict) or each.get("kind", "event") in criteria.WAITS
+                each
+                for each in value
+                if not isinstance(each, dict) or each.get("kind", "event") in start_criteria.WAITS
             ]
         values = _values(value)
         found = [
@@ -523,7 +527,7 @@ def _matrix_profile(spec: Mapping[str, Any], where: str) -> Primitive:
     _unknown(spec, set(), where, "matrix_profile")
 
     def holds(record: Record) -> bool:
-        cell = entry.default_cell(record.front, record.matrix)
+        cell = default_cell(record.front, record.matrix)
         return not cell or all(record.front.get(part) == cell.get(part) for part in ("model", "effort"))
 
     return holds
@@ -682,12 +686,12 @@ _VERDICTS_KEPT = 2048
 class _Readable:
     """A `readable` primitive: holds when the description reads well, and `broken` says what it found otherwise."""
 
-    def __init__(self, template: readable.Template) -> None:
+    def __init__(self, template: _starpulse_board.Template) -> None:
         self._template = template
-        self._verdict = lru_cache(maxsize=_VERDICTS_KEPT)(lambda body: readable.broken(template, body))
+        self._verdict = lru_cache(maxsize=_VERDICTS_KEPT)(template.broken)
 
     def _judged(self, record: Record) -> str:
-        return readable.judged(self._template, record.body)
+        return self._template.judged(record.body)
 
     def broken(self, record: Record) -> str:
         """What the body breaks, remembered per body: the verdict depends on the template and the text alone."""
@@ -701,7 +705,7 @@ class _Readable:
 
 
 def _readable(spec: Mapping[str, Any], where: str) -> Primitive:
-    return _Readable(readable.parse(spec, where))
+    return _Readable(_starpulse_board.Template(json.dumps(dict(spec), default=str), where))
 
 
 #: The combinators: how many of the nested primitives, of `total`, must hold.
@@ -810,22 +814,6 @@ def load(declared: object) -> tuple[Rule, ...]:
             )
         )
     return tuple(rules)
-
-
-class Governing(Sequence[Rule]):
-    """The board's rules as they govern now: each reading asks `held`, which a board replaces once it has an event log."""
-
-    def __init__(self, held: Callable[[], tuple[Rule, ...]]) -> None:
-        self.held = held
-
-    def __getitem__(self, index: Any) -> Any:
-        return self.held()[index]
-
-    def __len__(self) -> int:
-        return len(self.held())
-
-    def __iter__(self) -> Iterator[Rule]:
-        return iter(self.held())  # one judgement's rules, whole, though a policy is written as they are read
 
 
 class Verdict(NamedTuple):

@@ -87,11 +87,12 @@ def start(
     machines: Mapping[str, dict] | None = None,
     board: NativeBoard | None = None,
     tasks_for: Callable[[str, int], Sequence[str]] | None = None,
+    turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> None:
     """Serve the receiver until `stop` is set, which closes it and ends the consumers; with no `github` table it deletes the
     adapter's consumers too, and with neither a `claude_code` nor a `job` or `deploy` table either it opens no receiver.
     `machines` are the machines the `deploy` adapter's events are checked against; `board` and `tasks_for` mirror the
-    `merge_label` of a pull request onto its tasks. Raises `ValueError` without the
+    `merge_label` of a pull request onto its tasks; `turn_end` answers a session ending its turn. Raises `ValueError` without the
     `github` adapter's secret in the environment. The receiver opens on a thread of its own, which tries again every
     `RETRY_S` while the NATS server does not answer or the address is taken,
     so the worker's other loops run meanwhile and a server that starts after the worker costs a wait, not a restart."""
@@ -132,6 +133,7 @@ def start(
                     held,
                     machines or {},
                     labelled,
+                    turn_end,
                 )
             except (Unavailable, OSError) as exc:
                 log.warning("intake start: the receiver is not open yet (%s); trying again in %.0f s", exc, RETRY_S)
@@ -173,6 +175,7 @@ def _serve(
     listening: socket.socket | None = None,
     machines: Mapping[str, dict] | None = None,
     labelled: Callable[[str, int, str, bool], None] | None = None,
+    turn_end: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> None:
     """Open the receiver and its consumers once. Raises `OSError` when the address is taken and `Unavailable` while the
     NATS server does not answer."""
@@ -181,7 +184,7 @@ def _serve(
     routes, exposition = None, str
     if config.claude_code:
         export, end = publisher(url, config.analytics.eval_attribute)
-        routes = claude_code.configured(config, events, export, end, buckets.state(config))
+        routes = claude_code.configured(config, events, export, end, buckets.state(config), turn_end)
         # the fold in the `contexts` child counts the step series: they are read from the files `serve`'s children share
         exposition = worker_metrics.metrics_of(only=worker_metrics.families(step_seconds.exposition().decode()))
     adapters: list[Adapter] = [*_producers(config, events, machines or {})]

@@ -1,4 +1,4 @@
-//! The `readable` primitive of `starpulse.board.model.readable`: whether a description follows a template. The verdict
+//! The `readable` primitive: whether a description follows a template. The verdict
 //! is the first broken rule with its line in the description, or "" when it reads well.
 
 use std::collections::HashMap;
@@ -57,7 +57,7 @@ struct BlastRadius {
     rollback_at: u64,
 }
 
-pub(crate) struct Template {
+pub struct Template {
     headings: Vec<Heading>,
     commands: Vec<String>,
     max_paths: Option<u64>,
@@ -136,7 +136,7 @@ fn strings(spec: &Map<String, Value>, key: &str, refusal: &str) -> Result<Vec<St
 }
 
 /// The template a `readable` primitive declares, or what it cannot read.
-pub(crate) fn parse(spec: &Map<String, Value>, place: &str) -> Result<Template, String> {
+pub fn parse(spec: &Map<String, Value>, place: &str) -> Result<Template, String> {
     let spec = Value::Object(spec.clone());
     let spec = table(
         &spec,
@@ -303,7 +303,8 @@ impl<'a> Fences<'a> {
 }
 
 /// The description in `body` without the `board_written` sections, which the board writes and no template judges.
-pub(crate) fn judged(template: &Template, body: &str) -> String {
+#[must_use]
+pub fn judged(template: &Template, body: &str) -> String {
     let mut kept = String::new();
     let (mut open_block, mut skipping) = (Fences::default(), false);
     for line in lines(description(body)) {
@@ -585,7 +586,8 @@ pub fn section_items(body: &str, name: &str) -> Vec<String> {
 }
 
 /// The first rule the description in `body` breaks, with its line in the description, or "" when it reads well.
-pub(crate) fn broken(template: &Template, body: &str) -> String {
+#[must_use]
+pub fn broken(template: &Template, body: &str) -> String {
     let text = judged(template, body);
     let (preamble, found) = sections(&text);
     if let Some(stray) = preamble

@@ -83,6 +83,7 @@ class StartupMixin:
                     self._rearm(agent["id"], memories.get(agent["id"]))
                 self._arm_phase(agent["id"], agent)  # its deadline is in memory, and no fact need come to derive it
                 self._arm_silence(agent["id"], agent)
+                self._owner_ready(agent)
         self.indexed.set()
         try:
             self.block_waiting([agent["id"] for agent in tasks if agent["state"] == self._feed.roles.waiting])

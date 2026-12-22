@@ -1,5 +1,5 @@
 //! `starpulse-writer --judge`: what the writer makes of records handed in whole, or of task writes over a store it only
-//! reads, so the parity tests read its verdicts beside Python's.
+//! reads, so a test reads its verdicts beside Python's.
 
 use std::collections::HashMap;
 
@@ -7,9 +7,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::criteria;
 use crate::pattern::Pattern;
-use crate::readable;
 use crate::rules::{self, Board, Record};
 use crate::store;
 use crate::task_write::TaskWrite;
@@ -30,14 +28,6 @@ enum Request {
     Writes {
         store: String,
         writes: Vec<Judging>,
-    },
-    Criteria {
-        held: Vec<Value>,
-        entries: Option<Vec<Value>>,
-        ask: Option<Value>,
-        answer: Map<String, Value>,
-        description: String,
-        now: f64,
     },
 }
 
@@ -207,28 +197,6 @@ pub fn judge(request: &str) -> Result<String, serde_json::Error> {
             store,
             writes: asked,
         } => writes(&store, &asked).unwrap_or_else(|refused| json!({ "refused": refused })),
-        Request::Criteria {
-            held,
-            entries,
-            ask,
-            answer,
-            description,
-            now,
-        } => {
-            let conditions = readable::section_items(&description, "Stop Conditions");
-            let written = criteria::written(&held, entries.as_deref(), ask.as_ref(), now);
-            let met = criteria::meet_answer(&held, &answer);
-            match (written, met) {
-                (Ok(written), Ok(met)) => json!({
-                    "written": written,
-                    "met": met,
-                    "stops": criteria::stop_entries(&conditions),
-                    "cleared": criteria::cleared_stops(&held),
-                    "withdrawn": criteria::withdrawn(&held),
-                }),
-                (Err(refused), _) | (_, Err(refused)) => json!({ "refused": refused }),
-            }
-        }
     };
     Ok(answer.to_string())
 }

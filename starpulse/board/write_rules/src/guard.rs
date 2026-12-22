@@ -1,4 +1,4 @@
-//! `starpulse.board.model.guard`: what a task write must pass before it lands, under a board's rules compiled from its
+//! What a task write must pass before it lands, under a board's rules compiled from its
 //! policies' bindings.
 
 use std::cell::Cell;
@@ -26,15 +26,32 @@ pub struct Config {
     waiting: Option<String>,
     ready: String,
     entry: Vec<Effect>,
-    pub(crate) matrix: Value,
+    pub matrix: Value,
     warn_actors: Vec<String>,
+    /// Judge the task actor by the rules too: a verdict to be read, never landed.
+    audit: bool,
+    /// Skip the rules of a task staying in its lane: the write takes it out of the lane.
+    leaving: bool,
 }
 
 impl Config {
     /// The key of the state `name` spells, else `name` itself, in any case.
-    pub(crate) fn key_of(&self, name: &str) -> String {
+    #[must_use]
+    pub fn key_of(&self, name: &str) -> String {
         let spelled = strip(name).to_lowercase();
         self.names.get(&spelled).cloned().unwrap_or(spelled)
+    }
+
+    /// `front` once the effects of the lane it enters from `earlier` (none for a create) have filled it.
+    #[must_use]
+    pub fn entered(
+        &self,
+        front: &Map<String, Value>,
+        earlier: Option<&Map<String, Value>>,
+        criteria: Option<&[Value]>,
+    ) -> Map<String, Value> {
+        let key = |name: &str| self.key_of(name);
+        entry::entered(&self.entry, &self.matrix, front, earlier, &key, criteria)
     }
 }
 
@@ -346,12 +363,13 @@ impl Rules {
             }
         }
         let mut warnings = Vec::new();
-        if actor != TASK_ACTOR {
+        if config.audit || actor != TASK_ACTOR {
             let before = earlier.map(|earlier| earlier.record(None));
             let record = after.record(before.as_ref());
             let mut broken = Vec::new();
             for rule in &self.0 {
-                if rule.judges(before.as_ref(), &record, actor, board)
+                if !(config.leaving && rule.staying)
+                    && rule.judges(before.as_ref(), &record, actor, board)
                     && !(rule.require)(&record, board)?
                 {
                     broken.push(rule);
@@ -456,9 +474,15 @@ impl Rules {
         lane: &str,
     ) -> Result<Option<Value>, String> {
         let record = task.record(None);
+        // judged once: an actor's verdict differs only by the rules that exempt or warn it
+        let (every, _) = self.standing_verdict(config, board, task, lane, "", true)?;
         let verdict = |actor: &str| -> Result<Map<String, Value>, String> {
-            let (refusing, warned) =
-                self.standing_verdict(config, board, task, lane, actor, true)?;
+            let met = every
+                .iter()
+                .copied()
+                .filter(|rule| !rule.exempt.iter().any(|exempt| exempt == actor))
+                .collect();
+            let (refusing, warned) = Self::split(met, config, actor);
             let broken = refusing.first();
             let mut found = Map::new();
             found.insert("allowed".to_owned(), Value::from(broken.is_none()));
@@ -562,7 +586,8 @@ fn memory_refusal(
 }
 
 /// Why a freeze refuses the write: a frozen task keeps its lane, and only the task actor writes `frozen`.
-fn frozen_refusal(
+#[must_use]
+pub fn frozen_refusal(
     earlier: Option<&Task>,
     front: &Map<String, Value>,
     actor: &str,

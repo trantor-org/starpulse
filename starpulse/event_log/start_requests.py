@@ -57,8 +57,10 @@ def wait(state: Bucket, task: str, row: dict[str, Any]) -> None:
 
 def pick(state: Bucket, task: str, at: float) -> None:
     """Hand the task actor the start of the task the scheduler picked: a `pick` start waiting from `at`, which the actor
-    sends once Sessions has room and no live session holds the task."""
-    wait(state, task, {"verb": "pick", "at": at, "slot": True, "dimension": ""})
+    sends once Sessions has room and no live session holds the task. A start already waiting stays: the scheduler may
+    have read the waiting starts before the actor kept its own."""
+    row = {"verb": "pick", "at": at, "slot": True, "dimension": ""}
+    kept.swap_entry(state, WAITING, task, lambda waiting: waiting or row)
 
 
 def ask(state: Bucket, task: str, **start: str) -> None:

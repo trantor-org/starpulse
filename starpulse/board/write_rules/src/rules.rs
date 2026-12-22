@@ -435,7 +435,9 @@ impl Clean {
     fn holds(&self, record: &Record, board: &dyn Board, text: &str) -> Result<bool, String> {
         let own = record.id();
         let mut text = text.to_owned();
-        if self.except_self && !own.is_empty() {
+        // the search backtracks at every letter, so a text lacking the id's caseless tail ("-123") is not searched
+        let tail = own.trim_start_matches(char::is_alphabetic);
+        if self.except_self && !own.is_empty() && text.contains(tail) {
             let source = format!(r"(?i)(?<![\w-]){}(?![\w-])", fancy_regex::escape(&own));
             let mut kept = String::new();
             let mut from = 0;

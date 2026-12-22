@@ -374,7 +374,7 @@ impl TaskWrite {
             body: body_of(&record),
         };
         let typed = typed(&record);
-        let (verdict, after) = if let Some(refused) = asked {
+        let (verdict, after) = if let Some((_, refused)) = asked {
             let mut after = after;
             after.front.extend(typed);
             (Verdict::refused(refused.to_owned()), after)

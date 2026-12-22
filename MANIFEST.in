@@ -4,6 +4,8 @@ graft build_backend
 include Cargo.toml Cargo.lock
 include starpulse/views/tile/Cargo.toml
 graft starpulse/views/tile/src
+include starpulse/board/verdicts/Cargo.toml
+graft starpulse/board/verdicts/src
 include starpulse/board/write_rules/Cargo.toml
 graft starpulse/board/write_rules/src
 include starpulse/event_log/writer/engine/Cargo.toml

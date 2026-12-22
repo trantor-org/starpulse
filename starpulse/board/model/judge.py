@@ -1,0 +1,202 @@
+"""What a task write must pass before it lands, judged by the Board crate as the store's writer judges it.
+
+The crate holds the rules; this module hands it a write and answers what a rule reads beyond it. An adapter writes only
+when `Judge.verdict` lands, and the writer judges the same write again over the store as it stands."""
+
+import json
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+import _starpulse_board
+
+from starpulse.board.model import rules as policy_checks
+from starpulse.board.model.bindings import Policy, guards_of
+from starpulse.board.model.cells import Cells, Effect
+from starpulse.board.model.writes import Written
+
+__all__ = ["Judge", "compiled", "compiled_guards", "unruled"]
+
+
+def _sent(document: object) -> str:
+    return json.dumps(document, default=str)
+
+
+def ask_refusal(ask: Mapping[str, Any], task: Mapping[str, Any]) -> tuple[str, str] | None:
+    """The field of `ask` the task's mode, kind or title refuses, with why; None when the ask stands."""
+    return _starpulse_board.ask_refusal(json.dumps(ask, default=str), _sent(dict(task)))
+
+
+def compiled_guards(guards: Sequence[Mapping[str, Any]]) -> _starpulse_board.Rules:
+    """The crate's rules for `guards` tables (`{on, require, reason, skill, unless_actor}`), a ValueError for one it
+    cannot read."""
+    policy_checks.load(list(guards))  # the compile check a policy save makes, which names the rule and key it refuses
+    bindings = [
+        {
+            "hook": {"point": "write", **guard["on"]},
+            "condition": {"none_of": [guard["require"]]},
+            "refuse": {key: guard[key] for key in ("reason", "skill", "unless_actor") if key in guard},
+        }
+        for guard in guards
+    ]
+    return _starpulse_board.Rules(_sent(bindings))
+
+
+def compiled(policy: Policy | None) -> _starpulse_board.Rules:
+    """The crate's rules for the board's stored `board-rules` policy, none with no policy."""
+    return compiled_guards(guards_of(policy) if policy is not None else [])
+
+
+def unruled() -> _starpulse_board.Rules:
+    return _starpulse_board.Rules("[]")
+
+
+class _Reads:
+    """What a rule reads beyond the write, in the forms the crate takes."""
+
+    def __init__(self, judge: Judge, *, created: bool = False) -> None:
+        self._judge = judge
+        self._created = created
+
+    def state_of(self, task: str) -> str | None:
+        return self._judge.state_of(task)
+
+    def archived(self, task: str) -> bool:
+        return self._judge.archived(task)
+
+    def holders(self, name: str, value: str) -> list[str]:
+        return list(self._judge.holders(name, value))
+
+    def dependencies_of(self, ids: list[str]) -> dict[str, list[str]]:
+        return {task: list(held) for task, held in self._judge.dependencies_of(ids).items()}
+
+    def linked(self, uuid: str) -> list[tuple[str, str, int]]:
+        return [] if self._created else list(self._judge.linked(uuid))  # a created task has linked no pull request
+
+    def pull_of(self, repo: str, number: int) -> str | None:
+        return None if (pull := self._judge.pull_of(repo, number)) is None else _sent(dict(pull))
+
+    def trail_of(self, machine: str, task: str) -> str:
+        return _sent([dict(step) for step in self._judge.trail_of(machine, task)])
+
+
+@dataclass(frozen=True)
+class Judge:
+    """The board a write is judged over: its `rules`, what they read and what it declares."""
+
+    #: The rules in force, read once per judgement so a policy written meanwhile governs the next one.
+    rules: Callable[[], _starpulse_board.Rules] = unruled
+    #: The state of another task (a dependency a rule reads), or None when the board has none.
+    state_of: Callable[[str], str | None] = lambda _: None
+    archived: Callable[[str], bool] = lambda _: False
+    #: The verdict record of the pull request of `(repository, number)`, or None when the board has none.
+    pull_of: Callable[[str, int], Mapping[str, Any] | None] = lambda _repo, _number: None
+    #: Every step a machine recorded for a task, none when it recorded none.
+    trail_of: Callable[[str, str], Sequence[Mapping[str, Any]]] = lambda _machine, _task: ()
+    #: The names a task's `type` may take; empty accepts any.
+    types: tuple[str, ...] = ()
+    #: The Waiting and Done lane ids and the Ready status.
+    waiting: str | None = None
+    done: str | None = None
+    ready: str = ""
+    #: The key of the state each name spells, and the status each state key is spelled as.
+    names: Mapping[str, str] = field(default_factory=dict)
+    statuses: Mapping[str, str] = field(default_factory=dict)
+    #: The ids of the open tasks whose field holds a value.
+    holders: Callable[[str, str], list[str]] = lambda _field, _value: []
+    dependencies_of: Callable[[Collection[str]], Mapping[str, Sequence[str]]] = lambda _ids: {}
+    #: The board's `default_profiles`.
+    matrix: Cells = field(default_factory=dict)
+    #: The pull requests a task of a UUID has links to, none when the board has no store.
+    linked: Callable[[str], Sequence[tuple[str, str, int]]] = lambda _uuid: ()
+    effects: tuple[Effect, ...] = ()
+    #: The actors a lane rule they break warns instead of refusing (`warn_actors`).
+    warn_actors: frozenset[str] = frozenset()
+
+    def config(self, *, audit: bool = False, leaving: bool = False) -> dict[str, Any]:
+        """The board's lanes, statuses and declarations as the crate's and the writer's `Config` takes them."""
+        return {
+            "names": dict(self.names),
+            "statuses": dict(self.statuses),
+            "done": self.done,
+            "types": [] if audit else list(self.types),
+            "waiting": self.waiting,
+            "ready": self.ready,
+            "entry": [effect._asdict() for effect in self.effects],
+            "matrix": self.matrix,
+            "warn_actors": sorted(self.warn_actors),
+        } | {name: True for name, on in (("audit", audit), ("leaving", leaving)) if on}
+
+    def has_waiting(self, state: str | None) -> bool:
+        """Whether `state` is the waiting lane; a board with none has no task in it."""
+        return self.waiting is not None and state == self.waiting
+
+    def entered(
+        self, front: Mapping[str, Any], earlier: Mapping[str, Any] | None, criteria: Sequence[str] | None = None
+    ) -> Mapping[str, Any]:
+        """`front` once the effects of the lane it enters have run, whichever writer made the move."""
+        if not self.effects:
+            return front
+        filled = json.loads(
+            _starpulse_board.entered(
+                _sent(self.config()),
+                _sent(dict(front)),
+                None if earlier is None else _sent(dict(earlier)),
+                None if criteria is None else list(criteria),
+            )
+        )
+        # only the effects' fields are taken: the rest of `front` keeps the types its caller gave it
+        changed = {
+            effect.field: filled[effect.field]
+            for effect in self.effects
+            if effect.field in filled and filled[effect.field] != front.get(effect.field)
+        }
+        return {**front, **changed} if changed else front
+
+    def standing(self, front: Mapping[str, Any], body: str, lane: str) -> dict[str, Any] | None:
+        """The move update of the board rule that refuses moving the task to `lane`, or None when none does: the verdict
+        an actor no rule exempts meets, with that of each exempt or warned actor that differs."""
+        found = self.rules().standing(_sent(self.config()), _Reads(self), _sent(dict(front)), body, lane)
+        return None if found is None else json.loads(found)
+
+    def readable(self, front: Mapping[str, Any], body: str) -> str:
+        """What the board's `readable` rules find broken in the description of the task, or "" when it reads well."""
+        return self.rules().readable(_sent(dict(front)), body)
+
+    def frozen_refusal(self, earlier: Mapping[str, Any] | None, front: Mapping[str, Any], actor: str) -> str | None:
+        """Why a freeze refuses the write of `front` over the `earlier` front matter, or None."""
+        return _starpulse_board.frozen_refusal(
+            None if earlier is None else _sent(dict(earlier)), _sent(dict(front)), actor
+        )
+
+    def verdict(
+        self,
+        earlier: tuple[Mapping[str, Any], str] | None,
+        front: Mapping[str, Any],
+        body: str,
+        actor: str,
+        *,
+        audit: bool = False,
+        leaving: bool = False,
+        ruleless: bool = False,
+        typed: Mapping[str, Any] = MappingProxyType({}),
+    ) -> Written:
+        """The verdict on the write of `front` and `body` over `earlier` (front matter and body, None for a create) by
+        `actor`. An `audit` judges the task actor by the rules too, `leaving` skips those of a task staying in its lane,
+        and a `ruleless` write meets none."""
+        rules = unruled() if ruleless else self.rules()
+        found = json.loads(
+            rules.judge(
+                _sent(self.config(audit=audit, leaving=leaving)),
+                _Reads(self, created=earlier is None),
+                None if earlier is None else (_sent(dict(earlier[0])), earlier[1]),
+                _sent(dict(front)),
+                body,
+                _sent(dict(typed)),
+                actor,
+            )
+        )
+        if found["ok"]:
+            return Written(True, warnings=tuple(found["warnings"]))
+        return Written(False, found["message"], found["skill"], lint=bool(found["rule"]), rule=found["rule"])

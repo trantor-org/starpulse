@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from starpulse.board.model.entry import Budgets, Cells
+from starpulse.board.model.cells import Budgets, Cells
 from starpulse.contracts.adapters import TaskKeys
 from starpulse.contracts.pull_urls import NO_FORGE, Changes
 from starpulse.event_log.wake import StopEvent

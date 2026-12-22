@@ -12,7 +12,7 @@ from typing import Any
 from starpulse.board.adapters.native_doc_index import DocIndex
 from starpulse.board.adapters.native_record import _front_of, _live_criteria, _record_from, _typed
 from starpulse.board.adapters.task_view import TaskView
-from starpulse.board.model.guard import Guard
+from starpulse.board.model.judge import Judge
 from starpulse.contracts.doc_links import doc_id
 
 #: How many tasks' standing verdicts `_standing` keeps, the oldest placed dropped first.
@@ -22,7 +22,7 @@ _STANDING_KEPT = 512
 _MOVING = ("version", "updated_on")
 
 
-def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], dict[str, dict[str, Any] | None]]:
+def _standing(guard: Judge, view: TaskView) -> Callable[[str, Collection[str]], dict[str, dict[str, Any] | None]]:
     """The board rules' verdict on moving the task `task` to each of `lanes` as its History stands now: a lane with no
     refusing rule maps to None, and a task with no History to no lane.
 
@@ -39,7 +39,8 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
         with judging:
             held = versions.get(row["id"])
             fields = json.dumps({key: value for key, value in row.items() if key not in _MOVING}, default=str)
-            content = (tuple(guard.rules), fields)
+            rules = guard.rules()
+            content = (rules, fields)
             if (
                 held is None
                 or held[0] != content
@@ -58,7 +59,8 @@ def _standing(guard: Guard, view: TaskView) -> Callable[[str, Collection[str]], 
 
             for lane in lanes:
                 if lane not in held[3]:
-                    held[3][lane] = replace(guard, trail_of=trail_of).standing(held[1], held[2], lane)
+                    judge = replace(guard, rules=lambda: rules, trail_of=trail_of)
+                    held[3][lane] = judge.standing(held[1], held[2], lane)
             return {lane: held[3][lane] for lane in lanes}
 
     return standing
