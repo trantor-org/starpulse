@@ -1,5 +1,5 @@
-"""The starts waiting for room, the starts that failed and the restarts asked for: maps of the `state` bucket (`kept`),
-an entry per task (per session for a restart).
+"""The starts waiting for room, the starts that failed and the restarts asked for and the events the bridge handed over: maps
+of the `state` bucket (`kept`), an entry per task (per session for a restart).
 
 Sessions keeps a start it refused for want of room as `waiting`; the task actor sends it once room frees, and the
 scheduler leaves it out of Ready work. The scheduler's own pick is a `waiting` start it writes, which the task actor
@@ -8,7 +8,7 @@ sends. The task actor keeps a start it could not make as `failed`, which it park
 
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from starpulse.event_log import kept
@@ -25,6 +25,9 @@ RESTARTS = "restarts.asked"
 #: The restarts either route is doing: by task, the checkpoint kept before its session is stopped and withdrawn once
 #: the task actor hears that stop. The checkpoint comment is for display only.
 CHECKPOINTS = "restarts.checkpoint"
+#: The events the bridge handed the task actor in place of resuming an ended session: by task, the `session` they were
+#: for, their `lines` and the `reason` a session started with them is bound with.
+HANDED = "starts.handed"
 #: The starts that can wait for room, by the verb each carries.
 VERBS = ("resume", "revive", "restart", "launch", "policy", "pick", "limit", "ask")
 
@@ -99,6 +102,40 @@ def restarted(state: Bucket, holder: str) -> None:
     kept.keep_entry(state, RESTARTS, holder, None)
 
 
+def hand_events(state: Bucket, task: str, session: str, lines: Mapping[str, str], reason: str) -> None:
+    """Hand the task actor the event `lines` of `task`, by subject, whose ended `session` the bridge leaves alone,
+    beside those it has not sent yet: the newest of a subject replaces the one before."""
+
+    def add(row: object) -> dict[str, Any]:
+        held = row["lines"] if isinstance(row, dict) else {}
+        return {"session": session, "reason": reason, "lines": {**held, **lines}}
+
+    kept.swap_entry(state, HANDED, task, add)
+
+
+def handed(state: Bucket) -> dict[str, dict[str, Any]]:
+    """Each task with handed events not yet sent, as `hand_events` keeps them."""
+    return {task: row for task, row in kept.load_map(state, HANDED).items() if isinstance(row, dict)}
+
+
+def handed_of(state: Bucket, task: str) -> dict[str, Any] | None:
+    """`task`'s row of `handed`, read alone."""
+    row = kept.load(state, kept.key(HANDED, task))
+    return row if isinstance(row, dict) else None
+
+
+def handed_sent(state: Bucket, task: str, lines: Mapping[str, str]) -> None:
+    """Take `lines` off `task`'s handed events: a newer one handed since they were read stays."""
+
+    def drop(row: object) -> dict[str, Any] | None:
+        if not isinstance(row, dict):
+            return None
+        left = {subject: line for subject, line in row["lines"].items() if lines.get(subject) != line}
+        return {**row, "lines": left} if left else None
+
+    kept.swap_entry(state, HANDED, task, drop)
+
+
 def keep_checkpoint(state: Bucket, task: str, checkpoint: str | None) -> None:
     """Keep `checkpoint` as the restart under way on `task`, whose session is about to be stopped, or with None
     withdraw it."""
@@ -113,6 +150,11 @@ def checkpoint_of(state: Bucket, task: str) -> str | None:
 def follow_restarts(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
     """Call `changed` at each asked restart and once now, for one asked while the actor was down."""
     kept.follow(state, f"{RESTARTS}.>", changed, stop)
+
+
+def follow_handed(changed: Callable[[], None], state: Bucket, stop: StopEvent) -> None:
+    """Call `changed` at each handed event and once now, for one handed while the actor was down."""
+    kept.follow(state, f"{HANDED}.>", changed, stop)
 
 
 def stop_waiting(state: Bucket, task: str, seen: str | None = "") -> None:

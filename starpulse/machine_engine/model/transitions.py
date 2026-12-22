@@ -13,6 +13,8 @@ class Table:
         self.initial = next(s["id"] for s in machine["states"] if s["initial"])
         self.declared = {s["id"] for s in machine["states"]}
         self.finals = {s["id"] for s in machine["states"] if s["final"]}
+        #: the one event that begins a finished task again, where the machine names what opens a round; else any does
+        self.opener = machine.get("starMap", {}).get("round")
         #: event -> source -> the states it leads to from there
         self.moves: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         for t in machine["transitions"]:
@@ -33,9 +35,10 @@ class Table:
 
     def steps(self, current: frozenset[str], event: str) -> frozenset[tuple[str, str]]:
         """The declared `(source, target)` pairs `event` follows from the states a task may be in (none: not yet placed);
-        a task in a final state may begin again from the initial one."""
+        a task in a final state may begin again from the initial one, by the `opener` alone where there is one."""
         here = frozenset(map(self.read, current)) or frozenset({self.initial})
-        sources = here | ({self.initial} if here & self.finals else set())
+        again = here & self.finals and self.opener in (None, event)
+        sources = here | ({self.initial} if again else set())
         moves = self.moves.get(event, {})
         return frozenset((source, target) for source in sources for target in moves.get(source, ()))
 

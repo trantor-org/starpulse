@@ -299,10 +299,17 @@ def default_starters(
         from starpulse.event_log import session_tasks
         from starpulse.pulls.adapters.outbound.pulls import stored_head
         from starpulse.runtime import buckets
-        from starpulse.runtime.session_delivery import exit_watcher, forget_ended, only_waiting, route, running
+        from starpulse.runtime.session_delivery import (
+            exit_watcher,
+            forget_ended,
+            handing,
+            held_task,
+            only_waiting,
+            route,
+            running,
+        )
         from starpulse.sessions.adapters.outbound.registry import Registry, directory
         from starpulse.sessions.adapters.outbound.wake_metrics import Wakes
-        from starpulse.sessions.identity import same_session
 
         def lane_of(task: str) -> str | None:
             built = shared.peek()
@@ -328,12 +335,7 @@ def default_starters(
 
         def held_by(session: str) -> str | None:
             built = shared.peek()
-            if built is None:
-                return None
-            return next(
-                (row["id"] for row in built[1].open_tasks({"assignee"}) if same_session(row.get("assignee"), session)),
-                None,
-            )
+            return None if built is None else held_task(built[1], session)
 
         harness = config.session_harness()
         state = buckets.state(config)
@@ -380,6 +382,10 @@ def default_starters(
                 state=state,
                 waking=partial(session_tasks.waking_session, log.engine, state, harness.name),
                 waiting=only_waiting(lambda: built[1] if (built := shared.peek()) else None),
+                # with no task actor to start it, a task session is resumed here like any other
+                hand_over=handing(state, lambda: built[1] if (built := shared.peek()) else None, wakes)
+                if config.task_actor and config.start_sessions
+                else None,
             ),
             forget_ended(registry, harness),
             exit_watcher(log, registry, harness, held_by, session_ledger()),

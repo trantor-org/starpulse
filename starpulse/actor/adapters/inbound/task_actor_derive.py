@@ -206,7 +206,7 @@ class DeriveMixin:
         waits = dict(
             sorted(waits.items(), key=lambda wait: (wait[0] not in _REQUESTED_ENDS, wait[0] != "session_ended"))
         )
-        if "overdue" in waits and (released := self._release_dead(agent, digest)) is not None:
+        if "overdue" in waits and (released := self._drop_ended_waits(agent, digest)) is not None:
             return released  # a dead wait is released at detection, before any release it would block
         if "archive_requested" in waits and (dropped := derivation.archive_dropped(self._port, agent)):
             self._answer_request(agent, dropped, digest)
@@ -365,21 +365,25 @@ class DeriveMixin:
             self._log_unready(agent)
         return False
 
-    def _release_dead(self: TaskActor, agent: dict[str, Any], digest: str) -> bool | None:
-        """Release a Waiting task whose wait can never end, with no ask: a dependency the board holds in no store is
-        dropped. None while the wait is live; else whether a release was written."""
+    def _drop_ended_waits(self: TaskActor, agent: dict[str, Any], digest: str) -> bool | None:
+        """Release a Waiting task from a wait that can never end or an incident's hold that has, with no ask: the
+        dependency is dropped. None while every wait is live; else whether a release was written."""
         name = agent["id"]
-        lost = derivation.lost(self._port, agent)
-        if not lost:
+        dead, spent = derivation.lost(self._port, agent), derivation.spent_holds(self._port, agent)
+        if not (lost := {**dead, **spent}):
             return None
         sent = (agent["state"], "dead", tuple(lost), digest)
         if self._was_tried(name, sent):
             return False
         self._try(name, sent)
         kept = [dependency for dependency in agent["dependencies"] if dependency not in lost]
-        written = self._apply(name, {"dependencies": kept}, f"Dropped dead dependency: {'; '.join(lost.values())}.")
+        written = self._apply(
+            name,
+            {"dependencies": kept},
+            f"Dropped {'dead' if dead else 'finished'} dependency: {'; '.join(lost.values())}.",
+        )
         if not written.ok:
-            logger.warning("task actor: the dead dependency of %s was not dropped: %s", name, written.output)
+            logger.warning("task actor: the dependency of %s was not dropped: %s", name, written.output)
             self._refused_by(written)
             if written.transient:
                 note_unsettled()

@@ -242,6 +242,19 @@ def lost(facts: TaskFacts, agent: Agent) -> dict[str, str]:
     return {name: f"{name} is not on the board" for name in missing(facts, agent)}
 
 
+def spent_holds(facts: TaskFacts, agent: Agent) -> dict[str, str]:
+    """The finished incident owners a task gated by Start Criteria still lists, each with why: it keeps one release
+    gate. A task with no Start Criteria is released by them instead (`deps_done`)."""
+    if not criteria.waits(agent["start_criteria"]):
+        return {}
+    marks = agent.get("dependency_kinds") or {}
+    return {
+        name: f"{name} is finished, so its incident holds this task no longer"
+        for name in agent["dependencies"]
+        if marks.get(name, {}).get("kind") == "incident" and cleared(facts, name)
+    }
+
+
 def entered(agent: Agent) -> float:
     """When `agent` entered the Board lane it holds, as the feed's `entered` serves it."""
     return agent.get("entered") or 0.0

@@ -33,6 +33,7 @@ from starpulse.contracts.api.dto.errors import (
     SelfWait,
     UnknownDependency,
     WaitCycle,
+    WaitsOnMilestone,
     WaitsOnOpen,
 )
 from starpulse.contracts.api.dto.results import Parked
@@ -107,6 +108,9 @@ def _wait_on_tasks(feed: BoardFeed, task: str, current: dict[str, Any], ids: Any
             raise WaitCycle(task=task, on=name, chain=[task, *route]).refused()
     for need in needs:
         _open_criterion(feed, need)
+    held = current.get("startCriteria") or []
+    if milestone := next((each["subject"] for each in held if each["kind"] == criteria.MILESTONE), None):
+        raise WaitsOnMilestone(task=task, milestone=milestone).refused()
     return {
         "dependencies": list(dict.fromkeys([*current["dependencies"], *waits])),
         **({"dependencyNeeds": list(dict.fromkeys([*current.get("dependencyNeeds", []), *needs]))} if needs else {}),
