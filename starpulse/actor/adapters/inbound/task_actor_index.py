@@ -1,5 +1,18 @@
 """What the actor holds about its open tasks that the board rebuilds at start: indexes, not memory of a decision."""
 
+#: The parts of a task's record the actor re-derives on (`_view`); the last is its milestone.
+View = tuple[
+    str,
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[bool, ...],
+    str,
+    tuple[tuple[str, str], ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    str,
+]
+
 
 class Index:
     """Each open task's lane, dependencies and pull requests as the actor last saw them, the tasks citing each pull request,
@@ -7,7 +20,7 @@ class Index:
     nothing. The start rebuilds all of it from the board and the pull request store."""
 
     def __init__(self, store_rev: int) -> None:
-        self.seen: dict[str, tuple[str, tuple[str, ...], tuple[str, ...], tuple[bool, ...]]] = {}
+        self.seen: dict[str, View] = {}
         self.by_pr: dict[str, set[str]] = {}
         self.dates: dict[str, tuple[str, ...]] = {}
         self.pull_states: dict[str, tuple[str, str | None, bool, str, str, str, str, int, bool]] = {}

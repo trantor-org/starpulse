@@ -130,6 +130,8 @@ class RecordsMixin:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
             self._index(agent)
+            if before and before[-1] and before[-1] != now[-1]:
+                self.milestone_settled(before[-1], name, left=True)
             lane = before is None or before[0] != now[0]
             events = [TaskTouched(name, Trigger.ON_ENTRY, now[0])] if lane else []
             if before is not None and lane:

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from typing import Any
 
+from starpulse.actor.adapters.inbound.task_actor_index import View
 from starpulse.actor.model import derivation
 from starpulse.board.adapters.holder_idle import DISPATCHED
 from starpulse.board.model.writes import Written
@@ -153,20 +154,9 @@ def _lint_record(agent: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 # The sessions an incident's record names as working its fault; an older record names its first finder only.
-def _view(
-    agent: Mapping[str, Any],
-) -> tuple[
-    str,
-    tuple[str, ...],
-    tuple[str, ...],
-    tuple[bool, ...],
-    str,
-    tuple[tuple[str, str], ...],
-    tuple[str, ...],
-    tuple[str, ...],
-]:
+def _view(agent: Mapping[str, Any]) -> View:
     """The parts of a task's record the actor re-derives on: its lane, dependencies, pull requests, checked criteria,
-    a digest of its final summary, its freeze, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
+    a digest of its final summary, its freeze, its milestone, the pull requests it delivers and its references (the Review guard reads them; a link the task already holds leaves its pull requests unchanged). A Done task the feed publishes as a dot (`done_dot`) holds neither dependencies nor pull requests."""
     ticks = tuple(criterion["checked"] for criterion in agent.get("criteria", ()))
     return (
         agent["state"],
@@ -177,6 +167,7 @@ def _view(
         tuple(sorted((agent.get("frozen") or {}).items())),
         tuple(agent.get("delivered", ())),
         tuple(agent.get("references", ())),
+        agent.get("milestone") or "",
     )
 
 

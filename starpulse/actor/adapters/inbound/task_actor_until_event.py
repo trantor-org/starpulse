@@ -156,15 +156,18 @@ class UntilEventMixin:
                     answered.add(name)
         return answered
 
-    def milestone_settled(self: TaskActor, milestone: str, moved: str) -> None:
+    def milestone_settled(self: TaskActor, milestone: str, moved: str, *, left: bool = False) -> None:
         """Derive again the Waiting task on `milestone` that the move of `moved` to Done or Archived left the one open
-        task in it: `moved` is the other task the wait needs."""
+        task in it: `moved` is the other task the wait needs. A `moved` that `left` the milestone is not, so the wait
+        must be met without it."""
         subject = criteria.milestone_wait(milestone)
         if not (waiting := self._watching.until.get(wait_key(subject))):
             return
         with self._lock:
             open_ = {other for other, state in self.in_milestone(milestone, moved).items() if not self._settled(state)}
-            names = sorted(name for name in waiting if open_ <= {name})
+            names = sorted(
+                name for name in waiting if open_ <= {name} and (not left or self._milestone_met(milestone, name))
+            )
             logger.info("task actor: milestone %s settled for Waiting tasks %s", milestone, names or "none")
             for name in names:
                 self._hear(name, (subject,))
