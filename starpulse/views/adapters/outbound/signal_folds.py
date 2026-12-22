@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import and_, bindparam, case, func, literal_column, select
 
 from starpulse.contracts.bucket import Changes
-from starpulse.event_log import kept, machine_refs
+from starpulse.event_log import kept, machine_refs, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.readmodel import task_uuid
@@ -242,13 +242,18 @@ class SignalFolds:
         held = stays.of_tasks(self._engine, tasks, live=True)
         cutoff = self._counted_once_since
         early = stays.overcounted(self._engine, tasks, cutoff) if cutoff is not None else set()
+        sessions = session_tasks.counts(self._engine, tasks)
         peers_of = cache(lambda cell: self._peers_in(self._peers, cell, since))
         found: dict[str, Spend] = {}
         for task in tasks:
             mine = {task: titled[task]} if task in titled else {}
             kept = [stay for stay in held[task] if before is None or stay["enteredAt"] < before]
             own = spend.phases(kept, self._phase_machine)
-            rows = {(task, phase): row | {"overcounted": task in early} for phase, row in own.items()}
+            rows = {
+                (task, phase): row
+                | {"overcounted": task in early, "sessions": sessions[task] if phase == "setup" else None}
+                for phase, row in own.items()
+            }
             peers, weighed = peers_of(cells.cell_of(mine, task))
             found[task] = rows, weighed, {**peers, **mine}
         return found

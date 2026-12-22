@@ -10,9 +10,13 @@ class SpendPhase(_Api):
 
     task: str
     phase: str = Field(
-        description="`setup`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is the build machine's first "
-        "`discovery` Stay (`worktree_ready` in older history), `qa`, `deliver` and `review_fix` the in-progress machine's, and `implement` the rest of the "
-        "board machine's, with the fixes made after an `advised` qa round and before delivery's first gate; see `docs/sources.md`."
+        description="`setup`, `discovery`, `implement`, `qa`, `deliver` or `review_fix`: `setup` is what was spent "
+        "before the build machine's WORKTREE_READY plus each session's opening step, `discovery` its `discovery` Stays, `qa`, `deliver` and `review_fix` "
+        "the in-progress machine's, and `implement` the rest of the board machine's, with the fixes made after an "
+        "`advised` qa round and before delivery's first gate; see `docs/sources.md`."
+    )
+    sessions: int | None = Field(
+        default=None, description="On the `setup` row, the sessions bound to the task; null on every other row."
     )
     kind: str | None = Field(description="The task's `kind-*` label, without the prefix; null when it has none.")
     size: int | None = Field(description="The task's `size-*` label; null when it has none.")

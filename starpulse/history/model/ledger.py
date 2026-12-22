@@ -147,7 +147,7 @@ def apply(
     """`state`, one session's stored ledger (None for its first export), advanced by `incoming`, the signals an export
     brings, and settled whole when the session `ended`, for a session `bound` to a task (None when the board never
     dispatched it); see the module docstring."""
-    held = state or {"rows": [], "tail": [], "cut": None, "carry": None}
+    held = state or {"rows": [], "tail": [], "cut": None, "carry": None, "opening": ""}
     cut, tail, done = held["cut"], held["tail"], held.get("done")
     known = {s["key"]: s for s in tail}  # a signal held over is stored again as it was read, not converted back
     fresh = []
@@ -169,6 +169,10 @@ def apply(
         "cut": cut,
         "carry": carry,
     }
+    # "" until the session's first main-thread step is seen; a ledger stored before the key was marks no step
+    if (opening := held.get("opening")) is not None:
+        seen = (r["step"]["key"] for r in [*settled, *open_rows] if _spent(r) and r["step"]["origin"] == "main")
+        stored["opening"] = opening or next(seen, "")
     before = done or _nothing()
     cases = cases_of(settled, before["case"]) if settled or ended else []
     left = None if ended else cases.pop() if cases else None
@@ -236,7 +240,7 @@ def given(
     not given out yet: those a task's Stays take, which name a task at or after the session's first naming signal, and
     those none does; then the request keys to store under `given`, of the steps past the settle cut a later export may
     meet again, and under `pending`, of those among them no Stay took, which a later export may name. A pending
-    step is taken, once, by the export that names it."""
+    step is taken, once, by the export that names it. The session's opening step says so as `opening`."""
     cut = state["cut"] if state else None
     held = set(state.get("given", ())) if state else set()
     waiting = set(state.get("pending", ())) if state else set()
@@ -249,6 +253,8 @@ def given(
         if not _spent(row):
             continue
         step = row["step"]
+        if step["key"] == folded.state.get("opening"):
+            step = step | {"opening": True}
         named = bool(step["task"])
         if step["key"] in waiting:
             if named:

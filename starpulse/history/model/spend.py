@@ -1,11 +1,12 @@
 """The spend report: per task and phase, the tokens a task burned and what they weigh against the task's cell.
 
 A phase is a stretch of a task's Stays (`stays.of_tasks`), each holding the running totals of the Trajectory points
-inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is the
-first `discovery` Stay of the build machine (`worktree_ready` in older history), the orientation before building; `qa`, `deliver` and `review_fix`
-are the in-progress machine's Stays of those states, less, in `deliver`, the fixes made after an `advised` qa round and
-before delivery's first gate; `implement` is the rest of what the board machine's Stays hold, those fixes with it. A phase
-with no step and no compaction is not reported, and a Stay of unknown spend counts for nothing.
+inside it (a subagent's steps counted to its task, a session billed to a task from its first request): `setup` is what
+the board machine's Stays hold before the build machine's WORKTREE_READY, and each session's opening step, its first
+main-thread request, whenever it ran; `discovery` is the build machine's `discovery` Stays; `qa`, `deliver` and `review_fix` are the in-progress machine's Stays of those states, less, in `deliver`, the fixes
+made after an `advised` qa round and before delivery's first gate; `implement` is the rest of what the board machine's
+Stays hold, those fixes with it, and all of a task with no WORKTREE_READY. A phase with no step and no compaction is not
+reported, and a Stay of unknown spend counts for nothing.
 
 `wte` weighs a step's tokens as the provider prices them against one uncached input token: a cache write 1.25, a
 cache read 0.1, an output token 5. `task_wte` sums a task's phases. A cell (kind x size x row `profile`) of at least `MIN_N` tasks
@@ -25,7 +26,7 @@ A row's `profile` is the `<model>-<effort>` that spent the most `wte` in the pha
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import dropwhile, pairwise
 from math import inf, isclose
 from statistics import median
 from typing import Any
@@ -35,6 +36,7 @@ from starpulse.history.model.cells import MIN_N, cell_of, profile_of
 __all__ = [
     "CLASSES",
     "FLAG_RATIO",
+    "OPENED",
     "PEER_HOURS",
     "PHASES",
     "Weight",
@@ -53,11 +55,13 @@ PEER_HOURS = 168.0
 #: How many times its cell's median a task's weighted tokens must reach to be flagged.
 FLAG_RATIO = 3
 #: The phases a task passes through, in order.
-PHASES = ("setup", "implement", "qa", "deliver", "review_fix")
-#: The build states whose first Stay is `setup`; history recorded before `discovery` holds `worktree_ready`.
-_SETUP = ("discovery", "worktree_ready")
+PHASES = ("setup", "discovery", "implement", "qa", "deliver", "review_fix")
+#: The build states WORKTREE_READY enters; history recorded before `discovery` holds `worktree_ready`.
+_READY = ("discovery", "worktree_ready")
 #: The token classes a spend counts, each weighted in `wte`.
 CLASSES = ("input", "output", "cache_read", "cache_write")
+#: What a pair counts apart, as `opening_<name>`, for the opening steps among its own.
+OPENED = ("steps", *CLASSES, "wte")
 
 
 def wte(tokens: Mapping[str, int]) -> float:
@@ -69,8 +73,10 @@ _FIELDS = (*CLASSES, "steps", "compactions", "wte")
 #: `_FIELDS` and the steps of them that were background calls, which a phase reports as the models only they used.
 _COUNTED = (*_FIELDS, "background")
 _STORED_NAME = {"cache_read": "cacheRead", "cache_write": "cacheWrite"}
+#: Each of `_COUNTED` with the name a Stay's pair holds it under, looked up once: a read totals every pair of a task.
+_READ = tuple((name, _STORED_NAME.get(name, name)) for name in _COUNTED)
 #: The phase machine's states that are a phase of their own.
-_OWN_PHASES = PHASES[2:]
+_OWN_PHASES = PHASES[3:]
 #: The phases that put a task's norm in the phase medians: a task that ran neither takes its cell's whole-task median.
 #: Each also names the machine whose states `time_in_phases` times as its steps.
 _REVIEWED = ("qa", "deliver")
@@ -87,8 +93,8 @@ def _totals(held: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str | None], d
     for stay in held:
         for pair in stay["spend"]:
             into = sums[pair["model"], pair["effort"]]
-            for name in _COUNTED:
-                into[name] += pair.get(_STORED_NAME.get(name, name), 0)
+            for name, stored in _READ:
+                into[name] += pair.get(stored, 0)
     return sums
 
 
@@ -137,22 +143,50 @@ def _fixes(
     return found
 
 
+def _past_opening(stay: dict[str, Any]) -> dict[str, Any]:
+    """`stay` with the opening steps taken out of its pairs; `stay` itself when it holds none, as most do."""
+    if not any(pair.get("opening_steps") for pair in stay["spend"]):
+        return stay
+    names = [(_STORED_NAME.get(name, name), f"opening_{name}") for name in OPENED]
+    spent = [pair | {own: pair.get(own, 0) - pair.get(opened, 0) for own, opened in names} for pair in stay["spend"]]
+    return {**stay, "spend": spent}
+
+
+def _inside(stay: Mapping[str, Any], held: list[dict[str, Any]]) -> bool:
+    return any(
+        h["enteredAt"] <= stay["enteredAt"] < (inf if h["seconds"] is None else h["enteredAt"] + h["seconds"])
+        for h in held
+    )
+
+
 def phases(held: list[dict[str, Any]], machine: str | None = None) -> dict[str, dict[str, Any]]:
-    """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the build machine's
-    first `discovery`, `qa`, `deliver` and `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
-    board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a phase with no step and no
-    compaction is left out."""
-    known = [stay for stay in held if stay["spend"] is not None]
-    first = next((s for s in held if s["machine"] == "build" and s["state"] in _SETUP), None)
-    own = {"setup": [first] if first in known else []} | {
+    """A task's phases, each the totals of its Stays (`stays.of_tasks`, open ones too): `setup` is the board machine's
+    less the build machine's from WORKTREE_READY on, with every opening step, which no other phase counts; `discovery` the build machine's `discovery`, `qa`, `deliver` and
+    `review_fix` the phase `machine`'s (None: the board has none, so they are left out), and `implement` the rest of the
+    board machine's, which hold every point, `deliver`'s `_fixes` with it. A Stay of unknown spend counts for nothing; a
+    phase with no step and no compaction is left out."""
+    board = [stay for stay in held if stay["spend"] is not None and stay["machine"] == "board"]
+    known = [_past_opening(stay) for stay in held if stay["spend"] is not None]
+    past = [stay for stay in known if stay["machine"] == "board"]
+    built = [stay for stay in known if stay["machine"] == "build"]
+    own = {
         name: [s for s in known if machine and s["machine"] == machine and s["state"] == name] for name in _OWN_PHASES
     }
-    rest = _totals(s for s in known if s["machine"] == "board")
-    sums = {name: _totals(stays) for name, stays in own.items()}
+    rest = _totals(board)
+    ready = list(dropwhile(lambda s: s["state"] not in _READY, built))  # the build's Stays from WORKTREE_READY on
+    reached, setup = ready or past, {}
+    if reached != board:  # equal with no WORKTREE_READY and no opening step, and then nothing is setup
+        setup = _totals(board)
+        _subtract(setup, _totals(reached))
+    discovering = [stay for stay in built if stay["state"] == "discovery"]
+    discovery = _totals(discovering)
+    # A build left in `discovery` (only shell edits) holds the later phases' points too, which are those phases'.
+    _subtract(discovery, _totals(s for stays in own.values() for s in stays if _inside(s, discovering)))
+    sums = {"setup": setup, "discovery": discovery} | {name: _totals(stays) for name, stays in own.items()}
     _subtract(sums["deliver"], _fixes(known, own["deliver"]))
     for taken in sums.values():
         _subtract(rest, taken)
-    found = {"setup": sums["setup"], "implement": rest, **{name: sums[name] for name in _OWN_PHASES}}
+    found = {name: rest if name == "implement" else sums[name] for name in PHASES}
     rows = {}
     for name, pairs in found.items():
         total = {field: round(sum(row[field] for row in pairs.values()), 6) for field in _FIELDS}
