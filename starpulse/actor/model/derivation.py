@@ -327,6 +327,26 @@ def closed_lane(facts: TaskFacts, name: str, end_lanes: Collection[str]) -> str 
     return lane if lane in end_lanes else None
 
 
+#: How long after the operator last wrote to a session it is kept, answered or not.
+OPERATOR_WINDOW_S = 30 * 60
+
+
+def session_kept(
+    facts: TaskFacts, name: str, end_lanes: Collection[str], idle: bool, operator_at: float | None, now: float
+) -> tuple[str, float | None]:
+    """Why `name`'s session, `idle` or mid-turn and last written to by the operator at `operator_at`, is kept at `now`,
+    and when the operator window keeping it ends; `("", None)` ends it."""
+    if closed_lane(facts, name, end_lanes) is None:
+        return "its lane does not close a session", None
+    if (facts.task(name) or {}).get("frozen"):
+        return "its session is halted by the task's freeze", None
+    if not idle:
+        return "its session is mid-turn", None
+    if operator_at is not None and (until := operator_at + OPERATOR_WINDOW_S) > now:
+        return f"the operator messaged it under {OPERATOR_WINDOW_S // 60} min ago", until
+    return "", None
+
+
 def pr_terminal(facts: TaskFacts, agent: Agent) -> tuple[str, str] | None:
     """The merge evidence when the task cites pull requests and every one has ended, else None. A check task that
     cites only other tasks' pull requests has no delivery of its own to wait for: its checked criteria close it.

@@ -279,6 +279,20 @@ when a live session holds the task, the task is frozen or unknown, the harness d
 refuses the write that makes the session the holder; `start-adopted` means the task already names it. A resent
 intent is adopted once the holder's session ended. `starpulse.bridge.link_ask.start` publishes an intent and waits for its answer.
 
+Whether a task's session ends is the task actor's decision. The program that finds a session that looks ready to end
+publishes a `session-end-requested` CloudEvent to the bridge's ingest, which appends it to `task:session-ends`
+(`SessionEndRequest`). Its data fields are:
+
+- `task`: the task key whose session it is.
+- `idle`: a boolean, true for a finished turn or a bare shell and false while the session is mid-turn.
+- `operator_at`: when the operator last wrote to the session, in epoch seconds; absent when they never did.
+
+The task actor answers on `starpulse.<board>.task.<uuid>.<event>`, naming the `request` (the CloudEvent id):
+`session-end`, or `session-keep` with its `reason`. It keeps a session whose task is in a lane outside `[bridge] end_lanes`,
+is unknown or is frozen, one that is mid-turn, and one the operator wrote to under 30 minutes ago; the last answer also
+carries `until`, the epoch seconds at which that window ends. The actor arms no timer for it: the sender signals again.
+A signal appended while the actor was down gets no answer, and no answer means keep.
+
 ## Versioning
 
 StarPulse is versioned `0.y.z` until its interfaces settle: a minor version can break the config file, the adapter
