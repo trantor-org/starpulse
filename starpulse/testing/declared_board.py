@@ -49,11 +49,13 @@ def _answered(call: Callable[[], Any], ok: int) -> tuple[int, dict[str, Any]]:
 
 
 class DeclaredBoard(NamedTuple):
-    """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task created."""
+    """The board's seam: `create(body)` and `patch(path, body)` answer `(status, reply)`; `records()` reads each task
+    created; `judge(task, changes, comment)` is the verdict the task actor asks before a move."""
 
     create: Callable[[Mapping[str, Any]], tuple[int, dict[str, Any]]]
     patch: Callable[[str, Mapping[str, Any]], tuple[int, dict[str, Any]]]
     records: Callable[[], list[dict[str, Any]]]
+    judge: Callable[..., Any]
 
 
 def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]) -> DeclaredBoard:
@@ -90,4 +92,11 @@ def declared_board(base: Path, host: Path, bindings: Sequence[Mapping[str, Any]]
             moved.append(reply["to"])
         return status, reply
 
-    return DeclaredBoard(create, patch, lambda: [{**(built.read(task) or {}), "parked_to": moved} for task in made])
+    def records() -> list[dict[str, Any]]:
+        return [{**(built.read(task) or {}), "parked_to": moved} for task in made]
+
+    def judge(task: str, changes: Mapping[str, Any], comment: str) -> Any:
+        placed.catch_up()
+        return built.judge(task, changes, comment)
+
+    return DeclaredBoard(create, patch, records, judge)

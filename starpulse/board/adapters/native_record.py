@@ -599,6 +599,7 @@ def _typed(record: Mapping[str, Any]) -> dict[str, Any]:
         "plan": record.get("plan") or "",
         "notes": record.get("notes") or "",
         "needs_attention": record.get("needsAttention") or "",
+        "operator_answer": (start_criteria.answer_of(record.get("startCriteria") or []) or {}).get("evidence") or "",
         "acceptance_criteria": [item["text"] for item in items],
         "checked_criteria": [item["text"] for item in items if item["checked"]],
         "unchecked_criteria": [item["text"] for item in items if not item["checked"]],

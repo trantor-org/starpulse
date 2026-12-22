@@ -269,11 +269,17 @@ fn typed(record: &Map<String, Value>) -> Map<String, Value> {
             .collect::<Vec<_>>()
     };
     let ask = record.get("ask").unwrap_or(&Value::Null);
+    let answer = items(record, "startCriteria")
+        .iter()
+        .find(|each| each["kind"] == "operator_answer" && truthy(&each["met"]))
+        .and_then(|each| each["evidence"].as_str())
+        .unwrap_or_default();
     let typed = json!({
         "description": text("description"),
         "plan": text("plan"),
         "notes": text("notes"),
         "needs_attention": rendered(ask),
+        "operator_answer": answer,
         "acceptance_criteria": of(None),
         "checked_criteria": of(Some(true)),
         "unchecked_criteria": of(Some(false)),
