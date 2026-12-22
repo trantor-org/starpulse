@@ -267,6 +267,12 @@ def _pushed(delivery: Delivery) -> frozenset[str] | None:
     return None if not all(paths) else frozenset().union(*paths)
 
 
+def _follows(seen: list[Any], push: list[Any]) -> bool:
+    """Whether the push `seen`, as [push time, tip before, tip], came after `push`: a later time, or in the same second
+    the tip `push` left as its tip before."""
+    return seen[0] > push[0] or (seen[0] == push[0] and seen[1] == push[2])
+
+
 def refresh(
     store: PullStore,
     reads: PullReads,
@@ -285,7 +291,8 @@ def refresh(
     no read. `burst` is the earlier pushes to the same branch that this one stands
     in for: a pull request whose files none of them changed keeps the tip its mergeability was judged at (`mergeBase`).
     `heard` hears each mergeability a push read, before it is stored, and `ended` each open record GitHub reports over.
-    A push redelivered after a newer one applied reads at the newer tip and rolls none back."""
+    A push redelivered after a newer one applied reads at the newer tip, rolls none back and leaves each pull request
+    the newer one moved to it."""
     body = json.loads(delivery.body)
     repository = delivery.repository
     if delivery.event == "pull_request":
@@ -332,7 +339,7 @@ def refresh(
         # [push time, tip before, tip]: a redelivery judges at the newest tip any record holds, never rolling one back
         this: list[Any] = [(body.get("repository") or {}).get("pushed_at") or 0, body.get("before"), body["after"]]
         held = [record["detail"]["basePush"] for record in records if "basePush" in record["detail"]]
-        later = [seen for seen in held if seen[0] > this[0] or seen[1] == body["after"]]  # or the same second
+        later = [seen for seen in held if _follows(seen, this)]
         newest = max(later, key=itemgetter(0), default=this)
         tip, judged = newest[2], []
         for record in records:
@@ -341,8 +348,10 @@ def refresh(
                 record["detail"].get("renamedFrom") or ()
             )  # kept apart from `files`, which its readers take as current paths
             moved = changed is None or files is None or not changed.isdisjoint((*files, *renamed))
+            # The latest push that moved a pull request reads it: an older one delivered again would read it a second time
+            moved = moved and not ("readBy" in record["detail"] and _follows(record["detail"]["readBy"], this))
             # `judgingAt` tells the task actor this read is coming, so it waits for it instead of asking GitHub itself
-            judging = {"mergeBase": tip, "judgingAt": [record["headRefOid"], tip]}
+            judging = {"mergeBase": tip, "judgingAt": [record["headRefOid"], tip], "readBy": this}
             _put(store, record, baseOid=tip, basePush=newest, **(judging if moved else {}))
             if moved:
                 judged.append(record)
