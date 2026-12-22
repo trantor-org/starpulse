@@ -25,6 +25,9 @@ and a manual run select the whole suite). The `static-checks` pipeline runs `lin
 rules (an unused import or an undefined name fails) and the format, lint and type ratchet beside the other short checks.
 Its `alembic-check` builds a scratch SQLite store at the event-store chain's head and runs `alembic check`, so a model
 change without its migration fails; autogenerate it ([cli.md](cli.md)).
+Its `removed-fields` check (`ci/removed_fields.py`) compares the OpenAPI document at the pull request's base and head, and
+fails one that removes a response field and its reads together: make the field optional and unread first, and delete it
+in a later pull request.
 A revision that rebuilds a table holds the live store's write lock far longer than it takes on a copy. Before shipping
 one, time it on a throwaway `VACUUM INTO` copy of the live store (`starpulse backup`, [cli.md](cli.md)) with `uv run python ci/migrate_lock_time.py <copy>`. It
 migrates the copy in place, prints the copy time and the predicted live hold (seven times the copy time: revision

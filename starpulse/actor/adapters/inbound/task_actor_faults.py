@@ -14,6 +14,9 @@ if TYPE_CHECKING:  # annotation only
 
 
 class FaultsMixin:
+    def _cut_by_stop(self: TaskActor, error: object) -> bool:
+        return isinstance(error, Unavailable) and self._halted.is_set()
+
     def _is_closed(self: TaskActor, target: str) -> bool:
         roles = self._feed.roles
         return roles.roles.get(target) == "final" and target != roles.done
@@ -29,7 +32,7 @@ class FaultsMixin:
         A fault is written once: not again on another trigger, and a board write of it that fails is logged and counted
         only. A bus gone under a stopping actor is the stop's, not the task's: the next start derives it."""
         name, lane = agent["id"], agent["state"]
-        if isinstance(error, Unavailable) and self._halted is not None and self._halted.is_set():
+        if self._cut_by_stop(error):
             logger.warning("task actor: %s at %s is left for the next start: %s", name, step, error)
             return False
         fault = f"{step}: {error}"
