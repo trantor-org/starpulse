@@ -18,6 +18,7 @@ use crate::policies::{PutPolicy, RetirePolicy};
 use crate::save::SaveTask;
 use crate::store::Cache;
 use crate::task_write::TaskWrite;
+use crate::upkeep::{DeclareMachines, DropMachineRows, Prune, PutGeometry, SettleOutbox};
 use crate::{
     adapters, create, events, harness, history, links, preferences, pulls, runs, scheduler,
     sessions,
@@ -64,6 +65,11 @@ pub(crate) enum Write {
     RetireMachine(RetireMachine),
     PutPolicy(PutPolicy),
     RetirePolicy(RetirePolicy),
+    DeclareMachines(DeclareMachines),
+    DropMachineRows(DropMachineRows),
+    PutGeometry(PutGeometry),
+    SettleOutbox(SettleOutbox),
+    Prune(Prune),
 }
 
 impl Write {
@@ -102,6 +108,11 @@ impl Write {
             "retire_machine" => typed(record).map(Self::RetireMachine),
             "put_policy" => typed(record).map(Self::PutPolicy),
             "retire_policy" => typed(record).map(Self::RetirePolicy),
+            "declare_machines" => typed(record).map(Self::DeclareMachines),
+            "drop_machine_rows" => typed(record).map(Self::DropMachineRows),
+            "put_geometry" => typed(record).map(Self::PutGeometry),
+            "settle_outbox" => typed(record).map(Self::SettleOutbox),
+            "prune" => typed(record).map(Self::Prune),
             _ => Err(format!("no write is called {write:?}")),
         }
     }
@@ -221,6 +232,11 @@ impl Write {
             Self::RetireMachine(record) => return record.apply(transaction),
             Self::PutPolicy(record) => return record.apply(transaction),
             Self::RetirePolicy(record) => return record.apply(transaction),
+            Self::DeclareMachines(record) => record.apply(transaction),
+            Self::DropMachineRows(record) => record.apply(transaction),
+            Self::PutGeometry(record) => record.apply(transaction),
+            Self::SettleOutbox(record) => record.apply(transaction),
+            Self::Prune(record) => return record.apply(transaction),
         };
         made.map(|()| Value::Bool(true))
     }

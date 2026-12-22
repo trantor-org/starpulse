@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 lazy from starpulse.event_log.opening import open_event_log
+lazy from starpulse.event_log.writer import client
 lazy from starpulse.runtime.assembly import prune_done
 lazy from starpulse.runtime.config import discover, load
 
@@ -16,6 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="starpulse prune", description=__doc__)
     parser.add_argument("--config", type=Path, help="the starpulse.toml, as `serve` reads it")
     args = parser.parse_args(argv)
+    client.route_to_writer()  # it runs beside `serve`, whose writer then makes its deletes
     try:
         path = discover(args.config)
         config = load(path)

@@ -4,10 +4,10 @@ import time
 from typing import Any
 
 from sqlalchemy import Engine, select
-from sqlalchemy.dialects import sqlite
 
-from starpulse.contracts.stamps import utc
 from starpulse.event_log.tables import machine_geometry
+from starpulse.event_log.writer import client
+from starpulse.event_log.writer.upkeep import PutGeometry
 
 __all__ = ["keep", "layouts", "versions"]
 
@@ -28,7 +28,4 @@ def layouts(engine: Engine) -> dict[str, tuple[str, list[dict[str, Any]]]]:
 
 def keep(engine: Engine, level: str, version: str, layout: list[dict[str, Any]]) -> None:
     """Store `layout` as the one `level` has, in place of any other version's."""
-    row = {"version": version, "layout": layout, "updated_on": utc(time.time())}
-    upsert = sqlite.insert(machine_geometry).values(level=level, **row)
-    with engine.begin() as db:
-        db.execute(upsert.on_conflict_do_update(index_elements=[machine_geometry.c.level], set_=row))
+    client.write(engine, PutGeometry(level=level, version=version, layout=layout, updated_on=time.time()))

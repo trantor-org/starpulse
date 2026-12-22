@@ -28,12 +28,14 @@ from datetime import datetime
 from pathlib import Path
 
 from prometheus_client import CollectorRegistry, Histogram
-from sqlalchemy import Row, delete, select, update
+from sqlalchemy import Row, select
 
 from starpulse.event_log.event_log import Entry, EventLog, pool_role
 from starpulse.event_log.stream import Rejected, Stream, subject_of
 from starpulse.event_log.tables import event_outbox
 from starpulse.event_log.wake import RETRY_DELAY, StopEvent
+from starpulse.event_log.writer import client
+from starpulse.event_log.writer.upkeep import SettleOutbox
 
 logger = logging.getLogger(__name__)
 #: The newest row's id: it names a row that a number cannot, since an emptied outbox numbers from the start again.
@@ -82,7 +84,7 @@ def _send(log: EventLog, stream: Stream, rows: Sequence[Row]) -> None:
                 logger.exception("event outbox: event %s is refused by the stream and not published", row.event_id)
                 done.append(row.event_id)
     finally:
-        _delete(log, done)
+        settle_rows(log, done)
 
 
 def _epoch(at: datetime | float | None) -> float | None:
@@ -148,7 +150,7 @@ def _await_death(log: EventLog, name: str) -> None:
         try:
             with lock.open() as held:
                 fcntl.flock(held, fcntl.LOCK_SH)
-            _give_up(log, name)
+            settle_rows(log, [], name)
         except Exception as exc:  # the drain's next pass probes the lock again
             logger.warning("event outbox: the rows of a relay that ended were not given up: %s", exc)
         _AWAITED.discard(lock)
@@ -171,21 +173,11 @@ def _claim(log: EventLog) -> str | None:
     return name
 
 
-def _delete(log: EventLog, event_ids: list[str]) -> None:
-    if event_ids:
-        with log.engine.begin() as db:
-            db.execute(delete(event_outbox).where(event_outbox.c.event_id.in_(event_ids)))
-
-
-def _give_up(log: EventLog, name: str | None, event_ids: list[str] | None = None) -> None:
-    """Clear relay `name` from its rows, or from those of `event_ids`, which leaves them to the drain."""
-    if name is None or event_ids == []:
-        return
-    rows = update(event_outbox).where(event_outbox.c.claimed_by == name)
-    if event_ids:
-        rows = rows.where(event_outbox.c.event_id.in_(event_ids))
-    with log.engine.begin() as db:
-        db.execute(rows.values(claimed_by=None))
+def settle_rows(log: EventLog, published: list[str], name: str | None = None, failed: list[str] | None = None) -> None:
+    """Delete the rows of `published`, and clear relay `name` from those of `failed`, or from all its rows when None,
+    which leaves them to the drain."""
+    if published or (name is not None and failed != []):
+        client.write(log.engine, SettleOutbox(published=published, relay=name, failed=failed))
 
 
 def _publish_burst(stream: Stream, rows: Sequence[Row | Entry], remove: Callable[[list[str]], None]) -> None:
@@ -243,9 +235,7 @@ def relay(log: EventLog, stream: Stream) -> None:
                 done, failed = done + more_done, failed + more_failed
             while True:
                 try:
-                    _delete(log, done)
-                    done = []  # a retry must not delete again: its event id may name a row appended since
-                    _give_up(log, log.claim, failed)  # an acked row among them is already deleted
+                    settle_rows(log, done, log.claim, failed)  # one write: an acked row among `failed` is deleted
                     break
                 except Exception as exc:
                     if (

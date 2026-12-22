@@ -81,8 +81,9 @@ class Write(BaseModel):
         """The request line that asks the writer to make this write."""
         return json.dumps({"write": self.name, "record": self.model_dump(mode="json")}).encode() + b"\n"
 
-    def apply(self, db: Connection) -> None:
-        """Make the write in `db`'s open transaction; raises a `ValueError` for a value it refuses, before writing."""
+    def apply(self, db: Connection) -> Any:
+        """Make the write in `db`'s open transaction and answer what it answers; raises a `ValueError` for a value it
+        refuses, before writing."""
         raise NotImplementedError
 
 

@@ -30,6 +30,7 @@ mod schema;
 mod server;
 mod sessions;
 mod store;
+mod upkeep;
 mod waits;
 mod writes;
 mod yaml;

@@ -163,6 +163,13 @@ impl Store {
         connection.execute_batch(&format!(
             "PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit={WAL_SIZE_LIMIT}; PRAGMA foreign_keys=ON"
         ))?;
+        // refresh the planner statistics, which a worker that only reads cannot. Stale ones only slow a read, so it
+        // never waits for the lock: a write behind it would be given up on before it is answered as locked.
+        connection.busy_timeout(Duration::ZERO)?;
+        if let Err(error) = connection.execute_batch("PRAGMA optimize=0x10002") {
+            eprintln!("starpulse-writer: the planner statistics were not refreshed: {error}");
+        }
+        connection.busy_timeout(BUSY_TIMEOUT)?;
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let reader = Connection::open_with_flags(path, flags)?;
         reader.busy_timeout(BUSY_TIMEOUT)?;

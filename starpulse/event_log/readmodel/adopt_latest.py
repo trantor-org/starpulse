@@ -1,11 +1,13 @@
 """Moves the rows `machine_tasks` still holds for the machines kept in the `latest` bucket into it."""
 
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, func, select
 
 from starpulse.event_log import latest, machine_refs
 from starpulse.event_log.readmodel import task_uuid
 from starpulse.event_log.readmodel.machine_fold import agent_of
 from starpulse.event_log.readmodel.tables import machine_tasks
+from starpulse.event_log.readmodel.upkeep import DropMachineRows
+from starpulse.event_log.writer import client
 
 
 def adopt_stored(engine: Engine) -> int:
@@ -14,7 +16,7 @@ def adopt_stored(engine: Engine) -> int:
     moved = 0
     kept = latest.of(engine)
     for machine in latest.MACHINES:
-        with engine.begin() as db:
+        with engine.connect() as db:
             mt = machine_tasks.c
             held = db.execute(
                 select(
@@ -33,5 +35,6 @@ def adopt_stored(engine: Engine) -> int:
                     lambda before, row=row, machine=machine: before or agent_of(machine, row.task, row),
                 )
                 moved += 1
-            db.execute(delete(machine_tasks).where(machine_tasks.c.machine_id == machine_refs.id_of(machine)))
+        if held:  # no release writes these machines' rows now, so none arrived since the read
+            client.write(engine, DropMachineRows(machine=machine))
     return moved

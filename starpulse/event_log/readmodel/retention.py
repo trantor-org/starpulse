@@ -3,19 +3,17 @@
 import time
 from pathlib import Path
 
-from sqlalchemy import Engine, delete, exists, or_, select
+from sqlalchemy import Engine
 
 from starpulse.contracts.stamps import iso_utc
-from starpulse.event_log.readmodel.queries import state_named
 from starpulse.event_log.readmodel.tables import tasks
-from starpulse.event_log.store.board_tables import machine_states
-from starpulse.event_log.tables import documents, metadata, pull_requests, task_links
+from starpulse.event_log.readmodel.upkeep import PRUNE_BATCH, Prune
+from starpulse.event_log.tables import metadata
+from starpulse.event_log.writer import client
 
 __all__ = ["naming_task", "prune"]
 
 _RETAIN = 30 * 86400.0
-#: The tasks one write transaction deletes, so a writer waits on the prune only that long.
-_BATCH = 200
 
 
 def naming_task() -> dict[str, str]:
@@ -35,22 +33,12 @@ def prune(engine: Engine, done: str | None, *, root: Path | None = None, now: fl
     if done is None:
         return 0
     cutoff = (time.time() if now is None else now) - _RETAIN
-    archived = tasks.c.state_id.in_(select(machine_states.c.id).where(machine_states.c.role == "final"))
-    gone = or_(tasks.c.state_id == state_named(done), archived), tasks.c.entered_on < cutoff
+    change = Prune(done=done, entered_before=cutoff, closed_before=iso_utc(cutoff))
     pruned = 0
     while True:
-        with engine.begin() as db:
-            db.exec_driver_sql("BEGIN IMMEDIATE")  # no task leaves Done or Archived between its choice and its delete
-            uuids = db.execute(select(tasks.c.uuid.label("uuid")).where(*gone).limit(_BATCH)).scalars().all()
-            owned = db.execute(select(documents.c.path).where(documents.c.task_id.in_(uuids))).scalars().all()
-            db.execute(delete(tasks).where(tasks.c.uuid.in_(uuids)))
-        for path in owned if root is not None else ():  # once the rows are gone: a file outlives a rolled-back delete
+        answer = client.write(engine, change)
+        for path in answer["paths"] if root is not None else ():  # once the rows are gone: a file outlives a rollback
             (root / path).unlink(missing_ok=True)
-        pruned += len(uuids)
-        if len(uuids) < _BATCH:
-            break
-    with engine.begin() as db:
-        linked = exists().where(task_links.c.pull_request_id == pull_requests.c.id)
-        closed = pull_requests.c.state.in_(("MERGED", "CLOSED")), pull_requests.c.updated_on < iso_utc(cutoff)
-        pruned += db.execute(delete(pull_requests).where(*closed, ~linked)).rowcount
-    return pruned
+        pruned += answer["tasks"] + answer["pulls"]
+        if answer["tasks"] < PRUNE_BATCH:
+            return pruned

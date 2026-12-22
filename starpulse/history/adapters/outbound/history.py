@@ -53,6 +53,7 @@ from starpulse.event_log.tables import (
 )
 from starpulse.event_log.tables import machine_events as _machine_events
 from starpulse.event_log.writer import client as writer_client
+from starpulse.event_log.writer.upkeep import DeclareMachines
 from starpulse.event_log.writer.writes import RecordLane
 from starpulse.history.adapters.outbound import machine_moves, trajectory_rows
 from starpulse.history.adapters.outbound.stays import (
@@ -311,7 +312,8 @@ def _sqlite_tune(dbapi_connection: Any, _record: Any) -> None:
     """
     dbapi_connection.execute(f"PRAGMA journal_size_limit={WAL_SIZE_LIMIT}")
     dbapi_connection.execute("PRAGMA synchronous=NORMAL")
-    dbapi_connection.execute("PRAGMA optimize=0x10002")
+    if not dbapi_connection.execute("PRAGMA query_only").fetchone()[0]:  # the writer refreshes them for a worker
+        dbapi_connection.execute("PRAGMA optimize=0x10002")
 
 
 class HistoryStore:
@@ -333,11 +335,10 @@ class HistoryStore:
         self._machines = machines
         self._check_standings = check_standings
         require_migrated(self.engine)
-        with (
-            self.engine.begin() as db
-        ):  # a machine drawn here has a row, and its states, for the history that names them
-            for name, drawn in machines.items():
-                machine_refs.declare(db, name, (state["id"] for state in drawn["states"]))
+        # a machine drawn here has a row, and its states, for the history that names them
+        drawn_states = {name: [state["id"] for state in drawn["states"]] for name, drawn in machines.items()}
+        writer_client.write(self.engine, DeclareMachines(machines=drawn_states))
+        held_reads.drop(self.engine)
         self._board = ReadModel(self.engine)
 
     def _insert(self, table: Table):
