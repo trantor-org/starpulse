@@ -339,10 +339,12 @@ def _editor(
         answer = changes.get("answer")
         withdraws = bool(changes.get(start_criteria.WITHDRAW_ASK))
         clears_stops = bool(changes.get(start_criteria.CLEAR_STOPS))
+        drops = changes.get(start_criteria.DROP_WAITS) or []
         changes = {
             field: value
             for field, value in changes.items()
-            if field not in ("planReason", "answer", start_criteria.WITHDRAW_ASK, start_criteria.CLEAR_STOPS)
+            if field not in ("planReason", "answer")
+            and field not in (start_criteria.WITHDRAW_ASK, start_criteria.CLEAR_STOPS, start_criteria.DROP_WAITS)
         }
 
         def apply(frontmatter: dict, body: str) -> str:
@@ -369,6 +371,10 @@ def _editor(
                 leaving and "ask" not in changes
             ):  # a wait on a task ends with its question moot: the holder reads the recorded answer
                 frontmatter.pop("ask", None)
+            if drops:  # before the gate check: a Waiting task left with none is refused
+                frontmatter["start_criteria"] = [
+                    each for each in frontmatter.get("start_criteria") or [] if each["kind"] not in drops
+                ]
             # An edit may re-gate a Waiting task onto other subjects or onto tasks, never leave it with no gate, except
             # the operator's answer, which releases the task.
             answered = answer is not None
@@ -380,7 +386,7 @@ def _editor(
             # A follow-up ask replaced the paragraph this edit's answer answers, so the new one stays unmet.
             if answer is not None and start_criteria.asks(frontmatter.get("start_criteria") or []) == held_asks:
                 start_criteria.meet_answer(frontmatter.get("start_criteria") or [], answer)
-            if withdraws or clears_stops:
+            if withdraws or clears_stops or drops:
                 kept = frontmatter.get("start_criteria") or []
                 kept = start_criteria.withdrawn(kept) if withdraws else kept
                 kept = start_criteria.cleared_stops(kept) if clears_stops else kept

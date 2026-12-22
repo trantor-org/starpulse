@@ -324,6 +324,8 @@ def _changed(
             ]
         else:  # an empty `startCriteria` replaces the event waits, never the stop criteria
             todo[start_criteria.CLEAR_STOPS] = True
+    if "startCriteria" in fields and (omitted := _omitted_waits(fields["startCriteria"], current)):
+        todo[start_criteria.DROP_WAITS] = omitted
     if _APPEND_NOTES in changes:
         todo[_APPEND_NOTES] = changes[_APPEND_NOTES]
     if _PLAN_REASON in changes and "plan" in todo:
@@ -331,6 +333,14 @@ def _changed(
     if _ANSWER in changes:
         todo[_ANSWER] = changes[_ANSWER]
     return todo
+
+
+def _omitted_waits(sent: Sequence[Mapping[str, Any]], current: Mapping[str, Any]) -> list[str]:
+    # the list was sent over the whole field as read; one of pushbacks only declares them and removes nothing
+    if sent and all(each["kind"] == start_criteria.PUSHBACK for each in sent):
+        return []
+    held = {each["kind"] for each in current.get("startCriteria") or []}
+    return sorted(held.intersection(start_criteria.WAITS) - {each["kind"] for each in sent})
 
 
 def _request_move(
@@ -367,6 +377,7 @@ def _edited_as(
 def _edit_reply(task: str, todo: Mapping[str, Any], written: Written) -> Edited:
     taken(written)
     named = {_APPEND_NOTES: "notes", _ANSWER: "startCriteria", start_criteria.CLEAR_STOPS: "startCriteria"}
+    named[start_criteria.DROP_WAITS] = "startCriteria"
     changed = (named.get(field, field) for field in todo if field != _PLAN_REASON)
     return Edited(
         task=task,

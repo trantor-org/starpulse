@@ -5,8 +5,8 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from starpulse.board.adapters.milestone_machine import MILESTONE_MACHINES, TASKLESS
-from starpulse.board.model import rules
-from starpulse.board.model.bindings import guards_of, policy_of
+from starpulse.board.model.bindings import policy_of
+from starpulse.board.model.judge import compiled
 from starpulse.contracts.api.dto.errors import (
     BindingFilesOnTask,
     BindingNeedsCondition,
@@ -137,7 +137,7 @@ def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
     refusing = [as_stored for binding, as_stored in zip(bindings, stored, strict=True) if binding.refuse is not None]
     if refusing and all(binding.condition is not None for binding in bindings if binding.refuse is not None):
         try:
-            rules.load(guards_of(policy_of(refusing)))
+            compiled(policy_of(refusing))
             return  # the rules load together: none needs naming
         except ValueError:
             pass  # one or more do not: the loop below names the first
@@ -146,9 +146,8 @@ def _loaded(bindings: list[Binding], stored: list[dict[str, Any]]) -> None:
             continue
         if binding.condition is None:
             raise BindingNeedsCondition(binding=binding.name).refused()
-        held = policy_of([as_stored])
         try:
-            rules.load(guards_of(held))
+            compiled(policy_of([as_stored]))
         except ValueError as error:
             raise BindingRuleUnloadable(binding=binding.name, reason=str(error)).refused() from error
 

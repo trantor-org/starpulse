@@ -2,7 +2,7 @@
 
 A rule is a binding on a write hook point that refuses; a watch is a binding on a fact hook point that posts an event. `policy_of`
 reads the bindings of the governing policies into the `Policy` a board is handed, and `guards_of` and `waits_of` give the tables
-`rules.load` and the task actor's scan read.
+`judge.compiled_guards` and the task actor's scan read.
 """
 
 from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping, Sequence
@@ -121,7 +121,7 @@ def _required(refused_when: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def guards_of(policy: Policy) -> list[dict[str, Any]]:
-    """The policy's rules as the tables `board.rules.load` reads, in binding order."""
+    """The policy's rules as the tables `judge.compiled_guards` reads, in binding order."""
     return [
         {"on": r.on, "require": r.require, "reason": r.reason, "skill": r.skill, "unless_actor": r.unless_actor}
         for r in sorted(policy.rules, key=lambda rule: rule.position)

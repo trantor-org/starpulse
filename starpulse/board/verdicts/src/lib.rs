@@ -174,28 +174,6 @@ impl Rules {
     }
 }
 
-/// A description template a `readable` primitive judges by.
-#[pyclass(frozen, module = "_starpulse_board")]
-struct Template(readable::Template);
-
-#[pymethods]
-impl Template {
-    #[new]
-    fn new(spec: &str, place: &str) -> PyResult<Self> {
-        readable::parse(&parsed::<Map<String, Value>>(spec)?, place)
-            .map(Self)
-            .map_err(PyValueError::new_err)
-    }
-
-    fn judged(&self, body: &str) -> String {
-        readable::judged(&self.0, body)
-    }
-
-    fn broken(&self, body: &str) -> String {
-        readable::broken(&self.0, body)
-    }
-}
-
 /// `front` once the effects of the lane it enters from `earlier` have filled it.
 #[pyfunction]
 #[pyo3(signature = (config, front, earlier, criteria))]
@@ -279,7 +257,6 @@ fn section_items(body: &str, name: &str) -> Vec<String> {
 #[pymodule(name = "_starpulse_board")]
 fn board_verdicts(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<Rules>()?;
-    module.add_class::<Template>()?;
     for function in [
         wrap_pyfunction!(entered, module)?,
         wrap_pyfunction!(default_cell, module)?,

@@ -4,17 +4,16 @@
 leaves, its Markdown `body` and what it was before; a test names only the facts a rule reads.
 """
 
-import dataclasses
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 from unittest import mock
 
 from starpulse.board.adapters import native_record, native_writes
-from starpulse.board.model import cells, rules
+from starpulse.board.model import cells
 from starpulse.board.model.bindings import Policy, guards_of, policy_of
-from starpulse.board.model.judge import Judge, compiled
+from starpulse.board.model.judge import Judge, compiled, compiled_guards
 from starpulse.board.model.markdown import attention_ask
 from starpulse.contracts.operator_ask import SPENT_NUDGE, SPENT_RESUME, render
 from starpulse.contracts.pull_urls import pull_at
@@ -36,6 +35,22 @@ __all__ = [
 ]
 
 _NO_HOLDERS: Callable[[str, str], list[str]] = lambda _field, _value: []  # noqa: E731
+
+
+def _broken(
+    declared: Sequence[Mapping[str, Any]],
+    earlier: tuple[Mapping[str, Any], str] | None,
+    front: Mapping[str, Any],
+    body: str,
+    actor: str,
+    **reads: Any,
+) -> Iterator[str]:
+    """The reason of each of the `declared` guards the write breaks, each judged alone by the Board crate."""
+    compiled_guards(declared)  # a guard the board cannot read is named by its place in the whole list
+    for guard in declared:
+        held = compiled_guards([guard])
+        if Judge(rules=lambda held=held: held, **reads).verdict(earlier, front, body, actor, audit=True).rule:
+            yield str(guard["reason"]).strip()
 
 
 def policy(bindings: Sequence[Mapping[str, Any]]) -> Policy:
@@ -66,10 +81,8 @@ def refusal(
 
     `linked` gives the pull requests a task of a UUID links to, and `pull_of` the verdict record of the pull request of a repository and number.
     """
-    earlier = rules.Record(before) if before is not None else None
-    held = rules.Record(after, linked=linked, pull_of=pull_of, changes=FORGE_CHANGES)
-    refused = rules.evaluate(rules.load(list(declared)), earlier, held, actor).refused
-    return refused.reason if refused else None
+    earlier = None if before is None else (before, "")
+    return next(_broken(declared, earlier, after, "", actor, linked=linked, pull_of=pull_of), None)
 
 
 def created_refusal(
@@ -85,13 +98,8 @@ def created_refusal(
     and the matrix cells are in reach of the rules.
     """
     matrix = dict(board.get("default_profiles", {})) if board else {}
-    verdict = rules.evaluate(
-        rules.load(list(declared)),
-        None,
-        rules.Record(filled(board, front) if board else front, body, matrix=matrix, changes=FORGE_CHANGES),
-        "agent",
-    )
-    return verdict.refused.reason if verdict.refused else None
+    held = filled(board, front) if board else front
+    return next(_broken(declared, None, held, body, "agent", matrix=matrix), None)
 
 
 def filled(board: Mapping[str, Any], front: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -146,38 +154,28 @@ def broken(
     steps of the task's row on any machine, and `delivers` the
     `(repository, number)` links of the task (the pull request URLs in its `references` when none).
     """
-    declared = rules.load(guards_of(policy_of(bindings)))
-    after = {**after, **_typed_from(body)}
-    earlier = (
-        rules.Record({**before, **_typed_from(earlier_body)}, earlier_body, holders=holders)
-        if before is not None
-        else None
-    )
     cited = (
         delivers
         if delivers is not None
         else [(at.repo, at.number) for ref in after.get("references", []) if (at := pull_at(FORGE_CHANGES, ref))]
     )
-    held = dataclasses.replace(
-        rules.Record(
-            after,
+    edges = graph or {}
+    return list(
+        _broken(
+            guards_of(policy_of(bindings)),
+            None if before is None else ({**before, **_typed_from(earlier_body)}, earlier_body),
+            {**after, **_typed_from(body)},
             body,
+            actor,
             holders=holders,
             pull_of=lambda _repo, _number: pull,
             trail_of=lambda _machine, _task: trail,
             linked=lambda _uuid: [("delivers", repo, int(number)) for repo, number in cited],
-            changes=FORGE_CHANGES,
-        ),
-        earlier=earlier,
+            dependencies_of=lambda ids: {i: edges[i] for i in ids if i in edges},
+            matrix=matrix or {},
+            state_of=(states or {}).get,
+        )
     )
-    edges = graph or {}
-    record = dataclasses.replace(
-        held,
-        dependencies_of=lambda ids: {i: edges[i] for i in ids if i in edges},
-        matrix=matrix or {},
-        state_of=(states or {}).get,
-    )
-    return [r.reason for r in declared if r.judges(earlier, record, actor) and not r.require(record)]
 
 
 def standing(
