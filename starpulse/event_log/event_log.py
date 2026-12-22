@@ -934,6 +934,7 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
         size, overflow = POOL_BY_ROLE.get(_pool_role or "", (_POOL_SIZE, _POOL_OVERFLOW))
         engine = create_engine(url, connect_args=connect_args, pool_size=size, max_overflow=overflow)
     event.listen(engine, "connect", _sqlite_pragmas)
+    _read_only_while_served(engine)
     event.listen(engine, "commit", _stamp_commit)
     event.listen(engine, "commit", lambda _: COMMITS.inc())
     event.listen(engine, "rollback", _forget_unstamped)
@@ -942,6 +943,18 @@ def store_engine(url: str, busy_timeout: float | None = None) -> Engine:
     event.listen(engine, "rollback_savepoint", _rewind_savepoint)
     log_holders_on_lock(engine)
     return engine
+
+
+def _read_only_while_served(engine: Engine) -> None:
+    """Have a worker only read the store whose writer `serve` holds a socket for: a write it tries is refused."""
+    if writer_client.serves(engine.url.database):
+        event.listen(engine, "connect", _query_only)
+
+
+def _query_only(dbapi_connection: Any, _record: Any) -> None:
+    """Refuse every write and `BEGIN IMMEDIATE`, so this connection never takes the write lock; a WAL checkpoint still
+    runs."""
+    dbapi_connection.execute("PRAGMA query_only=ON")
 
 
 def _forget_unstamped(db: Connection) -> None:
@@ -1020,5 +1033,6 @@ def unpooled_engine(engine: Engine) -> Engine:
     connect_args = {"timeout": _SQLITE_BUSY_TIMEOUT, "factory": _TIMED}
     unpooled = create_engine(engine.url, connect_args=connect_args, poolclass=NullPool)
     event.listen(unpooled, "connect", _sqlite_pragmas)
+    _read_only_while_served(unpooled)
     log_holders_on_lock(unpooled)
     return unpooled

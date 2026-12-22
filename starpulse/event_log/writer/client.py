@@ -28,6 +28,7 @@ __all__ = [
     "route_to_writer",
     "routes",
     "send",
+    "serves",
     "write",
 ]
 
@@ -72,16 +73,29 @@ def routes(database: str | None) -> bool:
     return _routed and database not in (None, "", ":memory:")
 
 
-def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | None = None) -> None:
+def serves(database: str | None) -> bool:
+    """Whether `serve` holds a writer's socket for the store file `database`, whose writes this process leaves to it: a
+    socket file that refuses a connection is one a killed `serve` left."""
+    if database is None or not routes(database):
+        return False
+    with socket.socket(socket.AF_UNIX) as probe:
+        try:
+            probe.connect(str(writer_socket_path(database)))
+        except FileNotFoundError, ConnectionRefusedError:
+            return False
+    return True
+
+
+def write(engine: Engine, change: Write, direct: Callable[[], Write | None] | None = None) -> Any:
     """Make `change` on `engine`'s store: by its writer when this process routes to one that `serve` holds a socket
     for, which judges it, else here. Here `direct`, the Python rules, judges it and names the write to apply, None for one
-    that only judged; without it `change` applies as it is."""
-    if send(engine.url.database, change) is not None:
-        return
+    that only judged; without it `change` applies as it is. Answers what the write answers."""
+    if (answer := send(engine.url.database, change)) is not None:
+        return answer
     if (here := change if direct is None else direct()) is None:
-        return
+        return None
     with writing(engine) as db:
-        here.apply(db)
+        return here.apply(db)
 
 
 def send(database: str | None, change: Write) -> Any:
