@@ -18,6 +18,9 @@ restarted process holds it too: a resumed session's new consumer replays the las
 with no running process the lines are kept before the notifier resumes it, since the resume outlives a restart of
 this process and carries them in its start prompt; a resume that fails removes them again.
 
+An ended session of a task is not resumed: the task actor is handed its lines and makes the one start (`handing`). A
+session of no task is resumed by the notifier.
+
 A task's session event reaches a session only through a subscription naming that event: one a wildcard such as
 `task.<id>.>` covers is acked with no line, since its lines carry nothing to tell one from the next. Any other event
 only a wildcard covers is acked with no line once the session heard one on its subject in the same words.
@@ -51,7 +54,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -60,6 +63,7 @@ from starpulse.bridge.subjects import GLOBAL_INCIDENTS, INCIDENT
 from starpulse.bridge.subscriptions import DEFAULT, EXPLICIT
 from starpulse.contracts.signals import CLAUDE_CODE
 from starpulse.event_log import events as machine_events
+from starpulse.event_log import start_requests
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.event_log import EventLog
 from starpulse.event_log.kept import keep, load
@@ -95,6 +99,9 @@ _SESSIONS_MAX = 256
 _HOLDER_WAKES = ("holder_resume", "review_refused")
 #: The bundled skill each subject suffix wakes its session into.
 _SKILLS = {".checks.failing": "starpulse:fix-checks"}
+#: Takes an ended session's lines from the bridge: the session's local id, the origins of its subscription that cover
+#: them, the lines and why they wake it. None when the session is no task's, else whether they were taken.
+HandOver = Callable[[str, Collection[str], Sequence[Line], str], "bool | None"]
 
 
 def _value(value: object) -> str:
@@ -335,6 +342,39 @@ def only_waiting(feed: Callable[[], BoardFeed | None]) -> Callable[[str], bool]:
     return waiting
 
 
+def held_task(board: BoardFeed, session: str) -> str | None:
+    """The open task `session` holds, None for none."""
+    return next(
+        (row["id"] for row in board.open_tasks({"assignee"}) if same_session(row.get("assignee"), session)), None
+    )
+
+
+def handing(
+    state: Bucket,
+    feed: Callable[[], BoardFeed | None],
+    delivered: Callable[[str, Sequence[Line]], None],
+) -> HandOver:
+    """The `hand_over` of `route`: the events of an ended session go to the task actor under the task it holds, else
+    under a task it subscribed as that task's holder and no longer is. None for a session with neither, which the bridge
+    resumes itself, and False while the board is not built, so the events are delivered again."""
+
+    def hand(session: str, origins: Collection[str], lines: Sequence[Line], reason: str) -> bool | None:
+        if (board := feed()) is None:
+            return False
+        task = held_task(board, session)
+        for origin in () if task else sorted(set(origins) - {EXPLICIT, DEFAULT}):
+            if (row := board.task(origin, lean=True)) and not board.roles.finished(row["state"]):
+                task = row["id"]
+                break
+        if task is None:
+            return None
+        start_requests.hand_events(state, task, session, {line.subject: line.text for line in lines}, reason)
+        delivered(session, lines)
+        return True
+
+    return hand
+
+
 def route(
     registry: Registry,
     notifier: Notifier,
@@ -349,6 +389,7 @@ def route(
     state: Bucket | None = None,
     waking: Callable[[str, str | None], None] | None = None,
     waiting: Callable[[str], bool] | None = None,
+    hand_over: HandOver | None = None,
 ) -> Route:
     """A session with no registration has no route, so its events stay on its consumer. A consumer named for a
     holder URL is the running session the harness resolves it to, which registered
@@ -371,7 +412,8 @@ def route(
     (`tool_used`, `session_stopped`) that reached the consumer only through a wildcard: each is a turn with nothing to
     act on, and only a subscription naming the event asks for it. Before lines resume an ended session, `waking` is
     told that session's local id and what woke it, for the session the resume starts, and None once no new one can be:
-    the resume failed, or reopened the session itself."""
+    the resume failed, or reopened the session itself. `hand_over` (`handing`) takes the newest line of each subject of
+    an ended task session in place of that resume: only the task actor starts a task's session."""
     seen: dict[str, dict[tuple[str, str], None]] = {}
     failed: dict[str, dict[str, tuple[str, str, str]]] = {}
     for session, heard in ((load(state, _HEARD_STATE) if state is not None else None) or {}).items():
@@ -455,24 +497,34 @@ def route(
                 last.clear()
                 last.update(before[1])
                 keep_heard()
-                woke(None)
 
             # a resume outlives this process: a restart mid-resume must not resend what its start prompt carries
             resuming = bool(lines) and not running(harness)(key)
             if resuming:
                 remember()
                 keep_heard()
-                woke(", ".join(dict.fromkeys(_woke_by(line.subject) for line in lines)))
+            reason = ", ".join(dict.fromkeys(_woke_by(line.subject) for line in lines))
+            taken = None
             try:
-                notified = notifier.notify(registration, lines) if lines else True
+                if resuming and hand_over is not None:
+                    taken = hand_over(own, {origin for each in sent for origin in each.origins}, lines, reason)
+                if taken is None:
+                    if resuming:
+                        woke(reason)
+                    notified = notifier.notify(registration, lines) if lines else True
+                else:
+                    notified = taken
             except Exception:
                 if resuming:
                     forget()
+                    woke(None)
                 raise
-            if resuming and notified and harness.identity().live(own):  # reads the records anew
+            if resuming and taken is None and notified and harness.identity().live(own):  # reads the records anew
                 woke(None)  # reopened under its own id, which is bound already
             if resuming and not notified:
                 forget()
+                if taken is None:
+                    woke(None)
             elif notified and not resuming:
                 remember()
                 if sent:

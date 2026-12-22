@@ -53,18 +53,23 @@ pub(crate) struct Drawn {
 
 impl Drawn {
     /// Where `event` leaves a task now at `current`, or None when the machine declares it from there nowhere definite; a
-    /// task in a final state may begin again from the initial one.
+    /// task in a final state may begin again from the initial one, by the `opener` alone where there is one.
     pub(crate) fn target(&self, current: Option<&str>, event: &str) -> Option<&str> {
         let states = &self.machine.states;
         let initial = states.iter().find(|state| state.initial)?;
         let here = states
             .iter()
             .find(|state| state.id == current.unwrap_or(&initial.id));
-        let finished =
-            here.is_some_and(|state| state.terminal || self.machine.rests.contains(&state.id));
+        let opens = self
+            .machine
+            .opener
+            .as_deref()
+            .is_none_or(|one| one == event);
+        let again = opens
+            && here.is_some_and(|state| state.terminal || self.machine.rests.contains(&state.id));
         let targets: HashSet<&str> = here
             .into_iter()
-            .chain(finished.then_some(initial))
+            .chain(again.then_some(initial))
             .flat_map(|state| &state.transitions)
             .filter(|transition| transition.event == event)
             .map(|transition| transition.to.as_str())

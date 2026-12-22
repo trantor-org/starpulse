@@ -287,9 +287,12 @@ notifies the session's harness (`starpulse/sessions/ports/notify.py`). Claude Co
   `<cross-session-message from-mode="bypass">` envelope that Claude Code accepts from an attested sender in
   `bypassPermissions`. It posts to the socket of the running process the sessions directory
   (`$CLAUDE_CONFIG_DIR/sessions`, else `~/.claude/sessions`) names for the session id, else to the registered one;
-- resumes a session whose process has ended, under the same session id, with `[bridge] resume` and one prompt holding
-  the newest event of each subject, so ten events on one pull request read as one line. It does not resume the same
-  session again for 120 s, until the new process shows in the sessions directory;
+- resumes a session of no task whose process has ended, under the same session id, with `[bridge] resume` and one
+  prompt holding the newest event of each subject, so ten events on one pull request read as one line. It does not
+  resume the same session again for 120 s, until the new process shows in the sessions directory;
+- resumes no ended session of a task, one holding it or hearing its events as its former holder: it hands those lines
+  to the task actor (with `task_actor` and `start_sessions` on), which makes the one session start with them as its
+  prompt, unless another running session holds the task;
 - leaves the events unacknowledged when the session did not take them, so the server redelivers them after its ack wait.
 
 Before it notifies, the bridge drops the lane moves `[bridge] quiet_moves` names, by destination lane and writer (the

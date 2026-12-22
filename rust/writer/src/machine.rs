@@ -100,6 +100,8 @@ pub struct Machine {
     pub sles: Map<String, Value>,
     pub policy: Value,
     pub rests: Vec<String>,
+    /// The `star_map` round event: the one event that begins a finished task again, where there is one.
+    pub opener: Option<String>,
 }
 
 /// The line of the value at `path` in the file as composed, or of the deepest one on the way that is there.
@@ -534,6 +536,11 @@ impl Machine {
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),
+            opener: document
+                .get("star_map")
+                .and_then(|star| star.get("round"))
+                .and_then(Node::as_str)
+                .map(str::to_owned),
             states,
             bindings,
             writers,

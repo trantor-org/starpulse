@@ -65,6 +65,7 @@ from starpulse.actor.adapters.inbound.task_actor_incident import IncidentMixin
 from starpulse.actor.adapters.inbound.task_actor_index import Index, Watching
 from starpulse.actor.adapters.inbound.task_actor_memos import MemosMixin
 from starpulse.actor.adapters.inbound.task_actor_metrics import MetricsMixin
+from starpulse.actor.adapters.inbound.task_actor_milestone_links import MilestoneLinksMixin
 from starpulse.actor.adapters.inbound.task_actor_notices import NoticesMixin
 from starpulse.actor.adapters.inbound.task_actor_owner import OwnerStartMixin
 from starpulse.actor.adapters.inbound.task_actor_phases import PhasesMixin
@@ -163,6 +164,7 @@ class TaskActor(
     StartupMixin,
     RecordsMixin,
     UntilEventMixin,
+    MilestoneLinksMixin,
     PhasesMixin,
     PullReadsMixin,
     DeriveMixin,

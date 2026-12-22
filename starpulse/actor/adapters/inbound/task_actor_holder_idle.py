@@ -3,6 +3,7 @@
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from starpulse.actor.adapters.inbound.task_actor_shared import (
@@ -61,6 +62,38 @@ class HolderIdleMixin:
         self._background_at = background_at
         #: The request each task asks the actor to carry out, read from its History.
         self._requests = requests or (LaneRequests(log.engine) if log is not None else None)
+
+    def events_handed(self: TaskActor) -> None:
+        """The follower's callback for the events the bridge handed over: each task's are sent in its own turn."""
+        if self._state is None:
+            return
+        for name in start_requests.handed(self._state):
+            self.queued(name, partial(self._send_handed, name))
+
+    def _send_handed(self: TaskActor, name: str) -> None:
+        """Make the one session start for the events of `name`'s ended session, which `_start_session_of` prompts it
+        with. A frozen or finished task's are dropped, as are a former holder's while another session runs the task or
+        it is not worked or reviewed. A restart under way is waited out, and a start that failed keeps them for the
+        next."""
+        if self._state is None or (row := start_requests.handed_of(self._state, name)) is None:
+            return  # sent with a start made since this call was queued
+        with self._lock:
+            agent = self._feed.task(name, lean=True)
+            restarting = self._under_restart(name)
+        roles = self._feed.roles
+        holder = agent.get("assignee") if agent else None
+        former = not same_session(holder, row["session"])
+        if (
+            agent is None
+            or agent.get("frozen")
+            or roles.finished(agent["state"])
+            or (former and (agent["state"] not in (roles.working, roles.review) or self._alive(name)))
+        ):
+            start_requests.handed_sent(self._state, name, row["lines"])
+        elif restarting:
+            self._retry_later(name, lambda: self._send_handed(name))
+        else:
+            self._resume(name, lambda: self._send_handed(name), cause=row["reason"])
 
     def _wake_answered(self: TaskActor, name: str) -> None:
         at = datetime.fromtimestamp(self._wall(), _FREEZE_ZONE).strftime("%H:%M:%S")  # tells two answers' wakes apart
@@ -304,9 +337,14 @@ class HolderIdleMixin:
         refusal = self._memory.of(name).get(
             "refused"
         )  # an unheld task's resume is told why its Review move was refused
-        text = _refusal_step(refusal) if refusal else None
+        handed = None if self._state is None else start_requests.handed_of(self._state, name)
+        lines = handed["lines"] if handed else {}
+        text = " ".join([*([_refusal_step(refusal)] if refusal else []), *lines.values()])
         stopped = self._state is not None and name in usage_limits.stopped(self._state)
-        self._resumer(name, **({"text": text} if text else {}), **({"typed": True} if stopped else {}))
+        # handed events must reach the session: a start that left a busy pane its turn is tried again
+        self._resumer(name, **({"text": text} if text else {}), **({"typed": True} if stopped or lines else {}))
+        if self._state is not None and lines:
+            start_requests.handed_sent(self._state, name, lines)
 
     @contextmanager
     def _caused(self: TaskActor, name: str, cause: str) -> Generator[None]:

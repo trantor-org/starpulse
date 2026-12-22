@@ -22,7 +22,7 @@ from starpulse.event_log import link_events, session_end_requests, session_tasks
 from starpulse.event_log.bucket import Bucket
 from starpulse.event_log.incident_requests import follow_requested
 from starpulse.event_log.readmodel.read_model import ReadModel
-from starpulse.event_log.start_requests import follow_failed, follow_restarts, follow_waiting
+from starpulse.event_log.start_requests import follow_failed, follow_handed, follow_restarts, follow_waiting
 from starpulse.event_log.usage_limits import follow as follow_limits
 from starpulse.event_log.wake import StopEvent
 from starpulse.github.adapters.outbound.forge import GitHubForge
@@ -509,6 +509,7 @@ def start_delivery(
             reviewing=actor.reviewing,
         )
         follow_waiting(actor.capacity_changed, state, stop)
+        follow_handed(actor.events_handed, state, stop)
         follow_restarts(actor.restarts_asked, state, stop)
         follow_room(actor.capacity_changed, state, stop)
         follow_failed(actor.touch_failed_starts, state, stop)

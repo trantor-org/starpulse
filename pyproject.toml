@@ -266,7 +266,7 @@ layers = ["(bin)", "(adapters)", "(application.commands) | (application.queries)
 addopts = ["--import-mode=importlib", "-p", "gh_guard", "-m", "not e2e and not nightly"]
 markers = [
     "e2e: an operator's entry point end to end; deselected unless `-m e2e` asks for it",
-    "nightly: a system test (boots the whole local system) or a budget test (leak, latency, soak) too slow for the gate's 5 s ceiling; only the nightly suite runs it",
+    "nightly: a system test (boots the whole local system) or a budget test (leak, latency, soak) that a shared CI runner cannot hold to its limit; only the nightly suite runs it",
     "unmigrated: a test of a store `starpulse migrate` never ran; the suite's shim that migrates each store on open stays off for it",
 ]
 # A test that never returns fails after this many seconds instead of holding the job: one spinning worker grows

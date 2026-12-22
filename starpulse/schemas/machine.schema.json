@@ -98,7 +98,7 @@
       "items": {"$ref": "#/$defs/identifier"}
     },
     "star_map": {
-      "description": "What the Star Map reads from this machine instead of spelling it: `round`, the event that opens a round of its lenses; `starts`, each event that starts a lens, to the lens (a state); and `labels`, the text the map draws for an event (a lens verdict, or the cause of a Board exit).",
+      "description": "What the Star Map reads from this machine instead of spelling it: `round`, the event that opens a round of its lenses and the only one that begins a finished task again; `starts`, each event that starts a lens, to the lens (a state); and `labels`, the text the map draws for an event (a lens verdict, or the cause of a Board exit).",
       "type": "object",
       "minProperties": 1,
       "additionalProperties": false,

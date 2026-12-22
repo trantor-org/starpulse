@@ -5,6 +5,7 @@ from collections import deque
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from starpulse.actor.adapters.inbound.task_actor_milestone_links import LINKED
 from starpulse.actor.adapters.inbound.task_actor_shared import (
     _ASK,
     _LAUNCH,
@@ -68,6 +69,8 @@ class RecordsMixin:
                 kept["floor_summary"] = (agent.get("final_summary") or "").strip()
             elif agent["state"] not in (roles.working, roles.attention):
                 kept["work_floor"] = kept["floor_summary"] = None
+            if left == roles.waiting:  # a task filed into the milestone from now on is not one it waits on
+                kept[LINKED] = None
             self._memory.keep(name, restart=None, **kept)  # a restart wanted in one stay In Progress is not the next's
         self._watch(name, agent)
         for url in agent.get("prs", ()):
@@ -130,9 +133,14 @@ class RecordsMixin:
                 # a comment or a changed gate is no digest fact: a settled Waiting task derives again to read it
                 self._unsettle([name])
             self._index(agent)
-            if before and before[-1] and before[-1] != now[-1]:
-                self.milestone_settled(before[-1], name, left=True)
             lane = before is None or before[0] != now[0]
+            old = before[-1] if before else ""
+            if old and old != now[-1]:
+                self.link_milestone(old)
+                self.milestone_settled(old, name, left=True)
+            # a task that joins it, or a follower that parks on it, brings its dependencies up to date
+            if now[-1] and (old != now[-1] or (now[0] == self._feed.roles.waiting and (lane or regated))):
+                self.link_milestone(now[-1])
             events = [TaskTouched(name, Trigger.ON_ENTRY, now[0])] if lane else []
             if before is not None and lane:
                 events.append(TaskTouched(name, Trigger.ON_EXIT, before[0]))

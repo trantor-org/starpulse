@@ -19,7 +19,9 @@ from starpulse.sessions.ports.notify import Registration
 
 # Only a caller that reads the whole config or a consumer pays for them; a registration does neither.
 lazy from starpulse.bridge.consumers import Consumers
+lazy from starpulse.event_log import claude_sessions
 lazy from starpulse.runtime.config import ConfigError, load
+lazy from starpulse.sessions.adapters.outbound import claude_code_notify
 
 
 def bridge(args: argparse.Namespace) -> Any:
@@ -58,6 +60,26 @@ def routed(session: str, config: Path | None = None) -> bool:
     except ConfigError, OSError, ValueError:
         return False
     return any(registry.get(token(name)) for name in filter(None, {session, local}))
+
+
+def post_line(session: str, text: str, records: Path, config: Path | None = None) -> bool:
+    """Post `text` to the inbox `session` registered for delivery, as the bridge's notifier does, at the socket its
+    process holds now by the harness's process records in `records`; False when it registered none, the config is
+    unreadable, or the socket refuses the line."""
+    found = discover(config)
+    try:
+        settings = bridge_settings(found)
+    except OSError, ValueError:
+        return False
+    registration = _registry(found, settings.sessions_dir if found else None).get(token(session))
+    if registration is None:
+        return False
+    sock = claude_sessions.live_socket(records)(session) or registration.socket
+    try:
+        claude_code_notify.post_inbox(sock, registration.token, claude_code_notify.attested(text))
+    except OSError:
+        return False
+    return True
 
 
 def _register(args: argparse.Namespace, environ: Mapping[str, str]) -> bool:
